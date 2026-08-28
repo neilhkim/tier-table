@@ -1492,19 +1492,20 @@
   #padd-list .padd-item .t2{ flex:0 0 auto; font:700 8.5px/1 ui-monospace,monospace; color:var(--muted); }
   #padd-list .padd-item.inproj{ opacity:.5; }
   #padd .padd-empty{ font-size:12px; color:var(--muted); font-style:italic; padding:6px 2px; }
-  #ctx{ position:fixed; z-index:210; display:flex; flex-direction:column; gap:3px; padding:6px; min-width:150px; background:var(--surface); border:1px solid var(--line); border-radius:10px; box-shadow:0 14px 34px rgba(0,0,0,.5); }
-  #ctx[hidden]{ display:none; }
-  #ctx button{ cursor:pointer; text-align:left; font-weight:700; font-size:12px; line-height:1; border:1px solid transparent; background:transparent; color:var(--ink-soft); border-radius:7px; padding:10px 11px; }
-  #ctx button:hover{ background:rgba(128,128,128,.14); color:var(--ink); }
-  #ctx button.active{ color:var(--ink); }
-  #ctx button.active::before{ content:'✓ '; color:var(--highlight); font-weight:800; }
-  #ctx button.danger:hover{ background:rgba(224,96,95,.16); color:#ffb0b0; }
-  #ctx button.ctx-swatch-row{ display:flex; align-items:center; gap:9px; }
-  #ctx .ctx-swatch{ width:14px; height:14px; border-radius:4px; border:1px solid var(--line); flex:0 0 auto; }
+  #ctx, #ctx-sub{ position:fixed; z-index:210; display:flex; flex-direction:column; gap:3px; padding:6px; min-width:150px; background:var(--surface); border:1px solid var(--line); border-radius:10px; box-shadow:0 14px 34px rgba(0,0,0,.5); }
+  #ctx-sub{ z-index:211; }
+  #ctx[hidden], #ctx-sub[hidden]{ display:none; }
+  #ctx button, #ctx-sub button{ cursor:pointer; text-align:left; font-weight:700; font-size:12px; line-height:1; border:1px solid transparent; background:transparent; color:var(--ink-soft); border-radius:7px; padding:10px 11px; }
+  #ctx button:hover, #ctx-sub button:hover{ background:rgba(128,128,128,.14); color:var(--ink); }
+  #ctx button.active, #ctx-sub button.active{ color:var(--ink); }
+  #ctx button.active::before, #ctx-sub button.active::before{ content:'✓ '; color:var(--highlight); font-weight:800; }
+  #ctx button.danger:hover, #ctx-sub button.danger:hover{ background:rgba(224,96,95,.16); color:#ffb0b0; }
+  #ctx button.ctx-swatch-row, #ctx-sub button.ctx-swatch-row{ display:flex; align-items:center; gap:9px; }
+  #ctx .ctx-swatch, #ctx-sub .ctx-swatch{ width:14px; height:14px; border-radius:4px; border:1px solid var(--line); flex:0 0 auto; }
   /* keyboard shortcut badge on a context-menu row */
-  #ctx button .ctx-key{ float:right; margin-left:10px; font:800 9.5px/1 ui-monospace,monospace;
+  #ctx button .ctx-key, #ctx-sub button .ctx-key{ float:right; margin-left:10px; font:800 9.5px/1 ui-monospace,monospace;
     color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
-  #ctx button:hover .ctx-key{ color:var(--ink-soft); }
+  #ctx button:hover .ctx-key, #ctx-sub button:hover .ctx-key{ color:var(--ink-soft); }
 
   /* Y/N confirm popup — native confirm() cannot take a "Y" keypress, so this is custom */
   #askc{ position:fixed; inset:0; z-index:400; display:flex; align-items:center; justify-content:center;
@@ -7446,27 +7447,80 @@
 
   // ── context menu (tickets & notes): highlight toggle, actions, delete ──
   const ctx=$('#ctx');
-  let ctxKeys=null;   // {lowercased key: fn} for the menu currently open
-  function openCtxMenu(x,y,items){
-    ctx.innerHTML='';
-    ctxKeys={};
+  const ctxSub=document.createElement('div');
+  ctxSub.id='ctx-sub';
+  ctxSub.hidden=true;
+  document.body.append(ctxSub);
+  let ctxMainKeys=null;  // {lowercased key: { fn, submenu }} for the top-level menu
+  let ctxSubKeys=null;   // same shape, but for the right-side submenu
+  let ctxFallbackKeys=null; // extra key handlers for the top-level ticket menu only
+  let ctxNextPos=null;      // where the next submenu should open
+  const isDigitKey = k => /^\d$/.test(k||'');
+  const isSubmenuItem = it => !!it.submenu || (typeof it.label==='string' && it.label.includes('▸'));
+  function setCtxNextPosFromEl(el){
+    if (!el) return;
+    const r=el.getBoundingClientRect();
+    ctxNextPos={ x:r.right+6, y:r.top-4 };
+  }
+  function setCtxNextPosFromKey(k, menuEl){
+    const key=(k||'').toLowerCase();
+    if (!key) return;
+    const btns=(menuEl||ctx).querySelectorAll('button');
+    for (const b of btns){
+      const kb=b.querySelector('.ctx-key');
+      if (!kb) continue;
+      if (kb.textContent.toLowerCase()!==key) continue;
+      setCtxNextPosFromEl(b);
+      return;
+    }
+  }
+  function openCtxPanel(panel, x, y, items){
+    panel.innerHTML='';
+    const keys={};
     for (const it of items){
       const b=document.createElement('button'); if(it.active)b.classList.add('active'); if(it.danger)b.classList.add('danger');
       if (it.swatch){ b.classList.add('ctx-swatch-row'); const sw=document.createElement('span'); sw.className='ctx-swatch'; sw.style.background=it.swatch; b.append(sw, document.createTextNode(it.label)); }
       else b.textContent=it.label;
       if (it.key){
-        ctxKeys[it.key.toLowerCase()]=it.fn;
+        keys[it.key.toLowerCase()]={ fn:it.fn, submenu:isSubmenuItem(it) };
         const kb=document.createElement('span'); kb.className='ctx-key'; kb.textContent=it.key.toUpperCase(); b.append(kb);
       }
-      b.onclick=()=>{ closeCtx(); it.fn(); }; ctx.append(b);
+      b.onclick=()=>{
+        const sub=isSubmenuItem(it);
+        if (sub){
+          setCtxNextPosFromEl(b);
+          closeCtxSub(true);
+          it.fn();
+          return;
+        }
+        closeCtx();
+        it.fn();
+      };
+      panel.append(b);
     }
-    ctx.hidden=false;
-    ctx.style.left='0px'; ctx.style.top='0px';
-    const r=ctx.getBoundingClientRect();
-    ctx.style.left=Math.max(6,Math.min(x, innerWidth-r.width-8))+'px';
-    ctx.style.top=Math.max(6,Math.min(y, innerHeight-r.height-8))+'px';
+    panel.hidden=false;
+    panel.style.left='0px'; panel.style.top='0px';
+    const r=panel.getBoundingClientRect();
+    if (x==null) x=innerWidth/2;
+    if (y==null) y=innerHeight/2;
+    panel.style.left=Math.max(6,Math.min(x, innerWidth-r.width-8))+'px';
+    panel.style.top=Math.max(6,Math.min(y, innerHeight-r.height-8))+'px';
+    return keys;
   }
-  function closeCtx(){ ctx.hidden=true; ctxKeys=null; }
+  function openCtxMenu(x,y,items){
+    const openingSub = (x==null || y==null) && !!ctxNextPos;
+    if (openingSub){
+      x=ctxNextPos.x; y=ctxNextPos.y; ctxNextPos=null;
+      ctxSubKeys=openCtxPanel(ctxSub, x, y, items);
+      return;
+    }
+    ctxNextPos=null;
+    ctxFallbackKeys=null;
+    closeCtxSub();
+    ctxMainKeys=openCtxPanel(ctx, x, y, items);
+  }
+  function closeCtxSub(keepNextPos){ ctxSub.hidden=true; ctxSub.innerHTML=''; ctxSubKeys=null; if (!keepNextPos) ctxNextPos=null; }
+  function closeCtx(){ ctx.hidden=true; ctx.innerHTML=''; ctxMainKeys=null; ctxFallbackKeys=null; closeCtxSub(); }
 
   // ── Y/N confirm popup ──
   // Deliberately not native confirm(): that dialog only answers to Enter/Esc, and the
@@ -7498,9 +7552,25 @@
       return;
     }
     // context menu open: run the item whose `key` matches
-    if (ctxKeys && !ctx.hidden){
-      const fn=ctxKeys[e.key.toLowerCase()];
-      if (fn){ e.preventDefault(); e.stopPropagation(); closeCtx(); fn(); }
+    if (ctxMainKeys && !ctx.hidden){
+      const k=e.key.toLowerCase();
+      const activeKeys = (!ctxSub.hidden && ctxSubKeys) ? ctxSubKeys : ctxMainKeys;
+      const activeMenu = (!ctxSub.hidden && ctxSubKeys) ? ctxSub : ctx;
+      const hit=activeKeys[k];
+      if (hit){
+        if (hit.submenu){
+          setCtxNextPosFromKey(k, activeMenu);
+          if (activeMenu===ctxSub) closeCtxSub(true);
+          else closeCtxSub(true);
+          e.preventDefault(); e.stopPropagation();
+          hit.fn();
+          return;
+        }
+        e.preventDefault(); e.stopPropagation(); closeCtx(); hit.fn();
+      } else if (ctxFallbackKeys && ctxSub.hidden && !isDigitKey(k)){
+        const fn=ctxFallbackKeys[k];
+        if (fn){ e.preventDefault(); e.stopPropagation(); closeCtx(); fn(); }
+      }
     }
   }, true);
 
@@ -7543,21 +7613,20 @@
       { label:'★', active:t.highlight===1, fn:after(()=>{ t.highlight=(t.highlight===1?0:1); render(); }) },
       { label:'★★', active:t.highlight===2, fn:after(()=>{ t.highlight=(t.highlight===2?0:2); render(); }) },
     ];
-    if (!isProject(t)) items.push({ label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', fn:()=>openTierMenu(t,x,y,onAfter) });
+    if (!isProject(t)) items.push({ label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', key:'t', fn:()=>openTierMenu(t,null,null,onAfter) });
     if (!isNote(t)){
       items.push(
-        { label:'Set flag…', fn:()=>openFlagMenu(t,x,y,onAfter) },
-        { label:t.category?('Category: '+t.category+' ▸'):'Category ▸', fn:()=>openCategoryMenu(t,x,y,onAfter) },
-        { label:t.difficulty?('Difficulty: '+t.difficulty+' ▸'):'Difficulty ▸', fn:()=>openDifficultyMenu(t,x,y,onAfter) },
-        { label:t.size?('Size: '+t.size+' ▸'):'Size ▸', fn:()=>openSizeMenu(t,x,y,onAfter) },
-        { label:t.emUrgency ? ('Urgency: '+t.emUrgency+' ▸') : 'Urgency ▸', fn:()=>openUrgencyMenu(t,x,y,onAfter) },
-        { label:t.emImportance ? ('Importance: '+t.emImportance+' ▸') : 'Importance ▸', fn:()=>openImportanceMenu(t,x,y,onAfter) },
+        { label:'Set flag…', fn:()=>openFlagMenu(t,null,null,onAfter) },
+        { label:t.category?('Category: '+t.category+' ▸'):'Category ▸', fn:()=>openCategoryMenu(t,null,null,onAfter) },
+        { label:t.difficulty?('Difficulty: '+t.difficulty+' ▸'):'Difficulty ▸', fn:()=>openDifficultyMenu(t,null,null,onAfter) },
+        { label:t.size?('Size: '+t.size+' ▸'):'Size ▸', fn:()=>openSizeMenu(t,null,null,onAfter) },
+        { label:t.emUrgency ? ('Urgency: '+t.emUrgency+' ▸') : 'Urgency ▸', fn:()=>openUrgencyMenu(t,null,null,onAfter) },
+        { label:t.emImportance ? ('Importance: '+t.emImportance+' ▸') : 'Importance ▸', fn:()=>openImportanceMenu(t,null,null,onAfter) },
         { label:'Add note…', fn:after(()=>openQuickNote(t,x,y)) },
       );
     }
     items.push(
-      { label:'Duplicate', fn:after(()=>duplicateTicket(t,false)) },
-      { label:'Turn into note ▸', fn:()=>openNoteTypeMenu(t,x,y,onAfter) },
+      { label:'Turn into note ▸', fn:()=>openNoteTypeMenu(t,null,null,onAfter) },
     );
     if (isNote(t)) items.push({ label:'Turn into a task', key:'k', fn:after(()=>setTicketKind(t,'task')) });
     if (!isNote(t)) items.push(
@@ -7567,8 +7636,8 @@
       { label:'Complete', key:'c', fn:after(()=>completeTicket(t)) },
       { label:'Forget', key:'f', fn:after(()=>forgetTicket(t)) },
     );
-    items.push({ label:t.project?('Assign project: '+t.project+' ▸'):'Assign project ▸', fn:()=>openProjectMenu(t,x,y,onAfter) });
-    items.push({ label:'Parent/subtask ▸', fn:()=>openParentSubtaskMenu(t,x,y,onAfter) });
+    items.push({ label:t.project?('Assign project: '+t.project+' ▸'):'Assign project ▸', fn:()=>openProjectMenu(t,null,null,onAfter) });
+    items.push({ label:'Parent/subtask ▸', fn:()=>openParentSubtaskMenu(t,null,null,onAfter) });
     items.push({ label:'Delete', danger:true, key:'d', fn:async ()=>{
       const name=(t.text||'').trim();
       const kids=childrenOf(t.id).length;
@@ -7580,6 +7649,37 @@
       deleteTicket(t); if (onAfter) onAfter();
     } });
     return items;
+  }
+  function ticketMenuFallbackKeys(t,onAfter){
+    const m={
+      t:()=>openTierMenu(t,null,null,onAfter),
+      w:()=>setTicketProp(t,'category','work',onAfter),
+      l:()=>setTicketProp(t,'category','life',onAfter),
+      e:()=>setTicketProp(t,'difficulty','easy',onAfter),
+      h:()=>setTicketProp(t,'difficulty','hard',onAfter),
+      s:()=>setTicketProp(t,'size','small',onAfter),
+      b:()=>setTicketProp(t,'size','big',onAfter),
+      u:()=>setTicketUrgency(t,'high',onAfter),
+      n:()=>setTicketUrgency(t,'low',onAfter),
+      i:()=>setTicketImportance(t,'high',onAfter),
+      o:()=>setTicketImportance(t,'low',onAfter),
+    };
+    if (!isNote(t)){
+      m.c=()=>{ completeTicket(t); if (onAfter) onAfter(); };
+      m.f=()=>{ forgetTicket(t); if (onAfter) onAfter(); };
+    }
+    m.d=async ()=>{
+      const name=(t.text||'').trim();
+      const kids=childrenOf(t.id).length;
+      const ok=await askConfirm(
+        'Delete '+(isNote(t)?'note':'ticket')+(name?' "'+(name.length>60?name.slice(0,60)+'…':name)+'"':'' )+'?',
+        'This is permanent — there is no Deleted list to restore from.'
+          + (kids ? ' Its '+kids+' subtask'+(kids>1?'s':'')+' will be detached, not deleted.' : ''));
+      if (!ok) return;
+      deleteTicket(t); if (onAfter) onAfter();
+    };
+    if (isNote(t)) m.k=()=>setTicketKind(t,'task');
+    return m;
   }
   // Right-click variants of the parent/subtask pickers: operate on the clicked ticket `t`
   // directly rather than `editing`, since the detail modal need not be open.
@@ -7601,6 +7701,7 @@
   function createChildFor(t){ openSubtaskMode(t.id, t.tier); }
   function openTicketMenu(t,x,y,onAfter){
     openCtxMenu(x,y, ticketMenuItems(t,x,y,onAfter));
+    ctxFallbackKeys=ticketMenuFallbackKeys(t,onAfter);
   }
   function setTicketTier(t, tier, onAfter){
     if (isProject(t)) return;
@@ -8158,7 +8259,12 @@
     if (e.target.closest('.wgrip, .hgrip')) return;
     const t=findTask(card.dataset.id); if(t) openTicketMenu(t, e.clientX, e.clientY);
   });
-  window.addEventListener('pointerdown', e=>{ if(!ctx.hidden && !ctx.contains(e.target)) closeCtx(); }, true);
+  window.addEventListener('pointerdown', e=>{
+    const inMain=ctx.contains(e.target);
+    const inSub=!ctxSub.hidden && ctxSub.contains(e.target);
+    const anyOpen=!ctx.hidden || !ctxSub.hidden;
+    if (anyOpen && !inMain && !inSub) closeCtx();
+  }, true);
 
   function beginCardDrag(){
     const t=tState;
@@ -11968,7 +12074,7 @@
       // the lightbox sits above every sheet, so it takes Esc before any of them
       if (!$('#lightbox').hidden){ e.preventDefault(); closeLightbox(); return; }
       // Esc leaves the single-field view, but only when no sheet is open — a sheet owns Esc first.
-      if (view==='journal' && journalOnly && qnote.hidden && ctx.hidden && findEl.hidden
+      if (view==='journal' && journalOnly && qnote.hidden && ctx.hidden && ctxSub.hidden && findEl.hidden
           && dpop.hidden && $('#daypop').hidden && picker.hidden && quick.hidden && detail.hidden
           && settings.hidden && drawer.hidden && $('#preview').hidden){
         journalOnly=null; persist(); renderJournal(); return;
@@ -11976,7 +12082,7 @@
       if (!findEl.hidden) closeFind();
       else if (!qnote.hidden) closeQuickNote();
       else if (!$('#nhist').hidden) $('#nhist').hidden=true;
-      else if (!ctx.hidden) closeCtx();
+      else if (!ctx.hidden || !ctxSub.hidden) closeCtx();
       else if (!dpop.hidden) closeDatePop();
       else if (!$('#daypop').hidden) closeDayPop();
       else if (!picker.hidden) picker.hidden=true;
@@ -11995,7 +12101,7 @@
       const t=document.activeElement;
       const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
       const sheetOpen = !detail.hidden || !settings.hidden || !drawer.hidden || !quick.hidden
-        || !qnote.hidden || !ctx.hidden || !picker.hidden || !dpop.hidden
+        || !qnote.hidden || !ctx.hidden || !ctxSub.hidden || !picker.hidden || !dpop.hidden
         || !$('#daypop').hidden || !$('#preview').hidden || !findEl.hidden;
       if (!typing && !sheetOpen){ e.preventDefault(); openFind(); return; }
     }
@@ -12008,7 +12114,7 @@
     if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
     if (el && el.isContentEditable) return;
     const overlayOpen = !detail.hidden || !settings.hidden || !drawer.hidden || !quick.hidden
-      || !qnote.hidden || !ctx.hidden || !picker.hidden || !dpop.hidden || !$('#preview').hidden
+      || !qnote.hidden || !ctx.hidden || !ctxSub.hidden || !picker.hidden || !dpop.hidden || !$('#preview').hidden
       || !findEl.hidden;
     // the day overlay is the one sheet that takes these keys rather than blocking them
     const dayOpen = !$('#daypop').hidden;
