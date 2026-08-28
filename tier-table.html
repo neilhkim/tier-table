@@ -7608,6 +7608,7 @@
   // refresh its own view after an action runs.
   function ticketMenuItems(t,x,y,onAfter){
     const after=fn=>()=>{ fn(); if(onAfter) onAfter(); };
+    const digitPool=['1','2','3','4','5','6','7','8','9','0'];
     const items=[
       { label:(spotlightOn&&spotlightIds.has(t.id))?'Remove from spotlight':'Spotlight', active:spotlightOn&&spotlightIds.has(t.id), fn:after(()=>toggleSpotlightFor(t)) },
       { label:'★', active:t.highlight===1, fn:after(()=>{ t.highlight=(t.highlight===1?0:1); render(); }) },
@@ -7616,7 +7617,7 @@
     if (!isProject(t)) items.push({ label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', key:'t', fn:()=>openTierMenu(t,null,null,onAfter) });
     if (!isNote(t)){
       items.push(
-        { label:'Set flag…', fn:()=>openFlagMenu(t,null,null,onAfter) },
+        { label:'Set flag…', submenu:true, fn:()=>openFlagMenu(t,null,null,onAfter) },
         { label:t.category?('Category: '+t.category+' ▸'):'Category ▸', fn:()=>openCategoryMenu(t,null,null,onAfter) },
         { label:t.difficulty?('Difficulty: '+t.difficulty+' ▸'):'Difficulty ▸', fn:()=>openDifficultyMenu(t,null,null,onAfter) },
         { label:t.size?('Size: '+t.size+' ▸'):'Size ▸', fn:()=>openSizeMenu(t,null,null,onAfter) },
@@ -7648,6 +7649,15 @@
       if (!ok) return;
       deleteTicket(t); if (onAfter) onAfter();
     } });
+
+    // Temporary digit accelerators for items without an explicit key, excluding the top 3.
+    // This keeps existing letter shortcuts intact while making long menus quicker to use.
+    let d=0;
+    for (let i=3; i<items.length && d<digitPool.length; i++){
+      if (items[i].key) continue;
+      items[i].key=digitPool[d++];
+    }
+
     return items;
   }
   function ticketMenuFallbackKeys(t,onAfter){
