@@ -656,6 +656,10 @@
   /* today is the day being written, so it wears the accent the way an active control does */
   .jr-day.today{ border-color:color-mix(in srgb, var(--accent) 55%, transparent);
     box-shadow:inset 0 3px 0 var(--accent); }
+  /* currently focused day while reading the daily stack */
+  .jr-day.current{ border-color:color-mix(in srgb, var(--sp) 50%, var(--line));
+    box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--sp) 42%, transparent); }
+  .jr-day.today.current{ box-shadow:inset 0 3px 0 var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--sp) 42%, transparent); }
   .jr-day-head{ display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
   .jr-date{ font-weight:700; font-size:14px; line-height:1.2; color:var(--ink); }
   .jr-rel{ font:700 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
@@ -867,8 +871,9 @@
   .jr-child .jr-cmarks{ flex:0 0 auto; margin-left:auto; }
   .jr-child:hover{ border-color:var(--line); border-left-color:var(--accent); }
   .jr-child.today{ border-left-color:var(--accent); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
-  .jr-child.current{ border-color:color-mix(in srgb, var(--accent) 48%, var(--line)); border-left-color:var(--accent);
-    box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+  /* right-side weekly Days list: focused day in a cooler tone than today's accent */
+  .jr-child.current{ border-color:color-mix(in srgb, var(--sp) 52%, var(--line)); border-left-color:var(--sp);
+    box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--sp) 46%, transparent); }
   .jr-child-top{ display:flex; align-items:baseline; gap:8px; min-width:0; max-width:100%; }
   .jr-child-top .t1{ flex:0 0 auto; font-weight:700; font-size:12px; line-height:1.2; color:var(--ink); white-space:nowrap; }
   .jr-child-theme{ flex:0 1 auto; min-width:0; max-width:190px; font-size:12px; line-height:1.3; color:var(--ink-soft);
@@ -3596,8 +3601,14 @@
   // Move the rail's highlight (and, if the day is in another month, the rail's month) without
   // rebuilding the whole view — a full re-render on every scroll tick would fight the scrolling.
   function markJournalReading(key){
-    if (!key || journalReadingDay===key) return;
+    if (!key) return;
     journalReadingDay=key;
+
+    // keep the main daily stack in sync with the day being read
+    document.querySelectorAll('#journal .jr-day.current').forEach(d=>d.classList.remove('current'));
+    const focusedDay=document.querySelector('#journal .jr-day[data-day="'+cssEscape(key)+'"]');
+    if (focusedDay) focusedDay.classList.add('current');
+
     const rail=document.querySelector('#journal .jr-rail');
     if (!rail) return;
     const shown=rail.querySelector('.mc-day[data-day="'+cssEscape(key)+'"]');
@@ -3615,6 +3626,9 @@
       wcol.replaceWith(fresh);
       row=fresh.querySelector('.jr-child[data-key="'+cssEscape(key)+'"]');
       if (!row) return;
+      fresh.querySelectorAll('.jr-child.current').forEach(c=>c.classList.remove('current'));
+      row.classList.add('current');
+      return;
     }
     wcol.querySelectorAll('.jr-child.current').forEach(c=>c.classList.remove('current'));
     row.classList.add('current');
