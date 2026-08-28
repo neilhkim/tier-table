@@ -3458,6 +3458,11 @@
     if (journalScope==='day' && journalOnly) root.append(journalOnlyBody(journalOnly));
     else if (journalScope==='day') root.append(journalDailyBody());
     else root.append(journalPeriodBody(journalScope, journalAnchorKey()));
+    // Oldest-first puts today near the bottom; entering Journal should still open on today.
+    if (journalScope==='day' && !journalOnly && journalFocusTodayOnOpen){
+      journalFocusTodayOnOpen=false;
+      requestAnimationFrame(()=>scrollJournalToDay(todayKey()));
+    }
   }
   // The period being read. Null anchor means "the one we are living in", which is what you want
   // on arrival and after switching scope; stepping prev/next pins it.
@@ -7355,9 +7360,11 @@
   });
 
   function setView(v){
+    const prev=view;
     // leaving the view retires the search marker: it points at a ticket in the view you were
     // looking at, and carrying it into another one would be pointing at nothing you asked for
     if (v!==view) clearFoundMarker();
+    if (v==='journal' && prev!=='journal') journalFocusTodayOnOpen=true;
     view=v;
     document.querySelectorAll('#viewswitch button').forEach(b=>{ const on=b.dataset.v===v; b.classList.toggle('on', on); b.style.background = on ? 'var(--accent)' : ''; });
     renderNoPush();
@@ -7732,6 +7739,7 @@
   let periods = { week:{}, month:{}, year:{} };
   let journalScope = 'day';          // 'day' | 'week' | 'month' | 'year'
   let journalAnchor = null;          // the period being read in a wide scope; null = the current one
+  let journalFocusTodayOnOpen = true;
   const SCOPES = [
     { key:'day',   label:'Daily',   short:'D', accel:'d' },
     { key:'week',  label:'Weekly',  short:'W', accel:'w' },
