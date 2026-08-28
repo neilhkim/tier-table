@@ -1063,6 +1063,13 @@
   .sl-empty{ color:var(--muted); font-size:12px; font-style:italic; padding:8px 4px; }
   #sl-search{ flex:0 0 auto; width:100%; padding:10px 12px; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; color:var(--ink); font-size:14px; line-height:1; outline:none; }
   #sl-search:focus{ border-color:var(--accent); }
+  .sl-filters{ display:flex; flex-direction:column; gap:6px; background:var(--row-bg); border:1px solid var(--line-2); border-radius:10px; padding:7px; }
+  .sl-filter-row{ display:flex; flex-wrap:wrap; gap:5px; }
+  .sl-filter-btn{ cursor:pointer; font-weight:700; font-size:10px; line-height:1; letter-spacing:.05em; text-transform:uppercase;
+    border:1px solid var(--line); border-radius:7px; padding:6px 8px; color:var(--ink-soft); background:var(--surface-2); }
+  .sl-filter-btn:hover{ border-color:var(--accent); color:var(--ink); }
+  .sl-filter-btn.on{ color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
+  .sl-filter-note{ font:700 9.5px/1.2 ui-sans-serif,system-ui,sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
   .sl-item.active{ border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
   .sl-brain{ background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; padding:10px; display:flex; flex-direction:column; gap:8px; flex:1 1 auto; overflow-y:auto; }
   .sl-brain-title{ font-weight:700; font-size:13px; line-height:1.3; color:var(--ink); }
@@ -2752,7 +2759,53 @@
   // ── short list: hand-picked tickets in a chosen sequence, separate from tier/backlog ──
   let shortlist = []; // ordered array of ticket ids
   let slQuery = '';
+  let slOnlyAttr = 'all';
+  let slOnlyCat = 'all';
   let slSelected = null; // id of ticket whose brainstorm is shown in the middle pane
+  const SL_ONLY_ATTR_CHOICES = [
+    ['all','Any'],
+    ['easy','Easy'],
+    ['small','Small'],
+    ['urgent','Urgent'],
+    ['important','Important'],
+    ['weekend','Weekend'],
+    ['business','Business hours'],
+    ['doing','Doing'],
+    ['starred','Starred'],
+  ];
+  const SL_ONLY_CAT_CHOICES = [
+    ['all','Any'],
+    ['work','Work'],
+    ['life','Life'],
+  ];
+  function slPassesAttrOnly(t){
+    if (slOnlyAttr==='all') return true;
+    if (slOnlyAttr==='easy') return (t.difficulty||null)==='easy';
+    if (slOnlyAttr==='small') return (t.size||null)==='small';
+    if (slOnlyAttr==='urgent') return (t.emUrgency||null)==='high';
+    if (slOnlyAttr==='important') return (t.emImportance||null)==='high';
+    if (slOnlyAttr==='weekend') return (t.timec||null)==='weekend';
+    if (slOnlyAttr==='business') return (t.timec||null)==='business';
+    if (slOnlyAttr==='doing') return (t.special||[]).includes('doing');
+    if (slOnlyAttr==='starred') return (+t.highlight||0)>=1;
+    return true;
+  }
+  function slPassesCatOnly(t){
+    return slOnlyCat==='all' ? true : (t.category||null)===slOnlyCat;
+  }
+  function syncSLFilterButtons(){
+    document.querySelectorAll('#sl .sl-filter-btn[data-group="attr"]').forEach(b=>{
+      b.classList.toggle('on', b.dataset.v===slOnlyAttr);
+    });
+    document.querySelectorAll('#sl .sl-filter-btn[data-group="cat"]').forEach(b=>{
+      b.classList.toggle('on', b.dataset.v===slOnlyCat);
+    });
+    const note=$('#sl-filter-note');
+    if (!note) return;
+    const attrLbl=(SL_ONLY_ATTR_CHOICES.find(([v])=>v===slOnlyAttr)||['all','Any'])[1];
+    const catLbl=(SL_ONLY_CAT_CHOICES.find(([v])=>v===slOnlyCat)||['all','Any'])[1];
+    note.textContent='Only: '+attrLbl+' · Category: '+catLbl;
+  }
   function renderSL(){
     showViewContainer('sl');
     const sl=$('#sl'); sl.innerHTML='';
@@ -2908,6 +2961,26 @@
     rhead.append(rh);
     const search=document.createElement('input'); search.id='sl-search'; search.placeholder='Search live tickets…'; search.value=slQuery;
     search.oninput=()=>{ slQuery=search.value; renderSLResults(); };
+    const filters=document.createElement('div'); filters.className='sl-filters';
+    const makeFilterBtn=(group,val,label,title)=>{
+      const b=document.createElement('button');
+      b.type='button'; b.className='sl-filter-btn';
+      b.dataset.group=group; b.dataset.v=val;
+      b.textContent=label; b.title=title||'';
+      b.onclick=()=>{
+        if (group==='attr') slOnlyAttr=(slOnlyAttr===val?'all':val);
+        else slOnlyCat=(slOnlyCat===val?'all':val);
+        syncSLFilterButtons();
+        renderSLResults();
+      };
+      return b;
+    };
+    const attrRow=document.createElement('div'); attrRow.className='sl-filter-row';
+    for (const [v,lbl] of SL_ONLY_ATTR_CHOICES) attrRow.append(makeFilterBtn('attr', v, lbl, 'Show only '+lbl.toLowerCase()+' tickets'));
+    const catRow=document.createElement('div'); catRow.className='sl-filter-row';
+    for (const [v,lbl] of SL_ONLY_CAT_CHOICES) catRow.append(makeFilterBtn('cat', v, lbl, 'Show only '+lbl.toLowerCase()+' category tickets'));
+    const note=document.createElement('div'); note.className='sl-filter-note'; note.id='sl-filter-note';
+    filters.append(attrRow,catRow,note);
     const rbody=document.createElement('div'); rbody.className='sl-body'; rbody.id='sl-results';
     // dropping a short-list item back here is the inverse of dragging one in: it releases
     // the ticket from the short list. Only sl-reorder drags carry a short-list id.
@@ -2925,16 +2998,20 @@
       if (slSelected===id) slSelected=null;
       save(); renderSL();
     });
-    right.append(rhead,search,rbody);
+    right.append(rhead,search,filters,rbody);
 
     sl.append(left,mid,right);
+    syncSLFilterButtons();
     renderSLResults();
   }
   function renderSLResults(){
     const rbody=$('#sl-results'); if(!rbody) return;
     rbody.innerHTML='';
     const q=slQuery.trim().toLowerCase();
-    const results=tasks.filter(t=>!isPerm(t) && !isProject(t)).filter(t=>!q||(t.text||'').toLowerCase().includes(q)).sort((a,b)=>a.order-b.order);
+    const results=tasks.filter(t=>!isPerm(t) && !isProject(t))
+      .filter(t=>slPassesAttrOnly(t) && slPassesCatOnly(t))
+      .filter(t=>!q||(t.text||'').toLowerCase().includes(q))
+      .sort((a,b)=>a.order-b.order);
     if (!results.length){ const e=document.createElement('div'); e.className='sl-empty'; e.textContent='No matching tickets.'; rbody.append(e); return; }
     for (const t of results){
       const inList=shortlist.includes(t.id);
@@ -7395,6 +7472,7 @@
       { label:'★', active:t.highlight===1, fn:after(()=>{ t.highlight=(t.highlight===1?0:1); render(); }) },
       { label:'★★', active:t.highlight===2, fn:after(()=>{ t.highlight=(t.highlight===2?0:2); render(); }) },
     ];
+    if (!isProject(t)) items.push({ label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', fn:()=>openTierMenu(t,x,y,onAfter) });
     if (!isNote(t)){
       items.push(
         { label:'Set flag…', fn:()=>openFlagMenu(t,x,y,onAfter) },
@@ -7452,6 +7530,36 @@
   function createChildFor(t){ openSubtaskMode(t.id, t.tier); }
   function openTicketMenu(t,x,y,onAfter){
     openCtxMenu(x,y, ticketMenuItems(t,x,y,onAfter));
+  }
+  function setTicketTier(t, tier, onAfter){
+    if (isProject(t)) return;
+    const prev=t.tier??null;
+    const next=tier??null;
+    if (prev===next) return;
+    const from = prev==null ? 'Backlog' : 'Tier '+prev;
+    const to   = next==null ? 'Backlog' : 'Tier '+next;
+    t.tier=next;
+    t.order=orderForInsert(displayKeyFor(next), null);
+    t.history.push({ type:'tag', t:now(), label:'Moved: '+from+' → '+to });
+    moveFamilyToTier(t, next);
+    if (editing && editing.id===t.id){
+      draftTier=next;
+      renderTierBtns();
+      renderRelations();
+    }
+    touch(t); render();
+    if (onAfter) onAfter();
+  }
+  function openTierMenu(t,x,y,onAfter){
+    const tiers=[
+      ['S','1'], ['A','2'], ['B','3'], ['C','4'], ['D','5'], ['E','6'], [null,'0'],
+    ];
+    openCtxMenu(x,y, tiers.map(([tier,key])=>({
+      label:tier==null ? 'Backlog' : 'Tier '+tier,
+      key,
+      active:(t.tier??null)===(tier??null),
+      fn:()=>setTicketTier(t, tier, onAfter),
+    })));
   }
   // Category / Difficulty / Size submenus — the same three fields the detail sheet offers,
   // reachable without opening it. Each row toggles: picking the value already set clears it.
