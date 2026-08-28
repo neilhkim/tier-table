@@ -1842,6 +1842,8 @@
       <label><input type="checkbox" data-m="time" checked>Time</label>
       <label><input type="checkbox" data-m="diff" checked>Difficulty</label>
       <label><input type="checkbox" data-m="size" checked>Size</label>
+      <label><input type="checkbox" data-m="urgent" checked>Urgent</label>
+      <label><input type="checkbox" data-m="important" checked>Important</label>
       <label><input type="checkbox" data-m="project" checked>Project</label>
       <button id="mshow-all" class="mshow-btn">All</button>
       <button id="mshow-none" class="mshow-btn">None</button>
@@ -2206,7 +2208,7 @@
   let timeFilter = null;   // null | 'business' | 'weekend'
   let flagFilter = { doing:false, waiting:false, researching:false };  // multi-select, OR
   let attrFilter = null;   // null | 'small' | 'easy' | 'urgent' | 'important' — one at a time
-  let markShow = { flag:true, category:true, time:true, diff:true, size:true, project:true };
+  let markShow = { flag:true, category:true, time:true, diff:true, size:true, urgent:true, important:true, project:true };
   let relFilter = { highest:false, lowest:false };
   const ATTR_TEST = {
     small:     t => t.size==='small',
@@ -2363,10 +2365,14 @@
     const showFlags = markShow.flag && special.length;
     const showDiff = !isNote(t) && markShow.diff && t.difficulty;
     const showSize = !isNote(t) && markShow.size && t.size;
-    if (showFlags || showDiff || showSize){
+    const showUrgent = !isNote(t) && markShow.urgent && t.emUrgency==='high';
+    const showImportant = !isNote(t) && markShow.important && t.emImportance==='high';
+    if (showFlags || showDiff || showSize || showUrgent || showImportant){
       const rc=document.createElement('div'); rc.className='cmeta-r';
       if (showDiff){ const s=document.createElement('span'); s.className='rtag'; s.textContent=t.difficulty==='easy'?'EZ':'HD'; s.style.background=DIFF_COLORS[t.difficulty]; s.title='Difficulty: '+t.difficulty; rc.append(s); }
       if (showSize){ const s=document.createElement('span'); s.className='rtag'; s.textContent=t.size==='small'?'SM':'BG'; s.style.background=SIZE_COLORS[t.size]; s.title='Size: '+t.size; rc.append(s); }
+      if (showUrgent){ const s=document.createElement('span'); s.className='rtag'; s.textContent='URG'; s.style.background='var(--tier-S)'; s.title='Urgency: high'; rc.append(s); }
+      if (showImportant){ const s=document.createElement('span'); s.className='rtag'; s.textContent='IMP'; s.style.background='var(--tier-A)'; s.title='Importance: high'; rc.append(s); }
       if (showFlags) for (const sp of special){ if(SPECIALS[sp]){ const s=document.createElement('span'); s.className='rtag flag'; s.textContent=SPECIALS[sp].abbr; s.title=SPECIALS[sp].label; rc.append(s); } }
       el.append(rc);
     }
@@ -7395,18 +7401,16 @@
         { label:t.category?('Category: '+t.category+' ▸'):'Category ▸', fn:()=>openCategoryMenu(t,x,y,onAfter) },
         { label:t.difficulty?('Difficulty: '+t.difficulty+' ▸'):'Difficulty ▸', fn:()=>openDifficultyMenu(t,x,y,onAfter) },
         { label:t.size?('Size: '+t.size+' ▸'):'Size ▸', fn:()=>openSizeMenu(t,x,y,onAfter) },
+        { label:t.emUrgency ? ('Urgency: '+t.emUrgency+' ▸') : 'Urgency ▸', fn:()=>openUrgencyMenu(t,x,y,onAfter) },
+        { label:t.emImportance ? ('Importance: '+t.emImportance+' ▸') : 'Importance ▸', fn:()=>openImportanceMenu(t,x,y,onAfter) },
         { label:'Add note…', fn:after(()=>openQuickNote(t,x,y)) },
       );
     }
     items.push(
       { label:'Duplicate', fn:after(()=>duplicateTicket(t,false)) },
-      // one toggling row, so the shortcut flips with it: T on a note, N on a task
-      { label:isNote(t)?'Turn into a task':'Turn into a Temp note (TN)', key:isNote(t)?'t':'n', fn:after(()=>setTicketKind(t, isNote(t)?'task':'note')) },
-      // R leaves the board for good: it shows up only in the RE Notes view and the Graph
-      isPerm(t)
-        ? { label:'Turn into a Temp note (TN)', key:'r', fn:after(()=>setTicketKind(t,'note')) }
-        : { label:'Turn into an RE note (RN)', key:'r', fn:after(()=>setTicketKind(t,'perm')) },
+      { label:'Turn into note ▸', fn:()=>openNoteTypeMenu(t,x,y,onAfter) },
     );
+    if (isNote(t)) items.push({ label:'Turn into a task', key:'k', fn:after(()=>setTicketKind(t,'task')) });
     if (!isNote(t)) items.push(
       // A project is the ultimate mother ticket: promoting one ticket into it is the other
       // answer to "this is bigger than one thing to do".
@@ -7414,13 +7418,8 @@
       { label:'Complete', key:'c', fn:after(()=>completeTicket(t)) },
       { label:'Forget', key:'f', fn:after(()=>forgetTicket(t)) },
     );
-    items.push({ label:t.project?('Project: '+t.project+' ▸'):'Project ▸', fn:()=>openProjectMenu(t,x,y,onAfter) });
-    items.push(
-      { label:t.parentId!=null?'Change parent…':'Select parent…', fn:after(()=>pickParentFor(t)) },
-      { label:'New parent…', fn:after(()=>createParentFor(t)) },
-      { label:'Select subtask…', fn:after(()=>pickChildFor(t)) },
-      { label:'New subtask…', fn:after(()=>createChildFor(t)) },
-    );
+    items.push({ label:t.project?('Assign project: '+t.project+' ▸'):'Assign project ▸', fn:()=>openProjectMenu(t,x,y,onAfter) });
+    items.push({ label:'Parent/subtask ▸', fn:()=>openParentSubtaskMenu(t,x,y,onAfter) });
     items.push({ label:'Delete', danger:true, key:'d', fn:async ()=>{
       const name=(t.text||'').trim();
       const kids=childrenOf(t.id).length;
@@ -7474,27 +7473,70 @@
     if (onAfter) onAfter();
   }
   function openPropMenu(t, prop, choices, x, y, onAfter){
-    const items=choices.map(([val,label,swatch])=>({
+    const items=choices.map(([val,label,swatch,key])=>({
       label, swatch,
+      key: key||null,
       active:(t[prop]||null)===val,
       fn:()=>setTicketProp(t, prop, val, onAfter),
     }));
     if (t[prop]) items.push({ label:'Clear', danger:true, fn:()=>setTicketProp(t, prop, t[prop], onAfter) });
     openCtxMenu(x,y,items);
   }
+  function openNoteTypeMenu(t,x,y,onAfter){
+    openCtxMenu(x,y,[
+      { label:'Temp note (TN)', key:'t', active:isNote(t) && !isPerm(t), fn:()=>{ setTicketKind(t,'note'); if(onAfter) onAfter(); } },
+      { label:'RE note (RN)', key:'r', active:isPerm(t), fn:()=>{ setTicketKind(t,'perm'); if(onAfter) onAfter(); } },
+    ]);
+  }
+  function setTicketUrgency(t, value, onAfter){
+    const prev=t.emUrgency||null;
+    const next=(prev===value) ? null : value;
+    if (prev===next) return;
+    t.emUrgency=next;
+    t.history.push({ type:'tag', t:now(), label:'Urgency: '+(prev||'—')+' → '+(next||'—') });
+    if (editing && editing.id===t.id){ draftEmUrgency=next; renderEmUrgencyRow(); }
+    touch(t); render();
+    if (onAfter) onAfter();
+  }
+  function setTicketImportance(t, value, onAfter){
+    const prev=t.emImportance||null;
+    const next=(prev===value) ? null : value;
+    if (prev===next) return;
+    t.emImportance=next;
+    t.history.push({ type:'tag', t:now(), label:'Importance: '+(prev||'—')+' → '+(next||'—') });
+    if (editing && editing.id===t.id){ draftEmImportance=next; renderEmImportanceRow(); }
+    touch(t); render();
+    if (onAfter) onAfter();
+  }
+  function openUrgencyMenu(t,x,y,onAfter){
+    openCtxMenu(x,y,[
+      { label:'Urgent', key:'u', active:(t.emUrgency||null)==='high', fn:()=>setTicketUrgency(t,'high',onAfter) },
+      { label:'Not urgent', key:'n', active:(t.emUrgency||null)==='low', fn:()=>setTicketUrgency(t,'low',onAfter) },
+      ...(t.emUrgency ? [{ label:'Clear', key:'x', danger:true, fn:()=>setTicketUrgency(t,t.emUrgency,onAfter) }] : []),
+    ]);
+  }
+  function openImportanceMenu(t,x,y,onAfter){
+    openCtxMenu(x,y,[
+      { label:'Important', key:'i', active:(t.emImportance||null)==='high', fn:()=>setTicketImportance(t,'high',onAfter) },
+      { label:'Not important', key:'o', active:(t.emImportance||null)==='low', fn:()=>setTicketImportance(t,'low',onAfter) },
+      ...(t.emImportance ? [{ label:'Clear', key:'x', danger:true, fn:()=>setTicketImportance(t,t.emImportance,onAfter) }] : []),
+    ]);
+  }
   function openCategoryMenu(t,x,y,onAfter){
-    openPropMenu(t,'category',[['work','💼 Work','var(--cat-work)'],['life','🏠 Life','var(--cat-life)']],x,y,onAfter);
+    openPropMenu(t,'category',[['work','💼 Work','var(--cat-work)','w'],['life','🏠 Life','var(--cat-life)','l']],x,y,onAfter);
   }
   function openDifficultyMenu(t,x,y,onAfter){
-    openPropMenu(t,'difficulty',[['easy','Easy',DIFF_COLORS.easy],['hard','Hard',DIFF_COLORS.hard]],x,y,onAfter);
+    openPropMenu(t,'difficulty',[['easy','Easy',DIFF_COLORS.easy,'e'],['hard','Hard',DIFF_COLORS.hard,'h']],x,y,onAfter);
   }
   function openSizeMenu(t,x,y,onAfter){
-    openPropMenu(t,'size',[['small','Small',SIZE_COLORS.small],['big','Big',SIZE_COLORS.big]],x,y,onAfter);
+    openPropMenu(t,'size',[['small','Small',SIZE_COLORS.small,'s'],['big','Big',SIZE_COLORS.big,'b']],x,y,onAfter);
   }
   // Set flag: the Doing / Waiting / Researching flags, toggled straight from the board.
   function openFlagMenu(t,x,y,onAfter){
+    const KEY={ doing:'d', waiting:'w', researching:'r' };
     openCtxMenu(x,y, Object.keys(SPECIALS).map(k=>({
       label:SPECIALS[k].label,
+      key:KEY[k]||null,
       active:(t.special||[]).includes(k),
       fn:()=>{
         const sp=t.special||[];
@@ -7509,15 +7551,34 @@
       },
     })));
   }
+  function clearParentFor(t){
+    if (t.parentId==null) return;
+    t.parentId=null;
+    touch(t);
+    if (editing && editing.id===t.id) renderRelations();
+    render();
+  }
+  function openParentSubtaskMenu(t,x,y,onAfter){
+    const items=[
+      { label:t.parentId!=null?'Change parent…':'Select parent…', key:'p', fn:()=>{ pickParentFor(t); if(onAfter) onAfter(); } },
+      { label:'New parent…', key:'n', fn:()=>{ createParentFor(t); if(onAfter) onAfter(); } },
+      { label:'Select subtask…', key:'s', fn:()=>{ pickChildFor(t); if(onAfter) onAfter(); } },
+      { label:'New subtask…', key:'b', fn:()=>{ createChildFor(t); if(onAfter) onAfter(); } },
+    ];
+    if (t.parentId!=null && findTask(t.parentId)) items.splice(2,0,{ label:'Unassign parent', key:'u', danger:true, fn:()=>{ clearParentFor(t); if(onAfter) onAfter(); } });
+    openCtxMenu(x,y,items);
+  }
   // Project submenu: file the ticket under any existing project, spin up a new one, or cut it
   // loose. Available from every ticket menu, not just the ones drawn inside the Projects view.
   function openProjectMenu(t,x,y,onAfter){
-    const items=projects.map(p=>({
+    const digitKey = i => (i===9 ? '0' : String(i+1));
+    const items=projects.map((p,i)=>({
       label:p.name,
+      key:i<10 ? digitKey(i) : null,
       active:(t.project||null)===p.name,
       fn:()=>{ setTicketProject(t,p.name); if(onAfter) onAfter(); },
     }));
-    items.push({ label:'✚ New project…', fn:()=>{
+    items.push({ label:'✚ New project…', key:'n', fn:()=>{
       const raw=prompt('Project name:', uniqueProjectName('New project'));
       if (raw===null) return;
       const name=raw.trim(); if(!name) return;
@@ -7525,7 +7586,7 @@
       projects.push(newProject(name));
       setTicketProject(t,name); if(onAfter) onAfter();
     }});
-    if (t.project) items.push({ label:'Remove from project', danger:true, fn:()=>{ setTicketProject(t,null); if(onAfter) onAfter(); } });
+    if (t.project) items.push({ label:'Unassign project', key:'u', danger:true, fn:()=>{ setTicketProject(t,null); if(onAfter) onAfter(); } });
     openCtxMenu(x,y,items);
   }
   // The swatch row in the panel is the discoverable way; this is the one that works from a
@@ -11177,7 +11238,19 @@
       timeFilter = (s.timeFilter==='business'||s.timeFilter==='weekend') ? s.timeFilter : null;
       flagFilter = { doing:!!(s.flagFilter&&s.flagFilter.doing), waiting:!!(s.flagFilter&&s.flagFilter.waiting), researching:!!(s.flagFilter&&s.flagFilter.researching) };
       attrFilter = (s.attrFilter && ATTR_TEST[s.attrFilter]) ? s.attrFilter : null;
-      if (s.markShow && typeof s.markShow==='object'){ markShow={ flag:s.markShow.flag!==false, category:s.markShow.category!==false, time:s.markShow.time!==false, diff:s.markShow.diff!==false, size:s.markShow.size!==false, project:s.markShow.project!==false }; syncMarkShow(); }
+      if (s.markShow && typeof s.markShow==='object'){
+        markShow={
+          flag:s.markShow.flag!==false,
+          category:s.markShow.category!==false,
+          time:s.markShow.time!==false,
+          diff:s.markShow.diff!==false,
+          size:s.markShow.size!==false,
+          urgent:s.markShow.urgent!==false,
+          important:s.markShow.important!==false,
+          project:s.markShow.project!==false,
+        };
+        syncMarkShow();
+      }
       if (s.relFilter && typeof s.relFilter==='object'){ relFilter={ highest:!!s.relFilter.highest, lowest:!!s.relFilter.lowest }; }
       if (typeof s.raceHide0==='boolean') raceHide0=s.raceHide0;
       if (typeof s.raceHide100==='boolean') raceHide100=s.raceHide100;
