@@ -11490,13 +11490,67 @@
     const graveCutoff = now() - GRAVE_KEEP_DAYS*DAY;
     graveyard = graveyard.filter(g => g.at > graveCutoff);
 
+    // Journal/period entries carry no lastTouched, so unlike tickets they can't be merged by
+    // recency — instead each day/period key is unioned, and within a key each *field* is merged
+    // independently: a blank field takes whichever side is non-blank, so two devices writing
+    // different fields of the same day (or one device's tab being stale and empty) can never
+    // erase the other's text the way a wholesale overwrite did.
+    let journalMerged=0, periodsMerged=0;
+    const STR_FIELDS=['done','work','feeling','parenting','faith','etc','essay'];
+    const mergeStr = (a,b) => (a&&a.trim()) ? a : (b||'');
+    const mergeList = (a,b) => (Array.isArray(a)&&a.length) ? a : (Array.isArray(b)?b:[]);
+    if (remote.journal && typeof remote.journal==='object'){
+      for (const k of Object.keys(remote.journal)){
+        const rEntry=remote.journal[k];
+        if (entryIsEmpty(rEntry)) continue;
+        const lEntry=journal[k];
+        if (!lEntry || entryIsEmpty(lEntry)){ journal[k]={...rEntry}; journalMerged++; continue; }
+        let changed=false;
+        const out={...lEntry};
+        for (const f of STR_FIELDS){
+          const merged=mergeStr(lEntry[f], rEntry[f]);
+          if (merged!==lEntry[f]) changed=true;
+          out[f]=merged;
+        }
+        if (out.ok==null && rEntry.ok!=null){ out.ok=rEntry.ok; changed=true; }
+        for (const f of ['remember','lookout','people']){
+          const merged=mergeList(lEntry[f], rEntry[f]);
+          if (merged!==lEntry[f]) changed=true;
+          out[f]=merged;
+        }
+        if (rEntry.imgs && typeof rEntry.imgs==='object'){
+          for (const field of Object.keys(rEntry.imgs)){
+            if (!out.imgs) out.imgs={};
+            if (!out.imgs[field] || !out.imgs[field].length){
+              if (rEntry.imgs[field] && rEntry.imgs[field].length){ out.imgs[field]=rEntry.imgs[field]; changed=true; }
+            }
+          }
+        }
+        if (changed){ journal[k]=out; journalMerged++; }
+      }
+    }
+    if (remote.periods && typeof remote.periods==='object'){
+      for (const sc of ['week','month','year']){
+        const bag=remote.periods[sc]; if(!bag || typeof bag!=='object') continue;
+        for (const k of Object.keys(bag)){
+          const rEntry=bag[k];
+          if (periodIsEmpty(rEntry)) continue;
+          const lEntry=periods[sc][k];
+          if (!lEntry || periodIsEmpty(lEntry)){ periods[sc][k]={...rEntry}; periodsMerged++; continue; }
+          const title=mergeStr(lEntry.title, rEntry.title), note=mergeStr(lEntry.note, rEntry.note);
+          if (title!==lEntry.title || note!==lEntry.note){ periods[sc][k]={title,note}; periodsMerged++; }
+        }
+      }
+    }
+    if (journalMerged || periodsMerged) console.info(`Merged from remote: ${journalMerged} journal day(s), ${periodsMerged} period note(s).`);
+
     // A merge carries tickets but not projects, so a project ticket can land here without the
     // record that claims it, and a project can be left holding an id that never arrived.
     reconcileProjectTickets();
 
     if (typeof remote.nextId==='number') nextId=Math.max(nextId, remote.nextId);
-    const n = added+updated+moved+removed;
-    if (n) console.info(`Merged from remote: ${added} new, ${updated} updated, ${moved} moved, ${removed} removed.`);
+    const n = added+updated+moved+removed+journalMerged+periodsMerged;
+    if (added+updated+moved+removed) console.info(`Merged from remote: ${added} new, ${updated} updated, ${moved} moved, ${removed} removed.`);
     return n>0;
   }
   async function cloudSave(opts={}){
