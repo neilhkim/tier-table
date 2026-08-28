@@ -867,6 +867,8 @@
   .jr-child .jr-cmarks{ flex:0 0 auto; margin-left:auto; }
   .jr-child:hover{ border-color:var(--line); border-left-color:var(--accent); }
   .jr-child.today{ border-left-color:var(--accent); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .jr-child.current{ border-color:color-mix(in srgb, var(--accent) 48%, var(--line)); border-left-color:var(--accent);
+    box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
   .jr-child-top{ display:flex; align-items:baseline; gap:8px; min-width:0; max-width:100%; }
   .jr-child-top .t1{ flex:0 0 auto; font-weight:700; font-size:12px; line-height:1.2; color:var(--ink); white-space:nowrap; }
   .jr-child-theme{ flex:0 1 auto; min-width:0; max-width:190px; font-size:12px; line-height:1.3; color:var(--ink-soft);
@@ -3603,6 +3605,20 @@
     if (!shown && !journalCalMonth){ renderJournal(); return; }   // scrolled into a different month
     rail.querySelectorAll('.mc-day.sel').forEach(c=>c.classList.remove('sel'));
     if (shown) shown.classList.add('sel');
+
+    // keep the right-side "Days" list in sync with the day being read
+    const wcol=document.querySelector('#journal .jr-daily-weekcol');
+    if (!wcol) return;
+    let row=wcol.querySelector('.jr-child[data-key="'+cssEscape(key)+'"]');
+    // crossed into another week: rebuild that column to the current week first
+    if (!row){
+      const fresh=journalDailyWeekCol();
+      wcol.replaceWith(fresh);
+      row=fresh.querySelector('.jr-child[data-key="'+cssEscape(key)+'"]');
+      if (!row) return;
+    }
+    wcol.querySelectorAll('.jr-child.current').forEach(c=>c.classList.remove('current'));
+    row.classList.add('current');
   }
   // While the daily scope is being scrolled, the rail follows what is being read.
   boardEl.addEventListener('scroll', ()=>{
@@ -3816,6 +3832,7 @@
     col.classList.add('jr-daily-weekcol');
     col.querySelectorAll('.jr-child').forEach(card=>{
       const dk=card.dataset.key;
+      if (dk===journalReadingDay) card.classList.add('current');
       card.onclick=()=>scrollJournalToDay(dk);
     });
     return col;
