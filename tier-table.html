@@ -635,7 +635,7 @@
     box-shadow:0 6px 20px rgba(0,0,0,.35); font-size:12px; color:var(--ink); line-height:1.35; }
   .graph-tip .gt-sub{ margin-top:3px; font:700 9px/1.3 ui-monospace,monospace; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
 
-  /* ── journal view: one section per day, newest first ──
+  /* ── journal view: one section per day, oldest first ──
      The whole view is a single readable column: a journal is read down, not across, so it is
      width-capped rather than stretched across a wide screen the way the board is. */
   #journal{ display:flex; flex-direction:column; gap:14px; min-height:100%; padding-bottom:28px; }
@@ -753,10 +753,9 @@
     font-weight:700; font-size:13px; line-height:1; color:var(--ink-soft); background:rgba(128,128,128,.14);
     border:1px solid var(--line-2); border-radius:6px; padding:0; }
   .jr-datebtn:hover{ color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
-  /* a day the prev/next navigation has just landed on */
-  /* jumping to a day used to flash its section for half a second; the jump itself is the
-     feedback, so the class is now inert and nothing moves. */
-  .jr-day.flash{ box-shadow:none; }
+    /* a day the prev/next navigation has just landed on */
+    @keyframes jrflash{ from{ background:color-mix(in srgb, var(--accent) 20%, var(--row-bg)); } to{ background:var(--row-bg); } }
+    .jr-day.flash{ animation:jrflash .1s ease-out; }
 
   /* ── scope switch and period navigation ── */
   .jr-scope{ display:flex; gap:2px; padding:2px; background:rgba(128,128,128,.10);
@@ -3444,11 +3443,11 @@
   window.addEventListener('pointerdown', e=>{ if(!dpop.hidden && !dpop.contains(e.target)) closeDatePop(); }, true);
 
   // ── journal view ──────────────────────────────────────────────────────────────────────
-  // One section per day, newest first, each holding the day's finished tickets (draggable onto
+  // One section per day, oldest first, each holding the day's finished tickets (draggable onto
   // another day to correct the date), a folded list of what is still in progress, and the five
   // writing sections. Everything types straight into the entry and saves on blur.
   let journalDragId=null;      // id of the completed ticket currently being dragged
-  // The list of days the daily scope is currently drawing, newest first. Held between renders
+  // The list of days the daily scope is currently drawing, oldest first. Held between renders
   // so the prev/next controls can step through exactly what is on screen.
   let journalDayKeys=[];
   function renderJournal(){
@@ -3487,12 +3486,12 @@
       // The stepping controls live on each day (and repeat at its foot), because a pair up here
       // scrolls out of reach the moment it is used. This is only the jump home.
       const nav=document.createElement('div'); nav.className='jr-nav';
-      const prev=document.createElement('button'); prev.className='rl-btn'; prev.textContent='↓';
-      prev.title='Previous day — earlier (↓ or j)';
-      prev.onclick=()=>stepJournalDay(1);
-      const next=document.createElement('button'); next.className='rl-btn'; next.textContent='↑';
-      next.title='Next day — later (↑ or k)';
-      next.onclick=()=>stepJournalDay(-1);
+      const prev=document.createElement('button'); prev.className='rl-btn'; prev.textContent='↑';
+      prev.title='Previous day — earlier (↑ or k)';
+      prev.onclick=()=>stepJournalDay(-1);
+      const next=document.createElement('button'); next.className='rl-btn'; next.textContent='↓';
+      next.title='Next day — later (↓ or j)';
+      next.onclick=()=>stepJournalDay(1);
       const today=document.createElement('button'); today.className='rl-btn'; today.textContent='Today';
       today.title='Jump to today (t)';
       today.onclick=()=>{ scrollJournalToDay(todayKey()); };
@@ -3602,11 +3601,11 @@
     const cur=topmostJournalDay() || journalReadingDay;
     let i=keys.indexOf(cur);
     if (i<0) i=0;
-    // keys run newest-first, so "next" (down the page) is the later index
+    // keys run oldest-first, so "next" (down the page) is the later index
     const j=clamp(i+n, 0, keys.length-1);
-    // walking off the bottom means the journal has not been drawn that far back yet
-    if (j===i && n>0 && i===keys.length-1){ journalDays+=14; persist(); renderJournal(); }
-    scrollJournalToDay(keys[j===i&&n>0?Math.min(i+1,journalDayKeys.length-1):j]);
+    // walking off the top means the journal has not been drawn that far back yet
+    if (j===i && n<0 && i===0){ journalDays+=14; persist(); renderJournal(); }
+    scrollJournalToDay(keys[j===i&&n<0?Math.max(i-1,0):j]);
   }
 
   // ── daily scope: a calendar rail beside the stack of day sections ──
@@ -3780,8 +3779,8 @@
     for (let i=0;i<journalDays;i++) keys.add(dayKeyOf(t0 - i*DAY));
     for (const k of Object.keys(journal)) if (!entryIsEmpty(journal[k])) keys.add(k);
     for (const c of completed) if (c.completedAt) keys.add(dayKeyOf(c.completedAt));
-    journalDayKeys=[...keys].sort().reverse();
-    if (!journalReadingDay || !journalDayKeys.includes(journalReadingDay)) journalReadingDay=journalDayKeys[0]||todayKey();
+    journalDayKeys=[...keys].sort();
+    if (!journalReadingDay || !journalDayKeys.includes(journalReadingDay)) journalReadingDay=journalDayKeys[journalDayKeys.length-1]||todayKey();
 
     const wrap=document.createElement('div'); wrap.className='jr-daily';
     wrap.append(journalDailyRail());
@@ -3803,7 +3802,7 @@
   }
   function journalDailyRail(){
     const rail=document.createElement('div'); rail.className='jr-rail';
-    const month=journalCalMonth || monthKeyOf(dayKeyToMs(journalDayKeys[0]||todayKey()));
+    const month=journalCalMonth || monthKeyOf(dayKeyToMs(journalReadingDay||journalDayKeys[journalDayKeys.length-1]||todayKey()));
     rail.append(miniCal(month, {
       // the day being read is picked out, so the rail always says where you are
       highlight: dk => dk===journalReadingDay ? 'sel' : null,
@@ -4223,9 +4222,8 @@
   // scopes use, so one pair of controls means one thing everywhere.
   function dayNavPair(key){
     const nav=document.createElement('div'); nav.className='jr-daynav';
-    // Direction is calendar direction, not page direction: ‹ is always the previous (earlier)
-    // day and › the next (later) one. The popup's sibling list runs oldest-first and the daily
-    // stack runs newest-first, so the same glyph needs opposite index deltas in the two places.
+    // Direction is calendar direction, not page direction: previous is always earlier and next
+    // always later. Both popup siblings and the daily stack run oldest-first.
     const mk=(glyph,title,popDelta,dayDelta)=>{
       const b=document.createElement('button'); b.className='jr-daynav-btn'; b.textContent=glyph; b.title=title;
       b.addEventListener('pointerdown', e=>e.stopPropagation());
@@ -4243,8 +4241,8 @@
       };
       return b;
     };
-    nav.append(mk('↓','Previous day — the day before this one (↓)',-1,1),
-               mk('↑','Next day — the day after this one (↑)',1,-1));
+    nav.append(mk('↑','Previous day — the day before this one (↑)',-1,-1),
+               mk('↓','Next day — the day after this one (↓)',1,1));
     return nav;
   }
 
@@ -11951,11 +11949,11 @@
     const scope=SCOPES.find(s=>s.accel===k);
     if (scope){ e.preventDefault(); setJournalScope(scope.key); return; }
     // ← / → are calendar direction everywhere: left goes back a day/period, right goes forward.
-    // j / k and ↑ / ↓ stay page direction in the daily stack (which runs newest-first).
+    // j / k and ↑ / ↓ stay page direction in the daily stack (which runs oldest-first).
     if (k==='j' || e.key==='ArrowDown'){ e.preventDefault(); stepJournalDay(1); }
     else if (k==='k' || e.key==='ArrowUp'){ e.preventDefault(); stepJournalDay(-1); }
-    else if (e.key==='ArrowLeft'){ e.preventDefault(); journalScope==='day' ? stepJournalDay(1) : stepJournalPeriod(-1); }
-    else if (e.key==='ArrowRight'){ e.preventDefault(); journalScope==='day' ? stepJournalDay(-1) : stepJournalPeriod(1); }
+    else if (e.key==='ArrowLeft'){ e.preventDefault(); journalScope==='day' ? stepJournalDay(-1) : stepJournalPeriod(-1); }
+    else if (e.key==='ArrowRight'){ e.preventDefault(); journalScope==='day' ? stepJournalDay(1) : stepJournalPeriod(1); }
     else if (k==='t'){
       e.preventDefault();
       if (journalScope==='day') scrollJournalToDay(todayKey());
