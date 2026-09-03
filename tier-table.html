@@ -691,7 +691,7 @@
     -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; touch-action:none; }
   .jr-item:hover{ border-color:var(--line); }
   .jr-item.dragging{ opacity:.35; }
-  .jr-item.dim{ cursor:pointer; opacity:.82; }
+  .jr-item.dim{ cursor:pointer; opacity:.5; filter:saturate(.6); }
   .jr-it{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:2px; }
   .jr-it .t1{ font-size:13px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .jr-it .t2{ font:10.5px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
@@ -3610,6 +3610,10 @@
     boardEl.scrollTop += sec.getBoundingClientRect().top - boardTop - journalTopInset();
     sec.classList.remove('flash'); void sec.offsetWidth; sec.classList.add('flash');
     markJournalReading(key);
+    // Selecting a day is the moment writing should be frictionless — land the cursor straight
+    // in "Note to me reading this in the future" rather than making the user click for it.
+    const note=sec.querySelector('[data-jr-field="etc"]');
+    if (note){ const v=note.value; note.focus(); note.setSelectionRange(v.length, v.length); }
     return true;
   }
   // Move the rail's highlight (and, if the day is in another month, the rail's month) without
@@ -3682,7 +3686,7 @@
   // The fields worth reading as a single thread: the ones that hold writing, plus the Ok
   // scale (which is the one field whose whole point is the shape it makes over time).
   const ONLY_FIELDS = ['done','work','feeling','parenting','faith','ok','etc','essay'];
-  const onlySpec = k => JOURNAL_SECTIONS.find(s=>s.key===k) || { key:k, label:k };
+  const onlySpec = k => JOURNAL_SECTIONS.find(s=>s.key===k) || JOURNAL_LEFT_SECTIONS.find(s=>s.key===k) || { key:k, label:k };
   const ONLY_LABEL = { done:'Work note' };
   const onlyLabel = k => ONLY_LABEL[k] || onlySpec(k).label;
 
@@ -4363,6 +4367,7 @@
     const left =document.createElement('div'); left.className='jr-daycol';
     const right=document.createElement('div'); right.className='jr-daycol';
     left.append(doneWrap);
+    for (const s of JOURNAL_LEFT_SECTIONS) left.append(journalSection(key, s));
     // in progress: folded, because it is context for the day rather than a record of it
     left.append(journalProgressFold(key));
     for (const s of JOURNAL_SECTIONS) right.append(journalSection(key, s));
@@ -7923,17 +7928,23 @@
     { key:'month', label:'Monthly', short:'M', accel:'m' },
     { key:'year',  label:'Yearly',  short:'Y', accel:'y' },
   ];
-  const JOURNAL_SECTIONS = [
-    { key:'remember', label:'Remember that',            hint:'What is worth keeping from today' },
-    { key:'lookout',  label:'Look out in the future for', hint:'What today says is coming' },
+  // Left column (between "I've done" and "in progress"): the sections that are about the
+  // day's substance — what happened and who and what to carry forward.
+  const JOURNAL_LEFT_SECTIONS = [
     { key:'people',   label:'People',                   hint:'Who you dealt with, and how it went' },
     { key:'work',     label:'Work',                    hint:'Notes on the work itself' },
+    { key:'remember', label:'Remember that',            hint:'What is worth keeping from today' },
+    { key:'lookout',  label:'Look out in the future for', hint:'What today says is coming' },
+  ];
+  // Right column: reflection and free writing. "Note to me…" leads because it is the field
+  // meant to be typed into the moment a day is opened — see the auto-focus in scrollJournalToDay.
+  const JOURNAL_SECTIONS = [
+    { key:'etc',      label:'Note to me reading this in the future', hint:'Everything else' },
+    { key:'ok',       label:'Things Ok?',                hint:'1 good · 5 bad' },
+    { key:'essay',    label:'Essay',                    hint:'Prose — just writing' },
     { key:'feeling',  label:'Feeling',                  hint:'How the day felt' },
     { key:'parenting',label:'육아',                      hint:'아이와의 하루' },
     { key:'faith',    label:'신앙',                      hint:'오늘의 기도와 말씀' },
-    { key:'ok',       label:'Things Ok?',                hint:'1 good · 5 bad' },
-    { key:'etc',      label:'Etc',                      hint:'Everything else' },
-    { key:'essay',    label:'Essay',                    hint:'Prose — just writing' },
   ];
   // The Ok scale is deliberately 1-good..5-bad: it is read at a glance down a column of days,
   // and a low number reading as a good day matches how the rest of the table ranks things.
