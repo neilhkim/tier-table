@@ -648,6 +648,13 @@
   .jr-wide{ flex:1 1 auto; min-height:0; }
   .jr-wide .jr-child-list, .jr-wide .jr-note-col{ overflow-y:auto; }
   #journal[hidden]{ display:none; }
+  /* The sliver of #board's own top padding (the gap #board reserves under the fixed app bar)
+     is scrollable space, not a clip region — a day card scrolled far enough still paints into
+     it, and since nothing else owns that band, it showed through above the sticky .jr-head.
+     A fixed curtain the same width as the bar, sitting directly under it, closes that gap for
+     good — cheaper than trying to make a sticky element cover its own ancestor's padding. */
+  #jr-curtain{ position:fixed; left:0; right:0; z-index:1; background:var(--bg); display:none; }
+  body.jrday-open #jr-curtain{ display:block; }
   .jr-head{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex:0 0 auto;
     /* the toolbar wraps to two or three rows as the window narrows, and #board's padding-top is
        resynced to match — but this header is the first thing under it, so it must not be allowed
@@ -1761,6 +1768,7 @@
 <body>
   <!-- REMNANT: <div id="kanban" hidden></div> lived here before the kanban view was removed -->
   <div id="board"><div id="rows"></div><div id="em" hidden></div><div id="sl" hidden></div><div id="race" hidden></div><div id="proj" hidden></div><div id="graph" hidden></div><div id="notes-view" hidden></div><div id="journal" hidden></div><div id="board-maxim">If a ticket feels hard to start, it is probably more than one ticket. Split it until step one is obvious.</div></div>
+  <div id="jr-curtain"></div>
   <div id="ins"></div>
   <div id="ctx" hidden></div>
 
@@ -2590,6 +2598,11 @@
     // the wide journal scopes size themselves to the viewport and scroll inside their columns,
     // exactly like the project columns — the daily scope is an ordinary scrolling page
     document.body.classList.toggle('jrwide', view==='journal' && journalScope!=='day');
+    // only the daily scope scrolls a tall stack of days past the sticky header, so only it
+    // needs the curtain that hides the seam above that header
+    document.body.classList.toggle('jrday-open', view==='journal' && journalScope==='day');
+    // may run before the curtain's own setup during boot; it is resynced there too
+    try{ syncJrCurtain(); }catch(_){}
     // The footer maxim is advice about splitting tickets, so it belongs under the two views
     // that actually show tier rows of tickets. Everywhere else it is just noise at the bottom.
     const maxim=$('#board-maxim');
@@ -3618,7 +3631,13 @@
   }
   // The board is scrolled under a fixed toolbar, so "flush to the top" means flush to the first
   // pixel that is actually visible, not to scrollTop 0.
-  const journalTopInset = () => (parseFloat(getComputedStyle(boardEl).paddingTop)||0) + 4;
+  // ...and the sticky day header sits on top of that first visible pixel, so a day snapped
+  // "to the top" has to clear the header too or it lands underneath it with its date row cut off.
+  const journalTopInset = () => {
+    const pad=(parseFloat(getComputedStyle(boardEl).paddingTop)||0) + 4;
+    const head=document.querySelector('#journal .jr-head');
+    return pad + (head ? head.getBoundingClientRect().height : 0);
+  };
   // Snappy on purpose: an assignment, not scrollIntoView({behavior:'smooth'}). Stepping through
   // a fortnight of days should feel like paging, and a 400ms ease per step does not.
   function scrollJournalToDay(key){
@@ -12236,7 +12255,19 @@
 
   // ── keep board clear of the button bar, however many lines it wraps to ──
   const barEl=$('#bar');
-  function syncBarSpace(){ boardEl.style.paddingTop=(barEl.offsetHeight+10)+'px'; }
+  // ── close the gap above the journal's sticky day header ──
+  // #board reserves its own padding-top under the fixed bar, and that padding is ordinary
+  // scrollable space — a day card scrolled far enough still paints into it, showing through
+  // above .jr-head. This curtain sits in that exact band and is only shown while the journal's
+  // daily scope is open, where a tall stack of days makes the gap reachable.
+  const jrCurtainEl=$('#jr-curtain');
+  function syncJrCurtain(){
+    if (!jrCurtainEl) return;
+    const top=barEl.getBoundingClientRect().bottom;
+    jrCurtainEl.style.top=top+'px';
+    jrCurtainEl.style.height=Math.max(0, (parseFloat(boardEl.style.paddingTop)||0) - top)+'px';
+  }
+  function syncBarSpace(){ boardEl.style.paddingTop=(barEl.offsetHeight+10)+'px'; syncJrCurtain(); }
   new ResizeObserver(syncBarSpace).observe(barEl);
   syncBarSpace();
 
