@@ -831,7 +831,7 @@
   /* the one-field rail: a standing calendar beside the thread */
   .jr-only-wrap{ display:flex; gap:14px; align-items:flex-start; width:100%; }
   .jr-only-wrap > .jr-only{ flex:1 1 0; min-width:0; }
-  .jr-only-rail{ flex:0 0 auto; position:sticky; top:0; display:flex; flex-direction:column; gap:8px; }
+  .jr-only-rail{ flex:0 0 auto; position:sticky; top:var(--jr-head-h,0px); display:flex; flex-direction:column; gap:8px; }
   .jr-only-legend{ font-size:10.5px; line-height:1.4; color:var(--muted); max-width:210px; }
   .jr-only-row .jr-only-swatch{ display:inline-block; width:9px; height:9px; border-radius:3px;
     margin-right:6px; vertical-align:baseline; }
@@ -947,9 +947,9 @@
   }
   /* ── daily scope: calendar rail beside the stack of days ── */
   .jr-daily{ display:flex; gap:14px; align-items:flex-start; width:100%; }
-  .jr-rail{ flex:0 0 auto; position:sticky; top:0; display:flex; flex-direction:column; gap:9px; }
+  .jr-rail{ flex:0 0 auto; position:sticky; top:var(--jr-head-h,0px); display:flex; flex-direction:column; gap:9px; }
   .jr-daily .jr-body{ flex:1 1 auto; min-width:0; max-width:1000px; }
-  .jr-daily-weekcol{ flex:0 0 220px; position:sticky; top:0; max-width:220px; }
+  .jr-daily-weekcol{ flex:0 0 220px; position:sticky; top:var(--jr-head-h,0px); max-width:220px; }
   /* ── a day, in two columns ── */
   .jr-daycols{ display:flex; gap:16px; align-items:flex-start; }
   .jr-daycol{ flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:10px; }
@@ -3497,7 +3497,12 @@
     showViewContainer('journal');
     const root=$('#journal'); root.innerHTML='';
     root.classList.toggle('wide', journalScope!=='day');
-    root.append(journalHeader());
+    const headEl=journalHeader();
+    root.append(headEl);
+    // The calendar rail and week column stick too (so they stay put while a long day is being
+    // read), but they must rest *below* the day header rather than under it — the header wraps
+    // to two or three rows on a narrow window, so this is measured, not a fixed guess.
+    root.style.setProperty('--jr-head-h', headEl.getBoundingClientRect().height+'px');
     if (journalScope==='day' && journalOnly) root.append(journalOnlyBody(journalOnly));
     else if (journalScope==='day') root.append(journalDailyBody());
     else root.append(journalPeriodBody(journalScope, journalAnchorKey()));
@@ -3549,11 +3554,6 @@
       only.onclick=()=>{ journalOnly = journalOnly || 'essay'; persist(); renderJournal(); boardEl.scrollTop=0; };
       nav.append(prev,next,today,only);
       head.append(nav);
-      const hint=document.createElement('span'); hint.className='phint';
-      hint.textContent = journalOnly
-        ? 'One field across every day · click a date to open that day · o or Esc returns to the full day'
-        : '‹ › on any day step between days · click the calendar to jump · ⇄ re-dates a finished ticket · d w m y switch scope';
-      head.append(hint);
     } else {
       // prev/next across periods, and a way back to the current one
       const key=journalAnchorKey();
