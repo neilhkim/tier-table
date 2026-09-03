@@ -638,7 +638,11 @@
   /* ── journal view: one section per day, oldest first ──
      The whole view is a single readable column: a journal is read down, not across, so it is
      width-capped rather than stretched across a wide screen the way the board is. */
-  #journal{ display:flex; flex-direction:column; gap:14px; min-height:100%; padding-bottom:28px; }
+  /* No min-height:100% here on purpose: nested percentage heights inside #board's auto-sized
+     flex column resolve unreliably once the daily stack is tall (many months of entries), and
+     capped #journal's own box short of its content — which broke position:sticky on .jr-head,
+     since a sticky element cannot travel past its containing block's own (miscomputed) edge. */
+  #journal{ display:flex; flex-direction:column; gap:14px; padding-bottom:28px; }
   /* the wide scopes are a fixed three-column reading layout, so the columns scroll inside
      themselves rather than growing the page — the same story as the project columns */
   .jr-wide{ flex:1 1 auto; min-height:0; }
@@ -648,7 +652,11 @@
     /* the toolbar wraps to two or three rows as the window narrows, and #board's padding-top is
        resynced to match — but this header is the first thing under it, so it must not be allowed
        to collapse its own height and slide beneath */
-    min-height:34px; position:relative; z-index:1; }
+    min-height:34px; position:sticky; top:0; z-index:2; background:var(--bg);
+    /* #board is the only scroller, and the daily stack can be many thousands of pixels tall
+       once it is scrolled to today — without sticky, "Today" and "One field" scroll away with
+       the rest of the header and become unreachable except by keyboard shortcut. */
+    margin:0 -12px; padding:0 12px 8px; }
   .jr-head h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
   .jr-body{ display:flex; flex-direction:column; gap:18px; width:100%; max-width:760px; }
   .jr-day{ display:flex; flex-direction:column; gap:10px; background:var(--row-bg);
