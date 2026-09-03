@@ -744,6 +744,9 @@
   .jr-only-pick:hover{ color:var(--ink); border-color:var(--accent); }
   .jr-only-pick.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
   .jr-only-count{ margin-left:auto; font-size:11px; color:var(--muted); }
+  .jr-only-people{ padding-top:0; }
+  .jr-only-person-note+.jr-only-person-note{ margin-top:6px; }
+  .jr-only-person-name{ font-weight:600; color:var(--ink-soft); }
   .jr-refs{ display:flex; flex-direction:column; gap:5px; }
   .jr-ref{ display:flex; align-items:center; gap:8px; background:var(--surface-2);
     border:1px solid var(--line-2); border-left:4px solid var(--tier-BL); border-radius:8px; padding:6px 9px; }
@@ -3590,6 +3593,13 @@
   function topmostJournalDay(){
     const secs=[...document.querySelectorAll('#journal .jr-day[data-day]')];
     if (!secs.length) return null;
+    // Scrolled to the bottom of the board means "reading the last day", full stop — a short
+    // final section (today, freshly opened, with little written) can sit well short of the
+    // anchor line that "closest section" is measured against, which used to make the nearest
+    // *earlier* day win the comparison and silently steal focus back in time.
+    if (boardEl.scrollTop + boardEl.clientHeight >= boardEl.scrollHeight - 2){
+      return secs[secs.length-1].dataset.day;
+    }
     const top=boardEl.getBoundingClientRect().top + journalTopInset();
     let best=null, bestD=Infinity;
     for (const s of secs){
@@ -3668,6 +3678,10 @@
     const cur=topmostJournalDay() || journalReadingDay;
     let i=keys.indexOf(cur);
     if (i<0) i=0;
+    // Today is the last key drawn — stepping past it would have to invent a future day, so it
+    // is a no-op rather than falling back to "nearest section on screen", which can be an
+    // earlier day once today's section is too short to ever reach the scroll anchor.
+    if (n>0 && i>=keys.length-1) return;
     // keys run oldest-first, so "next" (down the page) is the later index
     const j=clamp(i+n, 0, keys.length-1);
     // walking off the top means the journal has not been drawn that far back yet
@@ -3685,9 +3699,12 @@
   let journalOnly=null;
   // The fields worth reading as a single thread: the ones that hold writing, plus the Ok
   // scale (which is the one field whose whole point is the shape it makes over time).
-  const ONLY_FIELDS = ['done','work','feeling','parenting','faith','ok','etc','essay'];
+  const ONLY_FIELDS = ['done','people','work','feeling','parenting','faith','ok','etc','essay'];
+  // people is read either as every note across every day, or narrowed to one person by name —
+  // chosen from a second row that only appears once "People" itself is picked.
+  let journalOnlyPerson=null;
   const onlySpec = k => JOURNAL_SECTIONS.find(s=>s.key===k) || JOURNAL_LEFT_SECTIONS.find(s=>s.key===k) || { key:k, label:k };
-  const ONLY_LABEL = { done:'Work note' };
+  const ONLY_LABEL = { done:'Work note', people:'People' };
   const onlyLabel = k => ONLY_LABEL[k] || onlySpec(k).label;
 
   function journalOnlyBar(){
@@ -3701,6 +3718,7 @@
       b.title='Read '+onlyLabel(k)+' across every day';
       b.onclick=()=>{ journalOnly = (journalOnly===k) ? null : k;
         journalOnlyMonth=null; journalOnlyDay=null;   // a new field is a new thread: rail restarts at its newest entry
+        journalOnlyPerson=null;
         persist(); renderJournal(); boardEl.scrollTop=0; };
       bar.append(b);
     }
@@ -3708,8 +3726,36 @@
     back.className='jr-only-pick'+(journalOnly?'':' on');
     back.textContent='Full day';
     back.title='Back to the whole day';
-    back.onclick=()=>{ journalOnly=null; persist(); renderJournal(); };
+    back.onclick=()=>{ journalOnly=null; journalOnlyPerson=null; persist(); renderJournal(); };
     bar.append(back);
+    const wrap=document.createElement('div'); wrap.append(bar);
+    if (journalOnly==='people') wrap.append(journalOnlyPersonBar());
+    return wrap;
+  }
+
+  // Every name that has ever been given to a people-note, so "People" can be narrowed to one
+  // thread the same way the calendar rail narrows a month.
+  function journalOnlyPersonBar(){
+    const bar=document.createElement('div'); bar.className='jr-only-bar jr-only-people';
+    const names=new Set();
+    for (const k of Object.keys(journal)){
+      for (const p of (journal[k]?.people||[])) if ((p.name||'').trim()) names.add(p.name.trim());
+    }
+    const sorted=[...names].sort((a,b)=>a.localeCompare(b));
+    const all=document.createElement('button');
+    all.className='jr-only-pick'+(journalOnlyPerson?'':' on');
+    all.textContent='Everyone';
+    all.onclick=()=>{ journalOnlyPerson=null; journalOnlyMonth=null; journalOnlyDay=null; persist(); renderJournal(); boardEl.scrollTop=0; };
+    bar.append(all);
+    for (const name of sorted){
+      const b=document.createElement('button');
+      b.className='jr-only-pick'+(journalOnlyPerson===name?' on':'');
+      b.textContent=name;
+      b.title='Read notes about '+name+' across every day';
+      b.onclick=()=>{ journalOnlyPerson=(journalOnlyPerson===name)?null:name;
+        journalOnlyMonth=null; journalOnlyDay=null; persist(); renderJournal(); boardEl.scrollTop=0; };
+      bar.append(b);
+    }
     return bar;
   }
 
@@ -3747,7 +3793,9 @@
     const wrap=document.createElement('div'); wrap.className='jr-only';
     wrap.append(journalOnlyBar());
 
-    const has = e => field==='ok' ? e.ok!=null : !!(e[field]||'').trim();
+    const peopleOf = e => (e.people||[]).filter(p=>(p.text||'').trim()
+      && (!journalOnlyPerson || (p.name||'').trim()===journalOnlyPerson));
+    const has = e => field==='ok' ? e.ok!=null : field==='people' ? peopleOf(e).length>0 : !!(e[field]||'').trim();
     const keys=Object.keys(journal).filter(k=>journal[k] && has(journal[k])).sort().reverse();
     const colors=onlyColorMap(field, keys);
 
@@ -3786,6 +3834,16 @@
         v.append(pill);
         const t=document.createElement('span'); t.textContent=' '+OK_LABELS[n];
         v.append(t);
+      } else if (field==='people'){
+        for (const p of peopleOf(journal[k])){
+          const note=document.createElement('div'); note.className='jr-only-person-note';
+          if ((p.name||'').trim()){
+            const nm=document.createElement('span'); nm.className='jr-only-person-name'; nm.textContent=p.name.trim()+': ';
+            note.append(nm);
+          }
+          appendLinkedText(note, p.text);
+          v.append(note);
+        }
       } else {
         appendLinkedText(v, journal[k][field]);
       }
@@ -7931,8 +7989,8 @@
   // Left column (between "I've done" and "in progress"): the sections that are about the
   // day's substance — what happened and who and what to carry forward.
   const JOURNAL_LEFT_SECTIONS = [
-    { key:'people',   label:'People',                   hint:'Who you dealt with, and how it went' },
-    { key:'work',     label:'Work',                    hint:'Notes on the work itself' },
+    { key:'people',   label:'What happened with who today', hint:'Who you dealt with, and how it went' },
+    { key:'work',     label:'What happened at work today', hint:'Notes on the work itself' },
     { key:'remember', label:'Remember that',            hint:'What is worth keeping from today' },
     { key:'lookout',  label:'Look out in the future for', hint:'What today says is coming' },
   ];
