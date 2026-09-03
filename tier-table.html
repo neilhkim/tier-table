@@ -3563,6 +3563,23 @@
       journalFocusTodayOnOpen=false;
       requestAnimationFrame(()=>scrollJournalToDay(todayKey()));
     }
+    // A re-render can change which days the stack draws — a background pull that brings in a
+    // ticket completed on some older date inserts a whole section above what is on screen, and
+    // every day below it slides down by that section's height. scrollTop does not move, so the
+    // viewport silently lands on a different day. Re-anchoring on the day we were reading keeps
+    // the page where the reader left it.
+    else if (journalScope==='day' && !journalOnly && journalReadingDay
+             && journalDayKeys.includes(journalReadingDay)){
+      const anchor=journalReadingDay;
+      requestAnimationFrame(()=>{
+        // scrollJournalToDay() also moves the caret; this is only re-finding the same place,
+        // so it adjusts scrollTop directly and leaves focus alone.
+        const sec=document.querySelector('#journal .jr-day[data-day="'+cssEscape(anchor)+'"]');
+        if (!sec) return;
+        boardEl.scrollTop += sec.getBoundingClientRect().top
+                           - boardEl.getBoundingClientRect().top - journalTopInset();
+      });
+    }
   }
   // The period being read. Null anchor means "the one we are living in", which is what you want
   // on arrival and after switching scope; stepping prev/next pins it.
@@ -12477,9 +12494,11 @@
       cloudSha=file.sha;
       if (mergeRemote(data)){
         persist();
+        // render() already dispatches to the current view's renderer and puts the caret back
+        // afterwards. Re-rendering a view again here rebuilt its DOM a second time, throwing
+        // away that restored focus — which is how an idle background poll ended up yanking the
+        // journal onto another day while the calendar rail, holding its own month, stayed put.
         renderNoPush();
-        renderProjects();
-        if (view==='journal') renderJournal();
         // The merge changed our state, so what we hold is no longer what the cloud holds.
         // Push it back so the two agree — unless a push is already queued to do that.
         markPushPending();
