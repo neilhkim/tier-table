@@ -3558,8 +3558,13 @@
     if (journalScope==='day' && journalOnly) root.append(journalOnlyBody(journalOnly));
     else if (journalScope==='day') root.append(journalDailyBody());
     else root.append(journalPeriodBody(journalScope, journalAnchorKey()));
-    // Oldest-first puts today near the bottom; entering Journal should still open on today.
-    if (journalScope==='day' && !journalOnly && journalFocusTodayOnOpen){
+    // Oldest-first puts today near the bottom; entering Journal should still open on today —
+    // in the one-field thread that means the last row rather than a particular day section.
+    if (journalScope==='day' && journalOnly && journalFocusTodayOnOpen){
+      journalFocusTodayOnOpen=false;
+      scrollJournalOnlyToLatest();
+    }
+    else if (journalScope==='day' && !journalOnly && journalFocusTodayOnOpen){
       journalFocusTodayOnOpen=false;
       requestAnimationFrame(()=>scrollJournalToDay(todayKey()));
     }
@@ -3620,7 +3625,7 @@
       const only=document.createElement('button'); only.className='rl-btn'+(journalOnly?' on':'');
       only.textContent='One field';
       only.title='Read a single field down every day (o)';
-      only.onclick=()=>{ journalOnly = journalOnly || 'essay'; persist(); renderJournal(); boardEl.scrollTop=0; };
+      only.onclick=()=>{ journalOnly = journalOnly || 'essay'; persist(); renderJournal(); scrollJournalOnlyToLatest(); };
       nav.append(prev,next,today,only);
       head.append(nav);
     } else {
@@ -3780,6 +3785,11 @@
   // stack). Reading one thread across months is a different question from reading one day,
   // and the full day layout buries it — so this drops everything except the field asked for.
   let journalOnly=null;
+  // The thread reads oldest → newest, so "the top of the thread" is the bottom of the scroller:
+  // entering the view, or switching field/person, should land on today, not on the first entry.
+  function scrollJournalOnlyToLatest(){
+    requestAnimationFrame(()=>{ boardEl.scrollTop=boardEl.scrollHeight; });
+  }
   // The fields worth reading as a single thread: the ones that hold writing, plus the Ok
   // scale (which is the one field whose whole point is the shape it makes over time).
   const ONLY_FIELDS = ['done','people','work','feeling','parenting','faith','ok','etc','essay'];
@@ -3802,7 +3812,7 @@
       b.onclick=()=>{ journalOnly = (journalOnly===k) ? null : k;
         journalOnlyMonth=null; journalOnlyDay=null;   // a new field is a new thread: rail restarts at its newest entry
         journalOnlyPerson=null;
-        persist(); renderJournal(); boardEl.scrollTop=0; };
+        persist(); renderJournal(); if (journalOnly) scrollJournalOnlyToLatest(); else boardEl.scrollTop=0; };
       bar.append(b);
     }
     const back=document.createElement('button');
@@ -3828,7 +3838,7 @@
     const all=document.createElement('button');
     all.className='jr-only-pick'+(journalOnlyPerson?'':' on');
     all.textContent='Everyone';
-    all.onclick=()=>{ journalOnlyPerson=null; journalOnlyMonth=null; journalOnlyDay=null; persist(); renderJournal(); boardEl.scrollTop=0; };
+    all.onclick=()=>{ journalOnlyPerson=null; journalOnlyMonth=null; journalOnlyDay=null; persist(); renderJournal(); scrollJournalOnlyToLatest(); };
     bar.append(all);
     for (const name of sorted){
       const b=document.createElement('button');
@@ -3836,7 +3846,7 @@
       b.textContent=name;
       b.title='Read notes about '+name+' across every day';
       b.onclick=()=>{ journalOnlyPerson=(journalOnlyPerson===name)?null:name;
-        journalOnlyMonth=null; journalOnlyDay=null; persist(); renderJournal(); boardEl.scrollTop=0; };
+        journalOnlyMonth=null; journalOnlyDay=null; persist(); renderJournal(); scrollJournalOnlyToLatest(); };
       bar.append(b);
     }
     return bar;
@@ -3851,14 +3861,14 @@
   const OK_COLORS = ['#2e9e5b','#7cab34','#d3a41d','#dd7b2f','#cf4436'];
   // dayKey → colour for the field being read. Built once per render and shared by the rows and
   // the calendar, so a day is the same colour in both places.
-  function onlyColorMap(field, keysNewestFirst){
+  function onlyColorMap(field, keys){
     const map={};
     if (field==='ok'){
-      for (const k of keysNewestFirst) map[k]=OK_COLORS[(journal[k].ok||3)-1];
+      for (const k of keys) map[k]=OK_COLORS[(journal[k].ok||3)-1];
       return map;
     }
     // walk oldest → newest so the palette advances with time, not with scroll position
-    const asc=[...keysNewestFirst].reverse();
+    const asc=[...keys].sort();
     asc.forEach((k,i)=>{ map[k]=ONLY_PALETTE[i%ONLY_PALETTE.length]; });
     return map;
   }
@@ -3869,7 +3879,8 @@
   let journalOnlyMonth=null;
   let journalOnlyDay=null;    // the row being pointed at, ringed in the rail
 
-  // Every day that has something in this field, newest first. Days with nothing are left out
+  // Every day that has something in this field, oldest first, so today lands at the bottom.
+  // Days with nothing are left out
   // entirely — the point is the thread, and blank rows are not part of it.
   function journalOnlyBody(field){
     const outer=document.createElement('div'); outer.className='jr-only-wrap';
@@ -3879,7 +3890,7 @@
     const peopleOf = e => (e.people||[]).filter(p=>(p.text||'').trim()
       && (!journalOnlyPerson || (p.name||'').trim()===journalOnlyPerson));
     const has = e => field==='ok' ? e.ok!=null : field==='people' ? peopleOf(e).length>0 : !!(e[field]||'').trim();
-    const keys=Object.keys(journal).filter(k=>journal[k] && has(journal[k])).sort().reverse();
+    const keys=Object.keys(journal).filter(k=>journal[k] && has(journal[k])).sort();
     const colors=onlyColorMap(field, keys);
 
     const count=document.createElement('span'); count.className='jr-only-count';
@@ -3893,7 +3904,7 @@
       outer.append(wrap);
       return outer;
     }
-    if (!journalOnlyDay || !keys.includes(journalOnlyDay)) journalOnlyDay=keys[0];
+    if (!journalOnlyDay || !keys.includes(journalOnlyDay)) journalOnlyDay=keys[keys.length-1];
     for (const k of keys){
       const row=document.createElement('div'); row.className='jr-only-row'+(k===journalOnlyDay?' cur':'');
       row.dataset.day=k;
@@ -3936,7 +3947,7 @@
         journalOnlyDay=k;
         const mk=monthKeyOf(dayKeyToMs(k));
         const rail=outer.querySelector('.jr-only-rail');
-        if (mk!==(journalOnlyMonth || monthKeyOf(dayKeyToMs(keys[0])))){
+        if (mk!==(journalOnlyMonth || monthKeyOf(dayKeyToMs(keys[keys.length-1])))){
           journalOnlyMonth=mk;
           if (rail){ rail.replaceWith(journalOnlyRail(field, keys, colors)); }
         } else if (rail){
@@ -3957,7 +3968,7 @@
   // The rail: one standing month, every day that has an entry painted in that entry's colour.
   function journalOnlyRail(field, keys, colors){
     const rail=document.createElement('div'); rail.className='jr-only-rail';
-    const month=journalOnlyMonth || monthKeyOf(dayKeyToMs(keys[0]||todayKey()));
+    const month=journalOnlyMonth || monthKeyOf(dayKeyToMs(keys[keys.length-1]||todayKey()));
     rail.append(miniCal(month, {
       cellColor: dk => colors[dk] || null,
       highlight: dk => dk===journalOnlyDay ? 'sel' : null,
@@ -12390,7 +12401,8 @@
       e.preventDefault();
       if (journalScope!=='day'){ journalScope='day'; journalAnchor=null; }
       journalOnly = journalOnly ? null : 'essay';
-      persist(); renderJournal(); boardEl.scrollTop=0;
+      persist(); renderJournal();
+      if (journalOnly) scrollJournalOnlyToLatest(); else boardEl.scrollTop=0;
     }
   });
 
