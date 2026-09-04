@@ -269,14 +269,12 @@
     color:#fff; background:var(--danger); border-radius:calc(4px * var(--scale));
     padding:calc(2.5px * var(--scale)) calc(4.5px * var(--scale));
     box-shadow:0 0 0 calc(1.5px * var(--scale)) color-mix(in srgb, var(--danger) 35%, transparent); }
-  .card.fading{ border-color:var(--danger) !important;
-    background:linear-gradient(135deg, color-mix(in srgb, var(--danger) 20%, var(--card-bg)), var(--card-bg) 62%);
-    box-shadow:0 0 0 1px var(--danger), 0 0 14px 2px color-mix(in srgb, var(--danger) 34%, transparent), 0 2px 8px rgba(0,0,0,.24); }
-  .card.fading:hover{ box-shadow:0 0 0 1px var(--danger), 0 0 20px 4px color-mix(in srgb, var(--danger) 46%, transparent), 0 5px 16px rgba(0,0,0,.3); }
-  /* final stretch — under a day left, or already past due. This used to throb on a 1.5s loop;
-     it is a steady state now, at what was the pulse's brightest point, so the card still reads
-     as more urgent than a plain .fading one without anything moving. */
-  .card.fading-soon{ box-shadow:0 0 0 2px var(--danger), 0 0 26px 7px color-mix(in srgb, var(--danger) 62%, transparent), 0 2px 8px rgba(0,0,0,.24); }
+  /* REMNANT: .fading used to repaint the whole ticket — a red border, a red gradient wash and
+     an outward halo, with .fading-soon burning brighter still. A board with several expiring
+     tickets became a wall of red boxes, and the wash fought the ticket's own colours. The
+     countdown badge carries the warning on its own now; the ticket box is left alone. The
+     classes are still set, so a ticket about to be forgotten stays selectable in CSS and JS. */
+  .card.fading-soon .warn{ box-shadow:0 0 0 calc(2px * var(--scale)) color-mix(in srgb, var(--danger) 55%, transparent); }
   .card .cmeta{ position:absolute; top:calc(5px * var(--scale)); left:calc(9px * var(--scale)); display:flex; align-items:center; gap:5px; max-width:calc(100% - 18px); overflow:hidden; }
   .card .cmeta-r{ position:absolute; bottom:calc(4px * var(--scale)); right:calc(6px * var(--scale)); display:flex; align-items:center; gap:4px; }
   /* ── card thumbnail ──
@@ -1721,11 +1719,9 @@
      fade: it stays put until the next search or a change of view, so you can look away, scroll
      around, and still see which ticket you were sent to.
 
-     Painted on an ::after overlay rather than the element's own box-shadow or border, because
-     an "about to forget" ticket already owns both of those — .fading paints a red border and
-     halo on exactly those properties. A ring competing there reads as more of the same red
-     edge and is effectively invisible. An overlay is a different surface: it stacks ON TOP of
-     the card's background, so nothing underneath can hide it.
+     Painted on an ::after overlay rather than the element's own box-shadow or border, so it
+     stacks ON TOP of the card's background and nothing underneath can hide it — the card's own
+     edge and background are already spoken for by tier colour, highlight and selection.
 
      A wash over the whole ticket, plus an inset glow burning inward from the edge. inset is
      what keeps the glow hugging the ticket rather than blooming outward into its neighbours,
@@ -1922,6 +1918,7 @@
       <button id="mshow-none" class="mshow-btn">None</button>
     </div>
     <button id="b-backlog" class="tbtn">Backlog <span class="n" id="n-backlog">0</span></button>
+    <button id="b-fading" class="tbtn" title="Tickets whose auto-forget timer is nearly up — the ones the countdown badge is warning about">About to forget <span class="n" id="n-fading">0</span></button>
     <button id="b-forgotten" class="tbtn">Forgotten <span class="n" id="n-forgotten">0</span></button>
     <!-- REMNANT: <button id="b-deleted" class="tbtn">Deleted <span class="n" id="n-deleted">0</span></button> — deletion is now permanent, so there is no Deleted list -->
     <!-- REMNANT: <button id="b-doing" class="tbtn">Doing <span class="n" id="n-doing">0</span></button> — Doing is a view toggle now -->
@@ -2613,6 +2610,7 @@
     paintFoundMarker();   // the search marker outlives the render that just rebuilt the DOM
     syncAllPins();        // and so do the keep-expanded pins, on the fields this just rebuilt
     $('#n-backlog').textContent=tasks.filter(t=>passesFilter(t)&&displayKeyFor(t.tier)==='BL'&&!isNote(t)).length;
+    $('#n-fading').textContent=fadingTasks().length;
     $('#n-forgotten').textContent=forgotten.length;
     $('#n-fprojects').textContent=forgottenProjects.length;
     $('#n-cprojects').textContent=completedProjects.length;
@@ -10981,6 +10979,8 @@
       src=(drawerMode==='tier'
         ?tasks.filter(t=>displayKeyFor(t.tier)===drawerTier&&passesFilter(t))
         :backlogTasks()).filter(x=>!q||(x.text||'').toLowerCase().includes(q));
+    } else if (drawerMode==='fading'){
+      src=fadingTasks().filter(x=>!q||(x.text||'').toLowerCase().includes(q));
     } else if (drawerMode==='completed'){
       src=completedInRange().filter(x=>!q||(x.text||'').toLowerCase().includes(q));
     } else {
@@ -11002,7 +11002,12 @@
   // Doing is a view toggle rather than its own list.
   const currentList=()=> drawerMode==='forgotten'?forgotten : drawerMode==='completed'?completed : null;
   const backlogTasks=()=> tasks.filter(t=>displayKeyFor(t.tier)==='BL' && passesFilter(t));
-  const DRAWER_TITLE={ backlog:'Backlog', forgotten:'Forgotten', completed:'Completed', tier:'Tier', 'forgotten-projects':'Forgotten projects', 'completed-projects':'Completed projects' };
+  // The live tickets the countdown badge is warning about — the same test the card draws from,
+  // so the list and the badges can never disagree. Soonest to go first; already past due (the
+  // sweep has not run yet) sorts to the very top.
+  const fadingTasks=()=> tasks.filter(t=>passesFilter(t) && !isNote(t) && !t.forgetExempt && daysLeft(t)<=WARN_DAYS)
+                              .sort((a,b)=>daysLeft(a)-daysLeft(b));
+  const DRAWER_TITLE={ backlog:'Backlog', fading:'About to forget', forgotten:'Forgotten', completed:'Completed', tier:'Tier', 'forgotten-projects':'Forgotten projects', 'completed-projects':'Completed projects' };
   let drawerTier=null;
   function openTierList(key){ drawerTier=key; openDrawer('tier'); }
   function openDrawer(m){ drawerMode=m; drawerShuffleOrder=null; $('#drawer-title').textContent = m==='tier' ? (drawerTier==='BL'?'Backlog — list':'Tier '+drawerTier+' — list') : DRAWER_TITLE[m]; searchEl.value=''; renderDrawerActions(); drawer.hidden=false; renderList(); searchEl.focus(); }
@@ -11098,6 +11103,15 @@
         if (!confirm(`Remove all ${forgotten.length} forgotten ticket(s)? They are deleted for good — this cannot be undone.`)) return;
         forgotten=[]; renderList(); render();
       },'Delete every forgotten ticket, permanently');
+      mkShuffle();
+    }
+    else if (drawerMode==='fading'){
+      mk('Keep all','accent',()=>{
+        const src=fadingTasks();
+        if (!src.length){ alert('Nothing is about to be forgotten.'); return; }
+        if (!confirm(`Reset the auto-forget timer on all ${src.length} ticket(s)?`)) return;
+        src.forEach(touch); save(); render(); renderList();
+      },'Touch every ticket in this list, resetting each timer');
       mkShuffle();
     }
     else if (drawerMode==='completed'){
@@ -11238,6 +11252,38 @@
             render(); renderList(); save();
           });
         });
+      }
+      return;
+    }
+    // About to forget: live tickets, not a record — so this reads like the tier list (click a
+    // row to open the ticket) rather than like Forgotten. The one extra action is Keep, which
+    // resets the timer without making you open the ticket to touch it.
+    if (drawerMode==='fading'){
+      const src=applyShuffle(fadingTasks().filter(x=>!q||(x.text||'').toLowerCase().includes(q)));
+      const soonest=src.reduce((m,x)=>Math.min(m, now()+daysLeft(x)*DAY), Infinity);
+      calPanelInit(doneCal, Number.isFinite(soonest)?soonest:null, 'Forgets on');
+      if (!src.length){ listEl.innerHTML='<div class="list-empty">Nothing is about to be forgotten.</div>'; return; }
+      for (const x of src){
+        const dl=daysLeft(x);
+        const item=document.createElement('div'); item.className='item'; item.dataset.id=x.id;
+        const dot=document.createElement('div'); dot.className='dot'; dot.style.background=tierVar(x.tier);
+        const it=document.createElement('div'); it.className='it';
+        const t1=document.createElement('div'); t1.className='t1'; t1.textContent=x.text||'(empty)';
+        const t2=document.createElement('div'); t2.className='t2';
+        const left = dl<=0 ? 'forgetting now' : dl<1 ? 'under a day left' : Math.ceil(dl)+' days left';
+        t2.textContent=`${x.tier?'Tier '+x.tier:'Backlog'} · ${left} · last touched ${shortWhen(x.lastTouched)}`;
+        it.append(t1,t2);
+        it.style.cursor='pointer';
+        it.onclick=e=>{ if(e.target.closest('.mini')||item._held) return; drawer.hidden=true; openDetail(x); };
+        const keep=document.createElement('button'); keep.className='mini restore'; keep.textContent='Keep';
+        keep.title='Reset the auto-forget timer, the same as touching the ticket';
+        keep.onclick=()=>{ touch(x); save(); render(); renderList(); };
+        const btns=document.createElement('div'); btns.className='item-btns'; btns.append(keep);
+        item.append(dot,it,btns);
+        item.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(x, e.clientX, e.clientY, ()=>{ renderList(); }); });
+        attachListItemHold(item, x);
+        attachCalHover(item, now()+dl*DAY, doneCal, false, 'Forgets on');
+        listEl.append(item);
       }
       return;
     }
@@ -11501,6 +11547,7 @@
   $('#drawer-x').onclick=()=>drawer.hidden=true;
   drawer.addEventListener('pointerdown',e=>{ if(e.target===drawer) drawer.hidden=true; });
   $('#b-backlog').onclick=()=>openDrawer('backlog');
+  $('#b-fading').onclick=()=>openDrawer('fading');
   $('#b-forgotten').onclick=()=>openDrawer('forgotten');
   $('#b-fprojects').onclick=()=>openDrawer('forgotten-projects');
   $('#b-cprojects').onclick=()=>openDrawer('completed-projects');
