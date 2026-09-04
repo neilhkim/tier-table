@@ -451,6 +451,14 @@
   .proj-cat button.on{ opacity:1; border-color:var(--accent); background:var(--surface-2); }
   .proj-cat button.on[data-c="work"]{ box-shadow:inset 0 -2px 0 var(--cat-work); }
   .proj-cat button.on[data-c="life"]{ box-shadow:inset 0 -2px 0 var(--cat-life); }
+  /* priority: the same three-button group as work/life, each level underlined in the tier
+     colour the Race view uses for it, so the button and the lane agree at a glance */
+  .proj-pri-lbl{ flex:0 0 auto; font:800 9px/1 ui-sans-serif,system-ui,sans-serif;
+    letter-spacing:.11em; text-transform:uppercase; color:var(--muted); }
+  .proj-pri button{ padding:3px 5px; }
+  .proj-cat button.on[data-p="high"]{ box-shadow:inset 0 -2px 0 var(--tier-S); }
+  .proj-cat button.on[data-p="medium"]{ box-shadow:inset 0 -2px 0 var(--tier-B); }
+  .proj-cat button.on[data-p="low"]{ box-shadow:inset 0 -2px 0 var(--tier-D); }
   /* project colour: a row of swatches under the category buttons */
   .proj-colrow{ flex-wrap:wrap; }
   .proj-colors{ display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
@@ -632,6 +640,17 @@
   .race-lane .rl-pct{ flex:0 0 auto; width:44px; text-align:right; font:800 11px/1 ui-monospace,monospace; color:var(--ink-soft); font-variant-numeric:tabular-nums; }
   .race-lane.done .rl-pct{ color:var(--tag-started); }
   .race-lane .rl-flags{ flex:0 0 auto; display:flex; gap:3px; }
+  /* project lanes run at the front of the race, and read as the heavier thing they are. The
+     last one carries a rule beneath it, so where the projects end and the tickets begin is
+     visible without counting. */
+  .race-lane.projlane .rl-name{ font-weight:700; display:flex; align-items:center; gap:6px; }
+  .race-lane.projlane + .race-lane:not(.projlane){ margin-top:5px; padding-top:9px;
+    border-top:1px solid var(--line-2); }
+  .race-lane .rl-pri{ flex:0 0 auto; font:800 8.5px/1 ui-monospace,monospace; letter-spacing:.02em;
+    color:#17171a; background:var(--muted); border-radius:4px; padding:2.5px 4px; }
+  /* no priority set reads as an empty slot rather than a fourth level */
+  .race-lane .rl-pri.none{ background:transparent; color:var(--muted); border:1px solid var(--line);
+    padding:1.5px 3px; }
   .race-empty{ color:var(--muted); font-size:12px; font-style:italic; padding:8px 4px; }
 
   /* ── graph view: the RE-note web as a force-directed map ──
@@ -5088,12 +5107,28 @@
     head.append(h,toggles);
     main.append(head);
 
-    const runners=tasks
+    // Projects run too, and they run at the front: a project is the bigger thing, so how far
+    // along it is belongs above the individual tickets rather than mixed in among them. Within
+    // the project block the order is priority first (High → Medium → Low → unset), then the
+    // column ranking, and only then how far along each one is — the opposite of the ticket
+    // block, where progress is the whole point.
+    // The category filter applies here the same way the Projects view applies it.
+    const projRunners=projects
+      .filter(pr=>!catFilter || !pr.category || pr.category===catFilter)
+      .map(pr=>({ proj:pr, t:projectTicketOf(pr), p:projProgress(pr) }))
+      .filter(r=>!(raceHide0 && r.p===0))
+      .filter(r=>!(raceHide100 && r.p===100))
+      .sort((a,b)=> projPriorityRank(a.proj)-projPriorityRank(b.proj)
+                 || projects.indexOf(a.proj)-projects.indexOf(b.proj));
+
+    const taskRunners=tasks
       .filter(t=>passesFilter(t) && !isNote(t))
       .map(t=>({ t, p:snapPct(t.progress) }))
       .filter(r=>!(raceHide0 && r.p===0))
       .filter(r=>!(raceHide100 && r.p===100))
       .sort((a,b)=> b.p-a.p || a.t.order-b.t.order);
+
+    const runners=[...projRunners, ...taskRunners];
 
     // the rail: one standing calendar for the whole view, same shape as the Projects sidebar
     const side=document.createElement('div'); side.className='race-side';
@@ -5103,34 +5138,51 @@
     const track=document.createElement('div'); track.className='race-track';
     if (!runners.length){
       const e=document.createElement('div'); e.className='race-empty';
-      e.textContent='No runners — set a progress value on a ticket, or turn off the exclusions above.';
+      e.textContent='No runners — set a progress value on a ticket or a project, or turn off the exclusions above.';
       track.append(e);
     } else {
       const finish=document.createElement('div'); finish.className='race-finish'; finish.style.right='12px'; finish.title='Finish line — 100%';
       track.append(finish);
-      for (const { t, p } of runners){
-        const lane=document.createElement('div'); lane.className='race-lane'+(p===100?' done':''); lane.dataset.id=t.id;
+      for (const r of runners){
+        const { t, p, proj } = r;
+        // A project lane draws from the project record, which is where a project's name,
+        // colour and progress live; its ticket half only supplies the flags and the menu.
+        const lane=document.createElement('div');
+        lane.className='race-lane'+(p===100?' done':'')+(proj?' projlane':'');
+        if (t) lane.dataset.id=t.id;
+        const col = proj ? (projectColorCss(proj.color) || 'var(--accent)') : tierVar(t.tier);
         const name=document.createElement('span'); name.className='rl-name';
-        name.textContent=(t.text||'(untitled)'); name.title=t.text||'';
-        name.style.borderLeftColor=tierVar(t.tier);
-        name.onclick=()=>openDetail(t);
+        const label = proj ? proj.name : (t.text||'(untitled)');
+        name.textContent=label; name.title=label;
+        name.style.borderLeftColor=col;
+        name.onclick=()=> proj ? openProjectDetail(proj.name) : openDetail(t);
+        if (proj){
+          // the priority the block is ordered by, said out loud on the lane itself
+          const pr=PRIORITY[proj.priority];
+          const chip=document.createElement('span');
+          chip.className='rl-pri'+(pr?'':' none');
+          chip.textContent = pr ? pr.abbr : '–';
+          chip.title = pr ? pr.label+' priority' : 'No priority set — set one in the Projects view';
+          if (pr) chip.style.background=pr.css;
+          name.prepend(chip);
+        }
         const bar=document.createElement('span'); bar.className='rl-bar';
         const fill=document.createElement('span'); fill.className='rl-fill';
-        fill.style.width=p+'%'; fill.style.background=tierVar(t.tier);
+        fill.style.width=p+'%'; fill.style.background=col;
         bar.append(fill);
         const flags=document.createElement('span'); flags.className='rl-flags';
-        for (const sp of (t.special||[])) if (SPECIALS[sp]){
+        for (const sp of ((t&&t.special)||[])) if (SPECIALS[sp]){
           const s=document.createElement('span'); s.className='rtag flag'; s.textContent=SPECIALS[sp].abbr; s.title=SPECIALS[sp].label; flags.append(s);
         }
         const pct=document.createElement('span'); pct.className='rl-pct'; pct.textContent=p+'%';
         // when this lane last moved — the fact the calendar rail is here to place
-        const moved=t.progressAt||null;
+        const moved=(proj?proj.progressAt:t.progressAt)||null;
         const when=document.createElement('span'); when.className='rl-when';
         when.textContent = moved ? agoWords(moved) : '—';
         when.title = moved ? 'Progress last updated '+shortWhen(moved) : 'Progress has never been updated';
         lane.append(name,bar,flags,pct,when);
         if (moved) lane.classList.add('has-move');
-        lane.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(t, e.clientX, e.clientY, ()=>renderRace()); });
+        if (t) lane.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(t, e.clientX, e.clientY, ()=>renderRace()); });
         // hovering the lane swings the rail's calendar to the day the progress last moved
         attachCalHover(lane, moved, raceCal, false, 'Progress updated');
         track.append(lane);
@@ -5140,7 +5192,7 @@
     race.append(side);
     // rests on the most recent movement among the lanes actually on screen, so the panel
     // reflects the exclusions above rather than the whole board
-    const newestMove=runners.reduce((m,r)=>Math.max(m, r.t.progressAt||0), 0);
+    const newestMove=runners.reduce((m,r)=>Math.max(m, (r.proj?r.proj.progressAt:r.t.progressAt)||0), 0);
     calPanelInit(raceCal, newestMove||null, 'Progress updated');
   }
 
@@ -5314,7 +5366,7 @@
     const p=findProject(name);
     return p ? projectColorCss(p.color) : null;
   }
-  function newProject(name){ return { name, note:'', emptySince:now(), category:null, progress:0, progressAt:null, dod:'', due:null, color:null, origin:null, ticketId:null }; }
+  function newProject(name){ return { name, note:'', emptySince:now(), category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:null, origin:null, ticketId:null }; }
   // -- a project and its ticket --
   // Two halves of one thing: the record above holds what belongs to the column (name, colour,
   // definition of done, the pad) and the ticket holds everything a ticket holds. These are the
@@ -5449,6 +5501,24 @@
   function setProjectCategory(p, cat){
     p.category = (p.category===cat) ? null : cat;   // clicking the active one clears it
     save(); renderProjects();
+  }
+  // ── project priority ──
+  // High / Medium / Low, or none at all. `rank` is what orders things: lower sorts first, and
+  // an unset priority sits below all three rather than in the middle, so "no answer yet" is
+  // never mistaken for a deliberate Medium.
+  const PRIORITIES=[
+    { key:'high',   label:'High',   abbr:'H', rank:0, css:'var(--tier-S)' },
+    { key:'medium', label:'Medium', abbr:'M', rank:1, css:'var(--tier-B)' },
+    { key:'low',    label:'Low',    abbr:'L', rank:2, css:'var(--tier-D)' },
+  ];
+  const PRIORITY=Object.fromEntries(PRIORITIES.map(x=>[x.key,x]));
+  const projPriorityRank = p => (PRIORITY[p&&p.priority]||{rank:3}).rank;
+  // Priority shows in the Projects view and orders the Race, so both must redraw.
+  function setProjectPriority(p, key){
+    const next = (p.priority===key) ? null : (key||null);
+    if (p.priority===next) return;
+    p.priority = next;
+    save(); render();
   }
   // Colour is a project-wide fact, so every view that draws its tickets must redraw — not just
   // the Projects view, unlike category/progress which are drawn here and nowhere else.
@@ -6032,6 +6102,25 @@
       }
       catRow.append(catBox);
       props.append(catRow);
+
+      // priority: High / Medium / Low, same "click the active one to clear it" rule the
+      // category buttons follow. It is what the Race view orders projects by.
+      const priRow=document.createElement('div'); priRow.className='proj-prow';
+      const priLbl=document.createElement('span'); priLbl.className='proj-pri-lbl'; priLbl.textContent='Priority';
+      const priBox=document.createElement('div'); priBox.className='proj-cat proj-pri';
+      for (const pr of PRIORITIES){
+        const b=document.createElement('button'); b.dataset.p=pr.key;
+        b.textContent=pr.label;
+        b.classList.toggle('on', proj.priority===pr.key);
+        b.title = proj.priority===pr.key
+          ? pr.label+' priority — click to clear'
+          : 'Set this project to '+pr.label+' priority';
+        b.addEventListener('pointerdown', e=>e.stopPropagation());
+        b.onclick=e=>{ e.stopPropagation(); setProjectPriority(proj, pr.key); };
+        priBox.append(b);
+      }
+      priRow.append(priLbl, priBox);
+      props.append(priRow);
 
       // colour: a row of swatches, the active one ringed. Clicking it again clears the colour,
       // the same "click the active one to unset it" rule the category buttons follow.
@@ -11939,10 +12028,13 @@
       // also carry category / progress / dod. REMNANT: `aligned` chose between the free canvas
       // and a list — both the flag and the canvas are gone, so it is simply dropped here.
       const toProject = p => typeof p==='string'
-        ? { name:p, note:'', emptySince:null, category:null, progress:0, progressAt:null, dod:'', due:null, color:null, origin:null, ticketId:null, ticket:null }
+        ? { name:p, note:'', emptySince:null, category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:null, origin:null, ticketId:null, ticket:null }
         : { name:String(p.name||'').trim(), note:typeof p.note==='string'?p.note:'',
             emptySince:typeof p.emptySince==='number'?p.emptySince:null,
             category:(p.category==='work'||p.category==='life')?p.category:null,
+            // priority is optional: a project that has never been given one stays null, and
+            // ranks below every project that has, rather than being guessed at as "medium"
+            priority:PRIORITIES.some(x=>x.key===p.priority)?p.priority:null,
             progress:(typeof p.progress==='number'&&isFinite(p.progress))?snapPct(p.progress):0,
             progressAt:(typeof p.progressAt==='number'&&isFinite(p.progressAt))?p.progressAt:null,
             dod:typeof p.dod==='string'?p.dod:'',
