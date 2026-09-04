@@ -1210,8 +1210,11 @@
   /* a collapsed toolbar leaves nothing else up there, so the handle drops clear of the edge and
      keeps its rounded shape rather than clinging to the top of the screen */
   body.bar-collapsed #b-collapse{ border-radius:0 0 10px 10px; }
-  body.bar-collapsed #bar-wrap{ display:none; }
-  body.bar-collapsed #board{ top:0 !important; }
+  /* Collapsing used to take the whole bar away, which on a phone meant losing the view switch
+     too — the one control you cannot work without. Collapsed now means "put the filters and the
+     list buttons away": the essentials (Muted, Spotlight, Find, the view switch, Settings) stay
+     where they are, in the same order, and only the rest is hidden. */
+  body.bar-collapsed #bar > *:not(.bar-keep){ display:none; }
   #bar-wrap{ position:fixed; top:0; left:0; right:0; z-index:20; pointer-events:none; background:var(--bg); box-shadow:0 1px 0 var(--line); }
   #bar{ pointer-events:auto; padding:10px calc(12px + var(--collapse-reserve, 128px)) 0 12px;
     display:flex; gap:6px; flex-wrap:wrap; }
@@ -1860,10 +1863,10 @@
   <button id="b-collapse" title="Collapse / expand the toolbar" aria-label="Toggle toolbar"><span class="bars" aria-hidden="true"></span><span class="glyph" aria-hidden="true">▲</span></button>
   <div id="bar-wrap"><div id="bar">
     <!-- REMNANT: <button id="b-add" class="tbtn">+ Ticket</button> — removed; add via a tier row, its label, or the + hint -->
-    <button id="b-gray" class="tbtn">Muted</button>
-    <button id="b-spotlight" class="tbtn">Spotlight <span class="n" id="n-spotlight">0</span><span class="spotlight-x" id="b-spotlight-x" title="Clear all spotlighted tickets">✕</span></button>
-    <button id="b-find" class="tbtn" title="Find a ticket by name in this view  ( / )">🔍 Find</button>
-    <div id="viewswitch" class="vf">
+    <button id="b-gray" class="tbtn bar-keep">Muted</button>
+    <button id="b-spotlight" class="tbtn bar-keep">Spotlight <span class="n" id="n-spotlight">0</span><span class="spotlight-x" id="b-spotlight-x" title="Clear all spotlighted tickets">✕</span></button>
+    <button id="b-find" class="tbtn bar-keep" title="Find a ticket by name in this view  ( / )">🔍 Find</button>
+    <div id="viewswitch" class="vf bar-keep">
       <button data-v="board" class="on">Board</button>
       <!-- REMNANT: <button data-v="kanban">Kanban</button> -->
       <button data-v="tboard" title="Transposed board — tiers as columns, tickets as short wide rows">Columns</button>
@@ -1876,7 +1879,7 @@
       <button data-v="journal" title="Journal — one section per day: what you finished that day, what is still in progress, and what the day was worth writing down">Journal</button>
     </div>
     <!-- REMNANT: <button id="b-kdone" class="tbtn" hidden>Show Stage 5</button> — kanban-only toggle -->
-    <button id="b-settings" class="tbtn"><span class="gear" aria-hidden="true">⚙</span>Settings</button>
+    <button id="b-settings" class="tbtn bar-keep"><span class="gear" aria-hidden="true">⚙</span>Settings</button>
     <!-- theme toggle out on the bar, so light/dark does not need a trip through Settings -->
     <button id="b-theme" class="tbtn" title="Theme: cycles Auto → Light → Dark"><span id="b-theme-icon" aria-hidden="true">◐</span></button>
     <div id="viewfilter" class="vf" title="Category — pick one, or neither to show every category">
@@ -11522,9 +11525,11 @@
     collapseBtn.style.right='auto';
     collapseBtn.style.left=x+'px';
     collapseBtn.style.top=y+'px';
-    // only a handle actually overlapping the bar needs the bar to make room for it
+    // only a handle actually overlapping the bar needs the bar to make room for it. A collapsed
+    // bar still draws its essentials row, so this is about where the handle is, not about the
+    // collapsed state.
     const barH=$('#bar-wrap').offsetHeight||0;
-    const overBar = !document.body.classList.contains('bar-collapsed') && y < barH;
+    const overBar = y < barH;
     const reserve = overBar ? Math.max(0, window.innerWidth - x + 8) : 0;
     document.documentElement.style.setProperty('--collapse-reserve', reserve+'px');
     // square off the corners it is no longer tucked into, so a moved handle looks deliberate
@@ -11559,19 +11564,33 @@
   };
   collapseBtn.addEventListener('pointerup', endChDrag);
   collapseBtn.addEventListener('pointercancel', endChDrag);
+  const BAR_KEY='tier-table-bar-collapsed';
+  function setBarCollapsed(collapsed, remember){
+    document.body.classList.toggle('bar-collapsed', collapsed);
+    collapseBtn.querySelector('.glyph').textContent = collapsed?'▼':'▲';
+    collapseBtn.title = (collapsed?'Pull the rest of the toolbar back down':'Push the filters and lists up out of the way')
+      + ' — drag to move it, double-click to put it back in the corner';
+    if (remember){ try{ localStorage.setItem(BAR_KEY, collapsed?'1':'0'); }catch(_){ } }
+    applyCollapseHandlePos();
+  }
   collapseBtn.addEventListener('click', ()=>{
     // a drag ends with a click too, and that one is not a press of the button
     if (chSuppressClick){ chSuppressClick=false; return; }
-    const collapsed=document.body.classList.toggle('bar-collapsed');
-    collapseBtn.querySelector('.glyph').textContent = collapsed?'▼':'▲';
-    collapseBtn.title = (collapsed?'Pull the toolbar back down':'Push the toolbar up out of the way')
-      + ' — drag to move it, double-click to put it back in the corner';
-    applyCollapseHandlePos();
+    setBarCollapsed(!document.body.classList.contains('bar-collapsed'), true);
   });
   collapseBtn.addEventListener('dblclick', ()=>{ chPos=null; saveCollapseHandlePos(); applyCollapseHandlePos(); });
-  collapseBtn.title='Push the toolbar up out of the way — drag to move it, double-click to put it back in the corner';
+  // A phone shows only two or three of the bar's chips per row, so the filters and the list
+  // buttons push the board most of the way down the screen before anything is read. There they
+  // start collapsed — the essentials still show — while a desktop starts open as before. A
+  // choice made with the handle is remembered and wins over both defaults.
+  (function initBarCollapsed(){
+    let saved=null;
+    try{ saved=localStorage.getItem(BAR_KEY); }catch(_){ }
+    const mobile = window.matchMedia('(max-width:700px)').matches
+                || window.matchMedia('(hover:none) and (pointer:coarse)').matches;
+    setBarCollapsed(saved===null ? mobile : saved==='1', false);
+  })();
   window.addEventListener('resize', applyCollapseHandlePos);
-  applyCollapseHandlePos();
 
   // ── settings ──
   const settings=$('#settings');
