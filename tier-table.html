@@ -3622,14 +3622,17 @@
     else if (journalScope==='day' && !journalOnly && journalReadingDay
              && journalDayKeys.includes(journalReadingDay)){
       const anchor=journalReadingDay;
-      requestAnimationFrame(()=>{
-        // scrollJournalToDay() also moves the caret; this is only re-finding the same place,
-        // so it adjusts scrollTop directly and leaves focus alone.
-        const sec=document.querySelector('#journal .jr-day[data-day="'+cssEscape(anchor)+'"]');
-        if (!sec) return;
-        boardEl.scrollTop += sec.getBoundingClientRect().top
-                           - boardEl.getBoundingClientRect().top - journalTopInset();
-      });
+      // Synchronous, not in a requestAnimationFrame. render() restores the caret immediately
+      // after this, so deferring the scroll a frame let a pull's re-render land the caret in the
+      // field and *then* scroll the page out from under it. The layout needed here is already
+      // available — the stack was just appended — so measure and scroll now.
+      // scrollJournalToDay() also moves the caret; this is only re-finding the same place,
+      // so it adjusts scrollTop directly and leaves focus alone.
+      const sec=document.querySelector('#journal .jr-day[data-day="'+cssEscape(anchor)+'"]');
+      if (sec){
+        scrollBoardTo(boardEl.scrollTop + sec.getBoundingClientRect().top
+                      - boardEl.getBoundingClientRect().top - journalTopInset(), anchor);
+      }
     }
   }
   // The period being read. Null anchor means "the one we are living in", which is what you want
@@ -3718,6 +3721,15 @@
     boardEl.scrollTop=0;
   }
   // Which day is at the top of the viewport right now — the anchor every scope change uses.
+  // Set whenever the code scrolls the board itself; the scroll listener ignores events that
+  // land inside the window, so a programmatic scroll cannot move the day it just restored.
+  let suppressScrollSyncUntil = 0;
+  const SCROLL_ECHO_MS = 250;
+  function scrollBoardTo(top, holdDay){
+    suppressScrollSyncUntil = now() + SCROLL_ECHO_MS;
+    boardEl.scrollTop = top;
+    if (holdDay) markJournalReading(holdDay);   // the intended day, not whatever settles topmost
+  }
   function topmostJournalDay(){
     const secs=[...document.querySelectorAll('#journal .jr-day[data-day]')];
     if (!secs.length) return null;
@@ -3751,9 +3763,10 @@
     const sec=document.querySelector('#journal .jr-day[data-day="'+cssEscape(key)+'"]');
     if (!sec) return false;
     const boardTop=boardEl.getBoundingClientRect().top;
-    boardEl.scrollTop += sec.getBoundingClientRect().top - boardTop - journalTopInset();
+    // marks `key` as the day being read and suppresses this scroll's own echo, which could
+    // otherwise measure mid-settle and mark a neighbouring day instead
+    scrollBoardTo(boardEl.scrollTop + sec.getBoundingClientRect().top - boardTop - journalTopInset(), key);
     sec.classList.remove('flash'); void sec.offsetWidth; sec.classList.add('flash');
-    markJournalReading(key);
     // Selecting a day is the moment writing should be frictionless — land the cursor straight
     // in "Note to me reading this in the future" rather than making the user click for it.
     const note=sec.querySelector('[data-jr-field="etc"]');
@@ -3796,11 +3809,19 @@
     row.classList.add('current');
   }
   // While the daily scope is being scrolled, the rail follows what is being read.
+  // A programmatic scroll is not the reader scrolling. Assigning boardEl.scrollTop to re-anchor
+  // the view fires this listener a frame later, and topmostJournalDay() measured mid-settle can
+  // name a different day — which then overwrote journalReadingDay with it. That is how typing
+  // into yesterday's entry ended up looking at today: the re-anchor meant to hold the page put
+  // it back, then its own scroll event moved the anchor forward. So programmatic scrolls mark
+  // the day they intend and suppress the echo.
   boardEl.addEventListener('scroll', ()=>{
     if (view!=='journal' || journalScope!=='day') return;
+    if (now() < suppressScrollSyncUntil) return;
     if (journalScrollRaf) return;
     journalScrollRaf=requestAnimationFrame(()=>{
       journalScrollRaf=0;
+      if (now() < suppressScrollSyncUntil) return;
       markJournalReading(topmostJournalDay());
     });
   }, { passive:true });
@@ -4044,6 +4065,11 @@
     for (let i=0;i<journalDays;i++) keys.add(dayKeyOf(t0 - i*DAY));
     for (const k of Object.keys(journal)) if (!entryIsEmpty(journal[k])) keys.add(k);
     for (const c of completed) if (c.completedAt) keys.add(dayKeyOf(c.completedAt));
+    // The day being read is drawn even when nothing has been written into it yet. Opening an
+    // older day and starting to write means an entry that is still empty on disk (a person row
+    // with no text is not content), and a prune between renders deletes it — so the day dropped
+    // out of the stack and the anchor snapped forward to today, taking the reader with it.
+    if (journalReadingDay) keys.add(journalReadingDay);
     journalDayKeys=[...keys].sort();
     if (!journalReadingDay || !journalDayKeys.includes(journalReadingDay)) journalReadingDay=journalDayKeys[journalDayKeys.length-1]||todayKey();
 
