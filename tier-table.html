@@ -2566,6 +2566,15 @@
   // REMNANT: a capture-phase pointerdown listener used to exit spotlight on any click-away.
 
   const shuffleOrders = {};  // key → shuffled task-id array; cleared on any full render()
+  // when render() last rebuilt the DOM; read by the bare-letter shortcut guard below
+  let lastRenderAt = 0;
+  const RENDER_GRACE_MS = 150;
+  // A bare letter is only a shortcut when the keyboard is genuinely unclaimed. Focus sitting on
+  // <body> immediately after a rebuild means restoration just failed, not that the user aimed a
+  // shortcut at the board — so swallow it rather than acting on it.
+  const focusJustLost = () =>
+    (now()-lastRenderAt < RENDER_GRACE_MS) &&
+    (!document.activeElement || document.activeElement===document.body);
 
   function shuffleTier(key){
     const pool=tasks.filter(t=>passesFilter(t)&&displayKeyFor(t.tier)===key);
@@ -2626,6 +2635,12 @@
     // 'board' and 'tboard' both land in renderBoard(), which reads `view` for the orientation
     if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else renderBoard();
     restoreFocus(focused);
+    // When focus restoration fails for any reason, the caret lands on <body> and the journal's
+    // bare-letter accelerators become live — so a half-typed sentence turns into page changes.
+    // Restoration is now id-based and should not fail, but "should not" is not a guard: note
+    // when the DOM was last rebuilt so the accelerators can refuse to fire in the window right
+    // after one. A lost keystroke is recoverable; a silent jump to another day is not.
+    lastRenderAt=now();
     paintFoundMarker();   // the search marker outlives the render that just rebuilt the DOM
     syncAllPins();        // and so do the keep-expanded pins, on the fields this just rebuilt
     $('#n-backlog').textContent=tasks.filter(t=>passesFilter(t)&&displayKeyFor(t.tier)==='BL'&&!isNote(t)).length;
@@ -4973,14 +4988,24 @@
     const box=document.createElement('div'); box.className='jr-people';
     const e=journalEntry(key,false);
     const people=e.people||[];
+    // Person rows used to be addressed by array index, but an index is not identity: a merge
+    // that adopts the remote list, or a prune that drops an empty row, renumbers every row
+    // after it. A field keyed by index then resolves to a different person after a re-render —
+    // or to nothing at all, which dropped the caret onto <body> and turned the next keystrokes
+    // into journal shortcuts. So each row carries its own id, minted once and never reused.
+    people.forEach(p=>{ if (p && !p.pid) p.pid=newId(); });
     people.forEach((person, i)=>{
       // nameless only while it has no name: typing one turns it into an ordinary person card
       const nameless = !!person.noName && !(person.name||'').trim();
       const card=document.createElement('div'); card.className='jr-person'+(nameless?' nameless':'');
       const ph=document.createElement('div'); ph.className='jr-person-head';
+      // every handler resolves the row by id at call time: a sync between render and click
+      // can have renumbered the array, so a captured index is not safe to write through
+      const pid=person.pid;
+      const rowOf = () => ((journalEntry(key,true).people||[]).find(p=>p.pid===pid) || null);
       const rm=miniBtn('×', nameless?'Remove this note':'Remove this person from the entry', ()=>{
         const en=journalEntry(key,true);
-        en.people=(en.people||[]).filter((_,j)=>j!==i);
+        en.people=(en.people||[]).filter(p=>p.pid!==pid);
         pruneJournal(); save(); renderJournal();
       });
       if (nameless){
@@ -4988,16 +5013,16 @@
         const name=miniBtn('+ Name','Give this note a person’s name',()=>{
           const raw=prompt('Whose name?');
           if (raw===null) return;
-          const en=journalEntry(key,true);
-          en.people[i].name=raw.trim(); en.people[i].noName=false;
+          const row=rowOf(); if(!row) return;
+          row.name=raw.trim(); row.noName=false;
           save(); renderJournal();
         },'keep');
         ph.append(tag,name,rm);
       } else {
         const nm=document.createElement('input'); nm.className='jr-person-name';
         nm.value=person.name||''; nm.placeholder='Name'; nm.autocomplete='off';
-        nm.dataset.jrKey=key; nm.dataset.jrField='people:'+i+':name';
-        nm.oninput=()=>{ journalEntry(key,true).people[i].name=nm.value; persist(); };
+        nm.dataset.jrKey=key; nm.dataset.jrField='people:'+person.pid+':name';
+        nm.oninput=()=>{ const row=rowOf(); if(row) row.name=nm.value; persist(); };
         nm.onblur=()=>{ pruneJournal(); save(); };
         ph.append(nm,rm);
       }
@@ -5005,8 +5030,8 @@
       ta.placeholder = nameless ? 'About people today — a meeting, a room, a mood…'
                                 : 'What happened with '+((person.name||'').trim()||'them')+'…';
       ta.value=person.text||'';
-      ta.dataset.jrKey=key; ta.dataset.jrField='people:'+i+':text';
-      ta.oninput=()=>{ journalEntry(key,true).people[i].text=ta.value; persist(); };
+      ta.dataset.jrKey=key; ta.dataset.jrField='people:'+person.pid+':text';
+      ta.oninput=()=>{ const row=rowOf(); if(row) row.text=ta.value; persist(); };
       ta.onblur=()=>{ pruneJournal(); save(); };
       ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
       card.append(ph,ta);
@@ -5016,19 +5041,24 @@
     // data until it is written in — so writing about the day's people is one keystroke, and a
     // day nobody was written about stays empty on disk. Naming it afterwards is still one click.
     const personDraft = () => {
-      let idx=null;                                   // index in en.people once it is written in
+      let pid=null;                                   // this row's id once it is written in
       const card=document.createElement('div'); card.className='jr-person nameless draft';
       const head=document.createElement('div'); head.className='jr-person-head';
       const tag=document.createElement('span'); tag.className='jr-person-tag'; tag.textContent='Note';
       head.append(tag);
       const ta=document.createElement('textarea'); ta.className='jr-input'; ta.rows=2;
       ta.placeholder='About people today — a meeting, a room, a mood…';
+      // Tagged before the first keystroke, not after it. The pad used to get its key inside
+      // oninput, so a sync landing between focusing the pad and typing into it found an
+      // unidentifiable field and dropped the caret. 'draft' is a stable name for "the pad
+      // waiting at the foot of this day" — there is only ever one.
+      ta.dataset.jrKey=key; ta.dataset.jrField='people:draft:text';
       ta.oninput=()=>{
         const en=journalEntry(key,true); en.people ||= [];
-        if (idx===null){
+        if (pid===null){
           if (!ta.value) return;                      // still untouched: stay a waiting pad
-          idx=en.people.length; en.people.push({ name:'', text:ta.value, noName:true });
-          ta.dataset.jrKey=key; ta.dataset.jrField='people:'+idx+':text';
+          pid=newId(); en.people.push({ pid, name:'', text:ta.value, noName:true });
+          ta.dataset.jrField='people:'+pid+':text';
           card.classList.remove('draft');
           // now that it is a real pad it can be named or removed, and a new pad waits below
           head.append(
@@ -5036,16 +5066,20 @@
               const raw=prompt('Whose name?');
               if (raw===null) return;
               const e2=journalEntry(key,true);
-              e2.people[idx].name=raw.trim(); e2.people[idx].noName=false;
+              const row=(e2.people||[]).find(p=>p.pid===pid); if(!row) return;
+              row.name=raw.trim(); row.noName=false;
               save(); renderJournal();
             },'keep'),
             miniBtn('×','Remove this note',()=>{
               const e2=journalEntry(key,true);
-              e2.people=(e2.people||[]).filter((_,j)=>j!==idx);
+              e2.people=(e2.people||[]).filter(p=>p.pid!==pid);
               pruneJournal(); save(); renderJournal();
             }));
           card.after(personDraft());
-        } else en.people[idx].text=ta.value;
+        } else {
+          const row=en.people.find(p=>p.pid===pid);
+          if (row) row.text=ta.value;
+        }
         persist();
       };
       ta.onblur=()=>{ pruneJournal(); save(); };
@@ -5058,11 +5092,12 @@
     const btns=document.createElement('div'); btns.className='jr-refbtns';
     const addPerson=(name, noName)=>{
       const en=journalEntry(key,true);
-      const at=(en.people ||= []).length;
-      en.people.push({ name:name||'', text:'', noName:!!noName });
+      en.people ||= [];
+      const pid=newId();
+      en.people.push({ pid, name:name||'', text:'', noName:!!noName });
       save(); renderJournal();
       // straight into the field that still needs filling: the name, or the pad if it has none
-      const want=(noName || name) ? 'people:'+at+':text' : 'people:'+at+':name';
+      const want=(noName || name) ? 'people:'+pid+':text' : 'people:'+pid+':name';
       const el=document.querySelector('#journal [data-jr-key="'+cssEscape(key)+'"][data-jr-field="'+cssEscape(want)+'"]');
       if (el) el.focus();
     };
@@ -8358,6 +8393,16 @@
   function blankEntry(){ return { done:'', imgs:{}, remember:[], lookout:[], people:[], work:'', feeling:'', parenting:'', faith:'', ok:null, etc:'', essay:'' }; }
   // Entries are created on demand and only kept if something was written into them, so browsing
   // back through a quiet fortnight does not litter the save file with empty days.
+  // Person rows are addressed by id, so every row must have one no matter which path installed
+  // it — a local load, an import, or a remote merge. Called after each of those; the render-time
+  // backfill in journalPeople() is only a safety net for a path added later.
+  function ensurePersonIds(){
+    let added=false;
+    for (const k of Object.keys(journal)){
+      for (const p of (journal[k]?.people||[])) if (p && !p.pid){ p.pid=newId(); added=true; }
+    }
+    return added;
+  }
   function journalEntry(key, create){
     if (journal[key]) return journal[key];
     if (!create) return blankEntry();
@@ -11996,7 +12041,7 @@
             lookout: Array.isArray(e.lookout )?e.lookout .filter(isRefItem).map(cleanRefItem):[],
             people: Array.isArray(e.people)
               ? e.people.filter(p=>p&&typeof p==='object')
-                        .map(p=>({ name:typeof p.name==='string'?p.name:'', text:typeof p.text==='string'?p.text:'', noName:!!p.noName }))
+                        .map(p=>({ pid:(typeof p.pid==='string'&&p.pid)?p.pid:newId(), name:typeof p.name==='string'?p.name:'', text:typeof p.text==='string'?p.text:'', noName:!!p.noName }))
               : [],
           };
           if (!entryIsEmpty(clean)) journal[k]=clean;
@@ -12318,6 +12363,9 @@
         }
       }
     }
+    // remote rows arrive without ids (older clients) or with ids we must keep; either way the
+    // caret's field key must resolve after this merge, so normalize before anything re-renders
+    ensurePersonIds();
     if (journalMerged || periodsMerged) console.info(`Merged from remote: ${journalMerged} journal day(s), ${periodsMerged} period note(s).`);
 
     // A merge carries tickets but not projects, so a project ticket can land here without the
@@ -12530,7 +12578,7 @@
       const sheetOpen = !detail.hidden || !settings.hidden || !drawer.hidden || !quick.hidden
         || !qnote.hidden || !ctx.hidden || !ctxSub.hidden || !picker.hidden || !dpop.hidden
         || !$('#daypop').hidden || !$('#preview').hidden || !findEl.hidden;
-      if (!typing && !sheetOpen){ e.preventDefault(); openFind(); return; }
+      if (!typing && !sheetOpen && !focusJustLost()){ e.preventDefault(); openFind(); return; }
     }
     // ── journal keys ──
     // Only while the journal is the view and nothing else owns the keyboard: these are bare
@@ -12540,6 +12588,7 @@
     const el=document.activeElement;
     if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
     if (el && el.isContentEditable) return;
+    if (focusJustLost()) return;   // a rebuild just dropped the caret; this key was meant for a field
     const overlayOpen = !detail.hidden || !settings.hidden || !drawer.hidden || !quick.hidden
       || !qnote.hidden || !ctx.hidden || !ctxSub.hidden || !picker.hidden || !dpop.hidden || !$('#preview').hidden
       || !findEl.hidden;
@@ -12599,6 +12648,9 @@
     setView('board');
     setFont(100); setZoom(100); setWidth(widthPct); setRowH(rowhPct); setSubW(subWPct); renderViewFilter();
     setCloudStatus('ok','synced','No unpushed changes');
+    // journal days already on disk predate person ids; give them one now and write it back,
+    // so the ids are stable across reloads rather than re-minted on every render
+    if (ensurePersonIds()) persist();
 
     // auto-pull from cloud on start
     if (GH_TOKEN){
@@ -12632,7 +12684,19 @@
     // checkboxes, radios, ranges and buttons carry no in-progress text, so they never block
     return !['checkbox','radio','range','button','submit','reset','color','file'].includes((el.type||'text').toLowerCase());
   }
-  const isTyping = () => isTypingTarget(document.activeElement) && (now()-lastKeyAt < TYPING_IDLE_MS);
+  // Keystroke recency alone was the wrong test: pausing four seconds mid-sentence to think
+  // ended the "typing" window while the caret was still sitting in the field, so a poll fired,
+  // re-rendered underneath it, and put the caret at risk. A focused text field is itself the
+  // signal — hold pulls for as long as one has the caret, and fall back to the idle timer only
+  // to catch a field that holds focus indefinitely with nothing written in it.
+  function focusedFieldHasContent(){
+    const el=document.activeElement;
+    if (!isTypingTarget(el)) return false;
+    if (el.isContentEditable) return !!(el.textContent||'').trim();
+    return !!(el.value||'').trim();
+  }
+  const isTyping = () => isTypingTarget(document.activeElement) &&
+    (focusedFieldHasContent() || (now()-lastKeyAt < TYPING_IDLE_MS));
   function armTypingIdle(){
     if (typingIdleTimer) clearTimeout(typingIdleTimer);
     typingIdleTimer=setTimeout(()=>{
