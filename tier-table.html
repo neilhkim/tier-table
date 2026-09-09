@@ -2592,35 +2592,58 @@
   // A redraw replaces the view's DOM wholesale, which would blow away whatever the user is
   // typing into a field that lives inside it — a background cloud sync must never steal the
   // caret mid-sentence. So we note the focused field, then put the caret back afterwards.
-  // Fields are identified by something stable across the rebuild: an id, or for the
-  // per-project note, the project it belongs to.
+  // Fields are identified by something stable across the rebuild — see focusKeyFor().
+  //
+  // Every view a redraw rebuilds. A field living in one of these is torn down by render(), so
+  // it needs a name that survives the rebuild. #notes-view was missing from this list, which is
+  // why a sync landing while a note was open dropped the caret out of the editor.
+  const RERENDERED = '#rows, #em, #sl, #race, #proj, #notes-view, #journal';
+  // The one name a field is found again by. Fields are identified by what they *are* — the
+  // record and the property they edit — never by their position in a list, because a prune or a
+  // remote merge renumbers lists and an index then names a different field, or none. A field
+  // with no key is one a rebuild cannot restore, so any new field inside a re-rendered view
+  // wants a data-fkey: see focusKeyFor() and give it a case rather than leaving it nameless.
+  function focusKeyFor(el){
+    if (!el) return null;
+    if (el.dataset && el.dataset.fkey) return el.dataset.fkey;
+    // a journal/period field names the day (or period) and which field of it
+    if (el.dataset && el.dataset.jrKey) return 'jr:'+el.dataset.jrKey+'\u0000'+(el.dataset.jrField||'');
+    // a per-project pad names its project, and which of the panel's two pads it is
+    const panel=el.closest && el.closest('.proj-panel');
+    if (panel && el.classList.contains('proj-note-input')){
+      return 'proj:'+(panel.dataset.project||'')+'\u0000'+(el.classList.contains('proj-dod-input')?'dod':'brain');
+    }
+    // a note editor names its note; note ids are stable, note *order* is not
+    const note=el.closest && el.closest('.note[data-nid]');
+    if (note && el.classList.contains('nedit')) return 'note:'+note.dataset.nid;
+    if (el.id) return 'id:'+el.id;
+    return null;
+  }
   function captureFocus(){
     const el=document.activeElement;
     if (!el || !/^(INPUT|TEXTAREA)$/.test(el.tagName)) return null;
     // only fields inside a re-rendered view are at risk; modals and the toolbar survive
-    if (!el.closest('#rows, #em, #sl, #race, #proj, #journal')) return null;
-    const note=el.closest('.proj-panel');
-    return {
-      id: el.id || null,
-      project: (el.classList.contains('proj-note-input') && note) ? note.dataset.project : null,
-      // a journal field is identified by the day it belongs to and which field of it — the
-      // same idea as the per-project note, since neither has an id of its own
-      journal: el.dataset.jrKey ? { key:el.dataset.jrKey, field:el.dataset.jrField } : null,
-      start: el.selectionStart, end: el.selectionEnd, scroll: el.scrollTop,
-    };
+    if (!el.closest(RERENDERED)) return null;
+    const key=focusKeyFor(el);
+    if (!key) return null;
+    return { key, start: el.selectionStart, end: el.selectionEnd, scroll: el.scrollTop };
+  }
+  // The mirror of focusKeyFor(): find the field that now answers to the captured name. Keys are
+  // matched against the rebuilt DOM rather than reconstructed as selectors, so a key's shape is
+  // defined in exactly one place.
+  function fieldByFocusKey(key){
+    if (!key) return null;
+    if (key.startsWith('id:')){
+      const el=document.getElementById(key.slice(3));
+      if (el) return el;
+    }
+    const fields=document.querySelectorAll(RERENDERED.split(', ').map(v=>v+' input, '+v+' textarea').join(', '));
+    for (const el of fields) if (focusKeyFor(el)===key) return el;
+    return null;
   }
   function restoreFocus(f){
     if (!f) return;
-    let el=null;
-    if (f.journal){
-      el = document.querySelector('#journal [data-jr-key="'+cssEscape(f.journal.key)+'"][data-jr-field="'+cssEscape(f.journal.field)+'"]');
-    } else if (f.project!=null){
-      const panel=document.querySelector('#proj .proj-panel[data-project="'+cssEscape(f.project)+'"]');
-      // the definition-of-done box shares the class, so ask for the pad specifically
-      el = panel && panel.querySelector('.proj-note-input:not(.proj-dod-input)');
-    } else if (f.id){
-      el = document.getElementById(f.id);
-    }
+    const el=fieldByFocusKey(f.key);
     if (!el || el===document.activeElement) return;
     el.focus({ preventScroll:true });
     try{ if (f.start!=null) el.setSelectionRange(f.start, f.end); }catch(_){ /* not a text field */ }
@@ -2634,6 +2657,15 @@
     // REMNANT: if (view==='kanban') renderKanban(); else …
     // 'board' and 'tboard' both land in renderBoard(), which reads `view` for the orientation
     if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else renderBoard();
+    paintFoundMarker();   // the search marker outlives the render that just rebuilt the DOM
+    // Pins run BEFORE focus is restored, not after. syncAllPins() reaches every field, and
+    // taWrapFor() moves a field that has no .ta-wrap yet into a wrapper it creates — and moving
+    // an element in the DOM blurs it. Restoring the caret first and then wrapping therefore put
+    // the caret back and immediately dropped it again onto <body>, where the journal's
+    // bare-letter accelerators are live: the next keystrokes of a half-typed sentence changed
+    // the day or opened the one-field view. Wrapping is part of building the DOM, so it belongs
+    // with the rebuild; restoration goes last, when nothing further will move a node.
+    syncAllPins();
     restoreFocus(focused);
     // When focus restoration fails for any reason, the caret lands on <body> and the journal's
     // bare-letter accelerators become live — so a half-typed sentence turns into page changes.
@@ -2641,8 +2673,6 @@
     // when the DOM was last rebuilt so the accelerators can refuse to fire in the window right
     // after one. A lost keystroke is recoverable; a silent jump to another day is not.
     lastRenderAt=now();
-    paintFoundMarker();   // the search marker outlives the render that just rebuilt the DOM
-    syncAllPins();        // and so do the keep-expanded pins, on the fields this just rebuilt
     $('#n-backlog').textContent=tasks.filter(t=>passesFilter(t)&&displayKeyFor(t.tier)==='BL'&&!isNote(t)).length;
     $('#n-fading').textContent=fadingTasks().length;
     $('#n-forgotten').textContent=forgotten.length;
@@ -3049,6 +3079,8 @@
     else {
       const title=document.createElement('div'); title.className='sl-brain-title'; title.textContent=selT.text||'(untitled)';
       const ta=document.createElement('textarea'); ta.value=selT.brain||''; ta.placeholder='Steps, ideas, sub-thoughts…';
+      // named after the ticket, not its place in the column: a sync can reorder the short list
+      ta.dataset.fkey='sl-brain:'+selT.id;
       ta.oninput=()=>{ selT.brain=ta.value; touch(selT); persist(); };
       ta.onblur=()=>{ save(); };
       const openBtn=document.createElement('button'); openBtn.className='rl-btn'; openBtn.textContent='Open full ticket'; openBtn.style.alignSelf='flex-start';
@@ -4871,7 +4903,14 @@
   const refId = it => refIsText(it) ? null : it;
   // what a loaded save file is allowed to contain in one of these lists
   const isRefItem = it => refIsText(it) || typeof it==='string' || typeof it==='number';
-  const cleanRefItem = it => refIsText(it) ? { text:it.text } : it;
+  // A written line carries its own id for the same reason a person row does: the field holding
+  // the caret is addressed by it, and an index is not identity — a prune or a merge renumbers
+  // the list underneath the caret. Lines written by an older version have no rid; one is minted
+  // on load and written back, so ids stay stable across reloads rather than re-minted per render.
+  const cleanRefItem = it => refIsText(it)
+    ? { rid:(typeof it.rid==='string'&&it.rid)?it.rid:newId(), text:it.text }
+    : it;
+  const refRid = it => refIsText(it) ? it.rid : null;
   // A reference whose record has since been deleted would otherwise vanish silently, taking the
   // thought with it — so it degrades into the plain line it always half was.
   function resolveRef(it){
@@ -4883,7 +4922,9 @@
   function journalRefList(key, field, opts){
     const box=document.createElement('div'); box.className='jr-refs';
     const items=(journalEntry(key,false)[field]||[]);
-    const resolved=items.map((it,i)=>({ i, r:resolveRef(it) })).filter(x=>x.r);
+    // backfill at render time is only a safety net; ensureRefIds() covers load, import and merge
+    items.forEach(it=>{ if (refIsText(it) && !it.rid) it.rid=newId(); });
+    const resolved=items.map((it,i)=>({ i, rid:refRid(it), r:resolveRef(it) })).filter(x=>x.r);
     // `prune` is opt-out: adding a blank line must not immediately prune the entry that holds
     // it, or the row would be swept away before it could be typed into.
     const mutate = (fn, prune) => {
@@ -4892,50 +4933,68 @@
       save(); renderJournal();
     };
 
-    // A plain written line. `i` is its index in the stored list, or null for the empty row that
+    // A plain written line, addressed by its own id — `rid` is null for the empty row that
     // always waits at the foot of the list: writing a thought down should cost one keystroke,
     // not a button press first. The waiting row is not in the data at all until it is typed
     // into, so an untouched day stays empty on disk.
-    const plainRow = (i, text) => {
-      let idx = i;
-      const row=document.createElement('div'); row.className='jr-ref plain'+(idx===null?' draft':'');
+    //
+    // Every handler looks the line up by id at call time. These rows used to close over an array
+    // index, and an index is not identity: a prune that drops a blank line, or a merge that
+    // adopts the remote list, renumbers everything after it. The removal button then deleted a
+    // different line, and the caret's field key resolved to the wrong row or to nothing at all —
+    // which dropped focus onto <body>, where the next keystrokes became journal accelerators and
+    // silently changed the view mid-sentence.
+    const plainRow = (rid0, text) => {
+      let rid = rid0;
+      const row=document.createElement('div'); row.className='jr-ref plain'+(rid===null?' draft':'');
       const ta=document.createElement('textarea'); ta.className='jr-refinput'; ta.rows=1;
       ta.value=text||''; ta.placeholder=opts.placeholder;
-      const bind=()=>{ ta.dataset.jrKey=key; ta.dataset.jrField=field+':'+idx; };
-      if (idx!==null) bind();
+      // Tagged before the first keystroke, not after it. The waiting row used to get its key
+      // inside oninput, so a sync landing between focusing it and typing into it found an
+      // unidentifiable field and dropped the caret. 'draft' is a stable name for "the row
+      // waiting at the foot of this list" — there is only ever one per list.
+      ta.dataset.jrKey=key; ta.dataset.jrField=field+':'+(rid===null?'draft':rid);
+      const indexOf = list => list.findIndex(it=>refIsText(it) && it.rid===rid);
       const grow=()=>{ ta.style.height='auto'; ta.style.height=ta.scrollHeight+'px'; };
       // a line that turned out to deserve a record can become one without being retyped
       const buttons=()=>{
         const promote=miniBtn(opts.promoteGlyph, opts.promoteTitle, ()=>{
-          const line=(journalEntry(key,false)[field]||[])[idx]?.text||'';
+          const list=journalEntry(key,false)[field]||[];
+          const i=indexOf(list);
+          const line=(i<0 ? '' : list[i]?.text)||'';
           if (!line.trim()){ alert('Write the line first.'); return; }
           const made=opts.promote(line.trim());
           if (!made) return;
-          mutate(list=>{ list[idx]=made.id; });
+          mutate(l=>{ const j=indexOf(l); if (j>=0) l[j]=made.id; });
         }, 'keep');
-        const rm=miniBtn('×','Remove this line', ()=>mutate(list=>{ list.splice(idx,1); }));
+        const rm=miniBtn('×','Remove this line', ()=>mutate(l=>{ const j=indexOf(l); if (j>=0) l.splice(j,1); }));
         row.append(promote,rm);
       };
       ta.oninput=()=>{
         const en=journalEntry(key,true); en[field] ||= [];
-        if (idx===null){
+        if (rid===null){
           if (!ta.value) return;                      // still untouched: stay a waiting row
-          idx=en[field].length; en[field].push({ text:ta.value });
-          bind(); row.classList.remove('draft'); buttons();
+          rid=newId(); en[field].push({ rid, text:ta.value });
+          ta.dataset.jrField=field+':'+rid;
+          row.classList.remove('draft'); buttons();
           row.after(plainRow(null,''));               // and a fresh empty row below it
-        } else en[field][idx]={ text:ta.value };
+        } else {
+          const i=indexOf(en[field]);
+          if (i>=0) en[field][i].text=ta.value;
+          else en[field].push({ rid, text:ta.value }); // a merge dropped the row; keep the words
+        }
         persist(); grow();
       };
       ta.onblur=()=>{ pruneJournal(); save(); };
       ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
       requestAnimationFrame(grow);
       row.append(ta);
-      if (idx!==null) buttons();
+      if (rid!==null) buttons();
       return row;
     };
 
-    for (const { i, r } of resolved){
-      if (r.kind==='text'){ box.append(plainRow(i, r.text)); continue; }
+    for (const { i, rid, r } of resolved){
+      if (r.kind==='text'){ box.append(plainRow(rid, r.text)); continue; }
       const row=document.createElement('div'); row.className='jr-ref';
       row.style.borderLeftColor = opts.color(r.task);
       const t1=document.createElement('span'); t1.className='t1';
@@ -8429,6 +8488,19 @@
     }
     return added;
   }
+  // Written lines in "Remember that" / "Look out for" are addressed by id for the same reason
+  // person rows are, so they need the same guarantee: every line has an id no matter which path
+  // installed it. Lines written before ids existed get one here, once, and it is written back.
+  function ensureRefIds(){
+    let added=false;
+    for (const k of Object.keys(journal)){
+      for (const f of ['remember','lookout']){
+        for (const it of (journal[k]?.[f]||[])) if (refIsText(it) && !it.rid){ it.rid=newId(); added=true; }
+      }
+    }
+    return added;
+  }
+  const ensureJournalIds = () => { const a=ensurePersonIds(); const b=ensureRefIds(); return a||b; };
   function journalEntry(key, create){
     if (journal[key]) return journal[key];
     if (!create) return blankEntry();
@@ -9294,14 +9366,24 @@
   // or the resize grip in the opposite one.
   // Give a field the box its corner buttons hang off, creating it on first need. Shared by the
   // pin and the read button — the read button is offered for fields the pin cannot key.
+  // Wrapping moves the field into a new parent, and moving a node blurs it. That is fine while
+  // a view is being built, but this also runs on 'input' (a field being typed into) and from
+  // the sheets — so the caret and selection are carried across the move rather than lost. The
+  // wrap happens once per field; afterwards this is a cheap closest() and no node moves at all.
   function taWrapFor(ta){
     if (!ta.parentElement) return null;
     let host=ta.closest('.ta-wrap');
     if (!host){
+      const hadFocus = (document.activeElement===ta);
+      const sel = hadFocus ? { start:ta.selectionStart, end:ta.selectionEnd, dir:ta.selectionDirection } : null;
       host=document.createElement('span');
       host.className='ta-wrap';
       ta.parentElement.insertBefore(host, ta);
       host.append(ta);
+      if (hadFocus){
+        ta.focus({ preventScroll:true });
+        try{ if (sel.start!=null) ta.setSelectionRange(sel.start, sel.end, sel.dir||'none'); }catch(_){ }
+      }
     }
     return host;
   }
@@ -12389,9 +12471,9 @@
         }
       }
     }
-    // remote rows arrive without ids (older clients) or with ids we must keep; either way the
-    // caret's field key must resolve after this merge, so normalize before anything re-renders
-    ensurePersonIds();
+    // remote rows and lines arrive without ids (older clients) or with ids we must keep; either
+    // way the caret's field key must resolve after this merge, so normalize before a re-render
+    ensureJournalIds();
     if (journalMerged || periodsMerged) console.info(`Merged from remote: ${journalMerged} journal day(s), ${periodsMerged} period note(s).`);
 
     // A merge carries tickets but not projects, so a project ticket can land here without the
@@ -12674,9 +12756,9 @@
     setView('board');
     setFont(100); setZoom(100); setWidth(widthPct); setRowH(rowhPct); setSubW(subWPct); renderViewFilter();
     setCloudStatus('ok','synced','No unpushed changes');
-    // journal days already on disk predate person ids; give them one now and write it back,
-    // so the ids are stable across reloads rather than re-minted on every render
-    if (ensurePersonIds()) persist();
+    // journal days already on disk predate person and line ids; give them one now and write it
+    // back, so the ids are stable across reloads rather than re-minted on every render
+    if (ensureJournalIds()) persist();
 
     // auto-pull from cloud on start
     if (GH_TOKEN){
