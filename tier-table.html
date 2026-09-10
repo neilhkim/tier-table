@@ -1784,6 +1784,10 @@
   .bk-note-t{ flex:1 1 auto; min-width:0; font-size:12.5px; color:var(--ink);
     white-space:pre-wrap; word-break:break-word; }
 
+  /* the Ok scale and the two lines that say why it was that number */
+  .jr-okblock{ display:flex; flex-direction:column; gap:6px; }
+  .jr-only-okwhy{ color:var(--ink-soft); }
+
   /* ── the day's reading ── */
   .jr-books{ display:flex; flex-direction:column; gap:7px; }
   .jr-book{ display:flex; flex-direction:column; gap:5px; background:var(--surface-2);
@@ -4806,7 +4810,7 @@
     const peopleOf = e => (e.people||[]).filter(p=>(p.text||'').trim()
       && (!journalOnlyPerson || (p.name||'').trim()===journalOnlyPerson));
     const lettersOf = e => (e.letters||[]).filter(l=>(l.text||'').trim() || (l.to||'').trim());
-    const has = e => field==='ok' ? e.ok!=null
+    const has = e => field==='ok' ? (e.ok!=null || (e.okFeeling||'').trim() || (e.okWhy||'').trim())
                    : field==='people' ? peopleOf(e).length>0
                    : field==='letters' ? lettersOf(e).length>0
                    : !!(e[field]||'').trim();
@@ -4848,6 +4852,14 @@
         v.append(pill);
         const t=document.createElement('span'); t.textContent=' '+OK_LABELS[n];
         v.append(t);
+        // the number is the shape of the run; the words are why it had that shape, and
+        // reading the scale as a thread is exactly when they are wanted
+        const why=[journal[k].okFeeling, journal[k].okWhy].map(x=>(x||'').trim()).filter(Boolean);
+        if (why.length){
+          const w=document.createElement('span'); w.className='jr-only-okwhy';
+          appendLinkedText(w, ' \u2014 '+why.join(' \u00b7 '));
+          v.append(w);
+        }
       } else if (field==='people'){
         for (const p of peopleOf(journal[k])){
           const note=document.createElement('div'); note.className='jr-only-person-note';
@@ -5241,6 +5253,7 @@
         ['…', (e?.etc||'').trim(),          'Letter to myself'],
         ['✉', (e?.letters||[]).some(l=>(l?.text||'').trim()), 'Letters to someone else'],
         ['⋯', (e?.others||'').trim(),       'All others'],
+        ['⊙', (e?.okFeeling||'').trim() || (e?.okWhy||'').trim(), 'Things Ok?'],
       ];
       for (const [glyph,on,label] of has){
         const s=document.createElement('span'); s.className='jr-cmark'+(on?' on':''); s.textContent=glyph; s.title=label+(on?' — written':' — empty');
@@ -5342,7 +5355,7 @@
     if (scope==='week'){
       // gathered by section across the week, so a week reads as "here is everything I got done,
       // here is everything I noted" rather than as seven separate days repeated
-      const bag={ donework:[], done:[], remember:[], lookout:[], people:[], work:[], elsewhere:[], etc:[], letters:[], others:[] };
+      const bag={ donework:[], done:[], remember:[], lookout:[], people:[], work:[], elsewhere:[], etc:[], letters:[], others:[], okwhy:[] };
       const doneTickets=[];
       for (const dk of keys){
         for (const rec of completedOn(dk)) doneTickets.push({ dk, rec });
@@ -5353,6 +5366,8 @@
         if ((e.work||'').trim())    bag.work.push([stamp, e.work.trim()]);
         if ((e.elsewhere||'').trim()) bag.elsewhere.push([stamp, e.elsewhere.trim()]);
         if ((e.etc||'').trim())     bag.etc.push([stamp, e.etc.trim()]);
+        { const w=[e.okFeeling, e.okWhy].map(x=>(x||'').trim()).filter(Boolean);
+          if (w.length) bag.okwhy.push([stamp, (e.ok!=null?OK_LABELS[e.ok]+' \u2014 ':'')+w.join(' \u00b7 ')]); }
         if ((e.others||'').trim())  bag.others.push([stamp, e.others.trim()]);
         for (const l of (e.letters||[])) if ((l.text||'').trim())
           bag.letters.push([stamp, ((l.to||'').trim()?'Dear '+l.to.trim()+' — ':'')+l.text.trim()]);
@@ -5380,7 +5395,7 @@
           rec.text||'(untitled)',
         ])));
       }
-      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['remember','Capture information'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['elsewhere','Remember from elsewhere'],['etc','Letter to myself'],['letters','Letters to someone else'],['others','All others']];
+      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['remember','Capture information'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['elsewhere','Remember from elsewhere'],['etc','Letter to myself'],['letters','Letters to someone else'],['others','All others'],['okwhy','Things Ok?']];
       for (const [k,label] of order) if (bag[k].length){ wrote=true; wrap.append(digestGroup(label, bag[k])); }
     } else {
       // month/year: the child periods' own titles and notes
@@ -5883,6 +5898,31 @@
   };
   // Clicking the number already set clears it back to unrated — otherwise a mis-click on a
   // day you did not mean to rate can never be taken back.
+  // The number alone says a day was a 4 and nothing about why, which is exactly what is
+  // wanted back when reading a run of them months later. Two fields under the scale: what
+  // the feeling was, and what was going on around it — separate, because the feeling and
+  // its situation are different things and a bad day often has an ordinary cause.
+  function journalOkBlock(key){
+    const box=document.createElement('div'); box.className='jr-okblock';
+    box.append(journalOkScale(key));
+    const mk=(field, ph)=>{
+      const ta=document.createElement('textarea');
+      ta.className='jr-input'; ta.rows=2; ta.placeholder=ph;
+      ta.value=journalEntry(key,false)[field]||'';
+      ta.dataset.jrKey=key; ta.dataset.jrField=field;
+      ta.oninput=()=>{ journalEntry(key,true)[field]=ta.value; persist(); growJournalInput(ta); };
+      ta.onblur=()=>{ pruneJournal(); save(); };
+      ta.addEventListener('pointerdown', e=>e.stopPropagation());
+      queueGrow(ta);
+      bindImagePaste(ta, ()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); });
+      return ta;
+    };
+    box.append(mk('okFeeling', 'The feeling itself \u2014 what it actually was\u2026'));
+    box.append(mk('okWhy', 'And what was going on around it\u2026'));
+    renderImageStrip(box, journalFieldImgsRO(key, 'okFeeling'), true, ()=>{ pruneJournal(); save(); renderJournal(); });
+    return box;
+  }
+
   function journalOkScale(key){
     const wrap=document.createElement('div'); wrap.className='jr-ok';
     const cur=journalEntry(key,false).ok ?? null;
@@ -6035,7 +6075,7 @@
     if (spec.key==='remember')      wrap.append(journalNoteRefs(key));
     else if (spec.key==='lookout')  wrap.append(journalTicketRefs(key));
     else if (spec.key==='people')   wrap.append(journalPeople(key));
-    else if (spec.key==='ok')       wrap.append(journalOkScale(key));
+    else if (spec.key==='ok')       wrap.append(journalOkBlock(key));
     else if (spec.key==='letters')  wrap.append(journalLetter(key));
     else if (spec.key==='books')    wrap.append(journalBooks(key));
     else {
@@ -9817,7 +9857,7 @@
   // than re-deriving the set from the three section tables, and a field added to those tables
   // must be added here too or its hashtags go unseen.
   const JOURNAL_TEXT_FIELDS = ['done','donework','work','elsewhere','etc',
-                               'essay','parenting','faith','others'];
+                               'essay','parenting','faith','others','okFeeling','okWhy'];
   // The Ok scale is deliberately 1-good..5-bad: it is read at a glance down a column of days,
   // and a low number reading as a good day matches how the rest of the table ranks things.
   const OK_SCALE=[1,2,3,4,5];
@@ -10018,7 +10058,7 @@
     return e;
   }
 
-  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', letters:[], parenting:'', faith:'', ok:null, etc:'', essay:'', others:'', books:[] }; }
+  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', letters:[], parenting:'', faith:'', ok:null, okFeeling:'', okWhy:'', etc:'', essay:'', others:'', books:[] }; }
   // Entries are created on demand and only kept if something was written into them, so browsing
   // back through a quiet fortnight does not litter the save file with empty days.
   // Person rows are addressed by id, so every row must have one no matter which path installed
@@ -10057,6 +10097,7 @@
   const entryHasImgs = e => !!(e && e.imgs && Object.values(e.imgs).some(b=>b && (b.imgs||[]).length));
   const entryIsEmpty = e => !e || (!entryHasImgs(e) && !(e.done||'').trim() && !(e.donework||'').trim() && !(e.work||'').trim() && !(e.elsewhere||'').trim() && !(e.etc||'').trim()
     && !(e.parenting||'').trim() && !(e.faith||'').trim() && e.ok==null && !(e.essay||'').trim()
+    && !(e.okFeeling||'').trim() && !(e.okWhy||'').trim()
     && !(e.letters||[]).some(l=>(l?.to||'').trim() || (l?.text||'').trim()) && !(e.others||'').trim()
     && !(e.remember||[]).some(refItemHasContent) && !(e.lookout||[]).some(refItemHasContent)
     && !(e.people||[]).some(p=>(p?.name||'').trim() || (p?.text||'').trim())
@@ -14158,6 +14199,8 @@
             parenting:typeof e.parenting==='string'?e.parenting:'',
             faith: typeof e.faith==='string'?e.faith:'',
             ok:    OK_SCALE.includes(e.ok)?e.ok:null,
+            okFeeling: typeof e.okFeeling==='string'?e.okFeeling:'',
+            okWhy: typeof e.okWhy==='string'?e.okWhy:'',
             etc:   typeof e.etc==='string'?e.etc:'',
             essay: typeof e.essay==='string'?e.essay:'',
             others: typeof e.others==='string'?e.others:'',
@@ -14499,7 +14542,7 @@
     // different fields of the same day (or one device's tab being stale and empty) can never
     // erase the other's text the way a wholesale overwrite did.
     let journalMerged=0, periodsMerged=0;
-    const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','etc','essay','others'];
+    const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','etc','essay','others','okFeeling','okWhy'];
     const mergeStr = (a,b) => (a&&a.trim()) ? a : (b||'');
     const mergeList = (a,b) => (Array.isArray(a)&&a.length) ? a : (Array.isArray(b)?b:[]);
     if (remote.journal && typeof remote.journal==='object'){
