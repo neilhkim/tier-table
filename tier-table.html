@@ -10480,8 +10480,26 @@
   // Every textarea currently on screen: offer the button where it helps, and re-apply the
   // shape of anything explicitly held. Runs after each render, since a render replaces the
   // elements and the held state lives on the field's identity rather than the element.
+  // Only fields that are actually on screen are measured. The journal renders every day it
+  // holds, which is hundreds of textareas, and measuring one costs a layout flush whether or
+  // not anyone can see it — that was most of the cost of opening the journal on a phone.
+  // offsetParent is null for a field inside a hidden view (display:none), which is the cheap
+  // half of the test; the rest are checked against the viewport with a generous margin, so a
+  // field just below the fold is already sized when it scrolls into view.
+  const PIN_VIEWPORT_MARGIN = 1200;
+  function pinCandidates(){
+    const out=[];
+    const h=window.innerHeight||800;
+    for (const ta of document.querySelectorAll('textarea')){
+      if (!ta.offsetParent && ta.style.position!=='fixed') continue;   // in a hidden view
+      const r=ta.getBoundingClientRect();
+      if (r.bottom < -PIN_VIEWPORT_MARGIN || r.top > h+PIN_VIEWPORT_MARGIN) continue;
+      out.push(ta);
+    }
+    return out;
+  }
   function syncAllPins(){
-    const all=[...document.querySelectorAll('textarea')];
+    const all=pinCandidates();
     // Phase 1 — restore any held state, which writes but never reads geometry.
     for (const ta of all){
       const k=pinKeyOf(ta);
