@@ -1338,6 +1338,22 @@
   .cloud-ind.busy:hover{ color:var(--on-accent); background:var(--accent); }
   .cloud-ind.failed{ color:#ffb0b0; border-color:rgba(224,96,95,.5); background:rgba(224,96,95,.14); }
   .cloud-ind.ok{ color:var(--tag-started); border-color:var(--line); }
+  /* Settings ▸ Cloud sync */
+  .ghbox{ display:flex; flex-direction:column; gap:8px; background:var(--row-bg);
+    border:1px solid var(--line-2); border-radius:10px; padding:10px; }
+  .ghrow{ display:flex; align-items:center; gap:9px; }
+  .ghrow label{ flex:0 0 96px; font-size:12px; color:var(--ink-soft); }
+  .ghrow input{ flex:1 1 auto; min-width:0; background:var(--surface-2); color:var(--ink);
+    border:1px solid var(--line); border-radius:8px; padding:7px 9px; font-size:13px; outline:none; }
+  .ghrow input:focus{ border-color:var(--accent); }
+  .ghpair{ flex:1 1 auto; display:flex; align-items:center; gap:6px; min-width:0; }
+  .ghslash{ color:var(--muted); font-weight:700; }
+  .ghnote{ font-size:11.5px; color:var(--ink-soft); line-height:1.45; }
+  .ghnote.small{ font-size:11px; color:var(--muted); }
+  .ghnote.good{ color:var(--tag-started); }
+  .ghnote.bad{ color:#ffb0b0; }
+  /* no token on this device: sync is off, which is a state rather than a failure */
+  .cloud-ind.off{ color:var(--muted); opacity:.6; }
   .tbtn .n{ font-weight:800; opacity:.75; font-variant-numeric:tabular-nums; }
   .tbtn.picking{ border-style:dashed; border-color:var(--ink-soft); }
   .spotlight-x{ margin-left:6px; opacity:.55; }
@@ -2259,6 +2275,34 @@
         <button id="s-save" title="Download the whole table as a JSON file">Export JSON</button>
         <button id="s-load" title="Load a table from a JSON file">Import JSON</button>
         <button id="s-pull" title="Fetch the latest table from the cloud, discarding unpushed local changes">Pull now</button>
+      </div>
+      <div class="field-label" style="margin-top:2px">Cloud sync</div>
+      <div class="ghbox">
+        <div class="ghnote" id="gh-state">Not connected — this browser is saving locally only.</div>
+        <div class="ghrow">
+          <label for="gh-token">Access token</label>
+          <input id="gh-token" type="password" autocomplete="off" spellcheck="false"
+                 placeholder="github_pat_… (stays in this browser)" />
+        </div>
+        <div class="ghrow">
+          <label for="gh-owner">Owner / repo</label>
+          <span class="ghpair">
+            <input id="gh-owner" type="text" autocomplete="off" spellcheck="false" placeholder="owner" />
+            <span class="ghslash">/</span>
+            <input id="gh-repo" type="text" autocomplete="off" spellcheck="false" placeholder="repo" />
+          </span>
+        </div>
+        <div class="ghrow">
+          <label for="gh-path">File</label>
+          <input id="gh-path" type="text" autocomplete="off" spellcheck="false" placeholder="data.json" />
+        </div>
+        <div class="seg">
+          <button id="gh-save" title="Keep these in this browser and start syncing">Save &amp; connect</button>
+          <button id="gh-test" title="Check the token can read the file, without changing anything">Test</button>
+          <button id="gh-forget" title="Remove the token from this browser — your table stays">Forget token</button>
+        </div>
+        <div class="ghnote small">The token is stored in this browser only — never in the file, never in the repo.
+          Each device asks once. Use a fine-grained PAT with <b>Contents: read and write</b>, scoped to that one repo.</div>
       </div>
       <div class="field-label" style="margin-top:2px">Tiers shown</div>
       <div class="seg" id="tier-layout"></div>
@@ -12918,7 +12962,102 @@
   try{ const v=localStorage.getItem('tier-table-rowbtns'); if(v!=null) showRowBtns=(v==='1'); }catch(_){}
   $('#show-row-btns').onchange=e=>{ showRowBtns=e.target.checked; applyRowBtns(); };
   applyRowBtns();
-  $('#b-settings').onclick=()=>{ renderTierLayout(); renderThemeRow(); $('#show-row-btns').checked=showRowBtns; settings.hidden=false; };
+  // ── Settings ▸ Cloud sync ──
+  // The token never goes into the save file, so none of this rides the ordinary persist()
+  // path: it is written straight to localStorage and read back on the next load.
+  const ghTokenEl=$('#gh-token'), ghOwnerEl=$('#gh-owner'), ghRepoEl=$('#gh-repo'),
+        ghPathEl=$('#gh-path'), ghStateEl=$('#gh-state');
+  function ghNote(text, kind){
+    if (!ghStateEl) return;
+    ghStateEl.className='ghnote'+(kind?' '+kind:'');
+    ghStateEl.textContent=text;
+  }
+  // The saved token is never echoed back into the field. Showing it would put the secret on
+  // screen for no gain — you cannot usefully proofread a PAT — so the field stands empty and
+  // the note says whether one is held. Typing into it replaces; leaving it blank keeps.
+  function syncGhFields(){
+    if (!ghTokenEl) return;
+    ghTokenEl.value='';
+    ghOwnerEl.value=gh.owner; ghRepoEl.value=gh.repo; ghPathEl.value=gh.path;
+    ghTokenEl.placeholder = ghConfigured()
+      ? 'a token is saved — type a new one to replace it'
+      : 'github_pat_… (stays in this browser)';
+    if (ghConfigured()) ghNote('Connected as '+gh.owner+'/'+gh.repo+' · '+gh.path, 'good');
+    else ghNote('Not connected — this browser is saving locally only.');
+  }
+  if (ghTokenEl){
+    $('#gh-save').onclick=async ()=>{
+      const typed=ghTokenEl.value.trim();
+      const owner=ghOwnerEl.value.trim()||GH_DEFAULTS.owner;
+      const repo=ghRepoEl.value.trim()||GH_DEFAULTS.repo;
+      const path=ghPathEl.value.trim()||GH_DEFAULTS.path;
+      if (!typed && !ghConfigured()){ ghNote('Paste a token first.', 'bad'); ghTokenEl.focus(); return; }
+      const before={ ...gh };
+      gh={ owner, repo, path, token: typed || gh.token };
+      ghNote('Checking…');
+      const ok=await ghProbe();
+      if (!ok.ok){
+        gh=before;                                   // a token that cannot read is not saved
+        ghNote('Could not connect: '+ok.why, 'bad');
+        return;
+      }
+      if (!saveGhConfig()){
+        ghNote('Connected, but this browser refused to store the token — it will be forgotten on reload.', 'bad');
+      } else {
+        ghTokenEl.value='';
+        ghNote('Connected as '+gh.owner+'/'+gh.repo+' · '+gh.path+(ok.missing?' (file will be created on first push)':''), 'good');
+      }
+      // start syncing now rather than at the next reload — the point of entering it is to sync
+      startPoll();
+      setPushReminder(pushPending);
+      cloudLoad({ silent:true });
+    };
+    $('#gh-test').onclick=async ()=>{
+      const typed=ghTokenEl.value.trim();
+      const before={ ...gh };
+      gh={ owner: ghOwnerEl.value.trim()||GH_DEFAULTS.owner,
+           repo:  ghRepoEl.value.trim()||GH_DEFAULTS.repo,
+           path:  ghPathEl.value.trim()||GH_DEFAULTS.path,
+           token: typed || gh.token };
+      if (!gh.token){ gh=before; ghNote('Paste a token first.', 'bad'); ghTokenEl.focus(); return; }
+      ghNote('Checking…');
+      const ok=await ghProbe();
+      gh=before;                                     // Test changes nothing; Save is what commits
+      if (ok.ok) ghNote(ok.missing
+        ? 'Token works. That file does not exist yet — it is created on the first push.'
+        : 'Token works, and the file is readable.', 'good');
+      else ghNote('No: '+ok.why, 'bad');
+    };
+    $('#gh-forget').onclick=()=>{
+      if (ghConfigured() && !confirm('Forget the cloud token on this device?\n\n'
+            + 'Your table stays exactly as it is here, but this browser will stop syncing '
+            + 'until a token is entered again. Other devices are unaffected.')) return;
+      clearGhConfig();
+      stopPoll();
+      syncGhFields();
+      setPushReminder(pushPending);
+    };
+  }
+  // One read of the target file: enough to tell a working token from a bad one, and enough
+  // to tell "no such file yet" (fine — the first push creates it) from "no access" (not fine).
+  async function ghProbe(){
+    try{
+      const res=await ghFetch(ghApiUrl());
+      if (res.status===404){
+        // 404 is ambiguous on GitHub: a missing file and an invisible repo look the same.
+        const rr=await ghFetch(`https://api.github.com/repos/${gh.owner}/${gh.repo}`);
+        if (rr.ok) return { ok:true, missing:true };
+        return { ok:false, why:(rr.status===404
+          ? 'that repo is not visible to this token — check the owner, the name, and that the token is scoped to it'
+          : (await ghError(rr)).message) };
+      }
+      if (!res.ok) return { ok:false, why:(await ghError(res)).message };
+      return { ok:true, missing:false };
+    }catch(err){
+      return { ok:false, why:(err && err.message) || 'network error' };
+    }
+  }
+  $('#b-settings').onclick=()=>{ renderTierLayout(); renderThemeRow(); $('#show-row-btns').checked=showRowBtns; syncGhFields(); settings.hidden=false; };
   $('#settings-x').onclick=()=>settings.hidden=true;
   settings.addEventListener('pointerdown',e=>{ if(e.target===settings) settings.hidden=true; });
 
@@ -12933,7 +13072,7 @@
   function clearAutoPushTimer(){ if (autoPushTimer){ clearTimeout(autoPushTimer); autoPushTimer=null; } }
   function scheduleAutoPush(){
     clearAutoPushTimer();
-    if (!pushPending || !GH_TOKEN) return;
+    if (!pushPending || !ghConfigured()) return;
     autoPushTimer = setTimeout(() => {
       if (!pushPending || autoPushInFlight){ scheduleAutoPush(); return; }
       cloudSave({ auto:true });
@@ -12947,13 +13086,19 @@
   const cloudInd=$('#cloud-status'), cloudTxt=$('#cloud-status-txt');
   function setCloudStatus(state, text, title){
     if (!cloudInd) return;
-    cloudInd.classList.remove('pending','busy','failed','ok');
+    cloudInd.classList.remove('pending','busy','failed','ok','off');
     if (state) cloudInd.classList.add(state);
     cloudTxt.textContent=text;
     cloudInd.title=title||'Cloud sync status';
   }
   function setPushReminder(pending){
     pushPending = !!pending;
+    // With no token this device is not syncing at all, and saying "synced" would be a lie
+    // that reads as "your work is safe elsewhere". It is saved locally and nowhere else.
+    if (!ghConfigured()){
+      setCloudStatus('off','local only','Saved in this browser only — add a token in Settings ▸ Cloud sync to sync');
+      return;
+    }
     if (pending) setCloudStatus('pending','unsaved','Changes not yet pushed — they push automatically in a moment');
     else setCloudStatus('ok','synced','Everything is pushed to the cloud');
   }
@@ -13240,17 +13385,50 @@
     for (const arr of [tasks, forgotten, completed]) for (const t of arr) delete t.projectPos;
   }
   // ── cloud sync (GitHub Contents API) ──
-  const GH_OWNER = 'neilhkim';
-  const GH_REPO = 'tier-table-data';
-  const GH_PATH = 'data.json';
-  const GH_TOKEN = 'REDACTED_TOKEN'; // fine-grained PAT, Contents R/W only, scoped to this repo
-  const GH_API_URL = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/${GH_PATH}`;
+  // The token is NOT in this file. It used to be, and that is exactly why it kept dying:
+  // a secret committed to a repo gets found and revoked, so it had to be reissued every
+  // few weeks. It now lives in the browser's own storage, typed in once per device through
+  // Settings ▸ Cloud sync — which also makes this file safe to commit and to share.
+  //
+  // Per device is the point rather than a cost: this table is read on two laptops and a
+  // phone, and each of them asks for the token once and then remembers it.
+  //
+  // localStorage is per-origin. Served over http(s) that is stable; opened as a file:// URL
+  // some browsers bucket by path, so moving the file can lose the token — hence the Settings
+  // row, which is the way to put it back.
+  const GH_LS_KEY = 'tier-table.gh';
+  const GH_DEFAULTS = { owner:'neilhkim', repo:'tier-table-data', path:'data.json', token:'' };
+  let gh = { ...GH_DEFAULTS };
+  function loadGhConfig(){
+    try{
+      const raw=localStorage.getItem(GH_LS_KEY);
+      if (!raw) return;
+      const o=JSON.parse(raw);
+      if (!o || typeof o!=='object') return;
+      for (const k of ['owner','repo','path','token'])
+        if (typeof o[k]==='string' && o[k]) gh[k]=o[k];
+    }catch(_){ /* private mode, blocked storage, corrupt value: fall back to no token */ }
+  }
+  function saveGhConfig(){
+    try{ localStorage.setItem(GH_LS_KEY, JSON.stringify(gh)); return true; }
+    catch(_){ return false; }
+  }
+  function clearGhConfig(){
+    gh={ ...GH_DEFAULTS };
+    try{ localStorage.removeItem(GH_LS_KEY); }catch(_){}
+  }
+  loadGhConfig();
+  // Everything downstream asks these rather than closing over a constant, because the token
+  // can now arrive (or be cleared) at any moment in the session rather than only at load.
+  const ghToken = () => gh.token || '';
+  const ghConfigured = () => !!ghToken();
+  const ghApiUrl = () => `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/${gh.path}`;
   let cloudSha = null; // last-known blob sha; required by GitHub to update the file
-  const GH_HEADERS = { 'Authorization':`Bearer ${GH_TOKEN}`, 'Accept':'application/vnd.github+json' };
+  const ghHeaders = () => ({ 'Authorization':`Bearer ${ghToken()}`, 'Accept':'application/vnd.github+json' });
   // GitHub answers these GETs with `Cache-Control: private, max-age=60`, so the browser is free
   // to hand back a body it fetched a minute ago — which means a stale sha, which means every
   // PUT after the first comes back 409 and the push never lands. Nothing here may be cached.
-  const ghFetch = (url, init) => fetch(url, { cache:'no-store', ...init, headers:{ ...GH_HEADERS, ...(init&&init.headers) } });
+  const ghFetch = (url, init) => fetch(url, { cache:'no-store', ...init, headers:{ ...ghHeaders(), ...(init&&init.headers) } });
   // GitHub's error body says *why* (bad credentials, expired token, no write access). Dropping
   // it and reporting a bare status code makes an expired PAT look identical to a network blip.
   async function ghError(res){
@@ -13274,12 +13452,12 @@
   // and encoding "none", so the bytes have to come from the blob API instead — otherwise every
   // pull (and the pre-push merge check) breaks silently the day the file crosses that line.
   async function ghReadFile(){
-    const res=await ghFetch(GH_API_URL);
+    const res=await ghFetch(ghApiUrl());
     if (res.status===404) return { missing:true };
     if (!res.ok) throw await ghError(res);
     const file=await res.json();
     if (file.encoding==='base64' && file.content) return { sha:file.sha, text:base64ToUtf8(file.content) };
-    const blob=await ghFetch(`https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/git/blobs/${file.sha}`,
+    const blob=await ghFetch(`https://api.github.com/repos/${gh.owner}/${gh.repo}/git/blobs/${file.sha}`,
       { headers:{ 'Accept':'application/vnd.github.raw' } });
     if (!blob.ok) throw await ghError(blob);
     return { sha:file.sha, text:await blob.text() };
@@ -13466,7 +13644,7 @@
           content:utf8ToBase64(JSON.stringify(serialize(),null,2)),
         };
         if (cloudSha) body.sha=cloudSha;
-        return ghFetch(GH_API_URL,{ method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+        return ghFetch(ghApiUrl(),{ method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
       };
       let res=await put();
       if (res.status===409 || res.status===422){
@@ -13708,14 +13886,16 @@
     tasks=[]; forgotten=[]; completed=[]; deleted=[]; nextId=1;
     setView('board');
     setFont(100); setZoom(100); setWidth(widthPct); setRowH(rowhPct); setSubW(subWPct); renderCatFilterButtons();
-    setCloudStatus('ok','synced','No unpushed changes');
+    // the real state is set below, once we know whether this device has a token at all
     // journal days already on disk predate person and line ids; give them one now and write it
     // back, so the ids are stable across reloads rather than re-minted on every render
     if (ensureJournalIds()) persist();
 
-    // auto-pull from cloud on start
-    if (GH_TOKEN){
+    // auto-pull from cloud on start — only once a token has been entered on this device
+    if (ghConfigured()){
       cloudLoad({ silent:true });
+    } else {
+      setCloudStatus('off','local only','No cloud token on this device — Settings ▸ Cloud sync');
     }
   })();
 
@@ -13786,7 +13966,7 @@
   // A pull that merges rather than replaces: local unpushed edits must survive it, and the
   // tombstone-aware merge is what lets a remote deletion actually land here.
   async function syncPull(reason){
-    if (!GH_TOKEN || syncInFlight || autoPushInFlight) return;
+    if (!ghConfigured() || syncInFlight || autoPushInFlight) return;
     if (document.hidden && reason!=='visible') return;
     // hold the pull (and the remote read behind it) until the field is done
     if (isTyping()){ deferredPull = deferredPull || reason; armTypingIdle(); return; }
@@ -13819,18 +13999,23 @@
     if (pollTimer) clearInterval(pollTimer);
     pollTimer=setInterval(()=>syncPull('poll'), POLL_MS);
   }
+  // Forgetting the token stops the polling with it — otherwise the timer keeps firing
+  // requests with no credentials and the status flickers between failures.
+  function stopPoll(){
+    if (pollTimer){ clearInterval(pollTimer); pollTimer=null; }
+  }
   document.addEventListener('visibilitychange', ()=>{
     if (document.hidden) return;
     syncPull('visible');
   });
   window.addEventListener('focus', ()=>syncPull('focus'));
   window.addEventListener('online', ()=>syncPull('online'));
-  if (GH_TOKEN) startPoll();
+  if (ghConfigured()) startPoll();
 
   // ask to push on page close (best-effort; GitHub's PUT can't be sent via sendBeacon,
   // which doesn't support custom headers/auth, so rely on the idle auto-push instead)
   window.addEventListener('beforeunload', e=>{
-    if (!GH_TOKEN || !pushPending) return;
+    if (!ghConfigured() || !pushPending) return;
     e.preventDefault();
     e.returnValue='Push changes to cloud before leaving?';
   });
