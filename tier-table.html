@@ -1027,6 +1027,13 @@
     background:transparent; color:var(--ink); font-family:inherit; font-size:12.5px; line-height:1.45;
     padding:1px 0; }
   .jr-refinput::placeholder{ color:var(--muted); font-style:italic; }
+  /* the Work/Life stamp on a captured line — colour, not text, so a column of them reads
+     as two kinds at a glance and an unassigned one is visibly waiting */
+  .jr-refcat{ flex:0 0 auto; font-size:11px !important; }
+  .jr-refcat[data-cat=""]{ color:var(--muted); }
+  .jr-refcat[data-cat="work"]{ box-shadow:inset 0 -2px 0 var(--cat-work); }
+  .jr-refcat[data-cat="life"]{ box-shadow:inset 0 -2px 0 var(--cat-life); }
+  .jr-ref .mini.jr-refcat:hover{ background:rgba(128,128,128,.28); color:var(--ink); }
   .jr-ref .mini.keep{ background:rgba(128,128,128,.16); }
   .jr-ref .mini.keep:hover{ background:var(--accent); color:var(--on-accent); }
   /* a note in the People section that names nobody */
@@ -4331,7 +4338,7 @@
       const has=[
         ['✎', (e?.donework||'').trim(),    "What I've done at work"],
         ['✐', (e?.done||'').trim(),        "What I've done elsewhere"],
-        ['◆', (e?.remember||[]).some(refItemHasContent), 'Remember that'],
+        ['◆', (e?.remember||[]).some(refItemHasContent), 'Capture information'],
         ['◇', (e?.lookout ||[]).some(refItemHasContent), 'Look out for'],
         ['☺', (e?.people||[]).some(p=>(p?.name||'').trim()||(p?.text||'').trim()), 'People'],
         ['⚒', (e?.work||'').trim(),         'Remember from work'],
@@ -4459,7 +4466,11 @@
           const r=resolveRef(it); if(!r) return '';
           return (r.kind==='text' ? r.text : (r.task.text||untitled)).trim();
         };
-        for (const it of (e.remember||[])){ const s=refText(it,'(untitled note)'); if(s) bag.remember.push([stamp, s]); }
+        // a captured line carries which half of life it belongs to; the digest keeps that,
+        // because "work or life" is most of what makes a week of captured facts scannable
+        for (const it of (e.remember||[])){ const s=refText(it,'(untitled note)');
+          const cat = refIsText(it) ? (it.cat==='work'?'💼 ':it.cat==='life'?'🏠 ':'') : '';
+          if(s) bag.remember.push([stamp, cat+s]); }
         for (const it of (e.lookout ||[])){ const s=refText(it,'(untitled)');      if(s) bag.lookout .push([stamp, s]); }
         for (const p of (e.people||[])){ const nm=(p?.name||'').trim(); if(nm||((p?.text||'').trim())) bag.people.push([stamp, nm+((p?.text||'').trim()?' — '+p.text.trim():'')]); }
       }
@@ -4470,7 +4481,7 @@
           rec.text||'(untitled)',
         ])));
       }
-      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['remember','Remember that'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['elsewhere','Remember from elsewhere'],['feeling','Feeling'],['etc','Etc']];
+      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['remember','Capture information'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['elsewhere','Remember from elsewhere'],['feeling','Feeling'],['etc','Etc']];
       for (const [k,label] of order) if (bag[k].length){ wrote=true; wrap.append(digestGroup(label, bag[k])); }
     } else {
       // month/year: the child periods' own titles and notes
@@ -4931,7 +4942,10 @@
   // the list underneath the caret. Lines written by an older version have no rid; one is minted
   // on load and written back, so ids stay stable across reloads rather than re-minted per render.
   const cleanRefItem = it => refIsText(it)
-    ? { rid:(typeof it.rid==='string'&&it.rid)?it.rid:newId(), text:it.text }
+    ? { rid:(typeof it.rid==='string'&&it.rid)?it.rid:newId(), text:it.text,
+        // a captured line is filed Work or Life; older lines and lists that do not file at
+        // all (Look out for) simply have no category, which reads as unassigned
+        ...((it.cat==='work'||it.cat==='life') ? { cat:it.cat } : {}) }
     : it;
   const refRid = it => refIsText(it) ? it.rid : null;
   // A reference whose record has since been deleted would otherwise vanish silently, taking the
@@ -4979,14 +4993,37 @@
       ta.dataset.jrKey=key; ta.dataset.jrField=field+':'+(rid===null?'draft':rid);
       const indexOf = list => list.findIndex(it=>refIsText(it) && it.rid===rid);
       const grow=()=>{ ta.style.height='auto'; ta.style.height=ta.scrollHeight+'px'; };
+      // Work / Life on the line itself: a captured fact is only findable later if it says
+      // which half of life it belongs to, and the answer is known when it is written, not when
+      // it is looked for. Clicking the side already set clears it back to unassigned.
+      const catBtn=()=>{
+        const cur=()=>{ const list=journalEntry(key,false)[field]||[]; const i=indexOf(list);
+          return i<0 ? null : (list[i]?.cat||null); };
+        const b=document.createElement('button'); b.className='mini jr-refcat'; b.type='button';
+        const paint=()=>{
+          const c=cur();
+          b.textContent = c==='work' ? '💼' : c==='life' ? '🏠' : '·';
+          b.dataset.cat = c || '';
+          b.title = (c==='work'?'Work':c==='life'?'Life':'Unassigned')+' — click to change';
+        };
+        b.onclick=e=>{
+          e.stopPropagation();
+          const next = { null:'work', work:'life', life:null }[String(cur())] ?? 'work';
+          mutate(l=>{ const j=indexOf(l); if (j<0) return;
+            if (next) l[j].cat=next; else delete l[j].cat; }, false);
+        };
+        paint();
+        return b;
+      };
       // a line that turned out to deserve a record can become one without being retyped
       const buttons=()=>{
+        if (opts.cat) row.append(catBtn());
         const promote=miniBtn(opts.promoteGlyph, opts.promoteTitle, ()=>{
           const list=journalEntry(key,false)[field]||[];
           const i=indexOf(list);
           const line=(i<0 ? '' : list[i]?.text)||'';
           if (!line.trim()){ alert('Write the line first.'); return; }
-          const made=opts.promote(line.trim());
+          const made=opts.promote(line.trim(), (i<0?null:list[i]?.cat)||null);
           if (!made) return;
           mutate(l=>{ const j=indexOf(l); if (j>=0) l[j]=made.id; });
         }, 'keep');
@@ -5053,15 +5090,16 @@
     return box;
   }
 
-  // "Remember that" cites RE notes, because an RE note is exactly the thing the table already
-  // keeps for something worth remembering — or holds the thought as a plain line until it is.
+  // "Capture information" cites RE notes, because an RE note is exactly the thing the table
+  // already keeps for a fact worth having later — or holds it as a plain line until it is.
   const journalNoteRefs = key => journalRefList(key, 'remember', {
     untitled:'(untitled note)',
-    placeholder:'Something worth remembering…',
+    placeholder:'A fact worth capturing…',
+    cat:true,   // each captured line is filed Work or Life
     color:()=>'var(--perm)',
     addLabel:'+ New RE note',
     addTitle:'Write a new RE note and cite it here',
-    prompt:'What is worth remembering?',
+    prompt:'What is worth capturing?',
     pickTitle:'Pick an RE note you have already written',
     poolEmpty:'No other RE notes to cite — use “+ New RE note”.',
     removeRef:'Remove this note from the entry',
@@ -5069,7 +5107,7 @@
     promoteTitle:'Turn this line into an RE note',
     pool:()=>permNotes(),
     newKind:'perm',
-    promote:text=>{ const t=newTask(text, null, { kind:'perm' }); initPerm(t); tasks.push(t); return t; },
+    promote:(text,cat)=>{ const t=newTask(text, null, { kind:'perm' }); initPerm(t); if (cat) t.category=cat; tasks.push(t); return t; },
   });
 
   // "Look out for" cites tickets, because something coming that you must act on is a ticket —
@@ -8339,7 +8377,7 @@
     { key:'people',   label:'What happened with who today', hint:'Who you dealt with, and how it went' },
     { key:'work',     label:'Remember from work',        hint:'What the work day is worth keeping — not what you did' },
     { key:'elsewhere',label:'Remember from elsewhere',   hint:'What the rest of the day is worth keeping — not what you did' },
-    { key:'remember', label:'Remember that',            hint:'What is worth keeping from today' },
+    { key:'remember', label:'Capture information',      hint:'A fact worth having later — not a thing done, not a thing that happened' },
     { key:'lookout',  label:'Look out in the future for', hint:'What today says is coming' },
   ];
   // Right column: reflection and free writing. "Note to me…" leads because it is the field
