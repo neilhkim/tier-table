@@ -829,6 +829,18 @@
     border-bottom:1px dashed var(--line-2); padding:1px 2px; }
   .jr-letter-to:focus{ border-bottom-color:var(--accent); }
   .jr-letter-to::placeholder{ color:var(--muted); font-style:italic; font-weight:400; }
+  /* Removing a letter is a rare, deliberate act, so its button stays nearly invisible until
+     the letter is under the pointer, and only then admits it is a delete. A round 18px glyph
+     on the baseline of the salutation, never the boxed `.mini` chip, which shouted. */
+  .jr-letter-x{ flex:0 0 auto; align-self:center; width:18px; height:18px; padding:0;
+    display:grid; place-items:center; border:0; border-radius:50%; background:transparent;
+    color:var(--muted); cursor:pointer; font:400 15px/1 ui-sans-serif,system-ui,sans-serif;
+    letter-spacing:0; text-transform:none; opacity:0; transform:scale(.85);
+    transition:opacity .16s ease, transform .16s ease, color .16s ease, background .16s ease; }
+  .jr-letter:hover .jr-letter-x,
+  .jr-letter:focus-within .jr-letter-x{ opacity:.55; transform:scale(1); }
+  .jr-letter-x:hover{ opacity:1; color:#fff; background:var(--tier-BL,#c0453c); }
+  .jr-letter-x:focus-visible{ opacity:1; outline:2px solid var(--accent); outline-offset:1px; }
   .jr-refs{ display:flex; flex-direction:column; gap:5px; }
   .jr-ref{ display:flex; align-items:center; gap:8px; background:var(--surface-2);
     border:1px solid var(--line-2); border-left:4px solid var(--tier-BL); border-radius:8px; padding:6px 9px; }
@@ -6022,7 +6034,7 @@
       to.oninput=()=>{ ensure().to=to.value; persist(); };
       to.onblur=()=>{ pruneJournal(); save(); };
       to.addEventListener('pointerdown', e=>e.stopPropagation());
-      const rm=document.createElement('button'); rm.className='mini jr-letter-x'; rm.textContent='\u00d7';
+      const rm=document.createElement('button'); rm.className='jr-letter-x'; rm.textContent='\u00d7';
       rm.title='Remove this letter';
       rm.hidden = lid===null;
       rm.onclick=()=>{
@@ -6061,7 +6073,7 @@
     const open=booksReading();
     if (!open.length){
       const e=document.createElement('div'); e.className='jr-empty';
-      e.textContent='Nothing on the go — add a book in the Books view to start tracking it.';
+      e.textContent='Nothing on the go — “+ New book” starts one.';
       box.append(e);
     }
     for (const b of open){
@@ -6100,7 +6112,24 @@
       card.append(ta);
       box.append(card);
     }
+    box.append(journalBookAdd());
     return box;
+  }
+
+  // A book picked up today should be startable from the day it was picked up. Same shape as
+  // the ticket button under In progress: the record is created here, and edited where it lives.
+  function journalBookAdd(){
+    const bar=document.createElement('div'); bar.className='jr-refbtns';
+    const add=document.createElement('button'); add.className='rl-btn'; add.textContent='+ New book';
+    add.title='Start tracking a book from today — it appears here every day until finished';
+    add.onclick=()=>{
+      const title=prompt('What are you reading?');
+      if (title===null) return;
+      const b=newBook(title);
+      books.push(b); booksSelected=b.id; save(); renderJournal();
+    };
+    bar.append(add);
+    return bar;
   }
   function journalSection(key, spec){
     const wrap=document.createElement('div'); wrap.className='jr-sec';
