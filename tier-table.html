@@ -729,6 +729,9 @@
   .jr-n{ margin-left:auto; font:800 10.5px/1 ui-monospace,monospace; color:var(--ink-soft);
     background:rgba(128,128,128,.16); border-radius:20px; padding:3px 7px; font-variant-numeric:tabular-nums; }
   .jr-sec{ display:flex; flex-direction:column; gap:6px; }
+  /* the two written halves of "I've done" sit under the ticket list, indented so the
+     day still reads as one section rather than three stacked ones */
+  .jr-sec-sub{ margin-top:2px; }
   .jr-lbl{ display:flex; align-items:center; gap:6px;
     font:800 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.12em; text-transform:uppercase;
     color:var(--muted); padding-bottom:3px; border-bottom:1px solid var(--line-2); }
@@ -3891,12 +3894,12 @@
   }
   // The fields worth reading as a single thread: the ones that hold writing, plus the Ok
   // scale (which is the one field whose whole point is the shape it makes over time).
-  const ONLY_FIELDS = ['done','people','work','feeling','parenting','faith','ok','etc','essay'];
+  const ONLY_FIELDS = ['donework','done','people','work','feeling','parenting','faith','ok','etc','essay'];
   // people is read either as every note across every day, or narrowed to one person by name —
   // chosen from a second row that only appears once "People" itself is picked.
   let journalOnlyPerson=null;
   const onlySpec = k => JOURNAL_SECTIONS.find(s=>s.key===k) || JOURNAL_LEFT_SECTIONS.find(s=>s.key===k) || { key:k, label:k };
-  const ONLY_LABEL = { done:'Work note', people:'People' };
+  const ONLY_LABEL = { donework:"Done at work", done:"Done elsewhere", people:'People' };
   const onlyLabel = k => ONLY_LABEL[k] || onlySpec(k).label;
 
   function journalOnlyBar(){
@@ -4326,7 +4329,8 @@
     if (child==='day'){
       const e=journal[ck];
       const has=[
-        ['✎', (e?.done||'').trim(),        "I've done"],
+        ['✎', (e?.donework||'').trim(),    "What I've done at work"],
+        ['✐', (e?.done||'').trim(),        "What I've done elsewhere"],
         ['◆', (e?.remember||[]).some(refItemHasContent), 'Remember that'],
         ['◇', (e?.lookout ||[]).some(refItemHasContent), 'Look out for'],
         ['☺', (e?.people||[]).some(p=>(p?.name||'').trim()||(p?.text||'').trim()), 'People'],
@@ -4433,12 +4437,13 @@
     if (scope==='week'){
       // gathered by section across the week, so a week reads as "here is everything I got done,
       // here is everything I noted" rather than as seven separate days repeated
-      const bag={ done:[], remember:[], lookout:[], people:[], work:[], feeling:[], etc:[] };
+      const bag={ donework:[], done:[], remember:[], lookout:[], people:[], work:[], feeling:[], etc:[] };
       const doneTickets=[];
       for (const dk of keys){
         for (const rec of completedOn(dk)) doneTickets.push({ dk, rec });
         const e=journal[dk]; if(!e) continue;
         const stamp=DAY_NAMES[new Date(dayKeyToMs(dk)).getDay()].slice(0,3);
+        if ((e.donework||'').trim()) bag.donework.push([stamp, e.donework.trim()]);
         if ((e.done||'').trim())    bag.done.push([stamp, e.done.trim()]);
         if ((e.work||'').trim())    bag.work.push([stamp, e.work.trim()]);
         if ((e.feeling||'').trim()) bag.feeling.push([stamp, e.feeling.trim()]);
@@ -4463,7 +4468,7 @@
           rec.text||'(untitled)',
         ])));
       }
-      const order=[['done','Notes on the work'],['remember','Remember that'],['lookout','Look out for'],['people','People'],['work','Work'],['feeling','Feeling'],['etc','Etc']];
+      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['remember','Remember that'],['lookout','Look out for'],['people','People'],['work','Work'],['feeling','Feeling'],['etc','Etc']];
       for (const [k,label] of order) if (bag[k].length){ wrote=true; wrap.append(digestGroup(label, bag[k])); }
     } else {
       // month/year: the child periods' own titles and notes
@@ -4589,6 +4594,8 @@
     // ── I've done: the day's completed tickets, and the drop target for re-dating ──
     const doneWrap=document.createElement('div'); doneWrap.className='jr-sec';
     const dLbl=document.createElement('div'); dLbl.className='jr-lbl'; dLbl.textContent="I've done";
+    const dHint=document.createElement('span'); dHint.className='jr-hint'; dHint.textContent='Tickets completed on this day';
+    dLbl.append(dHint);
     doneWrap.append(dLbl);
 
     const list=document.createElement('div'); list.className='jr-done-list'; list.dataset.day=key;
@@ -4611,9 +4618,20 @@
     });
     doneWrap.append(list);
 
-    // free text about the day's work, kept alongside the tickets rather than instead of them
-    doneWrap.append(journalTextarea(key, 'done', 'Anything about today’s work the tickets don’t say…', 2));
-    renderImageStrip(doneWrap, journalFieldImgsRO(key, 'done'), true, ()=>{ pruneJournal(); save(); renderJournal(); });
+    // Free text about what got done, split in two: the work day and everything outside it.
+    // The tickets above only ever cover the work, so the second field is the only place the
+    // rest of a day's doing has ever had — and reading either thread alone (One field) is a
+    // different question from reading a day, which is why they are separate fields on disk.
+    for (const spec of JOURNAL_DONE_FIELDS){
+      const sub=document.createElement('div'); sub.className='jr-sec jr-sec-sub';
+      const sl=document.createElement('div'); sl.className='jr-lbl'; sl.textContent=spec.label;
+      const sh=document.createElement('span'); sh.className='jr-hint'; sh.textContent=spec.hint;
+      sl.append(sh);
+      sub.append(sl);
+      sub.append(journalTextarea(key, spec.key, spec.placeholder, 2));
+      renderImageStrip(sub, journalFieldImgsRO(key, spec.key), true, ()=>{ pruneJournal(); save(); renderJournal(); });
+      doneWrap.append(sub);
+    }
 
     // ── two columns ──
     // What happened (the tickets, and what is still moving) on the left; what you make of it
@@ -4845,6 +4863,8 @@
   const journalFieldImgsRO = (key, field) => (journalEntry(key,false).imgs||{})[field] || null;
 
   const JR_PLACEHOLDER = {
+    done:'What else today was spent on…',
+    donework:'Anything about today’s work the tickets don’t say…',
     work:'What the work was today — problems, decisions, what is next…',
     feeling:'How did today feel?',
     parenting:'오늘 아이와 어떻게 지냈는지…',
@@ -8301,6 +8321,15 @@
     { key:'month', label:'Monthly', short:'M', accel:'m' },
     { key:'year',  label:'Yearly',  short:'Y', accel:'y' },
   ];
+  // The two written halves of "I've done". `done` is the older field and holds everything
+  // written before the split, which was never only about work — so it keeps its key and takes
+  // the "elsewhere" label, and the new `donework` field starts empty.
+  const JOURNAL_DONE_FIELDS = [
+    { key:'donework', label:"What I've done at work",   hint:'Beyond the tickets above',
+      placeholder:'Anything about today’s work the tickets don’t say…' },
+    { key:'done',     label:"What I've done elsewhere", hint:'Everything outside the work day',
+      placeholder:'What else today was spent on…' },
+  ];
   // Left column (between "I've done" and "in progress"): the sections that are about the
   // day's substance — what happened and who and what to carry forward.
   const JOURNAL_LEFT_SECTIONS = [
@@ -8475,7 +8504,7 @@
     }
     return out;
   }
-  function blankEntry(){ return { done:'', imgs:{}, remember:[], lookout:[], people:[], work:'', feeling:'', parenting:'', faith:'', ok:null, etc:'', essay:'' }; }
+  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', feeling:'', parenting:'', faith:'', ok:null, etc:'', essay:'' }; }
   // Entries are created on demand and only kept if something was written into them, so browsing
   // back through a quiet fortnight does not litter the save file with empty days.
   // Person rows are addressed by id, so every row must have one no matter which path installed
@@ -8512,7 +8541,7 @@
   const refItemHasContent = it => (it && typeof it==='object' && typeof it.text==='string')
     ? !!it.text.trim() : it!=null;
   const entryHasImgs = e => !!(e && e.imgs && Object.values(e.imgs).some(b=>b && (b.imgs||[]).length));
-  const entryIsEmpty = e => !e || (!entryHasImgs(e) && !(e.done||'').trim() && !(e.work||'').trim() && !(e.feeling||'').trim() && !(e.etc||'').trim()
+  const entryIsEmpty = e => !e || (!entryHasImgs(e) && !(e.done||'').trim() && !(e.donework||'').trim() && !(e.work||'').trim() && !(e.feeling||'').trim() && !(e.etc||'').trim()
     && !(e.parenting||'').trim() && !(e.faith||'').trim() && e.ok==null && !(e.essay||'').trim()
     && !(e.remember||[]).some(refItemHasContent) && !(e.lookout||[]).some(refItemHasContent)
     && !(e.people||[]).some(p=>(p?.name||'').trim() || (p?.text||'').trim()));
@@ -12136,6 +12165,7 @@
           const e=s.journal[k]; if(!e || typeof e!=='object') continue;
           const clean={
             done:  typeof e.done==='string'?e.done:'',
+            donework: typeof e.donework==='string'?e.donework:'',
             imgs:  cleanImgBags(e.imgs),
             work:  typeof e.work==='string'?e.work:'',
             feeling:typeof e.feeling==='string'?e.feeling:'',
@@ -12425,7 +12455,7 @@
     // different fields of the same day (or one device's tab being stale and empty) can never
     // erase the other's text the way a wholesale overwrite did.
     let journalMerged=0, periodsMerged=0;
-    const STR_FIELDS=['done','work','feeling','parenting','faith','etc','essay'];
+    const STR_FIELDS=['done','donework','work','feeling','parenting','faith','etc','essay'];
     const mergeStr = (a,b) => (a&&a.trim()) ? a : (b||'');
     const mergeList = (a,b) => (Array.isArray(a)&&a.length) ? a : (Array.isArray(b)?b:[]);
     if (remote.journal && typeof remote.journal==='object'){
