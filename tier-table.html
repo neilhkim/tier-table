@@ -25,6 +25,7 @@
     --tag-started:#5cbfa2; --tag-waiting:#e8b45f;
     --cat-work:#696eff; --cat-life:#f8acff; --cat-none:#ea6759;
     --time-business:#f88f58; --time-weekend:#f3c65f; --time-none:#8bc28c;
+    --act-def:#6bc48d; --act-undef:#e0a94f;
     --sp:#8fb8e0; --mark-color:#d0a0e0;
     --highlight:#cbb0c6; --highlight-strong:#e0a0c0; --hl2-glow:rgba(224,160,192,.42);
   }
@@ -39,6 +40,7 @@
       --tag-started:#3f9e83; --tag-waiting:#a97b28;
       --cat-work:#6667ab; --cat-life:#f18aad; --cat-none:#ea6759;
       --time-business:#f88f58; --time-weekend:#f3c65f; --time-none:#8bc28c;
+      --act-def:#2e8b57; --act-undef:#a9741f;
       --sp:#3f7bb5; --mark-color:#9a5ec0;
     --highlight:#b79bb0; --highlight-strong:#cf87ab; --hl2-glow:rgba(207,135,171,.35);
     }
@@ -53,6 +55,7 @@
     --tag-started:#3f9e83; --tag-waiting:#a97b28;
     --cat-work:#6667ab; --cat-life:#f18aad; --cat-none:#ea6759;
     --time-business:#f88f58; --time-weekend:#f3c65f; --time-none:#8bc28c;
+    --act-def:#2e8b57; --act-undef:#a9741f;
     --sp:#3f7bb5; --mark-color:#9a5ec0;
     --highlight:#b79bb0; --highlight-strong:#cf87ab; --hl2-glow:rgba(207,135,171,.35);
   }
@@ -317,6 +320,11 @@
   .card .cr.mk{ color:var(--mark-color); font-family:inherit; letter-spacing:.01em; overflow:hidden; text-overflow:ellipsis; }
   .card .cr.note{ color:var(--accent); background:transparent; border:0; padding:0; border-radius:0; box-shadow:none; }
   .card .cr.brain{ color:var(--sp); }
+  /* The action chip carries a judgement, so it is coloured by it rather than left grey: a
+     defined action is a green go, an undefined one an amber question still owed an answer. */
+  .card .cr.act{ font-size:calc(9px * var(--scale)); }
+  .card .cr.act.defined{ color:var(--act-def); }
+  .card .cr.act.undefined{ color:var(--act-undef); }
   .card .cr.proj{ color:var(--highlight); }
   .card .card-prog{ position:absolute; left:0; right:0; bottom:0; height:calc(3px * var(--scale)); background:rgba(128,128,128,.22); }
   .card .card-prog-fill{ height:100%; border-radius:0 2px 2px 0; }
@@ -2139,6 +2147,10 @@
       <button data-c="weekend" title="Weekend only">Weekend</button>
       <!-- REMNANT: <button data-c="none">Anytime</button> — no filter now means "any time" -->
     </div>
+    <div id="actionfilter" class="vf" title="Physical action — pick one, or neither to show every ticket including the ones not yet judged">
+      <button data-x="defined" title="Only tickets whose physical action is defined">Action defined</button>
+      <button data-x="undefined" title="Only tickets whose physical action is not yet defined">Action undefined</button>
+    </div>
     <div id="flagfilter" class="vf" title="Flags — any number; a ticket matches if it carries any selected flag">
       <button data-f="doing" title="Only tickets flagged Doing">Doing</button>
       <button data-f="waiting" title="Only tickets flagged Waiting">Waiting</button>
@@ -2165,11 +2177,14 @@
       <label><input type="checkbox" data-m="urgent" checked>Urgent</label>
       <label><input type="checkbox" data-m="important" checked>Important</label>
       <label><input type="checkbox" data-m="project" checked>Project</label>
+      <label><input type="checkbox" data-m="action" checked>Action</label>
       <button id="mshow-all" class="mshow-btn">All</button>
       <button id="mshow-none" class="mshow-btn">None</button>
     </div>
     <button id="b-backlog" class="tbtn">Backlog <span class="n" id="n-backlog">0</span></button>
     <button id="b-fading" class="tbtn" title="Tickets whose auto-forget timer is nearly up — the ones the countdown badge is warning about">About to forget <span class="n" id="n-fading">0</span></button>
+    <button id="b-adef" class="tbtn" title="Live tickets whose physical action is defined — the ones you could start right now">Action defined <span class="n" id="n-adef">0</span></button>
+    <button id="b-aundef" class="tbtn" title="Live tickets whose physical action is not yet defined — the ones still needing to be turned into something a body can do">Action undefined <span class="n" id="n-aundef">0</span></button>
     <button id="b-forgotten" class="tbtn">Forgotten <span class="n" id="n-forgotten">0</span></button>
     <!-- REMNANT: <button id="b-deleted" class="tbtn">Deleted <span class="n" id="n-deleted">0</span></button> — deletion is now permanent, so there is no Deleted list -->
     <!-- REMNANT: <button id="b-doing" class="tbtn">Doing <span class="n" id="n-doing">0</span></button> — Doing is a view toggle now -->
@@ -2224,6 +2239,8 @@
       <div class="rel-box" id="child-box"></div>
       <div class="field-label task-only">Flags</div>
       <div class="seg task-only" id="special-row"></div>
+      <div class="field-label task-only" id="action-lbl">Physical action</div>
+      <div class="seg task-only" id="action-row"></div>
       <div class="field-label task-only">Progress</div>
       <div class="setting task-only progress-setting" style="margin-bottom:16px">
         <span class="val" id="progress-val">0%</span>
@@ -2643,9 +2660,16 @@
   }
   let catFilter = null;    // null | a category key
   let timeFilter = null;   // null | 'business' | 'weekend'
+  // A ticket's physical action is the concrete thing a body does next. Three states, not two:
+  // unset is the default and means the question has not been asked yet, which is a different
+  // thing from having asked it and found no action — that is what 'undefined' records.
+  let actionFilter = null; // null | 'defined' | 'undefined'
+  // Anything that is not one of the two answers is unset — that includes a file written before
+  // the field existed, so old saves load with every ticket unjudged rather than mislabelled.
+  const sanAction = v => (v==='defined'||v==='undefined') ? v : null;
   let flagFilter = { doing:false, waiting:false, researching:false };  // multi-select, OR
   let attrFilter = null;   // null | 'small' | 'easy' | 'urgent' | 'important' — one at a time
-  let markShow = { flag:true, category:true, time:true, diff:true, size:true, urgent:true, important:true, project:true };
+  let markShow = { flag:true, category:true, time:true, diff:true, size:true, urgent:true, important:true, project:true, action:true };
   let relFilter = { highest:false, lowest:false };
   const ATTR_TEST = {
     small:     t => t.size==='small',
@@ -2658,6 +2682,8 @@
   const passesFilterBase = t => {
     if (catFilter && (t.category||null)!==catFilter) return false;
     if (timeFilter && (t.timec||null)!==timeFilter) return false;
+    // unset never matches either side: a ticket nobody has judged yet belongs in neither list
+    if (actionFilter && (t.action||null)!==actionFilter) return false;
     const flagsOn = Object.keys(flagFilter).filter(k=>flagFilter[k]);
     if (flagsOn.length){
       const sp = t.special||[];
@@ -2888,8 +2914,9 @@
     const hasBrain=!isNote(t) && !!(t.brain||'').trim();
     const showCat = t.category && markShow.category, showTime = t.timec && markShow.time;
     const showProj = !!t.project && markShow.project;
+    const showAction = !isNote(t) && markShow.action && !!t.action;
     const hl=+t.highlight||0;
-    if (hl || showCat || kids || hasParent || t.forgetExempt || showTime || mark || noteCount || hasBrain || showProj){
+    if (hl || showCat || kids || hasParent || t.forgetExempt || showTime || mark || noteCount || hasBrain || showProj || showAction){
       const m=document.createElement('div'); m.className='cmeta';
       if (hl){ const s=document.createElement('span'); s.className='star-badge'; s.textContent=hl>=2?'★★':'★'; s.title=hl>=2?'double starred':'starred'; m.append(s); }
       // a built-in wears its emoji; a user category has none, so it wears its initial in
@@ -2900,6 +2927,12 @@
         d.textContent = c ? (c.glyph || c.label.slice(0,1).toUpperCase()) : '';
         if (c && !c.glyph) d.style.color=c.color;
         d.title=catLabel(t.category); m.append(d);
+      }
+      if (showAction){
+        const s=document.createElement('span'); s.className='cr act '+t.action;
+        s.textContent = t.action==='defined' ? '▶' : '?';
+        s.title = t.action==='defined' ? 'Physical action defined' : 'Physical action not yet defined';
+        m.append(s);
       }
       if (mark){ const s=document.createElement('span'); s.className='cr mk'; s.textContent=mark.length>14?mark.slice(0,14)+'…':mark; s.title=mark; m.append(s); }
       if (showTime){ const s=document.createElement('span'); s.className='cr'; s.textContent=t.timec==='business'?'BH':'WK'; s.title=t.timec==='business'?'business hours':'weekend'; s.style.color=`var(--time-${t.timec})`; m.append(s); }
@@ -3063,6 +3096,8 @@
     lastRenderAt=now();
     $('#n-backlog').textContent=tasks.filter(t=>passesFilter(t)&&displayKeyFor(t.tier)==='BL'&&!isNote(t)).length;
     $('#n-fading').textContent=fadingTasks().length;
+    $('#n-adef').textContent=actionTasks('defined').length;
+    $('#n-aundef').textContent=actionTasks('undefined').length;
     $('#n-forgotten').textContent=forgotten.length;
     $('#n-fprojects').textContent=forgottenProjects.length;
     $('#n-cprojects').textContent=completedProjects.length;
@@ -6749,7 +6784,7 @@
         const o=p.origin||null;
         t=newTask(p.name, null, { kind:'project',
           category:p.category||null, progress:snapPct(p.progress),
-          timec:o?(o.timec||null):null, mark:o?(o.mark||''):'', tags:o?[...(o.tags||[])]:[],
+          timec:o?(o.timec||null):null, action:o?(o.action||null):null, mark:o?(o.mark||''):'', tags:o?[...(o.tags||[])]:[],
           highlight:o?(o.highlight||0):0, special:o?[...(o.special||[])]:[],
           emImportance:o?(o.emImportance||null):null, emUrgency:o?(o.emUrgency||null):null,
           difficulty:o?(o.difficulty||null):null, size:o?(o.size||null):null,
@@ -8782,14 +8817,14 @@
     const tr = tier ?? null;
     const task = Object.assign({ id:newId(), text:text||'', tier:tr, order:orderForInsert(displayKeyFor(tr),null),
       kind:'task',
-      kanbanStage:0, special:[], mark:'', difficulty:null, size:null, brain:'', category:null, timec:null, tags:[], parentId:null, forgetExempt:false, highlight:0, notes:[], imgs:[],
+      kanbanStage:0, special:[], mark:'', difficulty:null, size:null, brain:'', category:null, timec:null, action:null, tags:[], parentId:null, forgetExempt:false, highlight:0, notes:[], imgs:[],
       emImportance:null, emUrgency:null, progress:0, project:null, projectOrder:null,
       lastTouched:now(), createdAt:now(), history:[], cf:1 }, extra||{});
     setTaskKanbanStage(task, task.kanbanStage ?? task.status);
     return task;
   }
   function snapOf(t, extra){
-    const task = Object.assign({ id:t.id, text:t.text, tier:t.tier, kind:t.kind||'task', kanbanStage:getTaskKanbanStage(t), special:[...(t.special||[])], mark:t.mark||'', difficulty:t.difficulty||null, size:t.size||null, brain:t.brain||'', category:t.category||null, timec:t.timec||null,
+    const task = Object.assign({ id:t.id, text:t.text, tier:t.tier, kind:t.kind||'task', kanbanStage:getTaskKanbanStage(t), special:[...(t.special||[])], mark:t.mark||'', difficulty:t.difficulty||null, size:t.size||null, brain:t.brain||'', category:t.category||null, timec:t.timec||null, action:t.action||null,
       tags:t.tags||[], parentId:(t.parentId??null), highlight:t.highlight||0, forgetExempt:!!t.forgetExempt,
       emImportance:t.emImportance||null, emUrgency:t.emUrgency||null, progress:snapPct(t.progress),
       project:t.project||null, projectOrder:(typeof t.projectOrder==='number'?t.projectOrder:null),
@@ -9046,7 +9081,7 @@
   // Drops every toolbar filter. Called only when the ticket you asked for by name is hidden
   // behind one — an explicit search beats a filter you set earlier and forgot.
   function clearFindFilters(){
-    catFilter=null; timeFilter=null; attrFilter=null;
+    catFilter=null; timeFilter=null; attrFilter=null; actionFilter=null;
     flagFilter={ doing:false, waiting:false, researching:false };
     relFilter={ highest:false, lowest:false };
     afterFilterChange();
@@ -9419,7 +9454,7 @@
     return base;
   }
   function duplicateTicket(t, openIt){
-    const copy=newTask(uniqueTitle(t.text), t.tier, { kind:isProject(t)?'task':(t.kind||'task'), special:[...(t.special||[])], mark:t.mark||'', difficulty:t.difficulty||null, size:t.size||null, brain:t.brain||'', category:t.category, timec:t.timec, tags:[...(t.tags||[])],
+    const copy=newTask(uniqueTitle(t.text), t.tier, { kind:isProject(t)?'task':(t.kind||'task'), special:[...(t.special||[])], mark:t.mark||'', difficulty:t.difficulty||null, size:t.size||null, brain:t.brain||'', category:t.category, timec:t.timec, action:t.action||null, tags:[...(t.tags||[])],
       emImportance:t.emImportance||null, emUrgency:t.emUrgency||null, progress:snapPct(t.progress),
       project:t.project||null,
       // the copy lands just under the original in its project column
@@ -9448,6 +9483,7 @@
     if (!isNote(t)){
       items.push(
         { label:'Set flag…', submenu:true, fn:()=>openFlagMenu(t,null,null,onAfter) },
+        { label:t.action ? ('Physical action: '+t.action+' ▸') : 'Physical action ▸', fn:()=>openActionMenu(t,null,null,onAfter) },
         { label:t.category?('Category: '+t.category+' ▸'):'Category ▸', fn:()=>openCategoryMenu(t,null,null,onAfter) },
         { label:t.difficulty?('Difficulty: '+t.difficulty+' ▸'):'Difficulty ▸', fn:()=>openDifficultyMenu(t,null,null,onAfter) },
         { label:t.size?('Size: '+t.size+' ▸'):'Size ▸', fn:()=>openSizeMenu(t,null,null,onAfter) },
@@ -9584,12 +9620,13 @@
     const next=(prev===value) ? null : value;
     if (prev===next) return;
     t[prop]=next;
-    const NAME={ category:'Category', difficulty:'Difficulty', size:'Size' };
+    const NAME={ category:'Category', difficulty:'Difficulty', size:'Size', action:'Physical action' };
     t.history.push({ type:'tag', t:now(), label:NAME[prop]+': '+(prev||'—')+' → '+(next||'—') });
     if (editing && editing.id===t.id){
       if (prop==='category'){ draftCat=next; renderCatBtns(); }
       else if (prop==='difficulty'){ draftDiff=next; renderDiffRow(); }
       else if (prop==='size'){ draftSize=next; renderSizeRow(); }
+      else if (prop==='action'){ draftAction=next; renderActionRow(); }
     }
     touch(t); render();
     if (onAfter) onAfter();
@@ -9660,6 +9697,10 @@
         save(); renderCatFilterButtons();
       }}],
     });
+  }
+  function openActionMenu(t,x,y,onAfter){
+    openPropMenu(t,'action',[['defined','Action defined','var(--act-def)','d'],
+                             ['undefined','Action not yet defined','var(--act-undef)','u']],x,y,onAfter);
   }
   function openDifficultyMenu(t,x,y,onAfter){
     openPropMenu(t,'difficulty',[['easy','Easy',DIFF_COLORS.easy,'e'],['hard','Hard',DIFF_COLORS.hard,'h']],x,y,onAfter);
@@ -10726,7 +10767,7 @@
   const detail=$('#detail'), detailText=$('#detail-text');
   const detailTitleEl=$('#detail-title');
   // REMNANT: draftKanbanStage and draftPerm (Removability) were drafted here too.
-  let editing=null, detailIsNew=false, detailReadonly=false, draftTier, draftKind='task', draftSpecial=[], draftMark='', draftDiff=null, draftSize=null, draftCat, draftTime, draftTags=[], draftExempt=false, draftHl=null, draftEmImportance=null, draftEmUrgency=null, draftProgress=0, draftProject=null;
+  let editing=null, detailIsNew=false, detailReadonly=false, draftTier, draftKind='task', draftSpecial=[], draftMark='', draftDiff=null, draftSize=null, draftCat, draftTime, draftTags=[], draftExempt=false, draftHl=null, draftEmImportance=null, draftEmUrgency=null, draftProgress=0, draftProject=null, draftAction=null;
 
   function updateDetailTitle(text){
     if (!detailTitleEl) return;
@@ -11144,7 +11185,7 @@
     // a project's category and progress live on its record, and the column may have changed
     // them since this ticket was last open
     if (isProject(t)) pullProjectFields(t);
-    detailText.value=t.text; draftTier=t.tier; draftKind=t.kind||'task'; draftSpecial=[...(t.special||[])]; draftMark=t.mark||''; draftDiff=t.difficulty||null; draftSize=t.size||null; draftCat=t.category||null; draftTime=t.timec||null; draftTags=[...(t.tags||[])]; draftExempt=!!t.forgetExempt; draftHl=t.highlight||0; draftEmImportance=t.emImportance||null; draftEmUrgency=t.emUrgency||null; draftProgress=t.progress||0; draftProject=t.project||null;
+    detailText.value=t.text; draftTier=t.tier; draftKind=t.kind||'task'; draftSpecial=[...(t.special||[])]; draftMark=t.mark||''; draftDiff=t.difficulty||null; draftSize=t.size||null; draftCat=t.category||null; draftTime=t.timec||null; draftTags=[...(t.tags||[])]; draftExempt=!!t.forgetExempt; draftHl=t.highlight||0; draftEmImportance=t.emImportance||null; draftEmUrgency=t.emUrgency||null; draftProgress=t.progress||0; draftProject=t.project||null; draftAction=t.action||null;
     updateDetailTitle(t.text);
     detailIsNew = !!(opts&&opts.isNew);
     detailReadonly = !!(opts&&opts.readonly);
@@ -11154,7 +11195,7 @@
     renderBrainPreview();
     renderDetailImages();
     // REMNANT: renderKanbanStageBtns() and renderPermRow() were called here.
-    renderKindRow(); renderTierBtns(); renderEmImportanceRow(); renderEmUrgencyRow(); renderSpecialBtns(); renderProgressInput(); renderCatBtns(); renderProjectRow(); renderTimeRow(); renderDiffRow(); renderSizeRow(); renderForgetRow(); renderHlRow(); renderTagChips(); renderTagSuggest(); renderRelations(); renderColBtns(); renderNotes(); renderForgetNote(); renderHistory(); renderTitleHistory();
+    renderKindRow(); renderTierBtns(); renderEmImportanceRow(); renderEmUrgencyRow(); renderSpecialBtns(); renderProgressInput(); renderCatBtns(); renderProjectRow(); renderActionRow(); renderTimeRow(); renderDiffRow(); renderSizeRow(); renderForgetRow(); renderHlRow(); renderTagChips(); renderTagSuggest(); renderRelations(); renderColBtns(); renderNotes(); renderForgetNote(); renderHistory(); renderTitleHistory();
     $('#tag-input').value='';
     let meta='Created '+shortWhen(t.createdAt||now());
     if (isPerm(t)) meta+='   ·   Last read '+(t.lastRead?shortWhen(t.lastRead):'never')
@@ -11202,6 +11243,7 @@
     val('Size', t.size, draftSize);
     val('Category', t.category, draftCat);
     val('Time', t.timec, draftTime);
+    val('Physical action', t.action, draftAction);
     val('Progress', snapPct(t.progress), snapPct(draftProgress), v=>v+'%');
     val('Star', t.highlight||0, draftHl||0, hlName);
     val('Importance', t.emImportance, draftEmImportance);
@@ -11252,6 +11294,7 @@
       || draftDiff!==t.difficulty || draftSize!==t.size || newBrain!==t.brain
       || !sameArr(draftSpecial,t.special) || draftTier!==t.tier
       || (draftCat||null)!==(t.category||null) || (draftTime||null)!==(t.timec||null)
+      || (draftAction||null)!==(t.action||null)
       || !sameArr(draftTags,t.tags) || !!draftExempt!==!!t.forgetExempt
       || (draftHl||0)!==(t.highlight||0) || notesEdited
       || snapPct(draftProgress)!==snapPct(t.progress) || (draftProject||null)!==(t.project||null)
@@ -11275,6 +11318,7 @@
     if (draftTier!==t.tier){ t.tier=draftTier; t.order=orderForInsert(displayKeyFor(draftTier),null); moveFamilyToTier(t, draftTier); } // logged by logPropChanges
     t.category=draftCat||null;
     t.timec=draftTime||null;
+    t.action=draftAction||null;
     t.tags=[...draftTags];
     t.forgetExempt=!!draftExempt;
     t.highlight=draftHl||0;
@@ -11479,6 +11523,24 @@
       draftCat=c.key; save(); renderCatFilterButtons(); renderCatBtns();
     };
     w.append(add);
+  }
+  // Three buttons rather than two, because "not yet asked" is a real state and the default:
+  // a ticket that has never been looked at this way must not be counted as either answer, or
+  // the two lists become a claim about work nobody has judged. Clicking the active one clears
+  // it back to unset, the same way every other single-select row here works.
+  function renderActionRow(){
+    const w=$('#action-row'); if(!w) return;
+    w.innerHTML='';
+    const mk=(val,label,title,color)=>{
+      const on=(draftAction||null)===val;
+      const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label; b.title=title;
+      if (on && color) b.style.background=color;
+      b.onclick=()=>{ draftAction = on ? null : val; renderActionRow(); };
+      w.append(b);
+    };
+    mk('defined','Action defined','The next physical action is known — you could start it now','var(--act-def)');
+    mk('undefined','Action not yet defined','Asked, and there is no concrete action yet','var(--act-undef)');
+    mk(null,'Not set','Never judged either way — the default');
   }
   function renderTimeRow(){
     const w=$('#time-row'); w.innerHTML='';
@@ -13120,6 +13182,8 @@
         :backlogTasks()).filter(x=>!q||(x.text||'').toLowerCase().includes(q));
     } else if (drawerMode==='fading'){
       src=fadingTasks().filter(x=>!q||(x.text||'').toLowerCase().includes(q));
+    } else if (drawerMode==='action-defined' || drawerMode==='action-undefined'){
+      src=actionTasks(drawerMode.slice(7)).filter(x=>!q||(x.text||'').toLowerCase().includes(q));
     } else if (drawerMode==='completed'){
       src=completedInRange().filter(x=>!q||(x.text||'').toLowerCase().includes(q));
     } else {
@@ -13146,7 +13210,15 @@
   // sweep has not run yet) sorts to the very top.
   const fadingTasks=()=> tasks.filter(t=>passesFilter(t) && !isNote(t) && !t.forgetExempt && daysLeft(t)<=WARN_DAYS)
                               .sort((a,b)=>daysLeft(a)-daysLeft(b));
-  const DRAWER_TITLE={ backlog:'Backlog', fading:'About to forget', forgotten:'Forgotten', completed:'Completed', tier:'Tier', 'forgotten-projects':'Forgotten projects', 'completed-projects':'Completed projects' };
+  // The two action lists are live tickets, read the way the board reads them — so they honour
+  // the toolbar filters, and notes are out (a note is not work with an action). Highest tier
+  // first, so the list opens on what matters rather than on what happens to be oldest.
+  const actionTasks=(which)=> tasks.filter(t=>passesFilter(t) && !isNote(t) && (t.action||null)===which)
+                                   .sort((a,b)=> actTierRank(a.tier)-actTierRank(b.tier) || a.order-b.order);
+  // Backlog has no letter, so it ranks below every tier rather than being dropped to the front
+  // by an index of -1.
+  const actTierRank = v => { const i=TIER_UNIVERSE.indexOf(displayKeyFor(v)); return i<0 ? TIER_UNIVERSE.length : i; };
+  const DRAWER_TITLE={ backlog:'Backlog', fading:'About to forget', 'action-defined':'Action defined', 'action-undefined':'Action undefined', forgotten:'Forgotten', completed:'Completed', tier:'Tier', 'forgotten-projects':'Forgotten projects', 'completed-projects':'Completed projects' };
   let drawerTier=null;
   function openTierList(key){ drawerTier=key; openDrawer('tier'); }
   function openDrawer(m){ drawerMode=m; drawerShuffleOrder=null; $('#drawer-title').textContent = m==='tier' ? (drawerTier==='BL'?'Backlog — list':'Tier '+drawerTier+' — list') : DRAWER_TITLE[m]; searchEl.value=''; renderDrawerActions(); drawer.hidden=false; renderList(); searchEl.focus(); }
@@ -13213,6 +13285,9 @@
       };
       mkSort(false,'Newest first');
       mkSort(true,'Oldest first');
+      mkShuffle();
+    }
+    else if (drawerMode==='action-defined' || drawerMode==='action-undefined'){
       mkShuffle();
     }
     else if (drawerMode==='tier'){
@@ -13426,6 +13501,51 @@
       }
       return;
     }
+    // The two action lists. Live tickets, so they read like the tier list — click a row to open
+    // the ticket — and each carries the one button the list exists to press: the answer to the
+    // question it is sorted by, so a ticket can be judged from here without opening it.
+    if (drawerMode==='action-defined' || drawerMode==='action-undefined'){
+      const which=drawerMode.slice(7);
+      const src=applyShuffle(actionTasks(which).filter(x=>!q||(x.text||'').toLowerCase().includes(q)));
+      const newest=src.reduce((m,x)=>Math.max(m, x.lastTouched||x.createdAt||0), 0);
+      calPanelInit(doneCal, newest||null, 'Last touched');
+      if (!src.length){
+        listEl.innerHTML='<div class="list-empty">'+(which==='defined'
+          ? 'No ticket has its physical action defined yet.'
+          : 'No ticket is marked as having no physical action yet.')+'</div>';
+        return;
+      }
+      for (const x of src){
+        const item=document.createElement('div'); item.className='item'; item.dataset.id=x.id;
+        const dot=document.createElement('div'); dot.className='dot'; dot.style.background=tierVar(x.tier);
+        const it=document.createElement('div'); it.className='it';
+        const t1=document.createElement('div'); t1.className='t1'; t1.textContent=x.text||'(empty)';
+        const t2=document.createElement('div'); t2.className='t2';
+        const tags=(x.tags&&x.tags.length)?' · '+x.tags.map(g=>'#'+g).join(' '):'';
+        t2.textContent=`${x.tier?'Tier '+x.tier:'Backlog'} · last touched ${shortWhen(x.lastTouched)}${x.project?' · '+x.project:''}${tags}`;
+        it.append(t1,t2);
+        it.style.cursor='pointer';
+        it.onclick=e=>{ if(e.target.closest('.mini')||item._held) return; drawer.hidden=true; openDetail(x); };
+        // one button, and it is the other answer: the row leaves this list the moment it is
+        // pressed, which is exactly what working down one of these lists means
+        const flip=document.createElement('button'); flip.className='mini restore';
+        flip.textContent = which==='defined' ? 'Undefine' : 'Define';
+        flip.title = which==='defined'
+          ? 'Mark the physical action as not yet defined — moves it to the other list'
+          : 'Mark the physical action as defined — moves it to the other list';
+        flip.onclick=()=>{ x.action = which==='defined' ? 'undefined' : 'defined'; touch(x); save(); render(); renderList(); };
+        const clr=document.createElement('button'); clr.className='mini'; clr.textContent='Unset';
+        clr.title='Back to never judged — drops it out of both lists';
+        clr.onclick=()=>{ x.action=null; touch(x); save(); render(); renderList(); };
+        const btns=document.createElement('div'); btns.className='item-btns'; btns.append(flip,clr);
+        item.append(dot,it,btns);
+        item.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(x, e.clientX, e.clientY, ()=>{ renderList(); }); });
+        attachListItemHold(item, x);
+        attachCalHover(item, x.lastTouched||x.createdAt, doneCal, false, 'Last touched');
+        listEl.append(item);
+      }
+      return;
+    }
     // REMNANT: a 'doing' branch listed every ticket carrying the Doing flag; Doing is a view
     // toggle in the toolbar now, so the board itself does that job.
     if (drawerMode==='completed'){
@@ -13582,7 +13702,7 @@
     createTicketAt(x.tier||'BL', null, {
       text:x.text||'', kind:x.kind||'task', special:[...(x.special||[])], mark:x.mark||'',
       difficulty:x.difficulty||null, size:x.size||null, brain:x.brain||'',
-      category:x.category||null, timec:x.timec||null, tags:[...(x.tags||[])],
+      category:x.category||null, timec:x.timec||null, action:x.action||null, tags:[...(x.tags||[])],
       emImportance:x.emImportance||null, emUrgency:x.emUrgency||null,
       // the template keeps its project but starts the work over from zero
       project:x.project||null, progress:0,
@@ -13621,7 +13741,7 @@
     tombstone(x.id,'tasks');
     tasks.push({ id:x.id, text:x.text, tier:tierKey, order:orderForInsert(displayKeyFor(tierKey),null),
       kind:x.kind||'task',
-      special:[...(x.special||[])], mark:x.mark||'', difficulty:x.difficulty||null, size:x.size||null, brain:x.brain||'', category:x.category||null, timec:x.timec||null, tags:x.tags||[], parentId:(x.parentId??null),
+      special:[...(x.special||[])], mark:x.mark||'', difficulty:x.difficulty||null, size:x.size||null, brain:x.brain||'', category:x.category||null, timec:x.timec||null, action:sanAction(x.action), tags:x.tags||[], parentId:(x.parentId??null),
       forgetExempt:!!x.forgetExempt, highlight:x.highlight||0, notes:x.notes||[],
       emImportance:x.emImportance||null, emUrgency:x.emUrgency||null,
       progress:snapPct(x.progress), project:x.project||null,
@@ -13668,7 +13788,7 @@
       for (const x of pendingF){
         const tier=x.tier??null;
         tasks.push({ id:newId(), text:x.text||'', tier, order:orderForInsert(displayKeyFor(tier),null),
-          kanbanStage:getTaskKanbanStage(x), special:[...(x.special||[])], mark:x.mark||'', difficulty:x.difficulty||null, size:x.size||null, brain:x.brain||'', category:x.category||null, timec:x.timec||null, tags:x.tags||[], parentId:null, forgetExempt:true, permanent:!!x.permanent,
+          kanbanStage:getTaskKanbanStage(x), special:[...(x.special||[])], mark:x.mark||'', difficulty:x.difficulty||null, size:x.size||null, brain:x.brain||'', category:x.category||null, timec:x.timec||null, action:sanAction(x.action), tags:x.tags||[], parentId:null, forgetExempt:true, permanent:!!x.permanent,
           emImportance:x.emImportance||null, emUrgency:x.emUrgency||null,
           highlight:x.highlight||0, notes:x.notes||[], lastTouched:now(), createdAt:x.createdAt||now(), history:x.history||[], cf:1 });
       }
@@ -13687,6 +13807,8 @@
   drawer.addEventListener('pointerdown',e=>{ if(e.target===drawer) drawer.hidden=true; });
   $('#b-backlog').onclick=()=>openDrawer('backlog');
   $('#b-fading').onclick=()=>openDrawer('fading');
+  $('#b-adef').onclick=()=>openDrawer('action-defined');
+  $('#b-aundef').onclick=()=>openDrawer('action-undefined');
   $('#b-forgotten').onclick=()=>openDrawer('forgotten');
   $('#b-fprojects').onclick=()=>openDrawer('forgotten-projects');
   $('#b-cprojects').onclick=()=>openDrawer('completed-projects');
@@ -13831,6 +13953,7 @@
   }
   const TF_COLORS={ business:'var(--time-business)', weekend:'var(--time-weekend)' };
   const FF_COLOR='var(--sp)';
+  const AF_COLORS={ defined:'var(--act-def)', undefined:'var(--act-undef)' };
   function renderViewFilter(){
     document.querySelectorAll('#viewfilter button').forEach(b=>{
       const on=catFilter===b.dataset.c; b.classList.toggle('on',on);
@@ -13839,6 +13962,10 @@
     document.querySelectorAll('#timefilter button').forEach(b=>{
       const on=timeFilter===b.dataset.c; b.classList.toggle('on',on);
       b.style.background = on ? TF_COLORS[b.dataset.c] : '';
+    });
+    document.querySelectorAll('#actionfilter button').forEach(b=>{
+      const on=actionFilter===b.dataset.x; b.classList.toggle('on',on);
+      b.style.background = on ? AF_COLORS[b.dataset.x] : '';
     });
     document.querySelectorAll('#flagfilter button').forEach(b=>{
       const on=!!flagFilter[b.dataset.f]; b.classList.toggle('on',on);
@@ -13856,7 +13983,9 @@
   // after any filter change: redraw the board, and the drawer if it's showing live tickets
   function afterFilterChange(){
     renderViewFilter(); renderNoPush();
-    if(!drawer.hidden&&(drawerMode==='backlog'||drawerMode==='tier')) renderList();
+    // the action lists honour the toolbar filters too, so they restate themselves on a change
+    if(!drawer.hidden&&(drawerMode==='backlog'||drawerMode==='tier'
+        ||drawerMode==='action-defined'||drawerMode==='action-undefined')) renderList();
   }
   // Category and Time are single-select — a ticket only ever has one of each, and clicking the
   // active one clears the filter, which means "show every value, assigned or not".
@@ -13867,6 +13996,11 @@
   // Flags stack (a ticket can carry several), so this group is multi-select and matches on ANY.
   document.querySelectorAll('#flagfilter button').forEach(b=>{
     b.onclick=()=>{ flagFilter[b.dataset.f]=!flagFilter[b.dataset.f]; afterFilterChange(); };
+  });
+  // Single-select like Category and Time: a ticket holds one answer, and clearing the filter
+  // means "show every ticket", including the ones still unset.
+  document.querySelectorAll('#actionfilter button').forEach(b=>{
+    b.onclick=()=>{ actionFilter = (actionFilter===b.dataset.x) ? null : b.dataset.x; afterFilterChange(); };
   });
   // Small / Easy / Urgent / Important narrow one axis at a time — at most one can be active.
   document.querySelectorAll('#attrfilter button').forEach(b=>{
@@ -14074,7 +14208,7 @@
     clearAutoPushTimer();
   }
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, noteCols,
-    catFilter, timeFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
+    catFilter, timeFilter, actionFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesScope, graphScope, userCats, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, journalAddTier, books,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts,
@@ -14091,6 +14225,7 @@
     const bump=arr=>(arr||[]).map(o=>({...o,id: typeof o.id==='number' ? o.id+shift : o.id}));
     if (mode==='add'){
       tasks=tasks.concat(bump(s.tasks)); forgotten=forgotten.concat(bump(s.forgotten)); completed=completed.concat(bump(s.completed||[])); deleted=deleted.concat(bump(s.deleted));
+      for (const arr of [tasks, forgotten, completed]) for (const t of arr) if (t) t.action=sanAction(t.action);
       nextId=Math.max(nextId,(s.nextId||1)+shift);
     } else {
       tasks=s.tasks||[]; forgotten=s.forgotten||[]; completed=s.completed||[]; deleted=s.deleted||[];
@@ -14099,6 +14234,10 @@
         ? s.graveyard.filter(g=>g && g.id!=null && typeof g.at==='number')
                      .map(g=>({ id:g.id, at:g.at, list:typeof g.list==='string'?g.list:'gone' }))
         : [];
+      // Ticket fields otherwise load as written, but `action` drives two lists and a filter,
+      // and a value that is neither answer would sit in none of them without ever showing why.
+      // So it is narrowed to the three states here, on every path a file can arrive by.
+      for (const arr of [tasks, forgotten, completed]) for (const t of (arr||[])) if (t) t.action=sanAction(t.action);
       nextId=s.nextId||(Math.max(0,...[...tasks,...forgotten,...completed,...deleted].map(o=>typeof o.id==='number'?o.id:0))+1);
       if (typeof s.forgetDays==='number'){ forgetDays=s.forgetDays; forgetS.value=forgetDays; $('#forget-val').textContent=forgetDays+(forgetDays===1?' day':' days'); }
       if (typeof s.forgetDaysBL==='number'){ forgetDaysBL=s.forgetDaysBL; forgetBlS.value=forgetDaysBL; $('#forget-bl-val').textContent=forgetDaysBL+(forgetDaysBL===1?' day':' days'); }
@@ -14130,6 +14269,7 @@
       tagsSelected = (typeof s.tagsSelected==='string' && s.tagsSelected) ? s.tagsSelected : null;
       if (typeof s.imgQuality==='number' && s.imgQuality>=0.5 && s.imgQuality<=1) imgQuality=s.imgQuality;
       timeFilter = (s.timeFilter==='business'||s.timeFilter==='weekend') ? s.timeFilter : null;
+      actionFilter = (s.actionFilter==='defined'||s.actionFilter==='undefined') ? s.actionFilter : null;
       flagFilter = { doing:!!(s.flagFilter&&s.flagFilter.doing), waiting:!!(s.flagFilter&&s.flagFilter.waiting), researching:!!(s.flagFilter&&s.flagFilter.researching) };
       attrFilter = (s.attrFilter && ATTR_TEST[s.attrFilter]) ? s.attrFilter : null;
       if (s.markShow && typeof s.markShow==='object'){
@@ -14142,6 +14282,7 @@
           urgent:s.markShow.urgent!==false,
           important:s.markShow.important!==false,
           project:s.markShow.project!==false,
+          action:s.markShow.action!==false,
         };
         syncMarkShow();
       }
