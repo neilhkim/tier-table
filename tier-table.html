@@ -1085,6 +1085,45 @@
     .jr-hint{ display:none; }
   }
 
+  /* ── the short list carried into the other views ──
+     One panel, three shapes: a wide strip under the board, a column at the end of the
+     transposed strip, and a boxed panel in the Matrix side and the Projects rail. */
+  .sl-rail{ display:flex; flex-direction:column; gap:6px; background:var(--row-bg);
+    border:1px solid var(--line-2); border-radius:12px; padding:8px 9px; }
+  .sl-rail-head{ display:flex; align-items:center; gap:7px; }
+  .sl-rail-t{ font:800 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.1em;
+    text-transform:uppercase; color:var(--ink-soft); }
+  .sl-rail-n{ font:800 10px/1 ui-monospace,monospace; color:var(--muted); }
+  .sl-rail-head .mini{ margin-left:auto; cursor:pointer; font-weight:700; font-size:9px; line-height:1;
+    letter-spacing:.05em; text-transform:uppercase; border:0; border-radius:5px; padding:5px 7px;
+    background:rgba(128,128,128,.16); color:var(--ink-soft); }
+  .sl-rail-head .mini:hover{ background:var(--accent); color:var(--on-accent); }
+  .sl-rail-body{ display:flex; flex-direction:column; gap:5px; overflow-y:auto; }
+  .sl-rail-body.dragover{ outline:1px dashed var(--accent); outline-offset:3px; border-radius:8px; }
+  .sl-rail-item{ display:flex; align-items:center; gap:7px; cursor:pointer;
+    background:var(--surface-2); border:1px solid var(--line-2); border-left:4px solid var(--tier-BL);
+    border-radius:8px; padding:6px 8px; }
+  .sl-rail-item:hover{ background:var(--surface); }
+  .sl-rail-item .n{ flex:0 0 auto; width:15px; text-align:right;
+    font:800 10px/1 ui-monospace,monospace; color:var(--muted); }
+  .sl-rail-item .t1{ flex:1 1 auto; min-width:0; font-size:12px; color:var(--ink);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sl-rail-item .mini{ flex:0 0 auto; cursor:pointer; border:0; border-radius:5px; padding:4px 6px;
+    font-weight:700; font-size:9px; line-height:1; background:rgba(128,128,128,.16); color:var(--ink-soft); }
+  .sl-rail-item .mini:hover{ background:rgba(224,96,95,.2); color:#ffb0b0; }
+  .sl-rail-item .mini.slmove:hover{ background:rgba(128,128,128,.3); color:var(--ink); }
+  .sl-rail-item .mini.slmove:disabled{ cursor:default; background:rgba(128,128,128,.1); }
+  .sl-rail .sl-empty{ padding:4px 2px; font-size:11.5px; }
+  /* under the board: full width, and capped so a long sequence cannot bury the tiers */
+  .sl-rail-wide{ margin-top:10px; }
+  .sl-rail-wide .sl-rail-body{ max-height:240px; }
+  /* at the end of the transposed strip: a column like the tier columns beside it */
+  .sl-rail-col{ flex:0 0 auto; width:calc(190px * var(--scale)); align-self:stretch; min-height:0; }
+  .sl-rail-col .sl-rail-body{ flex:1 1 auto; min-height:0; }
+  /* in the Matrix side and the Projects rail */
+  .sl-rail-side .sl-rail-body{ max-height:200px; }
+  .em-side .sl-rail .sl-rail-body{ max-height:220px; }
+
   /* ── short list view ── */
   /* ── RE Notes view: RN notes, grouped by read recency or by review due date ── */
   /* RE Notes: notes column plus an adjacent calendar column, kept close to the notes edge. */
@@ -2790,6 +2829,11 @@
       if (list.length){ const h=document.createElement('div'); h.className='addhint'; h.textContent='+'; h.title='Add a ticket here';
         h.onclick=e=>{ e.stopPropagation(); createTicketAt(k); }; track.append(h); }
     }
+    // #rows is a column upright and a row transposed, so the same append puts the sequence
+    // under the tiers on the board and at the right of the strip in Columns
+    rowsEl.querySelectorAll(':scope > .sl-rail').forEach(el=>el.remove());
+    rowsEl.append(buildShortlistRail({ cls: transposed ? 'sl-rail-col' : 'sl-rail-wide',
+                                       rerender:()=>renderBoard() }));
   }
   // ── random focus ──
   function clearRandomFocus(){
@@ -2928,6 +2972,8 @@
     side.append(
       makeBox('uncategorized','Uncategorized',null,groups.uncategorized,'Everything tiered is categorized'),
       makeBox('backlog','Backlog',null,groups.backlog,'Backlog is empty'),
+      // the sequence belongs beside the quadrants: what the matrix ranks, the short list orders
+      buildShortlistRail({ rerender:()=>renderEM() }),
     );
 
     em.append(grid, side);
@@ -2983,6 +3029,93 @@
     const catLbl=(SL_ONLY_CAT_CHOICES.find(([v])=>v===slOnlyCat)||['all','Any'])[1];
     note.textContent='Only: '+attrLbl+' · Category: '+catLbl;
   }
+  // ── the short list, carried into the other views ──
+  // The sequence is the one thing on the short list worth seeing while working somewhere else:
+  // it answers "what am I doing next" no matter which view is open. The full Short List view
+  // keeps its brainstorm pane and its search; this is only the sequence, small enough to sit at
+  // the edge of a view that is about something else, and it is the same array underneath — a
+  // change here shows up there, and the other way round.
+  //
+  // On the board #rows is a column, so appending the rail lands it under the tiers; transposed
+  // the same element is a row, so the same append lands it at the right of the columns. That is
+  // why both get one call and no special case.
+  function buildShortlistRail(opts){
+    opts=opts||{};
+    const back=opts.rerender || render;
+    // stale ids (deleted, completed, forgotten) are dropped here as well as in renderSL, since
+    // this rail can be the only thing rendering the list for a whole session
+    shortlist = shortlist.map(id=>{ const t=tasks.find(x=>String(x.id)===String(id)); return t?t.id:null; })
+                         .filter(id=>id!==null && findTask(id));
+
+    const rail=document.createElement('div'); rail.className='sl-rail'+(opts.cls?' '+opts.cls:'');
+    const head=document.createElement('div'); head.className='sl-rail-head';
+    const h=document.createElement('span'); h.className='sl-rail-t'; h.textContent='Short List';
+    const n=document.createElement('span'); n.className='sl-rail-n'; n.textContent=shortlist.length;
+    const open=document.createElement('button'); open.className='mini'; open.textContent='Open';
+    open.title='Open the full Short List view — brainstorm and search';
+    open.onclick=e=>{ e.stopPropagation(); setView('sl'); };
+    head.append(h,n,open);
+    rail.append(head);
+
+    const body=document.createElement('div'); body.className='sl-rail-body';
+    if (!shortlist.length){
+      const e=document.createElement('div'); e.className='sl-empty';
+      e.textContent='Empty — right-click any ticket ▸ Short list to put it in the sequence.';
+      body.append(e);
+    }
+    shortlist.forEach((id,i)=>{
+      const t=findTask(id); if(!t) return;
+      const row=document.createElement('div'); row.className='sl-rail-item'; row.dataset.id=id;
+      row.style.borderLeftColor = projectColorOf(t.project) || tierVar(t.tier);
+      const num=document.createElement('span'); num.className='n'; num.textContent=(i+1)+'.';
+      const t1=document.createElement('span'); t1.className='t1';
+      t1.textContent=t.text||'(untitled)';
+      t1.title=(t.text||'')+'\n\nClick to open it';
+      row.append(num,t1);
+      const mk=(glyph,delta,title,disabled)=>{
+        const b=document.createElement('button'); b.className='mini slmove'; b.textContent=glyph; b.title=title;
+        if (disabled){ b.disabled=true; b.style.opacity='.25'; }
+        b.onclick=e=>{ e.stopPropagation(); if (disabled) return;
+          shortlist.splice(i+delta,0,...shortlist.splice(i,1)); save(); back(); };
+        return b;
+      };
+      row.append(mk('▲',-1,'Move up in the sequence', i===0),
+                 mk('▼', 1,'Move down in the sequence', i===shortlist.length-1));
+      const rm=document.createElement('button'); rm.className='mini'; rm.textContent='×';
+      rm.title='Take it out of the sequence — the ticket itself is untouched';
+      rm.onclick=e=>{ e.stopPropagation();
+        shortlist=shortlist.filter(x=>x!==id); if(slSelected===id) slSelected=null; save(); back(); };
+      row.append(rm);
+      row.onclick=()=>openDetail(t);
+      row.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation();
+        openTicketMenu(t, e.clientX, e.clientY, back); });
+      body.append(row);
+    });
+    // the same drop target the full view offers, so a ticket dragged out of a search pane
+    // lands in the sequence from here too
+    body.addEventListener('dragover', e=>{
+      if (![...(e.dataTransfer.types||[])].includes('text/sl-add')) return;
+      e.preventDefault(); e.dataTransfer.dropEffect='copy'; body.classList.add('dragover');
+    });
+    body.addEventListener('dragleave', e=>{ if(!body.contains(e.relatedTarget)) body.classList.remove('dragover'); });
+    body.addEventListener('drop', e=>{
+      const raw=e.dataTransfer.getData('text/sl-add'); if(!raw) return;
+      e.preventDefault(); body.classList.remove('dragover');
+      const t=tasks.find(x=>String(x.id)===raw); if(!t) return;
+      if (!shortlist.some(x=>String(x)===raw)){ shortlist.push(t.id); save(); back(); }
+    });
+    rail.append(body);
+    return rail;
+  }
+  // "is it in the sequence" is asked from the ticket menu in every view
+  const inShortlist = t => shortlist.some(x=>String(x)===String(t.id));
+  function toggleShortlist(t){
+    if (inShortlist(t)) shortlist=shortlist.filter(x=>String(x)!==String(t.id));
+    else shortlist.push(t.id);
+    if (slSelected!=null && !shortlist.includes(slSelected)) slSelected=null;
+    save();
+  }
+
   function renderSL(){
     showViewContainer('sl');
     const sl=$('#sl'); sl.innerHTML='';
@@ -6166,7 +6299,9 @@
       newest=tasks.reduce((m,t)=>(t.project ? Math.max(m, t.createdAt||0) : m), 0);
       restLabel='Latest created';
     }
-    side.append(cal,h,search,results);
+    // the sequence, above the search: in this view the question "what next" is usually asked
+    // of the columns, and the answer is not in them
+    side.append(cal, buildShortlistRail({ cls:'sl-rail-side', rerender:()=>renderProjects() }), h, search, results);
     calPanelInit(cal, newest||null, restLabel);
     renderProjResults(results);   // fill now — it need not be in the document yet
     return side;
@@ -8188,6 +8323,8 @@
       { label:'Complete', key:'c', fn:after(()=>completeTicket(t)) },
       { label:'Forget', key:'f', fn:after(()=>forgetTicket(t)) },
     );
+    if (!isProject(t)) items.push({ label:inShortlist(t)?'Remove from short list':'Short list',
+      active:inShortlist(t), fn:after(()=>{ toggleShortlist(t); render(); }) });
     items.push({ label:t.project?('Assign project: '+t.project+' ▸'):'Assign project ▸', fn:()=>openProjectMenu(t,null,null,onAfter) });
     items.push({ label:'Parent/subtask ▸', fn:()=>openParentSubtaskMenu(t,null,null,onAfter) });
     items.push({ label:'Delete', danger:true, key:'d', fn:async ()=>{
