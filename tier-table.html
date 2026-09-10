@@ -4712,7 +4712,7 @@
   }
   // The fields worth reading as a single thread: the ones that hold writing, plus the Ok
   // scale (which is the one field whose whole point is the shape it makes over time).
-  const ONLY_FIELDS = ['donework','done','people','work','elsewhere','parenting','faith','ok','etc','letters','essay','others'];
+  const ONLY_FIELDS = ['donework','done','people','work','elsewhere','parenting','faith','ok','etc','letters','essay','ramble','others'];
   // people is read either as every note across every day, or narrowed to one person by name —
   // chosen from a second row that only appears once "People" itself is picked.
   let journalOnlyPerson=null;
@@ -5895,6 +5895,7 @@
     etc:'Dear me, reading this later…',
     others:'Anything else worth writing down…',
     essay:'Write. No structure required — a paragraph, a page, whatever today asks for…',
+    ramble:'Whatever you are turning over — half-thoughts, maybes, in any order…',
   };
   // Clicking the number already set clears it back to unrated — otherwise a mis-click on a
   // day you did not mean to rate can never be taken back.
@@ -9845,6 +9846,10 @@
     { key:'letters',  label:'Letters to someone else', hint:'Never sent — one per person, as many as the day needs' },
     { key:'ok',       label:'Things Ok?',                hint:'1 good · 5 bad' },
     { key:'essay',    label:'Essay',                    hint:'Prose — just writing' },
+    // Planning before it is a plan. Deliberately the crudest box on the page: no lines, no
+    // order, no sentences owed — the place to think out loud about what to do, so that the
+    // thinking is not held back by having to be presentable first.
+    { key:'ramble',   label:'Rambling plans',           hint:'Think out loud — no structure, nothing owed' },
     { key:'parenting',label:'육아',                      hint:'아이와의 하루' },
     { key:'faith',    label:'신앙',                      hint:'오늘의 기도와 말씀' },
     // Renaming etc to "Letter to myself" left the day without a catch-all, and a day
@@ -9857,7 +9862,7 @@
   // than re-deriving the set from the three section tables, and a field added to those tables
   // must be added here too or its hashtags go unseen.
   const JOURNAL_TEXT_FIELDS = ['done','donework','work','elsewhere','etc',
-                               'essay','parenting','faith','others','okFeeling','okWhy'];
+                               'essay','ramble','parenting','faith','others','okFeeling','okWhy'];
   // The Ok scale is deliberately 1-good..5-bad: it is read at a glance down a column of days,
   // and a low number reading as a good day matches how the rest of the table ranks things.
   const OK_SCALE=[1,2,3,4,5];
@@ -10058,7 +10063,7 @@
     return e;
   }
 
-  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', letters:[], parenting:'', faith:'', ok:null, okFeeling:'', okWhy:'', etc:'', essay:'', others:'', books:[] }; }
+  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', letters:[], parenting:'', faith:'', ok:null, okFeeling:'', okWhy:'', etc:'', essay:'', ramble:'', others:'', books:[] }; }
   // Entries are created on demand and only kept if something was written into them, so browsing
   // back through a quiet fortnight does not litter the save file with empty days.
   // Person rows are addressed by id, so every row must have one no matter which path installed
@@ -10096,7 +10101,7 @@
     ? !!it.text.trim() : it!=null;
   const entryHasImgs = e => !!(e && e.imgs && Object.values(e.imgs).some(b=>b && (b.imgs||[]).length));
   const entryIsEmpty = e => !e || (!entryHasImgs(e) && !(e.done||'').trim() && !(e.donework||'').trim() && !(e.work||'').trim() && !(e.elsewhere||'').trim() && !(e.etc||'').trim()
-    && !(e.parenting||'').trim() && !(e.faith||'').trim() && e.ok==null && !(e.essay||'').trim()
+    && !(e.parenting||'').trim() && !(e.faith||'').trim() && e.ok==null && !(e.essay||'').trim() && !(e.ramble||'').trim()
     && !(e.okFeeling||'').trim() && !(e.okWhy||'').trim()
     && !(e.letters||[]).some(l=>(l?.to||'').trim() || (l?.text||'').trim()) && !(e.others||'').trim()
     && !(e.remember||[]).some(refItemHasContent) && !(e.lookout||[]).some(refItemHasContent)
@@ -14203,6 +14208,7 @@
             okWhy: typeof e.okWhy==='string'?e.okWhy:'',
             etc:   typeof e.etc==='string'?e.etc:'',
             essay: typeof e.essay==='string'?e.essay:'',
+            ramble: typeof e.ramble==='string'?e.ramble:'',
             others: typeof e.others==='string'?e.others:'',
             // an item is a bare id (a reference) or {text} (a plain line); anything else is junk
             remember:Array.isArray(e.remember)?e.remember.filter(isRefItem).map(cleanRefItem):[],
@@ -14542,7 +14548,7 @@
     // different fields of the same day (or one device's tab being stale and empty) can never
     // erase the other's text the way a wholesale overwrite did.
     let journalMerged=0, periodsMerged=0;
-    const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','etc','essay','others','okFeeling','okWhy'];
+    const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','etc','essay','ramble','others','okFeeling','okWhy'];
     const mergeStr = (a,b) => (a&&a.trim()) ? a : (b||'');
     const mergeList = (a,b) => (Array.isArray(a)&&a.length) ? a : (Array.isArray(b)?b:[]);
     if (remote.journal && typeof remote.journal==='object'){
