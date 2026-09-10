@@ -526,17 +526,17 @@
      blurred, showing the same text with the markers resolved, and gets out of the way the
      moment it is pointed at. Because it is a sibling covering the box rather than a substitute
      for it, nothing downstream can tell the difference. */
+  /* Every metric that decides where a glyph lands — font, line-height, padding, letter and
+     word spacing, tab size — is copied off the textarea onto this element's style attribute
+     when it is built. `inherit` cannot do that job: it would take the wrapper's values, and
+     the wrapper has none of the field's typography. The overflow rule is copied too, so a
+     field that does not scroll does not grow a scrollbar the moment it is put down. */
   .fmt-view{
-    position:absolute; inset:0; z-index:4; overflow:hidden;
-    /* the field's own metrics, so the words land exactly where the textarea drew them */
-    font:inherit; padding:inherit; border:1px solid transparent; border-radius:inherit;
-    white-space:pre-wrap; overflow-wrap:break-word; color:var(--ink);
+    position:absolute; inset:0; z-index:4;
+    overflow:hidden; overflow-wrap:break-word; overscroll-behavior:contain;
+    border:1px solid transparent; border-radius:inherit;
+    white-space:pre-wrap; color:var(--ink);
     background:var(--surface-2); cursor:text;
-  }
-  /* A formatted preview must not hide that the box holds more than it shows. */
-  .fmt-view::after{
-    content:''; position:absolute; left:0; right:0; bottom:0; height:14px;
-    background:linear-gradient(to bottom, transparent, var(--surface-2));
   }
   .ta-wrap.fmt-on > textarea{ /* kept in flow: it is still what sets the height */ opacity:0; }
   /* Links inside the preview stay clickable; everything else passes focus to the field.
@@ -1535,6 +1535,26 @@
   .keys{ font-size:11px; line-height:1.7; color:var(--muted); margin-top:4px; }
   .keys kbd{ font:700 10px/1 ui-monospace,monospace; color:var(--ink-soft); background:var(--surface-2); border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
 
+  /* ── the formatting manual ───────────────────────────────────────────────────────────────
+     Two columns: what you type, and what it looks like. The right column is rendered by the
+     same function that renders the fields, so this table cannot fall out of step with the
+     thing it documents — if a marker stops working, its own example stops working here. */
+  .fmt-help{ display:grid; grid-template-columns:auto 1fr; gap:5px 12px; align-items:baseline;
+             margin-top:6px; font-size:11.5px; }
+  .fmt-help-t{ font:600 11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--ink-soft);
+               background:var(--surface-2); border:1px solid var(--line-2); border-radius:5px;
+               padding:1px 5px; white-space:nowrap; }
+  .fmt-help-r{ color:var(--ink); min-width:0; overflow-wrap:break-word; }
+  /* the link example needs the accent too — the browser's default blue is unreadable here */
+  .fmt-help-r a{ color:var(--accent); text-decoration:underline; text-underline-offset:2px; }
+  .fmt-help-note{ grid-column:1 / -1; color:var(--muted); font-size:11px; line-height:1.5; margin:2px 0 0; }
+  @media (max-width:560px){
+    /* stacked, so a long example is not squeezed into a sliver on a phone */
+    .fmt-help{ grid-template-columns:1fr; gap:2px; }
+    .fmt-help-t{ justify-self:start; }
+    .fmt-help-r{ margin-bottom:6px; }
+  }
+
   #search{ width:100%; margin-bottom:10px; padding:10px 12px; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; color:var(--ink); font-size:14px; line-height:1; outline:none; }
   #search:focus{ border-color:var(--accent); }
   #list{ display:flex; flex-direction:column; gap:7px; }
@@ -2481,6 +2501,11 @@
       <div class="field-label" style="margin-top:2px">Tiers shown</div>
       <div class="seg" id="tier-layout"></div>
       <div class="setting"><label><input type="checkbox" id="show-row-btns" checked style="margin-right:6px">Show tier row buttons (list / random focus / reorder / undo reorder)</label></div>
+      <div class="field-label" style="margin-top:2px">Marking up text</div>
+      <div class="ghnote small">Journal fields and a ticket's brainstorm read the marks below. What is
+        saved is always exactly what you type — the marks are only interpreted when the field is
+        put down, and typing in it again shows the plain text back.</div>
+      <div class="fmt-help" id="fmt-help"></div>
       <div class="keys" style="margin-top:14px">
         <kbd>wheel</kbd> scrolls the board · <kbd>Shift</kbd>+wheel scrolls the row under the cursor sideways<br>
         <kbd>Ctrl</kbd>+wheel = font · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+wheel over a card = that card<br>
@@ -2808,8 +2833,10 @@
   }
 
   // ── inline formatting ────────────────────────────────────────────────────────────────
-  // *bold*, _italic_, ~strike~, `code`, and (colour:text); a backslash escapes any marker, so
-  // \* is a plain asterisk. What is stored is always the exact string the user typed — these
+  // **bold** or *bold*, __italic__ or _italic_, ~~strike~~ or ~strike~, `code`, and
+  // (colour:text); a backslash escapes any marker, so \* is a plain asterisk. The doubled
+  // spellings are markdown's, which is what hands actually type.
+  // What is stored is always the exact string the user typed — these
   // markers are interpreted only on the rendered copy, so nothing downstream (search, the
   // book/letter export, a title attribute) has to learn a new format.
   const FMT_COLORS = { red:1, orange:1, yellow:1, green:1, blue:1, purple:1, grey:1, gray:'grey', accent:1 };
@@ -2821,11 +2848,19 @@
   // than through a second layer of string quoting. The escape alternative comes first: a
   // backslashed marker is consumed before it can open anything, and the (?<!\\) guards stop
   // every other marker from opening on a character that was itself escaped.
+  // The doubled forms come before the single ones so **bold** is read as bold rather than as a
+  // bold marker wrapping *bold*: markdown is what the fingers type, and typing it should not
+  // have to be unlearned. ~~strike~~ likewise.
   // Group order: 1 escaped char, 2 bold, 3 italic, 4 strike, 5 code, 6 colour, 7 colour body.
+  // Each pair shares one group number — the doubled and single spellings mean the same thing,
+  // so the builder need not care which was typed.
   const FMT_RE = new RegExp([
     /\\([*_~`()\\])/,
+    /(?<!\\)\*\*(?!\s)((?:[^\n\\]|\\.)*?)(?<![\s\\])\*\*/,
     /(?<![A-Za-z0-9\\])\*(?!\s)((?:[^*\n\\]|\\.)*?)(?<![\s\\])\*(?![A-Za-z0-9])/,
+    /(?<!\\)__(?!\s)((?:[^\n\\]|\\.)*?)(?<![\s\\])__/,
     /(?<!\\)_(?!\s)((?:[^_\n\\]|\\.)*?)(?<![\s\\])_(?![A-Za-z0-9_])/,
+    /(?<!\\)~~(?!\s)((?:[^\n\\]|\\.)*?)(?<![\s\\])~~/,
     /(?<!\\)~(?!\s)((?:[^~\n\\]|\\.)*?)(?<![\s\\])~/,
     /(?<!\\)`([^`\n]+)`/,
     new RegExp('(?<!\\\\)\\((' + Object.keys(FMT_COLORS).join('|') + '):(?!\\s)((?:[^)\\n\\\\]|\\\\.)*?)(?<![\\s\\\\])\\)'),
@@ -2865,21 +2900,24 @@
           last=m.index+m[0].length;
           continue;
         }
-        // an empty body ('**') is not formatting — leave the characters as typed
-        const body = m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[7];
+        // Doubled and single spellings mean the same thing, so each style reads whichever of
+        // its two groups matched. Order: 2/3 bold, 4/5 italic, 6/7 strike, 8 code, 9+10 colour.
+        const bold=m[2]??m[3], ital=m[4]??m[5], strike=m[6]??m[7], code=m[8], colour=m[10];
+        // an empty body ('****') is not formatting — leave the characters as typed
+        const body = bold ?? ital ?? strike ?? code ?? colour;
         if (body==null || body==='') continue;
         if (m.index>last) frag.append(document.createTextNode(raw.slice(last, m.index)));
         const span=document.createElement('span');
-        if (m[6]!=null){
-          const key=m[6].toLowerCase();
+        if (m[9]!=null){
+          const key=m[9].toLowerCase();
           span.className='fmt-'+(FMT_COLORS[key]===1 ? key : FMT_COLORS[key]);
         } else {
-          span.className = m[2]!=null?'fmt-b' : m[3]!=null?'fmt-i' : m[4]!=null?'fmt-s' : 'fmt-c';
+          span.className = bold!=null?'fmt-b' : ital!=null?'fmt-i' : strike!=null?'fmt-s' : 'fmt-c';
         }
         // Code is literal; everything else may hold further markers (*bold* inside a colour)
         // and its own escapes, both of which the recursive pass resolves.
         span.textContent=body;
-        if (m[5]==null) formatInline(span);
+        if (code==null) formatInline(span);
         frag.append(span);
         last=m.index+m[0].length;
       }
@@ -4714,6 +4752,15 @@
       if (rel){ const r=document.createElement('span'); r.className='jr-rel'; r.textContent=rel; lbl.append(r); }
       head.append(nav,lbl);
     }
+    // How to mark up what is typed here, on the header rather than on each of the day's twenty
+    // fields: the marks are the same in all of them, and a manual nobody can find is a manual
+    // nobody reads. Added once for every scope, after whichever branch built the nav.
+    const fmt=document.createElement('button');
+    fmt.className='rl-btn jr-fmt-help';
+    fmt.textContent='Aa';
+    fmt.title='How to mark up text here — bold, italic, colour, links';
+    fmt.onclick=openFmtHelp;
+    head.append(fmt);
     return head;
   }
 
@@ -11230,11 +11277,14 @@
   // autogrow still measures the real field (which is still in flow and still holds the text)
   // and autosave still fires from the field's own events — neither knows this exists.
   //
-  // Only inside the info panel, where text is read as prose. Elsewhere a field is a line in a
-  // list and the markers are rarer than the cost of covering it.
-  const FMT_PREVIEW_SCOPE = '#detail';
-  const fmtPreviewable = ta => ta && ta.tagName==='TEXTAREA'
-    && !ta.disabled && ta.closest(FMT_PREVIEW_SCOPE)
+  // Where prose is actually written, and nowhere else. The journal is the whole point: a day's
+  // entry is read back far more often than it is typed, and emphasis is what makes it
+  // re-readable. The brainstorm field is the same kind of writing at ticket scale. Every other
+  // textarea in the app is a title or a line in a list, where covering the box would cost more
+  // than the markers are worth — so they keep the plain text they have always had.
+  const FMT_PREVIEW_SCOPE = '#journal, #brain-input';
+  const fmtPreviewable = ta => ta && ta.tagName==='TEXTAREA' && !ta.disabled
+    && (ta.matches(FMT_PREVIEW_SCOPE) || ta.closest(FMT_PREVIEW_SCOPE))
     // nothing to resolve: skip the whole overlay rather than cover the box for no reason
     && FMT_CHARS.test(ta.value||'');
 
@@ -11266,6 +11316,19 @@
     hideFmtPreview(ta);
     const view=document.createElement('div');
     view.className='fmt-view';
+    // Copy the typography off the field itself. These are the properties that decide where a
+    // line breaks and where each glyph sits, so taking them from the real element is what makes
+    // the preview land on the same words in the same places rather than merely near them.
+    const cs=getComputedStyle(ta);
+    for (const prop of ['fontFamily','fontSize','fontWeight','fontStyle','lineHeight',
+                        'letterSpacing','wordSpacing','tabSize','textIndent','textAlign',
+                        'paddingTop','paddingRight','paddingBottom','paddingLeft']){
+      view.style[prop]=cs[prop];
+    }
+    // Scroll exactly the way the field does, by taking its own resolved overflow rather than
+    // working it out again here: a field grown to fit its text shows no scrollbar, and a
+    // preview that invented one would reserve width and wrap the lines somewhere else.
+    view.style.overflowY = cs.overflowY==='visible' ? 'hidden' : cs.overflowY;
     // the same renderer the read-only views use, so a field previews exactly as it will read
     appendLinkedText(view, ta.value||'');
     // Pointing at the preview means "I want to edit this": hand the field back and put the
@@ -11288,6 +11351,58 @@
   // of the toggle go through one place.
   function fmtPreviewSideEffects(ta){
     if (ta && ta.id==='brain-input' && typeof renderBrainPreview==='function') renderBrainPreview();
+  }
+
+  // ── the formatting manual ───────────────────────────────────────────────────────────────
+  // Each row is the markup on the left and the result on the right, and the result is produced
+  // by the same renderer the fields use. So the table is a demonstration rather than a
+  // description: it can only show what the code actually does.
+  const FMT_HELP_ROWS = [
+    ['**bold**',            'or *bold* — either spelling'],
+    ['__italic__',          'or _italic_'],
+    ['~~strikethrough~~',   'or ~strikethrough~'],
+    ['`code`',              'monospaced, and marks inside it are left alone'],
+    ['(red:coloured words)', 'red · orange · yellow · green · blue · purple · grey · accent'],
+    ['https://example.com', 'a web address becomes a link on its own'],
+    ['#tag',                'a tag — click it to see everything tagged the same'],
+    ['\\*not a mark\\*',    'a backslash keeps the next character as itself'],
+  ];
+  // The "Aa" button on the journal header, and anywhere else that wants to explain the marks:
+  // open Settings on the manual rather than keeping a second copy of it somewhere.
+  function openFmtHelp(){
+    // Through the Settings button's own handler, so every control in the sheet is filled in
+    // the one way it is filled anywhere — opening the panel halfway would show a stale theme
+    // row and an empty token field.
+    const b=$('#b-settings');
+    if (b && b.onclick) b.onclick();
+    else { renderFmtHelp(); const s=$('#settings'); if (s) s.hidden=false; }
+    const w=$('#fmt-help');
+    if (w) requestAnimationFrame(()=>w.scrollIntoView({ block:'center' }));
+  }
+  function renderFmtHelp(){
+    const w=$('#fmt-help');
+    if (!w) return;
+    w.innerHTML='';
+    for (const [markup, note] of FMT_HELP_ROWS){
+      const t=document.createElement('code'); t.className='fmt-help-t'; t.textContent=markup;
+      const r=document.createElement('div'); r.className='fmt-help-r';
+      // rendered by the real thing: if a marker breaks, its own example breaks with it
+      appendLinkedText(r, markup);
+      if (note){
+        const n=document.createElement('span');
+        n.style.color='var(--muted)';
+        n.textContent='  — '+note;
+        r.append(n);
+      }
+      w.append(t, r);
+    }
+    const note=document.createElement('p');
+    note.className='fmt-help-note';
+    note.textContent='A mark has to hug its words — *like this*, not * like this * — so ordinary '
+      + 'writing is left alone: 2*3*4 stays arithmetic, snake_case keeps its underscores, and '
+      + '(sample-lvl) is only a colour when it names one. Select some words and press '
+      + 'Ctrl+K (⌘K on a Mac) to put a link on them.';
+    w.append(note);
   }
 
   // Focus and blur do not bubble; their capturing counterparts do, which is what lets one pair
@@ -14427,7 +14542,7 @@
       return { ok:false, why:(err && err.message) || 'network error' };
     }
   }
-  $('#b-settings').onclick=()=>{ renderTierLayout(); renderThemeRow(); $('#show-row-btns').checked=showRowBtns; syncGhFields(); syncImgQuality(); settings.hidden=false; };
+  $('#b-settings').onclick=()=>{ renderTierLayout(); renderThemeRow(); renderFmtHelp(); $('#show-row-btns').checked=showRowBtns; syncGhFields(); syncImgQuality(); settings.hidden=false; };
   $('#imgmgr-x').onclick=()=>$('#imgmgr').hidden=true;
   $('#imgmgr').addEventListener('pointerdown', e=>{ if(e.target===$('#imgmgr')) $('#imgmgr').hidden=true; });
   imgmgrSortEl().onchange=()=>{ imgmgrSort=imgmgrSortEl().value; renderImgMgr(); };
