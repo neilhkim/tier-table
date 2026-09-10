@@ -3894,7 +3894,7 @@
   }
   // The fields worth reading as a single thread: the ones that hold writing, plus the Ok
   // scale (which is the one field whose whole point is the shape it makes over time).
-  const ONLY_FIELDS = ['donework','done','people','work','feeling','parenting','faith','ok','etc','essay'];
+  const ONLY_FIELDS = ['donework','done','people','work','elsewhere','feeling','parenting','faith','ok','etc','essay'];
   // people is read either as every note across every day, or narrowed to one person by name —
   // chosen from a second row that only appears once "People" itself is picked.
   let journalOnlyPerson=null;
@@ -4335,6 +4335,7 @@
         ['◇', (e?.lookout ||[]).some(refItemHasContent), 'Look out for'],
         ['☺', (e?.people||[]).some(p=>(p?.name||'').trim()||(p?.text||'').trim()), 'People'],
         ['⚒', (e?.work||'').trim(),         'Remember from work'],
+        ['⌂', (e?.elsewhere||'').trim(),    'Remember from elsewhere'],
         ['♥', (e?.feeling||'').trim(),      'Feeling'],
         ['…', (e?.etc||'').trim(),          'Etc'],
       ];
@@ -4437,7 +4438,7 @@
     if (scope==='week'){
       // gathered by section across the week, so a week reads as "here is everything I got done,
       // here is everything I noted" rather than as seven separate days repeated
-      const bag={ donework:[], done:[], remember:[], lookout:[], people:[], work:[], feeling:[], etc:[] };
+      const bag={ donework:[], done:[], remember:[], lookout:[], people:[], work:[], elsewhere:[], feeling:[], etc:[] };
       const doneTickets=[];
       for (const dk of keys){
         for (const rec of completedOn(dk)) doneTickets.push({ dk, rec });
@@ -4446,6 +4447,7 @@
         if ((e.donework||'').trim()) bag.donework.push([stamp, e.donework.trim()]);
         if ((e.done||'').trim())    bag.done.push([stamp, e.done.trim()]);
         if ((e.work||'').trim())    bag.work.push([stamp, e.work.trim()]);
+        if ((e.elsewhere||'').trim()) bag.elsewhere.push([stamp, e.elsewhere.trim()]);
         if ((e.feeling||'').trim()) bag.feeling.push([stamp, e.feeling.trim()]);
         if ((e.etc||'').trim())     bag.etc.push([stamp, e.etc.trim()]);
         // both references and plain lines read the same in a digest — it is the thought that
@@ -4468,7 +4470,7 @@
           rec.text||'(untitled)',
         ])));
       }
-      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['remember','Remember that'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['feeling','Feeling'],['etc','Etc']];
+      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['remember','Remember that'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['elsewhere','Remember from elsewhere'],['feeling','Feeling'],['etc','Etc']];
       for (const [k,label] of order) if (bag[k].length){ wrote=true; wrap.append(digestGroup(label, bag[k])); }
     } else {
       // month/year: the child periods' own titles and notes
@@ -4866,6 +4868,7 @@
     done:'What else today was spent on…',
     donework:'Anything about today’s work the tickets don’t say…',
     work:'What is worth remembering out of the work day — a decision, a lesson, how something actually went…',
+    elsewhere:'What is worth remembering out of the rest of the day…',
     feeling:'How did today feel?',
     parenting:'오늘 아이와 어떻게 지냈는지…',
     faith:'오늘의 기도, 말씀, 감사…',
@@ -8335,6 +8338,7 @@
   const JOURNAL_LEFT_SECTIONS = [
     { key:'people',   label:'What happened with who today', hint:'Who you dealt with, and how it went' },
     { key:'work',     label:'Remember from work',        hint:'What the work day is worth keeping — not what you did' },
+    { key:'elsewhere',label:'Remember from elsewhere',   hint:'What the rest of the day is worth keeping — not what you did' },
     { key:'remember', label:'Remember that',            hint:'What is worth keeping from today' },
     { key:'lookout',  label:'Look out in the future for', hint:'What today says is coming' },
   ];
@@ -8504,7 +8508,7 @@
     }
     return out;
   }
-  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', feeling:'', parenting:'', faith:'', ok:null, etc:'', essay:'' }; }
+  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', feeling:'', parenting:'', faith:'', ok:null, etc:'', essay:'' }; }
   // Entries are created on demand and only kept if something was written into them, so browsing
   // back through a quiet fortnight does not litter the save file with empty days.
   // Person rows are addressed by id, so every row must have one no matter which path installed
@@ -8541,7 +8545,7 @@
   const refItemHasContent = it => (it && typeof it==='object' && typeof it.text==='string')
     ? !!it.text.trim() : it!=null;
   const entryHasImgs = e => !!(e && e.imgs && Object.values(e.imgs).some(b=>b && (b.imgs||[]).length));
-  const entryIsEmpty = e => !e || (!entryHasImgs(e) && !(e.done||'').trim() && !(e.donework||'').trim() && !(e.work||'').trim() && !(e.feeling||'').trim() && !(e.etc||'').trim()
+  const entryIsEmpty = e => !e || (!entryHasImgs(e) && !(e.done||'').trim() && !(e.donework||'').trim() && !(e.work||'').trim() && !(e.elsewhere||'').trim() && !(e.feeling||'').trim() && !(e.etc||'').trim()
     && !(e.parenting||'').trim() && !(e.faith||'').trim() && e.ok==null && !(e.essay||'').trim()
     && !(e.remember||[]).some(refItemHasContent) && !(e.lookout||[]).some(refItemHasContent)
     && !(e.people||[]).some(p=>(p?.name||'').trim() || (p?.text||'').trim()));
@@ -12168,6 +12172,7 @@
             donework: typeof e.donework==='string'?e.donework:'',
             imgs:  cleanImgBags(e.imgs),
             work:  typeof e.work==='string'?e.work:'',
+            elsewhere: typeof e.elsewhere==='string'?e.elsewhere:'',
             feeling:typeof e.feeling==='string'?e.feeling:'',
             parenting:typeof e.parenting==='string'?e.parenting:'',
             faith: typeof e.faith==='string'?e.faith:'',
@@ -12455,7 +12460,7 @@
     // different fields of the same day (or one device's tab being stale and empty) can never
     // erase the other's text the way a wholesale overwrite did.
     let journalMerged=0, periodsMerged=0;
-    const STR_FIELDS=['done','donework','work','feeling','parenting','faith','etc','essay'];
+    const STR_FIELDS=['done','donework','work','elsewhere','feeling','parenting','faith','etc','essay'];
     const mergeStr = (a,b) => (a&&a.trim()) ? a : (b||'');
     const mergeList = (a,b) => (Array.isArray(a)&&a.length) ? a : (Array.isArray(b)?b:[]);
     if (remote.journal && typeof remote.journal==='object'){
