@@ -4933,7 +4933,7 @@
     ta.oninput=()=>{ periodEntry(scope,key,true).note=ta.value; persist(); growJournalInput(ta); };
     ta.onblur=()=>{ prunePeriods(); save(); };
     ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
-    requestAnimationFrame(()=>growJournalInput(ta));
+    queueGrow(ta);
     col.append(ta);
 
     col.append(journalDigest(scope,key));
@@ -5403,19 +5403,59 @@
   // to find. Ten is where "the whole thing at once" stops being true anyway, and a field that
   // grew without bound would push every other field off the screen.
   const JR_GROW_MAX_LINES = 10;
+  // The ten-line cap in pixels. getComputedStyle forces a layout, and the answer is the same
+  // for every field wearing the same class, so it is measured once per render pass and per
+  // class rather than once per field — 180 fields meant 180 synchronous layouts, which is
+  // most of a second on a phone.
+  let jrGrowCache = new Map();
+  const clearGrowCache = () => jrGrowCache.clear();
+  function jrGrowMax(ta){
+    const key=ta.className;
+    let v=jrGrowCache.get(key);
+    if (v===undefined){
+      const cs=getComputedStyle(ta);
+      const line=parseFloat(cs.lineHeight) || 18;
+      const chrome=parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom)
+                 + parseFloat(cs.borderTopWidth)+parseFloat(cs.borderBottomWidth);
+      v=Math.round(line*JR_GROW_MAX_LINES+chrome);
+      jrGrowCache.set(key, v);
+    }
+    return v;
+  }
   function growJournalInput(ta){
-    // measured, not assumed: line-height and padding come from the stylesheet and change with
-    // the font-size control, so the cap has to be computed from what is actually rendered
-    const cs=getComputedStyle(ta);
-    const line=parseFloat(cs.lineHeight) || 18;
-    const chrome=parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom)
-               + parseFloat(cs.borderTopWidth)+parseFloat(cs.borderBottomWidth);
-    const max=Math.round(line*JR_GROW_MAX_LINES+chrome);
+    const max=jrGrowMax(ta);
     ta.style.height='auto';
     const want=ta.scrollHeight;
     ta.style.height=Math.min(want,max)+'px';
     // the scrollbar appears only once there is more than the cap can show
     ta.style.overflowY = want>max ? 'auto' : 'hidden';
+  }
+  // Sizing every field a render just built, in one pass instead of one animation frame each.
+  // Reads are still interleaved with writes per field — a textarea's scrollHeight cannot be
+  // read without first releasing its height — but doing them together in a single frame lets
+  // the engine settle one layout for the batch rather than scheduling 180 of them.
+  let jrGrowQueue = [], jrGrowScheduled = false;
+  function queueGrow(ta){
+    jrGrowQueue.push(ta);
+    if (jrGrowScheduled) return;
+    jrGrowScheduled = true;
+    requestAnimationFrame(()=>{
+      const batch=jrGrowQueue.filter(el=>el.isConnected);
+      jrGrowQueue=[]; jrGrowScheduled=false;
+      clearGrowCache();                       // the font-size control may have moved since
+      if (!batch.length) return;
+      // Strictly two phases. growJournalInput() releases the height and then reads
+      // scrollHeight, so calling it in a loop interleaves a write and a read per field and
+      // the engine must re-lay-out between every pair. Here every field is released first,
+      // then every field is measured (one layout for the batch), then every field is set.
+      const max=batch.map(el=>jrGrowMax(el));
+      for (const el of batch) el.style.height='auto';
+      const want=batch.map(el=>el.scrollHeight);
+      batch.forEach((el,i)=>{
+        el.style.height=Math.min(want[i], max[i])+'px';
+        el.style.overflowY = want[i]>max[i] ? 'auto' : 'hidden';
+      });
+    });
   }
   function journalTextarea(key, field, placeholder, rows){
     const ta=document.createElement('textarea');
@@ -5425,8 +5465,9 @@
     ta.oninput=()=>{ journalEntry(key,true)[field]=ta.value; persist(); growJournalInput(ta); };
     ta.onblur=()=>{ pruneJournal(); save(); };
     ta.addEventListener('pointerdown', e=>e.stopPropagation());
-    // after layout, so scrollHeight is the real one rather than a pre-styled guess
-    requestAnimationFrame(()=>growJournalInput(ta));
+    // after layout, so scrollHeight is the real one rather than a pre-styled guess, and
+    // batched with every other field this render built
+    queueGrow(ta);
     // Pasted pictures are kept per field — a photo that belongs to 育兒 is not a photo that
     // belongs to Essay — under `imgs.<field>` on the day's entry.
     bindImagePaste(ta, ()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); });
@@ -5641,7 +5682,7 @@
       };
       ta.onblur=()=>{ pruneJournal(); save(); };
       ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
-      requestAnimationFrame(grow);
+      queueGrow(ta);
       row.append(ta);
       if (rid!==null) buttons();
       return row;
@@ -5774,7 +5815,7 @@
       ta.oninput=()=>{ const row=rowOf(); if(row) row.text=ta.value; persist(); growJournalInput(ta); };
       ta.onblur=()=>{ pruneJournal(); save(); };
       ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
-      requestAnimationFrame(()=>growJournalInput(ta));
+      queueGrow(ta);
       card.append(ph,ta);
       box.append(card);
     });
@@ -10291,12 +10332,12 @@
   }
 
   // What the button says about a field, given the state it is in and the state it would go to.
-  function pinFace(ta, k){
+  function pinFace(ta, k, clientH){
     if (pinned.has(k))    return { glyph:'▾', on:true,
       title:'Kept expanded — click to hand it back to the usual behaviour' };
     if (collapsed.has(k)) return { glyph:'▸', on:true,
       title:'Kept short — click to hand it back to the usual behaviour' };
-    return (ta.clientHeight >= COLLAPSE_MIN)
+    return ((clientH!=null ? clientH : ta.clientHeight) >= COLLAPSE_MIN)
       ? { glyph:'▸', on:false, title:'Keep this box short (it still opens while you type in it)' }
       : { glyph:'▾', on:false, title:'Keep this box expanded, instead of only while you are typing' };
   }
@@ -10327,7 +10368,12 @@
     return host;
   }
 
-  function syncPinButton(ta){
+  // `geo` is {scrollHeight, clientHeight} measured by the caller. Reading either off the
+  // element forces the browser to flush pending layout, so a loop that measures one field,
+  // mutates it, then measures the next pays for a fresh layout every time — which on a phone
+  // was a full second across the journal's ~180 fields. syncAllPins() now measures them all
+  // first and passes the numbers in; callers with a single field can still omit it.
+  function syncPinButton(ta, geo){
     // The read button asks nothing of the field's identity — it only reads what is in the box
     // right now — so it is offered even where a pin cannot be keyed and persisted.
     const rhost=taWrapFor(ta);
@@ -10341,9 +10387,11 @@
     if (!host) return;
     // Worth a toggle in either direction: a box holding more than it shows (open it), or one
     // already tall enough that collapsing it would win back real room.
+    const sh = geo ? geo.scrollHeight : ta.scrollHeight;
+    const ch = geo ? geo.clientHeight : ta.clientHeight;
     const held = pinned.has(k) || collapsed.has(k);
-    const want = held || ta.scrollHeight > ta.clientHeight + 2
-                      || ta.clientHeight >= COLLAPSE_MIN
+    const want = held || sh > ch + 2
+                      || ch >= COLLAPSE_MIN
                       || ta.classList.contains('fx');
     let btn=host.querySelector(':scope > .ta-pin[data-for="'+cssEscape(k)+'"]');
     if (!want){ if (btn) btn.remove(); return; }
@@ -10359,7 +10407,7 @@
       });
       host.append(btn);
     }
-    const face=pinFace(ta, k);
+    const face=pinFace(ta, k, ch);
     btn.textContent=face.glyph;
     btn.title=face.title;
     btn.classList.toggle('on', face.on);
@@ -10433,11 +10481,20 @@
   // shape of anything explicitly held. Runs after each render, since a render replaces the
   // elements and the held state lives on the field's identity rather than the element.
   function syncAllPins(){
-    document.querySelectorAll('textarea').forEach(ta=>{
+    const all=[...document.querySelectorAll('textarea')];
+    // Phase 1 — restore any held state, which writes but never reads geometry.
+    for (const ta of all){
       const k=pinKeyOf(ta);
       if (k && (pinned.has(k) || collapsed.has(k))) applyFieldState(ta);
-      syncPinButton(ta);
-    });
+    }
+    // Phase 2 — wrap every field that still needs a wrapper. taWrapFor() moves the field
+    // into a new parent, which dirties layout, so it must finish before anything is measured
+    // or the measurements taken would be thrown away field by field.
+    for (const ta of all) taWrapFor(ta);
+    // Phase 3 — measure every field in one go. One layout for the whole batch.
+    const geo=all.map(ta=>({ scrollHeight:ta.scrollHeight, clientHeight:ta.clientHeight }));
+    // Phase 4 — mutate, reading nothing further off the layout.
+    all.forEach((ta,i)=>syncPinButton(ta, geo[i]));
   }
   // content changes as it is typed, so the offer appears the moment a box outgrows itself
   document.addEventListener('input', e=>{
