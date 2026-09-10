@@ -519,6 +519,31 @@
      copied through keeps every layout it sits inside working as before. */
   .ta-wrap{ position:relative; display:block; min-width:0; flex:1 1 auto; align-self:stretch; }
   .ta-wrap > textarea{ display:block; width:100%; }
+
+  /* ── formatted preview while a field is not being typed in ───────────────────────────────
+     The textarea stays the field: it keeps its own size, its value, its autogrow and its
+     autosave, and it is never moved or replaced. This layer only sits on top of it while it is
+     blurred, showing the same text with the markers resolved, and gets out of the way the
+     moment it is pointed at. Because it is a sibling covering the box rather than a substitute
+     for it, nothing downstream can tell the difference. */
+  .fmt-view{
+    position:absolute; inset:0; z-index:4; overflow:hidden;
+    /* the field's own metrics, so the words land exactly where the textarea drew them */
+    font:inherit; padding:inherit; border:1px solid transparent; border-radius:inherit;
+    white-space:pre-wrap; overflow-wrap:break-word; color:var(--ink);
+    background:var(--surface-2); cursor:text;
+  }
+  /* A formatted preview must not hide that the box holds more than it shows. */
+  .fmt-view::after{
+    content:''; position:absolute; left:0; right:0; bottom:0; height:14px;
+    background:linear-gradient(to bottom, transparent, var(--surface-2));
+  }
+  .ta-wrap.fmt-on > textarea{ /* kept in flow: it is still what sets the height */ opacity:0; }
+  /* Links inside the preview stay clickable; everything else passes focus to the field.
+     Given the accent rather than the browser's default blue, which on the dark ground is
+     nearly invisible. */
+  .fmt-view a{ pointer-events:auto; color:var(--accent); text-decoration:underline; text-underline-offset:2px; }
+  .fmt-view a:hover{ color:var(--ink); }
   .ta-pin{
     position:absolute; top:2px; right:2px; z-index:6;
     width:18px; height:18px; padding:0; line-height:1;
@@ -1755,6 +1780,25 @@
   .hashtag{ cursor:pointer; font-weight:700; color:var(--accent); border-radius:4px; padding:0 1px; }
   .hashtag:hover{ background:var(--accent); color:var(--on-accent); }
 
+  /* ── inline formatting (tier-1 markers) ───────────────────────────────────────────────
+     Written as *bold*, _italic_, ~strike~, `code`, and (red:text) for colour. Stored as the
+     plain string that was typed — these classes only exist on the rendered copy, so search,
+     export and the letter/book paths keep seeing the text the user wrote. */
+  .fmt-b{ font-weight:800; }
+  .fmt-i{ font-style:italic; }
+  .fmt-s{ text-decoration:line-through; opacity:.75; }
+  .fmt-c{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.92em;
+          background:var(--surface-2); border:1px solid var(--line-2); border-radius:4px; padding:0 3px; }
+  /* Colours reuse the tier hues: both themes already tune them for contrast on this ground. */
+  .fmt-red{ color:var(--tier-S); }
+  .fmt-orange{ color:var(--tier-A); }
+  .fmt-yellow{ color:var(--tier-B); }
+  .fmt-green{ color:var(--tier-C); }
+  .fmt-blue{ color:var(--tier-D); }
+  .fmt-purple{ color:var(--tier-E); }
+  .fmt-grey{ color:var(--muted); }
+  .fmt-accent{ color:var(--accent); }
+
   /* ── books view: a reading timeline ── */
   #books-view{ display:flex; flex-direction:column; gap:14px; min-height:100%; padding-bottom:20px; }
   #books-view[hidden]{ display:none; }
@@ -2763,6 +2807,88 @@
     }
   }
 
+  // ── inline formatting ────────────────────────────────────────────────────────────────
+  // *bold*, _italic_, ~strike~, `code`, and (colour:text); a backslash escapes any marker, so
+  // \* is a plain asterisk. What is stored is always the exact string the user typed — these
+  // markers are interpreted only on the rendered copy, so nothing downstream (search, the
+  // book/letter export, a title attribute) has to learn a new format.
+  const FMT_COLORS = { red:1, orange:1, yellow:1, green:1, blue:1, purple:1, grey:1, gray:'grey', accent:1 };
+  // A marker only opens when it hugs its content and stands clear of surrounding word
+  // characters, so ordinary writing survives: 2*3*4 is multiplication, snake_case_names and
+  // a_b@c.com keep their underscores, ~/path and a lone ~ stay literal, and an ordinary
+  // (parenthetical) is only a colour when it names one.
+  // Written as regex literals and stitched together, so the escaping is read once here rather
+  // than through a second layer of string quoting. The escape alternative comes first: a
+  // backslashed marker is consumed before it can open anything, and the (?<!\\) guards stop
+  // every other marker from opening on a character that was itself escaped.
+  // Group order: 1 escaped char, 2 bold, 3 italic, 4 strike, 5 code, 6 colour, 7 colour body.
+  const FMT_RE = new RegExp([
+    /\\([*_~`()\\])/,
+    /(?<![A-Za-z0-9\\])\*(?!\s)((?:[^*\n\\]|\\.)*?)(?<![\s\\])\*(?![A-Za-z0-9])/,
+    /(?<!\\)_(?!\s)((?:[^_\n\\]|\\.)*?)(?<![\s\\])_(?![A-Za-z0-9_])/,
+    /(?<!\\)~(?!\s)((?:[^~\n\\]|\\.)*?)(?<![\s\\])~/,
+    /(?<!\\)`([^`\n]+)`/,
+    new RegExp('(?<!\\\\)\\((' + Object.keys(FMT_COLORS).join('|') + '):(?!\\s)((?:[^)\\n\\\\]|\\\\.)*?)(?<![\\s\\\\])\\)'),
+  ].map(r => r.source).join('|'), 'gi');
+
+  // Does this string hold anything the formatter would act on? Cheap gate so the common case
+  // (prose with no markers) never builds a regex match or touches the DOM.
+  const FMT_CHARS = /[*_~`(\\]/;
+
+  // Walk the plain text nodes of an already-built element and replace the markers with spans.
+  // Text nodes only, and never inside code or an anchor: a '*' in a URL is part of the URL, and
+  // a marker inside `code` was meant literally. Every piece goes back through createTextNode,
+  // so a string can style itself but can never inject markup.
+  function formatInline(el){
+    const walker=document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode: n => n.parentElement && n.parentElement.closest('a, .fmt-c, .hashtag')
+        ? NodeFilter.FILTER_REJECT
+        : (n.nodeValue && FMT_CHARS.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+    });
+    const hits=[];
+    let n; while ((n=walker.nextNode())) hits.push(n);
+    for (const node of hits){
+      const raw=node.nodeValue;
+      // Every match is taken up front. FMT_RE is one shared /g regex, and building a span
+      // recurses into its body — which would re-drive that same regex and move lastIndex out
+      // from under this scan, so collecting first is what keeps the loop from running away.
+      const ms=[...raw.matchAll(FMT_RE)];
+      if (!ms.length) continue;
+      let last=0;
+      const frag=document.createDocumentFragment();
+      for (const m of ms){
+        // A backslashed marker is the character itself: drop the backslash, add no span, and
+        // do not recurse into it — that is what makes a genuine asterisk typeable.
+        if (m[1]!=null){
+          if (m.index>last) frag.append(document.createTextNode(raw.slice(last, m.index)));
+          frag.append(document.createTextNode(m[1]));
+          last=m.index+m[0].length;
+          continue;
+        }
+        // an empty body ('**') is not formatting — leave the characters as typed
+        const body = m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[7];
+        if (body==null || body==='') continue;
+        if (m.index>last) frag.append(document.createTextNode(raw.slice(last, m.index)));
+        const span=document.createElement('span');
+        if (m[6]!=null){
+          const key=m[6].toLowerCase();
+          span.className='fmt-'+(FMT_COLORS[key]===1 ? key : FMT_COLORS[key]);
+        } else {
+          span.className = m[2]!=null?'fmt-b' : m[3]!=null?'fmt-i' : m[4]!=null?'fmt-s' : 'fmt-c';
+        }
+        // Code is literal; everything else may hold further markers (*bold* inside a colour)
+        // and its own escapes, both of which the recursive pass resolves.
+        span.textContent=body;
+        if (m[5]==null) formatInline(span);
+        frag.append(span);
+        last=m.index+m[0].length;
+      }
+      if (!frag.childNodes.length) continue;
+      if (last<raw.length) frag.append(document.createTextNode(raw.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+    }
+  }
+
   function appendLinkedText(el, text){
     const raw=String(text||'');
     el.textContent='';
@@ -2797,6 +2923,9 @@
     // Hashtags are marked up after the links, over the plain text nodes only — so a "#" inside
     // a URL stays part of the URL rather than becoming a tag inside an anchor.
     linkifyHashtags(el);
+    // Formatting last, over the plain text only: a marker character inside a URL or a hashtag
+    // belongs to it, and by now those are spans the walker steps over rather than into.
+    formatInline(el);
     return links;
   }
 
@@ -8774,6 +8903,48 @@
   }
   const tagACHost = el => el && (el.tagName==='TEXTAREA'
     || (el.tagName==='INPUT' && /^(text|search)$/i.test(el.type||'text')));
+
+  // ── Ctrl/Cmd+K: put a link on the selection ─────────────────────────────────────────────
+  // What is stored stays the plain string that was typed, so a link is simply its URL sitting
+  // in the text — appendLinkedText already turns that into an anchor when the text is shown.
+  // With a selection, the URL is appended after it as "words (https://…)"; with none, the URL
+  // is inserted on its own. Either way nothing but characters goes into storage.
+  function wrapSelectionAsLink(host){
+    const val=host.value||'';
+    const start=host.selectionStart ?? val.length, end=host.selectionEnd ?? start;
+    const sel=val.slice(start,end).trim();
+    // A URL already sitting on the clipboard is the overwhelmingly common case, so offer it as
+    // the default rather than making it be retyped.
+    let url=prompt(sel ? 'Link for “'+sel+'”:' : 'Link to insert:', 'https://');
+    if (url==null) return;                      // cancelled — leave the field untouched
+    url=url.trim();
+    if (!url || url==='https://') return;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^www\./i.test(url)) url='https://'+url;
+    // Only http(s) becomes an anchor downstream; anything else would sit there as dead text,
+    // and a javascript: string must never be offered as a link at all.
+    try{
+      const u=new URL(/^www\./i.test(url) ? 'https://'+url : url);
+      if (!/^https?:$/.test(u.protocol)){ alert('Only http and https links are supported.'); return; }
+    }catch(_){ alert('That does not look like a web address.'); return; }
+    const ins = sel ? sel+' ('+url+')' : url;
+    host.value = val.slice(0,start)+ins+val.slice(end);
+    const caret=start+ins.length;
+    host.setSelectionRange(caret, caret);
+    // as with the tag autocomplete: a scripted write fires no input event, and that event is
+    // what persists the field
+    host.dispatchEvent(new Event('input', { bubbles:true }));
+    host.focus();
+  }
+  // Capture phase, so the fields the detail panel rebuilds are covered without binding each.
+  document.addEventListener('keydown', e=>{
+    if (e.key!=='k' && e.key!=='K') return;
+    if (!(e.ctrlKey||e.metaKey) || e.altKey || e.shiftKey) return;
+    if (e.isComposing) return;
+    if (!tagACHost(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    wrapSelectionAsLink(e.target);
+  }, true);
   document.addEventListener('input', e=>{
     if (!tagACHost(e.target)) return;
     // the chip row has its own tag UI and its own rules; two autocompletes on one box is noise
@@ -11049,6 +11220,89 @@
     return host;
   }
 
+  // ── formatted preview on blur ───────────────────────────────────────────────────────────
+  // A textarea can only ever hold characters, so the markers cannot resolve while they are
+  // being typed. This shows the formatted text once the field is put down, and takes it away
+  // again the instant the field is picked back up.
+  //
+  // Deliberately a passive overlay: the textarea is never moved, replaced, disabled or
+  // resized, and this code neither reads nor writes its value beyond copying it out. So
+  // autogrow still measures the real field (which is still in flow and still holds the text)
+  // and autosave still fires from the field's own events — neither knows this exists.
+  //
+  // Only inside the info panel, where text is read as prose. Elsewhere a field is a line in a
+  // list and the markers are rarer than the cost of covering it.
+  const FMT_PREVIEW_SCOPE = '#detail';
+  const fmtPreviewable = ta => ta && ta.tagName==='TEXTAREA'
+    && !ta.disabled && ta.closest(FMT_PREVIEW_SCOPE)
+    // nothing to resolve: skip the whole overlay rather than cover the box for no reason
+    && FMT_CHARS.test(ta.value||'');
+
+  function hideFmtPreview(ta){
+    const host=ta && ta.closest('.ta-wrap');
+    if (!host) return;
+    host.classList.remove('fmt-on');
+    const v=host.querySelector(':scope > .fmt-view');
+    if (v) v.remove();
+    fmtPreviewSideEffects(ta);
+  }
+
+  // Fields are filled by assigning .value, which fires no event — so a preview of the ticket
+  // that was open would otherwise sit on top of the one just opened. Called when the panel
+  // takes a new record, and cheap when there is nothing to clear.
+  function clearFmtPreviews(root){
+    for (const v of (root||document).querySelectorAll('.fmt-view')){
+      const host=v.closest('.ta-wrap');
+      if (host) host.classList.remove('fmt-on');
+      v.remove();
+    }
+  }
+
+  function showFmtPreview(ta){
+    if (!fmtPreviewable(ta)) return;
+    if (document.activeElement===ta) return;         // picked back up mid-flight
+    const host=taWrapFor(ta);
+    if (!host) return;
+    hideFmtPreview(ta);
+    const view=document.createElement('div');
+    view.className='fmt-view';
+    // the same renderer the read-only views use, so a field previews exactly as it will read
+    appendLinkedText(view, ta.value||'');
+    // Pointing at the preview means "I want to edit this": hand the field back and put the
+    // caret where it was, but let a click on a link be a click on that link.
+    view.addEventListener('pointerdown', ev=>{
+      if (ev.target.closest('a')) return;
+      ev.preventDefault();
+      hideFmtPreview(ta);
+      ta.focus({ preventScroll:true });
+    });
+    // Match the field's own scroll position so a long box previews the part that was showing.
+    view.scrollTop=ta.scrollTop;
+    host.append(view);
+    host.classList.add('fmt-on');
+    fmtPreviewSideEffects(ta);
+  }
+
+  // The brainstorm field has a second box under it that lists its links; it hides while this
+  // preview stands, since the preview shows those links itself. Kept here so both directions
+  // of the toggle go through one place.
+  function fmtPreviewSideEffects(ta){
+    if (ta && ta.id==='brain-input' && typeof renderBrainPreview==='function') renderBrainPreview();
+  }
+
+  // Focus and blur do not bubble; their capturing counterparts do, which is what lets one pair
+  // of listeners cover every field the panel builds and rebuilds.
+  document.addEventListener('focusin', e=>{
+    if (e.target && e.target.tagName==='TEXTAREA') hideFmtPreview(e.target);
+  });
+  document.addEventListener('focusout', e=>{
+    const ta=e.target;
+    if (!ta || ta.tagName!=='TEXTAREA') return;
+    // A rebuild of the panel blurs fields on its way past; wait a tick so a field that is
+    // about to be removed, or focus that is only passing through, never paints a preview.
+    setTimeout(()=>{ if (ta.isConnected && document.activeElement!==ta) showFmtPreview(ta); }, 0);
+  });
+
   // `geo` is {scrollHeight, clientHeight} measured by the caller. Reading either off the
   // element forces the browser to flush pending layout, so a loop that measures one field,
   // mutates it, then measures the next pays for a fresh layout every time — which on a phone
@@ -11209,6 +11463,9 @@
     if (!quick.hidden) closeQuick();
     Object.keys(shuffleOrders).forEach(k=>delete shuffleOrders[k]); // revert shuffle on ticket open
     editing=t; touch(t);
+    // the panel is about to be refilled by assignment, which fires no event: drop any preview
+    // still standing over the ticket that was open
+    clearFmtPreviews(detail);
     // Opening the info panel IS the act of reading an RE note.
     if (isPerm(t)) markPermRead(t);
     // a project's category and progress live on its record, and the column may have changed
@@ -12970,11 +13227,17 @@
       b.onclick=()=>{ draftDiff=(draftDiff===val?null:val); renderDiffRow(); }; w.append(b);
     }
   }
+  // The box under the brainstorm field exists to make a URL in it clickable while it is being
+  // typed in — a textarea's own text never can be. It stays for exactly that: it is shown only
+  // when the text holds a link, and it steps aside while the blurred field is showing its own
+  // formatted copy, which already carries working links and would otherwise be duplicated here.
   function renderBrainPreview(){
-    const text=$('#brain-input').value||'';
+    const ta=$('#brain-input');
+    const text=ta.value||'';
     const box=$('#brain-preview');
     const count=appendLinkedText(box,text.trim());
-    box.hidden=!text.trim() || count===0;
+    const previewing = !!(ta.closest('.ta-wrap') && ta.closest('.ta-wrap').querySelector(':scope > .fmt-view'));
+    box.hidden=!text.trim() || count===0 || previewing;
   }
   function renderSizeRow(){
     const w=$('#size-row'); w.innerHTML='';
