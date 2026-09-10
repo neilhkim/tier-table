@@ -4708,7 +4708,7 @@
   }
   // The fields worth reading as a single thread: the ones that hold writing, plus the Ok
   // scale (which is the one field whose whole point is the shape it makes over time).
-  const ONLY_FIELDS = ['donework','done','people','work','elsewhere','parenting','faith','ok','etc','letter','essay','others'];
+  const ONLY_FIELDS = ['donework','done','people','work','elsewhere','parenting','faith','ok','etc','letters','essay','others'];
   // people is read either as every note across every day, or narrowed to one person by name —
   // chosen from a second row that only appears once "People" itself is picked.
   let journalOnlyPerson=null;
@@ -4805,7 +4805,11 @@
 
     const peopleOf = e => (e.people||[]).filter(p=>(p.text||'').trim()
       && (!journalOnlyPerson || (p.name||'').trim()===journalOnlyPerson));
-    const has = e => field==='ok' ? e.ok!=null : field==='people' ? peopleOf(e).length>0 : !!(e[field]||'').trim();
+    const lettersOf = e => (e.letters||[]).filter(l=>(l.text||'').trim() || (l.to||'').trim());
+    const has = e => field==='ok' ? e.ok!=null
+                   : field==='people' ? peopleOf(e).length>0
+                   : field==='letters' ? lettersOf(e).length>0
+                   : !!(e[field]||'').trim();
     const keys=Object.keys(journal).filter(k=>journal[k] && has(journal[k])).sort();
     const colors=onlyColorMap(field, keys);
 
@@ -4851,16 +4855,31 @@
             const nm=document.createElement('span'); nm.className='jr-only-person-name'; nm.textContent=p.name.trim()+': ';
             note.append(nm);
           }
-          appendLinkedText(note, p.text);
+          // into its own child: appendLinkedText clears its host, which was quietly deleting
+          // the name that had just been put there
+          const ptext=document.createElement('span');
+          appendLinkedText(ptext, p.text);
+          note.append(ptext);
           v.append(note);
         }
-      } else {
-        // a letter read as a thread is unreadable without knowing who each one is to
-        if (field==='letter' && (journal[k].letterTo||'').trim()){
-          const to=document.createElement('span'); to.className='jr-only-person-name';
-          to.textContent='Dear '+journal[k].letterTo.trim()+' — ';
-          v.append(to);
+      } else if (field==='letters'){
+        // a letter read as a thread is unreadable without knowing who each one is to, and a
+        // day can hold several — so each gets its own line under its own salutation
+        for (const l of lettersOf(journal[k])){
+          const one=document.createElement('div'); one.className='jr-only-person-note';
+          if ((l.to||'').trim()){
+            const to=document.createElement('span'); to.className='jr-only-person-name';
+            to.textContent='Dear '+l.to.trim()+' — ';
+            one.append(to);
+          }
+          // its own child: appendLinkedText clears whatever it is given, which would take
+          // the salutation with it
+          const body=document.createElement('span');
+          appendLinkedText(body, l.text||'');
+          one.append(body);
+          v.append(one);
         }
+      } else {
         appendLinkedText(v, journal[k][field]);
       }
       // Pointing at a row rings its day in the rail, and only swings the rail to another month
@@ -5220,7 +5239,7 @@
         ['⚒', (e?.work||'').trim(),         'Remember from work'],
         ['⌂', (e?.elsewhere||'').trim(),    'Remember from elsewhere'],
         ['…', (e?.etc||'').trim(),          'Letter to myself'],
-        ['✉', (e?.letter||'').trim(),       'Letter to someone else'],
+        ['✉', (e?.letters||[]).some(l=>(l?.text||'').trim()), 'Letters to someone else'],
         ['⋯', (e?.others||'').trim(),       'All others'],
       ];
       for (const [glyph,on,label] of has){
@@ -5323,7 +5342,7 @@
     if (scope==='week'){
       // gathered by section across the week, so a week reads as "here is everything I got done,
       // here is everything I noted" rather than as seven separate days repeated
-      const bag={ donework:[], done:[], remember:[], lookout:[], people:[], work:[], elsewhere:[], etc:[], letter:[], others:[] };
+      const bag={ donework:[], done:[], remember:[], lookout:[], people:[], work:[], elsewhere:[], etc:[], letters:[], others:[] };
       const doneTickets=[];
       for (const dk of keys){
         for (const rec of completedOn(dk)) doneTickets.push({ dk, rec });
@@ -5335,7 +5354,8 @@
         if ((e.elsewhere||'').trim()) bag.elsewhere.push([stamp, e.elsewhere.trim()]);
         if ((e.etc||'').trim())     bag.etc.push([stamp, e.etc.trim()]);
         if ((e.others||'').trim())  bag.others.push([stamp, e.others.trim()]);
-        if ((e.letter||'').trim())  bag.letter.push([stamp, ((e.letterTo||'').trim()?'Dear '+e.letterTo.trim()+' — ':'')+e.letter.trim()]);
+        for (const l of (e.letters||[])) if ((l.text||'').trim())
+          bag.letters.push([stamp, ((l.to||'').trim()?'Dear '+l.to.trim()+' — ':'')+l.text.trim()]);
         // both references and plain lines read the same in a digest — it is the thought that
         // is being gathered, not the record it happens to live in
         // both references and plain lines read the same in a digest — it is the thought that is
@@ -5360,7 +5380,7 @@
           rec.text||'(untitled)',
         ])));
       }
-      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['remember','Capture information'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['elsewhere','Remember from elsewhere'],['etc','Letter to myself'],['letter','Letter to someone else'],['others','All others']];
+      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['remember','Capture information'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['elsewhere','Remember from elsewhere'],['etc','Letter to myself'],['letters','Letters to someone else'],['others','All others']];
       for (const [k,label] of order) if (bag[k].length){ wrote=true; wrap.append(digestGroup(label, bag[k])); }
     } else {
       // month/year: the child periods' own titles and notes
@@ -5887,21 +5907,69 @@
   // field rather than the letter's first line, because who it is to is the thing worth finding
   // later — and because writing the name first is what makes the rest come out as a letter
   // instead of as another note about a person.
+  // A day can hold several unsent letters, to several people — the thing you would say to
+  // one person is rarely the thing you would say to another, and making the second one wait
+  // for tomorrow is the same as not writing it.
+  //
+  // On disk they are `letters:[{lid,to,text}]`. The original single pair (letter/letterTo)
+  // is folded into that list on load, so nothing already written moves or is lost.
   function journalLetter(key){
-    const box=document.createElement('div'); box.className='jr-letter';
-    const head=document.createElement('div'); head.className='jr-letter-head';
-    const dear=document.createElement('span'); dear.className='jr-letter-dear'; dear.textContent='Dear';
-    const to=document.createElement('input'); to.className='jr-letter-to'; to.type='text';
-    to.placeholder='who this is to'; to.autocomplete='off';
-    to.value=journalEntry(key,false).letterTo||'';
-    to.dataset.jrKey=key; to.dataset.jrField='letterTo';
-    to.oninput=()=>{ journalEntry(key,true).letterTo=to.value; persist(); };
-    to.onblur=()=>{ pruneJournal(); save(); };
-    to.addEventListener('pointerdown', e=>e.stopPropagation());
-    head.append(dear,to);
-    box.append(head);
-    box.append(journalTextarea(key, 'letter', 'What you would say to them, if you were ever going to say it…', 2));
-    renderImageStrip(box, journalFieldImgsRO(key, 'letter'), true, ()=>{ pruneJournal(); save(); renderJournal(); });
+    const box=document.createElement('div'); box.className='jr-letters';
+    const list=journalEntry(key,false).letters||[];
+    // Each row resolves itself by id at call time rather than closing over an index: a prune
+    // or a merge renumbers the array, and an index would then write into the wrong letter.
+    const rowFor=(lid0, to0, text0)=>{
+      let lid=lid0;
+      const w=document.createElement('div'); w.className='jr-letter'+(lid===null?' draft':'');
+      const head=document.createElement('div'); head.className='jr-letter-head';
+      const dear=document.createElement('span'); dear.className='jr-letter-dear'; dear.textContent='Dear';
+      const to=document.createElement('input'); to.className='jr-letter-to'; to.type='text';
+      to.placeholder='who this is to'; to.autocomplete='off'; to.value=to0||'';
+      const find = () => (journalEntry(key,false).letters||[]).find(l=>l.lid===lid) || null;
+      const ensure = () => {
+        const e=journalEntry(key,true);
+        e.letters=e.letters||[];
+        let row=e.letters.find(l=>l.lid===lid);
+        if (!row){
+          if (lid===null) lid=newId();
+          row={ lid, to:to.value, text:'' };
+          e.letters.push(row);
+          w.classList.remove('draft');
+          to.dataset.jrField='letters:'+lid+':to';
+          ta.dataset.jrField='letters:'+lid+':text';
+          rm.hidden=false;
+          w.after(rowFor(null,'',''));      // a fresh waiting letter below this one
+        }
+        return row;
+      };
+      to.dataset.jrKey=key; to.dataset.jrField='letters:'+(lid===null?'draft':lid)+':to';
+      to.oninput=()=>{ ensure().to=to.value; persist(); };
+      to.onblur=()=>{ pruneJournal(); save(); };
+      to.addEventListener('pointerdown', e=>e.stopPropagation());
+      const rm=document.createElement('button'); rm.className='mini jr-letter-x'; rm.textContent='\u00d7';
+      rm.title='Remove this letter';
+      rm.hidden = lid===null;
+      rm.onclick=()=>{
+        const e=journalEntry(key,true);
+        e.letters=(e.letters||[]).filter(l=>l.lid!==lid);
+        pruneJournal(); save(); renderJournal();
+      };
+      head.append(dear,to,rm);
+      w.append(head);
+
+      const ta=document.createElement('textarea'); ta.className='jr-input'; ta.rows=2;
+      ta.placeholder='What you would say to them, if you were ever going to say it\u2026';
+      ta.value=text0||'';
+      ta.dataset.jrKey=key; ta.dataset.jrField='letters:'+(lid===null?'draft':lid)+':text';
+      ta.oninput=()=>{ ensure().text=ta.value; persist(); growJournalInput(ta); };
+      ta.onblur=()=>{ pruneJournal(); save(); };
+      ta.addEventListener('pointerdown', e=>e.stopPropagation());
+      queueGrow(ta);
+      w.append(ta);
+      return w;
+    };
+    for (const l of list) box.append(rowFor(l.lid, l.to, l.text));
+    box.append(rowFor(null,'',''));          // the one waiting at the foot
     return box;
   }
 
@@ -5968,7 +6036,7 @@
     else if (spec.key==='lookout')  wrap.append(journalTicketRefs(key));
     else if (spec.key==='people')   wrap.append(journalPeople(key));
     else if (spec.key==='ok')       wrap.append(journalOkScale(key));
-    else if (spec.key==='letter')   wrap.append(journalLetter(key));
+    else if (spec.key==='letters')  wrap.append(journalLetter(key));
     else if (spec.key==='books')    wrap.append(journalBooks(key));
     else {
       // Every field starts at the same two rows, Essay included: a tall empty box is a
@@ -8436,6 +8504,8 @@
     const out=[];
     for (const f of JOURNAL_TEXT_FIELDS) out.push(e[f]);
     for (const pr of (e.people||[])) { if (pr) { out.push(pr.name); out.push(pr.text); } }
+    for (const l of (e.letters||[])) { if (l) { out.push(l.to); out.push(l.text); } }
+    for (const n of (e.books||[])) { if (n) out.push(n.text); }
     for (const f of ['remember','lookout'])
       for (const it of (e[f]||[])) if (it && typeof it==='object' && typeof it.text==='string') out.push(it.text);
     return out;
@@ -9732,7 +9802,7 @@
   // meant to be typed into the moment a day is opened — see the auto-focus in scrollJournalToDay.
   const JOURNAL_SECTIONS = [
     { key:'etc',      label:'Letter to myself',        hint:'To the one reading this later' },
-    { key:'letter',   label:'Letter to someone else',  hint:'Never sent — the one you would write if you could' },
+    { key:'letters',  label:'Letters to someone else', hint:'Never sent — one per person, as many as the day needs' },
     { key:'ok',       label:'Things Ok?',                hint:'1 good · 5 bad' },
     { key:'essay',    label:'Essay',                    hint:'Prose — just writing' },
     { key:'parenting',label:'육아',                      hint:'아이와의 하루' },
@@ -9746,7 +9816,7 @@
   // Every plain-text field a day's entry holds, in one list: the tag scanner reads it rather
   // than re-deriving the set from the three section tables, and a field added to those tables
   // must be added here too or its hashtags go unseen.
-  const JOURNAL_TEXT_FIELDS = ['done','donework','work','elsewhere','etc','letter','letterTo',
+  const JOURNAL_TEXT_FIELDS = ['done','donework','work','elsewhere','etc',
                                'essay','parenting','faith','others'];
   // The Ok scale is deliberately 1-good..5-bad: it is read at a glance down a column of days,
   // and a low number reading as a good day matches how the rest of the table ranks things.
@@ -9928,7 +9998,27 @@
     return e;
   }
 
-  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', letter:'', letterTo:'', parenting:'', faith:'', ok:null, etc:'', essay:'', others:'', books:[] }; }
+  // The day used to hold exactly one unsent letter, in `letter` + `letterTo`. It holds a
+  // list now, so an entry carrying the old pair contributes it as the list's first letter
+  // and drops the pair — once, on the way in, from every path that can produce an entry.
+  function foldSingleLetter(e){
+    if (!e || typeof e!=='object') return e;
+    const text=(typeof e.letter==='string' ? e.letter : '').trim();
+    const to=(typeof e.letterTo==='string' ? e.letterTo : '').trim();
+    if (text || to){
+      e.letters=Array.isArray(e.letters)?e.letters:[];
+      e.letters.unshift({ lid:newId(), to, text:(typeof e.letter==='string'?e.letter:'') });
+    }
+    delete e.letter; delete e.letterTo;
+    // the pictures pasted into the single letter belong to the letter it became
+    if (e.imgs && e.imgs.letter){
+      e.imgs['letters']=e.imgs.letter;
+      delete e.imgs.letter;
+    }
+    return e;
+  }
+
+  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', letters:[], parenting:'', faith:'', ok:null, etc:'', essay:'', others:'', books:[] }; }
   // Entries are created on demand and only kept if something was written into them, so browsing
   // back through a quiet fortnight does not litter the save file with empty days.
   // Person rows are addressed by id, so every row must have one no matter which path installed
@@ -9967,7 +10057,7 @@
   const entryHasImgs = e => !!(e && e.imgs && Object.values(e.imgs).some(b=>b && (b.imgs||[]).length));
   const entryIsEmpty = e => !e || (!entryHasImgs(e) && !(e.done||'').trim() && !(e.donework||'').trim() && !(e.work||'').trim() && !(e.elsewhere||'').trim() && !(e.etc||'').trim()
     && !(e.parenting||'').trim() && !(e.faith||'').trim() && e.ok==null && !(e.essay||'').trim()
-    && !(e.letter||'').trim() && !(e.letterTo||'').trim() && !(e.others||'').trim()
+    && !(e.letters||[]).some(l=>(l?.to||'').trim() || (l?.text||'').trim()) && !(e.others||'').trim()
     && !(e.remember||[]).some(refItemHasContent) && !(e.lookout||[]).some(refItemHasContent)
     && !(e.people||[]).some(p=>(p?.name||'').trim() || (p?.text||'').trim())
     && !(e.books||[]).some(n=>(n?.text||'').trim()));
@@ -14055,6 +14145,13 @@
             imgs:  cleanImgBags(e.imgs),
             work:  typeof e.work==='string'?e.work:'',
             elsewhere: typeof e.elsewhere==='string'?e.elsewhere:'',
+            // several unsent letters per day; the original single pair is folded in below
+            letters: Array.isArray(e.letters)
+              ? e.letters.filter(l=>l&&typeof l==='object')
+                         .map(l=>({ lid:(typeof l.lid==='string'&&l.lid)?l.lid:newId(),
+                                    to:typeof l.to==='string'?l.to:'',
+                                    text:typeof l.text==='string'?l.text:'' }))
+              : [],
             letter: typeof e.letter==='string'?e.letter:'',
             letterTo: typeof e.letterTo==='string'?e.letterTo:'',
             feeling:typeof e.feeling==='string'?e.feeling:'',   // folded into essay below, then dropped
@@ -14079,6 +14176,7 @@
               : [],
           };
           foldFeelingIntoEssay(clean);
+          foldSingleLetter(clean);
           if (!entryIsEmpty(clean)) journal[k]=clean;
         }
       }
@@ -14401,14 +14499,14 @@
     // different fields of the same day (or one device's tab being stale and empty) can never
     // erase the other's text the way a wholesale overwrite did.
     let journalMerged=0, periodsMerged=0;
-    const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','etc','essay','letter','letterTo','others'];
+    const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','etc','essay','others'];
     const mergeStr = (a,b) => (a&&a.trim()) ? a : (b||'');
     const mergeList = (a,b) => (Array.isArray(a)&&a.length) ? a : (Array.isArray(b)?b:[]);
     if (remote.journal && typeof remote.journal==='object'){
       for (const k of Object.keys(remote.journal)){
         // a device still on the old shape can push `feeling`; fold it before merging so the
         // text lands in essay rather than in a field nothing reads any more
-        const rEntry=foldFeelingIntoEssay(remote.journal[k]);
+        const rEntry=foldSingleLetter(foldFeelingIntoEssay(remote.journal[k]));
         if (entryIsEmpty(rEntry)) continue;
         const lEntry=journal[k];
         if (!lEntry || entryIsEmpty(lEntry)){ journal[k]={...rEntry}; journalMerged++; continue; }
@@ -14420,7 +14518,7 @@
           out[f]=merged;
         }
         if (out.ok==null && rEntry.ok!=null){ out.ok=rEntry.ok; changed=true; }
-        for (const f of ['remember','lookout','people','books']){
+        for (const f of ['remember','lookout','people','books','letters']){
           const merged=mergeList(lEntry[f], rEntry[f]);
           if (merged!==lEntry[f]) changed=true;
           out[f]=merged;
