@@ -1678,6 +1678,58 @@
   .brain-input{ width:100%; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font-weight:400; font-size:13px; line-height:1.5; border-radius:9px; padding:10px 11px; outline:none; resize:vertical; }
   .brain-input:focus{ border-color:var(--accent); }
 
+  /* ── tags view ── */
+  #tags-view{ display:flex; gap:14px; align-items:flex-start; min-height:100%; padding-bottom:20px; }
+  #tags-view[hidden]{ display:none; }
+  .tags-col{ display:flex; flex-direction:column; gap:8px; max-height:calc(100vh - 120px); }
+  .tags-list{ flex:0 0 auto; width:250px; }
+  .tags-detail{ flex:1 1 auto; min-width:0; }
+  .tags-head{ display:flex; align-items:baseline; gap:8px; flex:0 0 auto; }
+  .tags-head-t{ font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em;
+    text-transform:uppercase; color:var(--ink-soft); }
+  .tags-head-n{ font:700 10px/1 ui-monospace,monospace; color:var(--muted); }
+  .tags-find{ flex:0 0 auto; width:100%; padding:8px 10px; background:var(--surface-2);
+    border:1px solid var(--line); border-radius:9px; color:var(--ink); font-size:13px; outline:none; }
+  .tags-find:focus{ border-color:var(--accent); }
+  .tags-listbody{ display:flex; flex-direction:column; gap:3px; overflow-y:auto; flex:1 1 auto;
+    background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; padding:7px; }
+  .tags-row{ display:flex; align-items:center; gap:8px; cursor:pointer; text-align:left;
+    background:transparent; border:0; border-radius:7px; padding:7px 9px; }
+  .tags-row:hover{ background:rgba(128,128,128,.14); }
+  .tags-row.on{ background:var(--accent); }
+  .tags-row.on .tags-row-t, .tags-row.on .tags-row-n{ color:var(--on-accent); }
+  .tags-row-t{ flex:1 1 auto; min-width:0; font-weight:700; font-size:12.5px; color:var(--ink);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tags-row-n{ flex:0 0 auto; font:700 10px/1 ui-monospace,monospace; color:var(--muted); }
+  .tags-detailbody{ display:flex; flex-direction:column; gap:14px; overflow-y:auto; flex:1 1 auto;
+    background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; padding:10px; }
+  .tags-group{ display:flex; flex-direction:column; gap:5px; }
+  .tags-group-lbl{ font:800 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.12em;
+    text-transform:uppercase; color:var(--muted); padding-bottom:2px; }
+  .tags-rec{ cursor:pointer; background:var(--surface-2); border:1px solid var(--line-2);
+    border-radius:8px; padding:7px 9px; }
+  .tags-rec:hover{ background:var(--surface); border-color:var(--accent); }
+  .tags-rec .t1{ font-size:12.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tags-rec .t2{ font:700 9.5px/1.3 ui-monospace,monospace; color:var(--muted); margin-top:3px;
+    letter-spacing:.03em; }
+  .tags-empty{ color:var(--muted); font-size:12px; font-style:italic; padding:10px 4px; }
+
+  /* a #tag rendered inside read-only prose — a chip, not a link, since it goes to a view
+     rather than out to the web */
+  .hashtag{ cursor:pointer; font-weight:700; color:var(--accent); border-radius:4px; padding:0 1px; }
+  .hashtag:hover{ background:var(--accent); color:var(--on-accent); }
+
+  /* the hashtag autocomplete: one floating list, reused by whichever field is being typed in */
+  .tag-ac{ position:fixed; z-index:9000; background:var(--surface); border:1px solid var(--line);
+    border-radius:9px; padding:4px; box-shadow:0 10px 28px rgba(0,0,0,.35); max-height:260px; overflow-y:auto; }
+  .tag-ac-row{ display:flex; align-items:center; gap:10px; cursor:pointer; border-radius:6px; padding:6px 8px; }
+  .tag-ac-row.on{ background:var(--accent); }
+  .tag-ac-row.on .tag-ac-name, .tag-ac-row.on .tag-ac-n{ color:var(--on-accent); }
+  .tag-ac-row:hover{ background:rgba(128,128,128,.16); }
+  .tag-ac-name{ flex:1 1 auto; font-weight:700; font-size:12.5px; color:var(--ink); white-space:nowrap; }
+  .tag-ac-n{ flex:0 0 auto; font:700 10px/1 ui-monospace,monospace; color:var(--muted); }
+  .tag-ac-n.fresh{ color:var(--tag-started); }
+
   /* generic tags editor */
   .tags-edit{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; border:1px solid var(--line); background:var(--surface-2); border-radius:10px; padding:7px 8px; }
   .tags-edit input{ flex:1; min-width:80px; border:0; outline:none; background:transparent; color:var(--ink); font-size:16px; line-height:1; padding:4px 2px; }
@@ -1895,7 +1947,7 @@
 </head>
 <body>
   <!-- REMNANT: <div id="kanban" hidden></div> lived here before the kanban view was removed -->
-  <div id="board"><div id="rows"></div><div id="em" hidden></div><div id="sl" hidden></div><div id="race" hidden></div><div id="proj" hidden></div><div id="graph" hidden></div><div id="notes-view" hidden></div><div id="journal" hidden></div><div id="board-maxim">If a ticket feels hard to start, it is probably more than one ticket. Split it until step one is obvious.</div></div>
+  <div id="board"><div id="rows"></div><div id="em" hidden></div><div id="sl" hidden></div><div id="race" hidden></div><div id="proj" hidden></div><div id="graph" hidden></div><div id="notes-view" hidden></div><div id="journal" hidden></div><div id="tags-view" hidden></div><div id="board-maxim">If a ticket feels hard to start, it is probably more than one ticket. Split it until step one is obvious.</div></div>
   <div id="jr-curtain"></div>
   <div id="ins"></div>
   <div id="ctx" hidden></div>
@@ -1964,6 +2016,7 @@
       <button data-v="graph" title="The RE-note web — every RE note as a node, every mother→daughter link as an arrow">Graph</button>
       <button data-v="notes" title="RE notes (RN) — the notes that remain behind when the tasks are done; kept off the board, grouped by how recently they were read">RE Notes</button>
       <button data-v="journal" title="Journal — one section per day: what you finished that day, what is still in progress, and what the day was worth writing down">Journal</button>
+      <button data-v="tags" title="Tags — every hashtag in use and everything carrying it: tickets, projects, notes and journal days in one list">Tags</button>
     </div>
     <!-- REMNANT: <button id="b-kdone" class="tbtn" hidden>Show Stage 5</button> — kanban-only toggle -->
     <button id="b-settings" class="tbtn bar-keep"><span class="gear" aria-hidden="true">⚙</span>Settings</button>
@@ -2466,6 +2519,47 @@
   const dayStamp = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
   const URL_RE = /\b((?:https?:\/\/|www\.)[^\s<>()]+[^\s<>().,!?;:'")\]])/gi;
 
+  // Turn every #tag in this element's plain text into a chip that opens the Tags view on it.
+  // Walks text nodes rather than rewriting innerHTML: the element may already hold anchors and
+  // spans that a re-parse would destroy, and text going through a text node cannot inject.
+  function linkifyHashtags(el){
+    const walker=document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      // never inside an anchor: a URL fragment is not a tag
+      acceptNode: n => n.parentElement && n.parentElement.closest('a')
+        ? NodeFilter.FILTER_REJECT
+        : (n.nodeValue && n.nodeValue.includes('#') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+    });
+    const hits=[];
+    let n; while ((n=walker.nextNode())) hits.push(n);
+    for (const node of hits){
+      const raw=node.nodeValue;
+      HASHTAG_RE.lastIndex=0;
+      let m, last=0;
+      const frag=document.createDocumentFragment();
+      while ((m=HASHTAG_RE.exec(raw))!==null){
+        const lead=m[1]||'';                       // the character before the '#', kept as text
+        const at=m.index+lead.length;
+        const word=m[2];
+        const tag=normTag(word);
+        if (!tag) continue;
+        if (at>last) frag.append(document.createTextNode(raw.slice(last, at)));
+        const a=document.createElement('span');
+        a.className='hashtag'; a.textContent='#'+word;
+        a.title='Show everything tagged #'+tag;
+        a.addEventListener('pointerdown', ev=>ev.stopPropagation());
+        a.addEventListener('click', ev=>{
+          ev.preventDefault(); ev.stopPropagation();
+          tagsSelected=tag; setView('tags');
+        });
+        frag.append(a);
+        last=at+1+word.length;
+      }
+      if (!frag.childNodes.length) continue;
+      if (last<raw.length) frag.append(document.createTextNode(raw.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+    }
+  }
+
   function appendLinkedText(el, text){
     const raw=String(text||'');
     el.textContent='';
@@ -2497,6 +2591,9 @@
       last=i+hit.length;
     }
     if (last<raw.length) el.append(document.createTextNode(raw.slice(last)));
+    // Hashtags are marked up after the links, over the plain text nodes only — so a "#" inside
+    // a URL stays part of the URL rather than becoming a tag inside an anchor.
+    linkifyHashtags(el);
     return links;
   }
 
@@ -2661,7 +2758,7 @@
   }
   // 'tboard' is the board transposed — same rows, tiers as columns. REMNANT: 'kanban' was a view too.
   let view='board';   // 'board' | 'tboard' | 'em' | 'sl' | 'race' | 'proj' | 'graph' | 'notes' | 'journal'
-  const VIEWS = new Set(['board','tboard','em','sl','race','proj','graph','notes','journal']);
+  const VIEWS = new Set(['board','tboard','em','sl','race','proj','graph','notes','journal','tags']);
   // ── spotlight mode: dim every card except the picked selection; selection is in-memory only ──
   // spotlightOn: the dimmed overlay is showing · spotlightPicking: clicking a ticket toggles it in/out
   let spotlightOn=false, spotlightPicking=false, spotlightIds=new Set();
@@ -2782,7 +2879,7 @@
     const focused=captureFocus();
     // REMNANT: if (view==='kanban') renderKanban(); else …
     // 'board' and 'tboard' both land in renderBoard(), which reads `view` for the orientation
-    if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else renderBoard();
+    if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else if (view==='tags') renderTagsView(); else renderBoard();
     paintFoundMarker();   // the search marker outlives the render that just rebuilt the DOM
     // Pins run BEFORE focus is restored, not after. syncAllPins() reaches every field, and
     // taWrapFor() moves a field that has no .ta-wrap yet into a wrapper it creates — and moving
@@ -2828,7 +2925,7 @@
   }
   // shows exactly one of the view containers ('rows' | 'em' | 'sl' | 'race' | 'proj' | 'graph' | 'notes')
   function showViewContainer(which){
-    const map={ rows:['#rows','flex'], em:['#em','flex'], sl:['#sl','flex'], race:['#race','flex'], proj:['#proj','flex'], graph:['#graph','flex'], notes:['#notes-view','flex'], journal:['#journal','flex'] };
+    const map={ rows:['#rows','flex'], em:['#em','flex'], sl:['#sl','flex'], race:['#race','flex'], proj:['#proj','flex'], graph:['#graph','flex'], notes:['#notes-view','flex'], journal:['#journal','flex'], tags:['#tags-view','flex'] };
     for (const k in map){ const el=$(map[k][0]); if(el) el.style.display = (k===which ? map[k][1] : 'none'); }
     // cleared here rather than in renderBoard(), so leaving the transposed board for any other
     // view drops the class even though renderBoard() never runs on that render
@@ -3034,6 +3131,125 @@
     );
 
     em.append(grid, side);
+  }
+
+  // ── the Tags view ──
+  // Left: every tag in use, commonest first, with how many records carry it. Right: those
+  // records, grouped by what kind of thing they are.
+  //
+  // It lists *records*, not the sentences the tag appears in. A tag answers "which things is
+  // this about", and a thing is what you can then open — a list of quoted fragments would be
+  // a search result, and Find already does that better. What the record row does carry is the
+  // line the tag was written on, as its subtitle, so a journal day with six tags still says
+  // which of them is which.
+  let tagsSelected = null;   // the tag being read; null = the commonest one
+  let tagsQuery = '';
+  const TAG_KIND_LABEL = { ticket:'Tickets', project:'Projects', forgotten:'Forgotten',
+                           completed:'Completed', journal:'Journal', period:'Period notes' };
+  const TAG_KIND_ORDER = ['ticket','project','journal','period','completed','forgotten'];
+  function renderTagsView(){
+    showViewContainer('tags');
+    const root=$('#tags-view'); root.innerHTML='';
+    const index=buildTagIndex();
+    const tags=[...index.entries()]
+      .map(([tag,recs])=>({ tag, recs }))
+      .sort((a,b)=> b.recs.length-a.recs.length || a.tag.localeCompare(b.tag));
+
+    if (!tags.length){
+      const e=document.createElement('div'); e.className='tags-empty';
+      e.textContent='No tags yet — write #something into any ticket, note or journal field and it will appear here.';
+      root.append(e);
+      return;
+    }
+    if (!tagsSelected || !index.has(tagsSelected)) tagsSelected = tags[0].tag;
+
+    // ── left: the tags themselves ──
+    const left=document.createElement('div'); left.className='tags-col tags-list';
+    const lh=document.createElement('div'); lh.className='tags-head';
+    const lt=document.createElement('span'); lt.className='tags-head-t'; lt.textContent='Tags';
+    const ln=document.createElement('span'); ln.className='tags-head-n'; ln.textContent=tags.length;
+    lh.append(lt,ln);
+    left.append(lh);
+    const find=document.createElement('input'); find.className='tags-find'; find.type='search';
+    find.placeholder='Filter tags…'; find.value=tagsQuery;
+    find.oninput=()=>{ tagsQuery=find.value; renderTagsView();
+      const f=$('#tags-view .tags-find'); if(f){ f.focus(); f.setSelectionRange(f.value.length,f.value.length); } };
+    left.append(find);
+    const q=tagsQuery.trim().toLowerCase();
+    const lbody=document.createElement('div'); lbody.className='tags-listbody';
+    let shown=0;
+    for (const { tag, recs } of tags){
+      if (q && !tag.includes(q)) continue;
+      shown++;
+      const row=document.createElement('button');
+      row.className='tags-row'+(tag===tagsSelected?' on':'');
+      const nm=document.createElement('span'); nm.className='tags-row-t'; nm.textContent='#'+tag;
+      const n=document.createElement('span'); n.className='tags-row-n'; n.textContent=recs.length;
+      row.append(nm,n);
+      row.onclick=()=>{ tagsSelected=tag; renderTagsView(); };
+      lbody.append(row);
+    }
+    if (!shown){
+      const e=document.createElement('div'); e.className='tags-empty';
+      e.textContent='No tag matches “'+tagsQuery.trim()+'”.';
+      lbody.append(e);
+    }
+    left.append(lbody);
+
+    // ── right: what carries the selected tag ──
+    const right=document.createElement('div'); right.className='tags-col tags-detail';
+    const recs=index.get(tagsSelected)||[];
+    const rh=document.createElement('div'); rh.className='tags-head';
+    const rt=document.createElement('span'); rt.className='tags-head-t'; rt.textContent='#'+tagsSelected;
+    const rn=document.createElement('span'); rn.className='tags-head-n';
+    rn.textContent=recs.length+(recs.length===1?' record':' records');
+    rh.append(rt,rn);
+    right.append(rh);
+
+    const rbody=document.createElement('div'); rbody.className='tags-detailbody';
+    const byKind={};
+    for (const r of recs) (byKind[r.kind] ||= []).push(r);
+    for (const kind of TAG_KIND_ORDER){
+      const list=byKind[kind]; if(!list || !list.length) continue;
+      const g=document.createElement('div'); g.className='tags-group';
+      const gl=document.createElement('div'); gl.className='tags-group-lbl';
+      gl.textContent=TAG_KIND_LABEL[kind]+' · '+list.length;
+      g.append(gl);
+      for (const r of list){
+        const row=document.createElement('div'); row.className='tags-rec';
+        const t1=document.createElement('div'); t1.className='t1'; t1.textContent=r.title;
+        const t2=document.createElement('div'); t2.className='t2'; t2.textContent=r.sub||'';
+        row.append(t1,t2);
+        row.title='Open it';
+        row.onclick=()=>openTaggedRecord(r);
+        g.append(row);
+      }
+      rbody.append(g);
+    }
+    right.append(rbody);
+    root.append(left,right);
+  }
+  // Clicking a record goes to the thing itself, in whichever view owns it. A journal day is a
+  // date rather than a ticket, so it is reached by opening the journal on that day.
+  function openTaggedRecord(r){
+    if (r.kind==='journal'){
+      view='journal'; journalScope='day'; journalOnly=null; journalAnchor=null;
+      persist(); render();
+      requestAnimationFrame(()=>scrollJournalToDay(r.id));
+      return;
+    }
+    if (r.kind==='period'){
+      const [sc,key]=String(r.id).split(':');
+      view='journal'; journalScope=sc; journalAnchor=key; journalOnly=null;
+      persist(); render();
+      return;
+    }
+    const t = findTask(r.id)
+           || forgotten.find(x=>String(x.id)===String(r.id))
+           || completed.find(x=>String(x.id)===String(r.id));
+    if (!t) return;
+    // a forgotten or completed record is history: it opens read-only, as it does everywhere else
+    openDetail(t, (r.kind==='forgotten'||r.kind==='completed') ? { readonly:true } : undefined);
   }
 
   // ── short list: hand-picked tickets in a chosen sequence, separate from tier/backlog ──
@@ -7679,7 +7895,225 @@
   }
   const detachChildrenOf = id => { for (const t of tasks) if (t.parentId===id) t.parentId=null; };
   const normTag = s => s.trim().toLowerCase().replace(/^#+/,'').replace(/[^\w-]+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'');
-  function allTagsUsed(){ const s=new Set(); for (const arr of [tasks,forgotten,completed]) for (const t of arr) (t.tags||[]).forEach(x=>s.add(x)); return [...s].sort(); }
+  // ── hashtags ──
+  // A tag written into a sentence and a tag picked from the chip row are the same tag. The
+  // chips live on t.tags; a hashtag lives in the prose that mentions it and is *derived*,
+  // never stored twice. That is the whole design decision here, and it buys three things:
+  // nothing to migrate, nothing for a sync to conflict over, and deleting "#math" from a
+  // sentence actually untags the record — which is what writing one into prose implies.
+  //
+  // A tag is #word: letters, digits, underscore and dash, at least one non-digit so "#1"
+  // stays a number. It must not follow a word character, or a URL fragment or a CSS colour
+  // would read as a tag.
+  const HASHTAG_RE = /(^|[^\w#])#([\w-]*[a-z_-][\w-]*)/gi;
+  function tagsInText(text){
+    const out=[];
+    const raw=String(text||'');
+    if (!raw.includes('#')) return out;      // the common case, answered without a regex run
+    HASHTAG_RE.lastIndex=0;
+    let m;
+    while ((m=HASHTAG_RE.exec(raw))!==null){
+      const t=normTag(m[2]);
+      if (t && !out.includes(t)) out.push(t);
+    }
+    return out;
+  }
+  // Every piece of prose a record carries. Kept in one place so a new text field is tagged by
+  // adding it here rather than by remembering every index that walks a record.
+  function ticketTexts(t){
+    const out=[t.text, t.brain, t.mark];
+    for (const n of (t.notes||[])) out.push(n && n.text);
+    return out;
+  }
+  const projectTexts = p => [p.note, p.dod];
+  function journalTexts(e){
+    const out=[];
+    for (const f of JOURNAL_TEXT_FIELDS) out.push(e[f]);
+    for (const pr of (e.people||[])) { if (pr) { out.push(pr.name); out.push(pr.text); } }
+    for (const f of ['remember','lookout'])
+      for (const it of (e[f]||[])) if (it && typeof it==='object' && typeof it.text==='string') out.push(it.text);
+    return out;
+  }
+  const textsTags = texts => { const o=[]; for (const x of texts) for (const t of tagsInText(x)) if(!o.includes(t)) o.push(t); return o; };
+  // A ticket's tags: its chips, plus whatever its prose mentions. Chips first, so the curated
+  // ones lead wherever the set is shown.
+  function ticketTags(t){
+    const out=[...(t.tags||[])];
+    for (const x of textsTags(ticketTexts(t))) if (!out.includes(x)) out.push(x);
+    return out;
+  }
+  const projectTags = p => textsTags(projectTexts(p));
+  const journalTags = e => textsTags(journalTexts(e));
+  // Every tag in use, with what uses it. Built on demand rather than maintained incrementally:
+  // an index kept in step with every keystroke is a bug farm, and the whole corpus is small
+  // enough that walking it costs less than the bookkeeping would.
+  //
+  // A row is { tag, records:[{kind, id, title, sub, tag…}] } — enough for the Tags view to
+  // list and to jump, without holding a reference to a record that a sync may have replaced.
+  function buildTagIndex(){
+    const map=new Map();
+    const add=(tag, rec)=>{
+      if (!map.has(tag)) map.set(tag, []);
+      map.get(tag).push(rec);
+    };
+    const listOf=(arr, kind)=>{
+      for (const t of arr){
+        for (const tag of ticketTags(t)){
+          add(tag, { kind, id:t.id, title:(t.text||'(untitled)'),
+                     sub:(t.tier?'Tier '+t.tier:'Backlog')+(t.project?' · '+t.project:'') });
+        }
+      }
+    };
+    listOf(tasks.filter(t=>!isProject(t)), 'ticket');
+    listOf(tasks.filter(t=>isProject(t)),  'project');
+    listOf(forgotten, 'forgotten');
+    listOf(completed, 'completed');
+    for (const pr of projects){
+      for (const tag of projectTags(pr)) add(tag, { kind:'project', id:pr.ticketId, title:pr.name, sub:'Project note' });
+    }
+    for (const k of Object.keys(journal)){
+      const e=journal[k]; if(!e) continue;
+      for (const tag of journalTags(e)) add(tag, { kind:'journal', id:k, title:dayLabel(k), sub:relDayLabel(k) });
+    }
+    for (const sc of ['week','month','year']){
+      for (const k of Object.keys(periods[sc]||{})){
+        const pe=periods[sc][k]; if(!pe) continue;
+        for (const tag of textsTags([pe.title, pe.note]))
+          add(tag, { kind:'period', id:sc+':'+k, title:(pe.title||'').trim()||k, sub:sc[0].toUpperCase()+sc.slice(1) });
+      }
+    }
+    return map;
+  }
+  // "how many things use this tag" — what the autocomplete shows next to each suggestion, and
+  // the number the Tags view sorts by
+  function tagCounts(){
+    const m=buildTagIndex(), out=new Map();
+    for (const [tag, recs] of m) out.set(tag, recs.length);
+    return out;
+  }
+  // every tag anywhere — chips and prose, tickets and projects and the journal. This is what
+  // the chip row's suggestions and the hashtag autocomplete both offer.
+  function allTagsUsed(){ return [...buildTagIndex().keys()].sort(); }
+
+  // ── the hashtag autocomplete ──
+  // One delegated listener rather than a binding per field: "tag anywhere" has to mean every
+  // text box, including ones added later by a view that knows nothing about tags. The popup
+  // is a single floating element reused by whichever field is being typed into.
+  //
+  // It opens on the "#word" immediately before the caret, offers existing tags ranked by how
+  // many records use them, and shows that count — so a tag already carrying twenty records is
+  // visibly the one to reuse rather than to re-coin a near-duplicate of.
+  let tagAC = null;          // { el, host, start, end, items, sel }
+  const TAG_AC_MAX = 8;
+  function closeTagAC(){
+    if (!tagAC) return;
+    tagAC.el.remove();
+    tagAC = null;
+  }
+  // the "#partial" the caret sits at the end of, or null
+  function tagFragmentAt(host){
+    if (!host || host.selectionStart==null || host.selectionStart!==host.selectionEnd) return null;
+    const pos=host.selectionStart;
+    const val=host.value||'';
+    let i=pos;
+    while (i>0 && /[\w-]/.test(val[i-1])) i--;
+    if (i===0 || val[i-1]!=='#') return null;
+    const hash=i-1;
+    // "a#b" is not a tag, and "##x" is not either — same rule the scanner uses
+    if (hash>0 && /[\w#]/.test(val[hash-1])) return null;
+    return { start:hash, end:pos, word:val.slice(i,pos).toLowerCase() };
+  }
+  function openTagAC(host){
+    const frag=tagFragmentAt(host);
+    if (!frag){ closeTagAC(); return; }
+    const counts=tagCounts();
+    // What this field already says, so a tag written two words ago is not offered again.
+    const already=new Set(tagsInText(host.value).filter(t=>t!==normTag(frag.word)));
+    let items=[...counts.entries()]
+      .filter(([tag])=>tag.startsWith(frag.word) && !already.has(tag))
+      .sort((a,b)=> b[1]-a[1] || a[0].localeCompare(b[0]))
+      .slice(0, TAG_AC_MAX);
+    // Typing a tag that does not exist yet is how a tag is born, so say so rather than
+    // showing nothing — an empty popup reads as "that is not allowed".
+    const isNew = frag.word && !counts.has(normTag(frag.word));
+    if (!items.length && !isNew){ closeTagAC(); return; }
+    if (!tagAC){
+      const el=document.createElement('div'); el.className='tag-ac'; document.body.append(el);
+      tagAC={ el, host, start:0, end:0, items:[], sel:0 };
+    }
+    tagAC.host=host; tagAC.start=frag.start; tagAC.end=frag.end;
+    tagAC.items=items.map(([tag,n])=>({ tag, n }));
+    if (isNew) tagAC.items.push({ tag:normTag(frag.word), n:0, fresh:true });
+    if (tagAC.sel>=tagAC.items.length) tagAC.sel=0;
+    paintTagAC();
+    placeTagAC(host);
+  }
+  function paintTagAC(){
+    if (!tagAC) return;
+    const el=tagAC.el; el.innerHTML='';
+    tagAC.items.forEach((it,i)=>{
+      const row=document.createElement('div');
+      row.className='tag-ac-row'+(i===tagAC.sel?' on':'');
+      const name=document.createElement('span'); name.className='tag-ac-name'; name.textContent='#'+it.tag;
+      row.append(name);
+      const n=document.createElement('span'); n.className='tag-ac-n';
+      n.textContent = it.fresh ? 'new' : it.n+(it.n===1?' use':' uses');
+      if (it.fresh) n.classList.add('fresh');
+      row.append(n);
+      // pointerdown, not click: the field must not lose the caret before the tag is inserted
+      row.addEventListener('pointerdown', e=>{ e.preventDefault(); e.stopPropagation(); acceptTagAC(i); });
+      el.append(row);
+    });
+  }
+  function placeTagAC(host){
+    if (!tagAC) return;
+    const r=host.getBoundingClientRect();
+    const el=tagAC.el;
+    el.style.left = Math.round(r.left)+'px';
+    // below the field, or above it when there is no room below
+    const h=el.offsetHeight||120;
+    const below = r.bottom+4;
+    el.style.top = (below+h < window.innerHeight ? below : Math.max(4, r.top-h-4))+'px';
+    el.style.minWidth = Math.min(260, Math.max(160, r.width))+'px';
+  }
+  function acceptTagAC(i){
+    if (!tagAC) return;
+    const it=tagAC.items[i!=null?i:tagAC.sel]; if(!it) return;
+    const host=tagAC.host, start=tagAC.start, end=tagAC.end;
+    const val=host.value||'';
+    // a trailing space, so the next word is not swallowed into the tag
+    const ins='#'+it.tag+' ';
+    host.value = val.slice(0,start)+ins+val.slice(end);
+    const caret=start+ins.length;
+    host.setSelectionRange(caret, caret);
+    closeTagAC();
+    // the field's own oninput is what persists it, and it does not fire for a scripted write
+    host.dispatchEvent(new Event('input', { bubbles:true }));
+    host.focus();
+  }
+  const tagACHost = el => el && (el.tagName==='TEXTAREA'
+    || (el.tagName==='INPUT' && /^(text|search)$/i.test(el.type||'text')));
+  document.addEventListener('input', e=>{
+    if (!tagACHost(e.target)) return;
+    // the chip row has its own tag UI and its own rules; two autocompletes on one box is noise
+    if (e.target.id==='tag-input') return;
+    openTagAC(e.target);
+  }, true);
+  document.addEventListener('keydown', e=>{
+    if (!tagAC || e.target!==tagAC.host) return;
+    if (e.key==='ArrowDown'){ e.preventDefault(); tagAC.sel=(tagAC.sel+1)%tagAC.items.length; paintTagAC(); }
+    else if (e.key==='ArrowUp'){ e.preventDefault(); tagAC.sel=(tagAC.sel-1+tagAC.items.length)%tagAC.items.length; paintTagAC(); }
+    else if (e.key==='Enter' || e.key==='Tab'){ e.preventDefault(); e.stopPropagation(); acceptTagAC(); }
+    else if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); closeTagAC(); }
+  }, true);
+  // any move of the caret that is not typing can leave the fragment behind
+  document.addEventListener('selectionchange', ()=>{
+    if (tagAC && document.activeElement===tagAC.host && !tagFragmentAt(tagAC.host)) closeTagAC();
+  });
+  document.addEventListener('focusout', e=>{ if (tagAC && e.target===tagAC.host) closeTagAC(); }, true);
+  window.addEventListener('scroll', ()=>{ if (tagAC) placeTagAC(tagAC.host); }, true);
+  window.addEventListener('resize', ()=>{ if (tagAC) placeTagAC(tagAC.host); });
+
   // Titles must be unique among live tickets only — completed and forgotten ones are out
   // of the working set, so reusing a finished ticket's name is fine. Comparison ignores
   // case and surrounding whitespace so "Fix login" and "fix login " collide.
@@ -7934,7 +8368,7 @@
   let findResults=[], findCur=0;
 
   const VIEW_LABEL={ board:'Board', tboard:'Columns', em:'Matrix', sl:'Short List', race:'Race',
-                     proj:'Projects', graph:'Graph', notes:'RE Notes', journal:'Journal' };
+                     proj:'Projects', graph:'Graph', notes:'RE Notes', journal:'Journal', tags:'Tags' };
 
   // What a view shows in its main area. Board/Columns/Matrix/Projects share the board's own
   // filter, so a ticket the toolbar filters out is genuinely not on screen.
@@ -8750,6 +9184,11 @@
     // sits last because it is what is reached for once the named fields have been passed.
     { key:'others',   label:'All others',              hint:'Whatever fits nowhere above' },
   ];
+  // Every plain-text field a day's entry holds, in one list: the tag scanner reads it rather
+  // than re-deriving the set from the three section tables, and a field added to those tables
+  // must be added here too or its hashtags go unseen.
+  const JOURNAL_TEXT_FIELDS = ['done','donework','work','elsewhere','etc','letter','letterTo',
+                               'essay','parenting','faith','others'];
   // The Ok scale is deliberately 1-good..5-bad: it is read at a glance down a column of days,
   // and a low number reading as a good day matches how the rest of the table ranks things.
   const OK_SCALE=[1,2,3,4,5];
@@ -12528,7 +12967,7 @@
   }
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, noteCols,
     catFilter, timeFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
-    notesMarkRead, notesMemorize, notesScope, graphScope, userCats,
+    notesMarkRead, notesMemorize, notesScope, graphScope, userCats, tagsSelected,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, journalAddTier,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts,
     cardW:widthPct, rowH:rowhPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist });
@@ -12578,6 +13017,9 @@
                                color:typeof c.color==='string'&&c.color?c.color:'var(--cat-none)' }))
         : [];
       catFilter  = (typeof s.catFilter==='string' && catByKey(s.catFilter)) ? s.catFilter : null;
+      // the tag being read is remembered; if it has since gone out of use the view picks
+      // the commonest one instead, so a stale name cannot leave the pane blank
+      tagsSelected = (typeof s.tagsSelected==='string' && s.tagsSelected) ? s.tagsSelected : null;
       timeFilter = (s.timeFilter==='business'||s.timeFilter==='weekend') ? s.timeFilter : null;
       flagFilter = { doing:!!(s.flagFilter&&s.flagFilter.doing), waiting:!!(s.flagFilter&&s.flagFilter.waiting), researching:!!(s.flagFilter&&s.flagFilter.researching) };
       attrFilter = (s.attrFilter && ATTR_TEST[s.attrFilter]) ? s.attrFilter : null;
