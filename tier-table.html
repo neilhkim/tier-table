@@ -4305,6 +4305,10 @@
   // Snappy on purpose: an assignment, not scrollIntoView({behavior:'smooth'}). Stepping through
   // a fortnight of days should feel like paging, and a 400ms ease per step does not.
   function scrollJournalToDay(key){
+    // The stack only builds a window of the days it knows about, so a jump to an older one
+    // has to widen the window and rebuild before the section exists to scroll to.
+    if (journalScope==='day' && !journalOnly && !document.querySelector('#journal .jr-day[data-day="'+cssEscape(key)+'"]')
+        && ensureJournalWindow(key)) renderJournal();
     const sec=document.querySelector('#journal .jr-day[data-day="'+cssEscape(key)+'"]');
     if (!sec) return false;
     const boardTop=boardEl.getBoundingClientRect().top;
@@ -4362,6 +4366,16 @@
   // the day they intend and suppress the echo.
   boardEl.addEventListener('scroll', ()=>{
     if (view!=='journal' || journalScope!=='day') return;
+    // Reaching the top means reaching the oldest day drawn, which is where more history is
+    // wanted. This is checked before the suppression gate: a programmatic scroll that lands
+    // near the top still means the reader is about to run out of journal.
+    if (!journalOnly && boardEl.scrollTop < 400 && journalWindow < journalDayKeys.length){
+      if (!journalGrowRaf) journalGrowRaf=requestAnimationFrame(()=>{
+        journalGrowRaf=0;
+        if (view==='journal' && journalScope==='day' && !journalOnly) growJournalWindow();
+      });
+      return;
+    }
     if (now() < suppressScrollSyncUntil) return;
     if (journalScrollRaf) return;
     journalScrollRaf=requestAnimationFrame(()=>{
@@ -4370,6 +4384,7 @@
       markJournalReading(topmostJournalDay());
     });
   }, { passive:true });
+  let journalGrowRaf=0;
   let journalScrollRaf=0;
   function stepJournalDay(n){
     if (journalScope!=='day') return stepJournalPeriod(n);
@@ -4665,19 +4680,82 @@
   // The day the rail points at — the one at the top of the viewport, kept between renders so
   // the highlight does not jump while the page is being rebuilt under it.
   let journalReadingDay=null;
+  // How many of journalDayKeys are actually built. The stack runs oldest-first and is read
+  // from the bottom (today), so the window is the *last* N keys and grows backwards as the
+  // reader scrolls up into history.
+  //
+  // Every day used to be built on entry. At 127 days that is ~1650 textareas and ~14000 nodes
+  // for a screen that shows two of them, which cost about half a second on a laptop and two
+  // on a phone. The logical list (journalDayKeys) is still complete, so the rail, the week
+  // column and the day navigation are unchanged and still address days that are not drawn.
+  const JR_WINDOW = 15;          // days built on entry
+  const JR_WINDOW_STEP = 15;     // days added each time the reader reaches the top
+  let journalWindow = JR_WINDOW;
+  // Anything that re-anchors the stack (entering the view, jumping to a day) resets the
+  // window, so the journal never keeps paying for history a jump left behind.
+  const resetJournalWindow = () => { journalWindow = JR_WINDOW; };
+  // Guarantee a day is built, so a jump to it can find it. Returns true if the window grew.
+  function ensureJournalWindow(key){
+    const i=journalDayKeys.indexOf(key);
+    if (i<0) return false;
+    const need=journalDayKeys.length-i;         // keys from this one to the end
+    if (need<=journalWindow) return false;
+    journalWindow=need+2;                       // a little context above the target
+    return true;
+  }
+  function windowedDayKeys(){
+    return journalWindow>=journalDayKeys.length
+      ? journalDayKeys
+      : journalDayKeys.slice(journalDayKeys.length-journalWindow);
+  }
   function journalDailyStack(){
     const body=document.createElement('div'); body.className='jr-body';
-    for (const key of journalDayKeys) body.append(journalDaySection(key));
+    const shown=windowedDayKeys();
+    const hidden=journalDayKeys.length-shown.length;
 
-    // "further back" belongs under the last day drawn, where the reader runs out of journal —
-    // not up in the header, where it reads as a filter on what is already on screen.
+    // "Earlier" sits above the oldest day drawn, because that is where the reader runs out of
+    // journal when scrolling back. Scrolling into it loads more on its own; the button is for
+    // saying so plainly, and for anyone who would rather click than scroll.
+    if (hidden>0){
+      const head=document.createElement('div'); head.className='jr-foot jr-earlier';
+      const more=document.createElement('button'); more.className='rl-btn';
+      more.textContent='Show earlier days ('+hidden+' more)';
+      more.title='Draw further back through the journal';
+      more.onclick=()=>{ growJournalWindow(); };
+      head.append(more);
+      body.append(head);
+    }
+    for (const key of shown) body.append(journalDaySection(key));
+
+    // and at the foot, the older control: this one reaches past what the journal has entries
+    // for, by widening the range of dates the stack considers at all
     const foot=document.createElement('div'); foot.className='jr-foot';
     const more=document.createElement('button'); more.className='rl-btn'; more.textContent='Show 14 more days';
     more.title='Draw further back through the journal';
-    more.onclick=()=>{ journalDays+=14; persist(); renderJournal(); };
+    more.onclick=()=>{ journalDays+=14; journalWindow+=14; persist(); renderJournal(); };
     foot.append(more);
     body.append(foot);
     return body;
+  }
+  // Add another slab of days above the ones on screen, holding the reader's place: the page
+  // grows upward, so without this correction the content under the viewport jumps down by
+  // however tall the new days are.
+  function growJournalWindow(){
+    if (journalWindow>=journalDayKeys.length) return false;
+    journalWindow=Math.min(journalDayKeys.length, journalWindow+JR_WINDOW_STEP);
+    const before=boardEl.scrollHeight, top=boardEl.scrollTop;
+    renderJournalKeepingPlace(before, top);
+    return true;
+  }
+  // Re-render, then put the scroll back where it was relative to the *bottom* of the content,
+  // which is the fixed point when days are added above.
+  function renderJournalKeepingPlace(prevHeight, prevTop){
+    renderJournal();
+    const grew=boardEl.scrollHeight-prevHeight;
+    if (grew>0){
+      suppressScrollSyncUntil=now()+400;   // the correction is not the reader moving
+      boardEl.scrollTop=prevTop+grew;
+    }
   }
 
   // ── wide scopes: week / month / year ──────────────────────────────────────────────────
@@ -5089,9 +5167,9 @@
         if (i<0) return;
         const j=i+dayDelta;
         if (j<0) return;
-        if (j>=keys.length){ journalDays+=14; persist(); renderJournal(); }
+        if (j>=keys.length){ journalDays+=14; journalWindow+=14; persist(); renderJournal(); }
         const target=journalDayKeys[Math.min(j, journalDayKeys.length-1)];
-        if (target) scrollJournalToDay(target);
+        if (target) scrollJournalToDay(target);   // widens the window itself if it must
       };
       return b;
     };
@@ -8729,7 +8807,7 @@
     // leaving the view retires the search marker: it points at a ticket in the view you were
     // looking at, and carrying it into another one would be pointing at nothing you asked for
     if (v!==view) clearFoundMarker();
-    if (v==='journal' && prev!=='journal') journalFocusTodayOnOpen=true;
+    if (v==='journal' && prev!=='journal'){ journalFocusTodayOnOpen=true; resetJournalWindow(); }
     view=v;
     syncViewSwitch();
     renderNoPush();
