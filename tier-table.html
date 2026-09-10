@@ -816,6 +816,14 @@
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .jr-ref .t1:hover{ color:var(--accent); }
   .jr-refbtns{ display:flex; gap:6px; flex-wrap:wrap; padding-top:2px; }
+  /* add-a-ticket under the In progress fold: the button, then the tier it will land in */
+  .jr-progadd{ align-items:center; }
+  .jr-progadd-tiers{ display:flex; gap:3px; }
+  .jr-progadd-tier{ cursor:pointer; width:20px; height:20px; padding:0; border-radius:5px;
+    font:800 10px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft);
+    background:rgba(128,128,128,.14); border:1px solid var(--line-2); }
+  .jr-progadd-tier:hover{ color:var(--ink); }
+  .jr-progadd-tier.on{ color:var(--on-accent); background:var(--t); border-color:transparent; }
   .jr-refbtns .rl-btn{ font-size:10.5px; }
   /* the mini buttons are the same ones the RE Notes rows use */
   .jr-ref .mini, .jr-person-head .mini{ cursor:pointer; font-weight:700; font-size:10px; line-height:1; border:0; border-radius:5px;
@@ -4846,8 +4854,41 @@
         box.append(row);
       }
       wrap.append(box);
+      wrap.append(journalProgressAdd());
     }
     return wrap;
+  }
+
+  // Something you started while writing the day up belongs on the board, and walking to the
+  // board to put it there is how it gets lost. A ticket made here is flagged Doing, because
+  // that is the only reason to add one from a list of what is in progress — and Doing is also
+  // what keeps it visible in this fold, which a 0% ticket otherwise would not be.
+  //
+  // Tier E by default: a ticket written mid-journal is a thing noticed, not a thing ranked, and
+  // the lowest tier is the honest place to put something whose weight has not been judged yet.
+  // The row of tiers next to the button is there for the times it has been.
+  let journalAddTier = 'E';
+  function journalProgressAdd(){
+    const bar=document.createElement('div'); bar.className='jr-refbtns jr-progadd';
+    const add=document.createElement('button'); add.className='rl-btn'; add.textContent='+ New ticket';
+    add.title='Start a ticket in Tier '+journalAddTier+', flagged Doing';
+    add.onclick=()=>{
+      // createTicketAt opens the detail window on it; the fold picks it up on the next render
+      createTicketAt(journalAddTier, null, { special:['doing'] });
+    };
+    bar.append(add);
+    const tiers=document.createElement('div'); tiers.className='jr-progadd-tiers';
+    for (const k of TIER_UNIVERSE){
+      const b=document.createElement('button');
+      b.className='jr-progadd-tier'+(journalAddTier===k?' on':'');
+      b.textContent=k;
+      b.style.setProperty('--t', tierVar(k));
+      b.title='Put the next one in Tier '+k;
+      b.onclick=()=>{ journalAddTier=k; persist(); renderJournal(); };
+      tiers.append(b);
+    }
+    bar.append(tiers);
+    return bar;
   }
 
   // A plain text field bound to one key of one day's entry. Typing persists (cheap, local);
@@ -12117,7 +12158,7 @@
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, noteCols,
     catFilter, timeFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesScope, graphScope,
-    journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly,
+    journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, journalAddTier,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts,
     cardW:widthPct, rowH:rowhPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
@@ -12231,6 +12272,7 @@
       if (typeof s.journalDays==='number' && isFinite(s.journalDays)) journalDays=clamp(Math.round(s.journalDays),1,3650);
       journalOpen = (s.journalOpen && typeof s.journalOpen==='object') ? {...s.journalOpen} : {};
       journalOnly = ONLY_FIELDS.includes(s.journalOnly) ? s.journalOnly : null;
+      journalAddTier = TIER_UNIVERSE.includes(s.journalAddTier) ? s.journalAddTier : 'E';
       // Period notes, validated the same way and keyed by shape: a week key must look like a
       // week key, or a hand-edited file could put a month under 'week' and break every label.
       const KEY_SHAPE={ week:/^\d{4}-W\d{2}$/, month:/^\d{4}-\d{2}$/, year:/^\d{4}$/ };
