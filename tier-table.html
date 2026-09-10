@@ -3918,7 +3918,7 @@
   }
   // The fields worth reading as a single thread: the ones that hold writing, plus the Ok
   // scale (which is the one field whose whole point is the shape it makes over time).
-  const ONLY_FIELDS = ['donework','done','people','work','elsewhere','parenting','faith','ok','etc','letter','essay'];
+  const ONLY_FIELDS = ['donework','done','people','work','elsewhere','parenting','faith','ok','etc','letter','essay','others'];
   // people is read either as every note across every day, or narrowed to one person by name —
   // chosen from a second row that only appears once "People" itself is picked.
   let journalOnlyPerson=null;
@@ -4368,6 +4368,7 @@
         ['⌂', (e?.elsewhere||'').trim(),    'Remember from elsewhere'],
         ['…', (e?.etc||'').trim(),          'Letter to myself'],
         ['✉', (e?.letter||'').trim(),       'Letter to someone else'],
+        ['⋯', (e?.others||'').trim(),       'All others'],
       ];
       for (const [glyph,on,label] of has){
         const s=document.createElement('span'); s.className='jr-cmark'+(on?' on':''); s.textContent=glyph; s.title=label+(on?' — written':' — empty');
@@ -4468,7 +4469,7 @@
     if (scope==='week'){
       // gathered by section across the week, so a week reads as "here is everything I got done,
       // here is everything I noted" rather than as seven separate days repeated
-      const bag={ donework:[], done:[], remember:[], lookout:[], people:[], work:[], elsewhere:[], etc:[], letter:[] };
+      const bag={ donework:[], done:[], remember:[], lookout:[], people:[], work:[], elsewhere:[], etc:[], letter:[], others:[] };
       const doneTickets=[];
       for (const dk of keys){
         for (const rec of completedOn(dk)) doneTickets.push({ dk, rec });
@@ -4479,6 +4480,7 @@
         if ((e.work||'').trim())    bag.work.push([stamp, e.work.trim()]);
         if ((e.elsewhere||'').trim()) bag.elsewhere.push([stamp, e.elsewhere.trim()]);
         if ((e.etc||'').trim())     bag.etc.push([stamp, e.etc.trim()]);
+        if ((e.others||'').trim())  bag.others.push([stamp, e.others.trim()]);
         if ((e.letter||'').trim())  bag.letter.push([stamp, ((e.letterTo||'').trim()?'Dear '+e.letterTo.trim()+' — ':'')+e.letter.trim()]);
         // both references and plain lines read the same in a digest — it is the thought that
         // is being gathered, not the record it happens to live in
@@ -4504,7 +4506,7 @@
           rec.text||'(untitled)',
         ])));
       }
-      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['remember','Capture information'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['elsewhere','Remember from elsewhere'],['etc','Letter to myself'],['letter','Letter to someone else']];
+      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['remember','Capture information'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['elsewhere','Remember from elsewhere'],['etc','Letter to myself'],['letter','Letter to someone else'],['others','All others']];
       for (const [k,label] of order) if (bag[k].length){ wrote=true; wrap.append(digestGroup(label, bag[k])); }
     } else {
       // month/year: the child periods' own titles and notes
@@ -4939,6 +4941,7 @@
     parenting:'오늘 아이와 어떻게 지냈는지…',
     faith:'오늘의 기도, 말씀, 감사…',
     etc:'Dear me, reading this later…',
+    others:'Anything else worth writing down…',
     essay:'Write. No structure required — a paragraph, a page, whatever today asks for…',
   };
   // Clicking the number already set clears it back to unrated — otherwise a mis-click on a
@@ -8469,6 +8472,10 @@
     { key:'essay',    label:'Essay',                    hint:'Prose — just writing' },
     { key:'parenting',label:'육아',                      hint:'아이와의 하루' },
     { key:'faith',    label:'신앙',                      hint:'오늘의 기도와 말씀' },
+    // Renaming etc to "Letter to myself" left the day without a catch-all, and a day
+    // always has something that fits none of the boxes above. This is that box, and it
+    // sits last because it is what is reached for once the named fields have been passed.
+    { key:'others',   label:'All others',              hint:'Whatever fits nowhere above' },
   ];
   // The Ok scale is deliberately 1-good..5-bad: it is read at a glance down a column of days,
   // and a low number reading as a good day matches how the rest of the table ranks things.
@@ -8650,7 +8657,7 @@
     return e;
   }
 
-  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', letter:'', letterTo:'', parenting:'', faith:'', ok:null, etc:'', essay:'' }; }
+  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', letter:'', letterTo:'', parenting:'', faith:'', ok:null, etc:'', essay:'', others:'' }; }
   // Entries are created on demand and only kept if something was written into them, so browsing
   // back through a quiet fortnight does not litter the save file with empty days.
   // Person rows are addressed by id, so every row must have one no matter which path installed
@@ -8689,7 +8696,7 @@
   const entryHasImgs = e => !!(e && e.imgs && Object.values(e.imgs).some(b=>b && (b.imgs||[]).length));
   const entryIsEmpty = e => !e || (!entryHasImgs(e) && !(e.done||'').trim() && !(e.donework||'').trim() && !(e.work||'').trim() && !(e.elsewhere||'').trim() && !(e.etc||'').trim()
     && !(e.parenting||'').trim() && !(e.faith||'').trim() && e.ok==null && !(e.essay||'').trim()
-    && !(e.letter||'').trim() && !(e.letterTo||'').trim()
+    && !(e.letter||'').trim() && !(e.letterTo||'').trim() && !(e.others||'').trim()
     && !(e.remember||[]).some(refItemHasContent) && !(e.lookout||[]).some(refItemHasContent)
     && !(e.people||[]).some(p=>(p?.name||'').trim() || (p?.text||'').trim()));
   function pruneJournal(){ for (const k of Object.keys(journal)) if (entryIsEmpty(journal[k])) delete journal[k]; }
@@ -12324,6 +12331,7 @@
             ok:    OK_SCALE.includes(e.ok)?e.ok:null,
             etc:   typeof e.etc==='string'?e.etc:'',
             essay: typeof e.essay==='string'?e.essay:'',
+            others: typeof e.others==='string'?e.others:'',
             // an item is a bare id (a reference) or {text} (a plain line); anything else is junk
             remember:Array.isArray(e.remember)?e.remember.filter(isRefItem).map(cleanRefItem):[],
             lookout: Array.isArray(e.lookout )?e.lookout .filter(isRefItem).map(cleanRefItem):[],
@@ -12607,7 +12615,7 @@
     // different fields of the same day (or one device's tab being stale and empty) can never
     // erase the other's text the way a wholesale overwrite did.
     let journalMerged=0, periodsMerged=0;
-    const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','etc','essay','letter','letterTo'];
+    const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','etc','essay','letter','letterTo','others'];
     const mergeStr = (a,b) => (a&&a.trim()) ? a : (b||'');
     const mergeList = (a,b) => (Array.isArray(a)&&a.length) ? a : (Array.isArray(b)?b:[]);
     if (remote.journal && typeof remote.journal==='object'){
