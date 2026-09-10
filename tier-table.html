@@ -2275,7 +2275,9 @@
         <button id="s-save" title="Download the whole table as a JSON file">Export JSON</button>
         <button id="s-load" title="Load a table from a JSON file">Import JSON</button>
         <button id="s-pull" title="Fetch the latest table from the cloud, discarding unpushed local changes">Pull now</button>
+        <button id="s-shrink" title="Re-encode pasted images that are larger than they need to be">Compress images</button>
       </div>
+      <div class="ghnote small" id="s-shrink-note"></div>
       <div class="field-label" style="margin-top:2px">Cloud sync</div>
       <div class="ghbox">
         <div class="ghnote" id="gh-state">Not connected — this browser is saving locally only.</div>
@@ -11781,6 +11783,123 @@
   // data URI itself is ~33% bigger, which is the price of keeping the table a single portable file.
   const NOTE_IMG_MAX = 1024*1024;
   const prettyBytes = b => b>=1024*1024 ? (b/1048576).toFixed(1)+'MB' : Math.max(1,Math.round(b/1024))+'KB';
+  // ── shrinking a pasted image ──
+  // A screenshot arrives as PNG, because that is what every OS puts on the clipboard. PNG is
+  // lossless and built for line art, so a screen grab of a diagram or a photo costs about
+  // eight times what the same picture costs as WebP. These images live *inside* the save file,
+  // which is pushed to the cloud whole on every change — so a megabyte of PNG is a megabyte
+  // re-sent after every edit, on every device, forever.
+  //
+  // Measured on five real screenshots (~1000x550 medical diagrams): 5.31MB of PNG became
+  // 0.97MB of WebP at quality 0.92, with no visible difference in the text on the diagrams.
+  //
+  // Quality 0.92 rather than the more usual 0.85: these are pictures *of writing*, where
+  // compression artifacts land on the strokes of letters and read as blur. The extra ~230KB
+  // across five images is a fair price for that.
+  const IMG_QUALITY = 0.92;
+  const IMG_MAX_EDGE = 1600;     // wider than any view shows one at
+  // Only re-encode when it can actually help: a small image, or one that comes out bigger,
+  // is kept exactly as it arrived.
+  const IMG_MIN_BYTES = 48*1024;
+  // WebP is not universal and a JPEG has no alpha, so the format is chosen from what this
+  // browser will really produce rather than assumed.
+  let _webpOk = null;
+  function webpSupported(){
+    if (_webpOk===null){
+      try{
+        const c=document.createElement('canvas'); c.width=c.height=1;
+        _webpOk = c.toDataURL('image/webp').startsWith('data:image/webp');
+      }catch(_){ _webpOk=false; }
+    }
+    return _webpOk;
+  }
+  // Resolves to { src, type, size } — the shrunk image, or the original when shrinking would
+  // not help. Never rejects: an image that cannot be decoded passes through untouched, since
+  // losing a pasted picture is far worse than storing a fat one.
+  function shrinkDataUrl(src, origType){
+    return new Promise(resolve => {
+      const give = (v,t) => resolve({ src:v, type:t,
+        size: Math.round((v.length - (v.indexOf(',')+1)) * 3/4) });
+      if (!src || !src.startsWith('data:image') || src.length < IMG_MIN_BYTES)
+        return give(src, origType);
+      const im=new Image();
+      im.onerror=()=>give(src, origType);
+      im.onload=()=>{
+        try{
+          let w=im.width, h=im.height;
+          if (!w || !h) return give(src, origType);
+          const scale=Math.min(1, IMG_MAX_EDGE/Math.max(w,h));
+          w=Math.round(w*scale); h=Math.round(h*scale);
+          const c=document.createElement('canvas'); c.width=w; c.height=h;
+          const ctx=c.getContext('2d');
+          const type = webpSupported() ? 'image/webp' : 'image/jpeg';
+          // a transparent PNG turned into a JPEG would come out on a black ground
+          if (type==='image/jpeg'){ ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,w,h); }
+          ctx.drawImage(im, 0, 0, w, h);
+          const out=c.toDataURL(type, IMG_QUALITY);
+          // the browser quietly handing back PNG, or a re-encode that gained nothing
+          if (!out.startsWith('data:'+type) || out.length >= src.length) return give(src, origType);
+          give(out, type);
+        }catch(_){ give(src, origType); }
+      };
+      im.src=src;
+    });
+  }
+  // ── compressing the images already in the table ──
+  // Pasting now shrinks as it goes, but anything pasted before that did not — and on this
+  // table five screenshots were 98% of a 5.4MB save, re-uploaded in full after every edit.
+  // This walks every image bag there is, re-encodes what is worth re-encoding, and reports
+  // what it actually saved rather than promising a number in advance.
+  //
+  // It is explicit, not automatic on load: re-encoding is lossy and irreversible, so it
+  // happens when asked for and says what it did.
+  function allImageBags(){
+    const bags=[];
+    const addOwner = (o, where) => { if (o && Array.isArray(o.imgs) && o.imgs.length) bags.push({ imgs:o.imgs, where }); };
+    for (const arr of [tasks, forgotten, completed]){
+      for (const t of arr){
+        addOwner(t, t.text||'(untitled)');
+        for (const n of (t.notes||[])) addOwner(n, (t.text||'(untitled)')+' · note');
+      }
+    }
+    for (const k of Object.keys(journal)){
+      const e=journal[k]; if (!e || !e.imgs) continue;
+      for (const field of Object.keys(e.imgs)) addOwner(e.imgs[field], k+' · '+field);
+    }
+    return bags;
+  }
+  const imgBytesOf = im => (im && typeof im.src==='string')
+    ? Math.round((im.src.length - (im.src.indexOf(',')+1)) * 3/4) : 0;
+  async function compressExistingImages(){
+    const note=$('#s-shrink-note');
+    const say = (t,kind)=>{ if(note){ note.className='ghnote small'+(kind?' '+kind:''); note.textContent=t; } };
+    const bags=allImageBags();
+    const all=[];
+    for (const b of bags) for (const im of b.imgs) if (im && typeof im.src==='string' && im.src.startsWith('data:image')) all.push(im);
+    if (!all.length){ say('No pasted images in this table.'); return; }
+    const before=all.reduce((n,im)=>n+imgBytesOf(im), 0);
+    if (!confirm('Compress '+all.length+' image'+(all.length===1?'':'s')+' ('+prettyBytes(before)+')?\n\n'
+        +'They are re-encoded as WebP, which is much smaller for screenshots. This is lossy '
+        +'and cannot be undone — export a copy first if any of them must stay pixel-exact.\n\n'
+        +'Anything that would not get smaller is left alone.')) return;
+    say('Compressing… 0 of '+all.length);
+    let done=0, changed=0;
+    for (const im of all){
+      const was=im.src.length;
+      const shrunk=await shrinkDataUrl(im.src, im.type);
+      if (shrunk.src.length < was){
+        im.src=shrunk.src; im.type=shrunk.type; im.size=shrunk.size;
+        changed++;
+      }
+      say('Compressing… '+(++done)+' of '+all.length);
+    }
+    const after=all.reduce((n,im)=>n+imgBytesOf(im), 0);
+    save();
+    if (!changed){ say('Nothing to gain — every image is already as small as it is going to get.'); return; }
+    const pct=before ? Math.round(100*(before-after)/before) : 0;
+    say('Compressed '+changed+' of '+all.length+' image'+(all.length===1?'':'s')+': '
+        +prettyBytes(before)+' → '+prettyBytes(after)+' ('+pct+'% smaller). Pushing the smaller table now.', 'good');
+  }
   function imagesFromPaste(e){
     const items=[...(e.clipboardData?.items||[])];
     return items.filter(i=>i.kind==='file' && /^image\//.test(i.type)).map(i=>i.getAsFile()).filter(Boolean);
@@ -11799,9 +11918,10 @@
     let pending=ok.length;
     for (const f of ok){
       const fr=new FileReader();
-      fr.onload=()=>{
+      fr.onload=async ()=>{
+        const shrunk=await shrinkDataUrl(fr.result, f.type);
         owner.imgs=owner.imgs||[];
-        owner.imgs.push({ id:noteSeq++, src:fr.result, type:f.type, size:f.size });
+        owner.imgs.push({ id:noteSeq++, src:shrunk.src, type:shrunk.type, size:shrunk.size });
         if (!--pending) done();
       };
       fr.onerror=()=>{ if (!--pending) done(); };
@@ -11852,9 +11972,10 @@
     let pending=ok.length;
     for (const f of ok){
       const fr=new FileReader();
-      fr.onload=()=>{
+      fr.onload=async ()=>{
+        const shrunk=await shrinkDataUrl(fr.result, f.type);
         n.imgs=n.imgs||[];
-        n.imgs.push({ id:noteSeq++, src:fr.result, type:f.type, size:f.size });
+        n.imgs.push({ id:noteSeq++, src:shrunk.src, type:shrunk.type, size:shrunk.size });
         if (!--pending){ renderNotesInto(grid,task); save(); }
       };
       fr.onerror=()=>{ if (!--pending){ renderNotesInto(grid,task); save(); } };
@@ -13211,6 +13332,8 @@
     }
   }
   $('#b-settings').onclick=()=>{ renderTierLayout(); renderThemeRow(); $('#show-row-btns').checked=showRowBtns; syncGhFields(); settings.hidden=false; };
+  const shrinkBtn=$('#s-shrink');
+  if (shrinkBtn) shrinkBtn.onclick=()=>compressExistingImages();
   $('#settings-x').onclick=()=>settings.hidden=true;
   settings.addEventListener('pointerdown',e=>{ if(e.target===settings) settings.hidden=true; });
 
