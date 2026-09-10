@@ -768,7 +768,10 @@
     box-shadow:0 10px 26px rgba(0,0,0,.45); cursor:grabbing; }
   body.jr-dragging{ touch-action:none; }
   .jr-empty{ color:var(--muted); font-size:11.5px; font-style:italic; padding:5px 3px; }
-  .jr-input{ width:100%; resize:vertical; min-height:44px; border:1px solid var(--line); outline:none;
+  /* height is set in script to fit the text (to a ten-line cap), so overflow starts hidden and
+     is turned back on only once there is more text than the cap can show */
+  .jr-input{ width:100%; resize:vertical; min-height:44px; overflow-y:hidden;
+    border:1px solid var(--line); outline:none;
     background:var(--surface-2); color:var(--ink); font-family:inherit; font-size:12.5px; line-height:1.45;
     border-radius:8px; padding:7px 9px; }
   .jr-input:focus{ border-color:var(--accent); }
@@ -4444,9 +4447,10 @@
     ta.placeholder='What was this '+scope+'? What changed, what mattered, what to carry forward…';
     ta.value=e.note||'';
     ta.dataset.jrKey=scope+':'+key; ta.dataset.jrField='note';
-    ta.oninput=()=>{ periodEntry(scope,key,true).note=ta.value; persist(); };
+    ta.oninput=()=>{ periodEntry(scope,key,true).note=ta.value; persist(); growJournalInput(ta); };
     ta.onblur=()=>{ prunePeriods(); save(); };
     ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
+    requestAnimationFrame(()=>growJournalInput(ta));
     col.append(ta);
 
     col.append(journalDigest(scope,key));
@@ -4910,14 +4914,36 @@
 
   // A plain text field bound to one key of one day's entry. Typing persists (cheap, local);
   // blur is what marks a real change worth pushing.
+  // A field grows to fit what is in it, up to ten lines, then scrolls. Every field starts at
+  // two rows, so a day of empty boxes stays short enough to read at a glance; but a field with
+  // words in it should show them rather than hide six lines behind a scrollbar the writer has
+  // to find. Ten is where "the whole thing at once" stops being true anyway, and a field that
+  // grew without bound would push every other field off the screen.
+  const JR_GROW_MAX_LINES = 10;
+  function growJournalInput(ta){
+    // measured, not assumed: line-height and padding come from the stylesheet and change with
+    // the font-size control, so the cap has to be computed from what is actually rendered
+    const cs=getComputedStyle(ta);
+    const line=parseFloat(cs.lineHeight) || 18;
+    const chrome=parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom)
+               + parseFloat(cs.borderTopWidth)+parseFloat(cs.borderBottomWidth);
+    const max=Math.round(line*JR_GROW_MAX_LINES+chrome);
+    ta.style.height='auto';
+    const want=ta.scrollHeight;
+    ta.style.height=Math.min(want,max)+'px';
+    // the scrollbar appears only once there is more than the cap can show
+    ta.style.overflowY = want>max ? 'auto' : 'hidden';
+  }
   function journalTextarea(key, field, placeholder, rows){
     const ta=document.createElement('textarea');
     ta.className='jr-input'; ta.rows=rows||2; ta.placeholder=placeholder;
     ta.value=journalEntry(key,false)[field]||'';
     ta.dataset.jrKey=key; ta.dataset.jrField=field;
-    ta.oninput=()=>{ journalEntry(key,true)[field]=ta.value; persist(); };
+    ta.oninput=()=>{ journalEntry(key,true)[field]=ta.value; persist(); growJournalInput(ta); };
     ta.onblur=()=>{ pruneJournal(); save(); };
     ta.addEventListener('pointerdown', e=>e.stopPropagation());
+    // after layout, so scrollHeight is the real one rather than a pre-styled guess
+    requestAnimationFrame(()=>growJournalInput(ta));
     // Pasted pictures are kept per field — a photo that belongs to 育兒 is not a photo that
     // belongs to Essay — under `imgs.<field>` on the day's entry.
     bindImagePaste(ta, ()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); });
@@ -5075,7 +5101,9 @@
       // waiting at the foot of this list" — there is only ever one per list.
       ta.dataset.jrKey=key; ta.dataset.jrField=field+':'+(rid===null?'draft':rid);
       const indexOf = list => list.findIndex(it=>refIsText(it) && it.rid===rid);
-      const grow=()=>{ ta.style.height='auto'; ta.style.height=ta.scrollHeight+'px'; };
+      // same ten-line cap as every other journal field, so one long captured line cannot
+      // push the rest of the list off the screen
+      const grow=()=>growJournalInput(ta);
       // Work / Life on the line itself: a captured fact is only findable later if it says
       // which half of life it belongs to, and the answer is known when it is written, not when
       // it is looked for. Clicking the side already set clears it back to unassigned.
@@ -5260,9 +5288,10 @@
                                 : 'What happened with '+((person.name||'').trim()||'them')+'…';
       ta.value=person.text||'';
       ta.dataset.jrKey=key; ta.dataset.jrField='people:'+person.pid+':text';
-      ta.oninput=()=>{ const row=rowOf(); if(row) row.text=ta.value; persist(); };
+      ta.oninput=()=>{ const row=rowOf(); if(row) row.text=ta.value; persist(); growJournalInput(ta); };
       ta.onblur=()=>{ pruneJournal(); save(); };
       ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
+      requestAnimationFrame(()=>growJournalInput(ta));
       card.append(ph,ta);
       box.append(card);
     });
@@ -5309,7 +5338,7 @@
           const row=en.people.find(p=>p.pid===pid);
           if (row) row.text=ta.value;
         }
-        persist();
+        persist(); growJournalInput(ta);
       };
       ta.onblur=()=>{ pruneJournal(); save(); };
       ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
