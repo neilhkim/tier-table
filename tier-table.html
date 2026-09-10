@@ -1735,6 +1735,32 @@
   .hashtag{ cursor:pointer; font-weight:700; color:var(--accent); border-radius:4px; padding:0 1px; }
   .hashtag:hover{ background:var(--accent); color:var(--on-accent); }
 
+  /* ── image manager ── */
+  .imgmgr-bar{ display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .imgmgr-spacer{ flex:1 1 auto; }
+  .imgmgr-sort{ font-size:11.5px; color:var(--ink-soft); display:flex; align-items:center; gap:6px; }
+  .imgmgr-sort select{ background:var(--surface-2); color:var(--ink); border:1px solid var(--line);
+    border-radius:7px; padding:5px 7px; font-size:11.5px; outline:none; }
+  #imgmgr-list{ display:flex; flex-direction:column; gap:9px; }
+  .imgrow{ display:flex; gap:11px; align-items:flex-start; background:var(--row-bg);
+    border:1px solid var(--line-2); border-radius:10px; padding:9px; }
+  .imgrow-thumb{ flex:0 0 auto; width:96px; height:66px; border-radius:7px; overflow:hidden;
+    background:var(--surface-2); border:1px solid var(--line-2); cursor:pointer; }
+  .imgrow-thumb img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .imgrow-main{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:5px; }
+  .imgrow-t1{ font-size:12.5px; color:var(--ink); cursor:pointer;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .imgrow-t1:hover{ color:var(--accent); }
+  .imgrow-t2{ font:700 9.5px/1.3 ui-monospace,monospace; color:var(--muted); letter-spacing:.04em; }
+  .imgrow-t2 b{ color:var(--ink-soft); }
+  .imgrow-acts{ display:flex; flex-wrap:wrap; gap:5px; margin-top:2px; }
+  .imgrow-acts button{ cursor:pointer; font-weight:700; font-size:10px; line-height:1;
+    border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft);
+    border-radius:6px; padding:5px 7px; }
+  .imgrow-acts button:hover{ color:var(--ink); border-color:var(--accent); }
+  .imgrow-acts button.danger:hover{ color:#ffb0b0; border-color:var(--danger); }
+  .imgmgr-empty{ color:var(--muted); font-size:12px; font-style:italic; padding:10px 4px; }
+
   /* the hashtag autocomplete: one floating list, reused by whichever field is being typed in */
   .tag-ac{ position:fixed; z-index:9000; background:var(--surface); border:1px solid var(--line);
     border-radius:9px; padding:4px; box-shadow:0 10px 28px rgba(0,0,0,.35); max-height:260px; overflow-y:auto; }
@@ -2276,7 +2302,12 @@
         <button id="s-load" title="Load a table from a JSON file">Import JSON</button>
         <button id="s-pull" title="Fetch the latest table from the cloud, discarding unpushed local changes">Pull now</button>
         <button id="s-shrink" title="Re-encode pasted images that are larger than they need to be">Compress images</button>
+        <button id="s-images" title="Every pasted image, biggest first — remove them, or swap one for a sentence">Manage images…</button>
       </div>
+      <div class="setting"><label>Image quality</label><span class="val" id="imgq-val">85%</span>
+        <input id="imgq" type="range" min="60" max="95" step="5" value="85" /></div>
+      <div class="ghnote small">Lower means a smaller save file. Pasted screenshots are re-encoded at this
+        quality; 85% keeps text in a diagram readable at about a seventh of PNG's size.</div>
       <div class="ghnote small" id="s-shrink-note"></div>
       <div class="field-label" style="margin-top:2px">Cloud sync</div>
       <div class="ghbox">
@@ -2317,6 +2348,26 @@
         on touch: swipe a ticket sideways to scroll its row · drag it up/down to move it between tiers<br>
         drag the side rails (or tier labels) to scroll through tiers · hold a ticket for its menu · tap to open
       </div>
+    </div>
+  </div>
+
+  <!-- every pasted image, biggest first: the one place to see what the save is spending
+       its bytes on, and to spend fewer -->
+  <div id="imgmgr" class="overlay" hidden>
+    <div class="sheet">
+      <h3><span>Images</span><span class="x" id="imgmgr-x">×</span></h3>
+      <div class="imgmgr-bar">
+        <span id="imgmgr-sum" class="ghnote"></span>
+        <span class="imgmgr-spacer"></span>
+        <label class="imgmgr-sort">Sort
+          <select id="imgmgr-sort">
+            <option value="size">Largest first</option>
+            <option value="size-asc">Smallest first</option>
+            <option value="where">By ticket</option>
+          </select>
+        </label>
+      </div>
+      <div id="imgmgr-list"></div>
     </div>
   </div>
 
@@ -11796,7 +11847,11 @@
   // Quality 0.92 rather than the more usual 0.85: these are pictures *of writing*, where
   // compression artifacts land on the strokes of letters and read as blur. The extra ~230KB
   // across five images is a fair price for that.
-  const IMG_QUALITY = 0.92;
+  // Quality is a setting, not a constant, because the right answer depends on what the
+  // pictures are. On five ~1000x550 diagrams: 0.92 gives 0.97MB, 0.85 gives 0.74MB and 0.75
+  // gives 0.57MB, against 5.31MB of PNG. Below about 0.80 the returns flatten while text in
+  // a screenshot starts to smear, so 0.85 is the default — most of the saving, still legible.
+  let imgQuality = 0.85;
   const IMG_MAX_EDGE = 1600;     // wider than any view shows one at
   // Only re-encode when it can actually help: a small image, or one that comes out bigger,
   // is kept exactly as it arrived.
@@ -11836,7 +11891,7 @@
           // a transparent PNG turned into a JPEG would come out on a black ground
           if (type==='image/jpeg'){ ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,w,h); }
           ctx.drawImage(im, 0, 0, w, h);
-          const out=c.toDataURL(type, IMG_QUALITY);
+          const out=c.toDataURL(type, imgQuality);
           // the browser quietly handing back PNG, or a re-encode that gained nothing
           if (!out.startsWith('data:'+type) || out.length >= src.length) return give(src, origType);
           give(out, type);
@@ -11899,6 +11954,141 @@
     const pct=before ? Math.round(100*(before-after)/before) : 0;
     say('Compressed '+changed+' of '+all.length+' image'+(all.length===1?'':'s')+': '
         +prettyBytes(before)+' → '+prettyBytes(after)+' ('+pct+'% smaller). Pushing the smaller table now.', 'good');
+  }
+  // ── the image manager ──
+  // Pasted images are the only thing in this table big enough to matter to the save file, and
+  // until now there was no way to see them all — you had to remember which ticket held what.
+  // This lists every one, biggest first, with what it costs and what can be done about it.
+  //
+  // The useful actions are not "delete the image" alone: usually the picture was a note to
+  // self that has since been read, and the ticket wants a sentence instead. So the row offers
+  // replacing the image with words, as well as removing it, and reaching the ticket itself.
+  let imgmgrSort = 'size';
+  // Each entry keeps the *owner object* rather than an index, because a sync can rebuild the
+  // arrays underneath and an index would then point at somebody else's picture.
+  function collectImages(){
+    const out=[];
+    const push = (im, owner, kind, extra) => {
+      if (!im || typeof im.src!=='string' || !im.src.startsWith('data:')) return;
+      out.push(Object.assign({ im, owner, kind, task:null, note:null,
+                 bytes: Math.round((im.src.length - (im.src.indexOf(',')+1)) * 3/4),
+                 type: im.src.slice(5, Math.max(6, im.src.indexOf(';'))) }, extra||{}));
+    };
+    for (const [arr, kind] of [[tasks,'live'], [forgotten,'forgotten'], [completed,'completed']]){
+      for (const t of arr){
+        for (const im of (t.imgs||[])) push(im, t, kind, { task:t });
+        for (const n of (t.notes||[])) for (const im of (n.imgs||[])) push(im, n, kind, { task:t, note:n });
+      }
+    }
+    for (const k of Object.keys(journal)){
+      const e=journal[k]; if (!e || !e.imgs) continue;
+      for (const field of Object.keys(e.imgs))
+        for (const im of ((e.imgs[field]||{}).imgs||[]))
+          push(im, e.imgs[field], 'journal', { journalKey:k, journalField:field });
+    }
+    return out;
+  }
+  function openImgMgr(){
+    imgmgrSortEl().value=imgmgrSort;
+    renderImgMgr();
+    $('#imgmgr').hidden=false;
+  }
+  const imgmgrSortEl = () => $('#imgmgr-sort');
+  function renderImgMgr(){
+    const list=$('#imgmgr-list'); if(!list) return;
+    list.innerHTML='';
+    let rows=collectImages();
+    const total=rows.reduce((n,r)=>n+r.bytes,0);
+    const sum=$('#imgmgr-sum');
+    if (sum) sum.textContent = rows.length
+      ? rows.length+' image'+(rows.length===1?'':'s')+' · '+prettyBytes(total)+' of the save file'
+      : '';
+    if (!rows.length){
+      const e=document.createElement('div'); e.className='imgmgr-empty';
+      e.textContent='No pasted images anywhere in this table.';
+      list.append(e);
+      return;
+    }
+    const label = r => r.journalKey ? (dayLabel(r.journalKey)+' · '+r.journalField)
+                 : ((r.task && r.task.text) || '(untitled)') + (r.note ? ' · note' : '');
+    if (imgmgrSort==='size')      rows.sort((a,b)=>b.bytes-a.bytes);
+    else if (imgmgrSort==='size-asc') rows.sort((a,b)=>a.bytes-b.bytes);
+    else rows.sort((a,b)=>label(a).localeCompare(label(b)));
+
+    for (const r of rows){
+      const row=document.createElement('div'); row.className='imgrow';
+      const th=document.createElement('div'); th.className='imgrow-thumb';
+      const img=document.createElement('img'); img.src=r.im.src; img.alt='';
+      th.title='Open it full size';
+      th.onclick=()=>openLightbox(r.im.src);
+      th.append(img);
+      const main=document.createElement('div'); main.className='imgrow-main';
+      const t1=document.createElement('div'); t1.className='imgrow-t1'; t1.textContent=label(r);
+      t1.title=label(r)+(r.task?'\n\nClick to open the ticket':'\n\nClick to open the day');
+      t1.onclick=()=>{
+        $('#imgmgr').hidden=true;
+        if (r.journalKey){ view='journal'; journalScope='day'; journalOnly=null; persist(); render();
+          requestAnimationFrame(()=>scrollJournalToDay(r.journalKey)); return; }
+        if (r.task) openDetail(r.task, r.kind==='live' ? undefined : { readonly:true });
+      };
+      const t2=document.createElement('div'); t2.className='imgrow-t2';
+      t2.innerHTML='<b>'+prettyBytes(r.bytes)+'</b> · '+r.type.replace('image/','')
+                 + (r.kind==='live' ? '' : ' · '+r.kind)
+                 + (total ? ' · '+Math.round(100*r.bytes/total)+'% of images' : '');
+      main.append(t1,t2);
+
+      const acts=document.createElement('div'); acts.className='imgrow-acts';
+      const mk=(text,title,fn,danger)=>{
+        const b=document.createElement('button'); b.textContent=text; b.title=title;
+        if (danger) b.className='danger';
+        b.onclick=fn; return b;
+      };
+      const dropImage = () => { r.owner.imgs=(r.owner.imgs||[]).filter(x=>x!==r.im); };
+
+      acts.append(mk('Remove image','Delete just the picture — the ticket and its text stay',()=>{
+        if (!confirm('Remove this image?\n\n'+label(r)+'\n'+prettyBytes(r.bytes)
+            +'\n\nThe ticket and everything written on it stay. This cannot be undone.')) return;
+        dropImage(); save(); renderImgMgr(); render();
+      }, true));
+
+      // The common case: the picture was a reminder, it has been read, and a sentence is a
+      // thousandth of the size. Offering the swap in one step is the difference between
+      // "I should tidy that up sometime" and it being tidied up.
+      acts.append(mk('Replace with words…','Delete the picture and write what it said instead',()=>{
+        const where = r.note ? r.note : (r.task || null);
+        const cur = where ? (where.text||'') : '';
+        const said = prompt('What did this image say? It replaces the picture.\n\n'+label(r), '');
+        if (said===null) return;
+        const line=said.trim();
+        if (!line && !confirm('Nothing typed — remove the image anyway?')) return;
+        if (line){
+          if (r.journalKey){
+            const e=journalEntry(r.journalKey,true);
+            const f=r.journalField;
+            e[f]=((e[f]||'').trim() ? e[f].replace(/\s*$/,'')+'\n' : '')+line;
+          } else if (where){
+            where.text=(cur.trim() ? cur.replace(/\s*$/,'')+'\n' : '')+line;
+            if (r.task) touch(r.task);
+          }
+        }
+        dropImage(); save(); renderImgMgr(); render();
+      }));
+
+      if (r.task && r.kind==='live'){
+        acts.append(mk('Complete ticket','Finish the ticket — it moves to Completed, image and all',()=>{
+          if (!confirm('Complete "'+(r.task.text||'(untitled)')+'"?')) return;
+          completeTicket(r.task); renderImgMgr();
+        }));
+        acts.append(mk('Delete ticket','Delete the whole ticket and its image',async ()=>{
+          $('#imgmgr').hidden=true;
+          await deleteTicket(r.task);
+          renderImgMgr(); $('#imgmgr').hidden=false;
+        }, true));
+      }
+      main.append(acts);
+      row.append(th,main);
+      list.append(row);
+    }
   }
   function imagesFromPaste(e){
     const items=[...(e.clipboardData?.items||[])];
@@ -13331,7 +13521,24 @@
       return { ok:false, why:(err && err.message) || 'network error' };
     }
   }
-  $('#b-settings').onclick=()=>{ renderTierLayout(); renderThemeRow(); $('#show-row-btns').checked=showRowBtns; syncGhFields(); settings.hidden=false; };
+  $('#b-settings').onclick=()=>{ renderTierLayout(); renderThemeRow(); $('#show-row-btns').checked=showRowBtns; syncGhFields(); syncImgQuality(); settings.hidden=false; };
+  $('#imgmgr-x').onclick=()=>$('#imgmgr').hidden=true;
+  $('#imgmgr').addEventListener('pointerdown', e=>{ if(e.target===$('#imgmgr')) $('#imgmgr').hidden=true; });
+  imgmgrSortEl().onchange=()=>{ imgmgrSort=imgmgrSortEl().value; renderImgMgr(); };
+  const imgsBtn=$('#s-images');
+  if (imgsBtn) imgsBtn.onclick=()=>{ settings.hidden=true; openImgMgr(); };
+  const imgqEl=$('#imgq'), imgqVal=$('#imgq-val');
+  function syncImgQuality(){
+    if (!imgqEl) return;
+    imgqEl.value=Math.round(imgQuality*100);
+    imgqVal.textContent=Math.round(imgQuality*100)+'%';
+  }
+  if (imgqEl) imgqEl.oninput=()=>{
+    imgQuality=(+imgqEl.value)/100;
+    imgqVal.textContent=imgqEl.value+'%';
+    save();
+  };
+  syncImgQuality();
   const shrinkBtn=$('#s-shrink');
   if (shrinkBtn) shrinkBtn.onclick=()=>compressExistingImages();
   $('#settings-x').onclick=()=>settings.hidden=true;
@@ -13388,7 +13595,7 @@
   }
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, noteCols,
     catFilter, timeFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
-    notesMarkRead, notesMemorize, notesScope, graphScope, userCats, tagsSelected,
+    notesMarkRead, notesMemorize, notesScope, graphScope, userCats, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, journalAddTier,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts,
     cardW:widthPct, rowH:rowhPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist });
@@ -13441,6 +13648,7 @@
       // the tag being read is remembered; if it has since gone out of use the view picks
       // the commonest one instead, so a stale name cannot leave the pane blank
       tagsSelected = (typeof s.tagsSelected==='string' && s.tagsSelected) ? s.tagsSelected : null;
+      if (typeof s.imgQuality==='number' && s.imgQuality>=0.5 && s.imgQuality<=1) imgQuality=s.imgQuality;
       timeFilter = (s.timeFilter==='business'||s.timeFilter==='weekend') ? s.timeFilter : null;
       flagFilter = { doing:!!(s.flagFilter&&s.flagFilter.doing), waiting:!!(s.flagFilter&&s.flagFilter.waiting), researching:!!(s.flagFilter&&s.flagFilter.researching) };
       attrFilter = (s.attrFilter && ATTR_TEST[s.attrFilter]) ? s.attrFilter : null;
