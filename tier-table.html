@@ -1145,8 +1145,11 @@
   .nv-toggle{ cursor:pointer; font-weight:700; font-size:11px; line-height:1; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:8px; padding:8px 11px; }
   .nv-toggle:hover{ color:var(--ink); }
   .nv-toggle.on{ background:var(--perm); border-color:transparent; color:#fff; }
-  /* Scope buttons are mutually exclusive in RE Notes: All, Work, or Home. */
-  .nv-scope{ display:flex; gap:4px; align-items:center; }
+  /* Scope buttons: All, then one per category, then Unfiled and "+". The set is the user's
+     own, so the row wraps rather than assuming it fits on one line. */
+  .nv-scope{ display:flex; gap:4px; align-items:center; flex-wrap:wrap; }
+  .nv-toggle-add{ padding:8px 10px; color:var(--muted); }
+  .nv-toggle-add:hover{ color:var(--ink); border-color:var(--accent); }
   .nv-body{ display:flex; flex-direction:column; gap:16px; max-width:900px; width:100%; }
   .nv-group{ display:flex; flex-direction:column; gap:7px; }
   .nv-group-head{ display:flex; align-items:center; justify-content:space-between; gap:8px;
@@ -1966,11 +1969,8 @@
     <button id="b-settings" class="tbtn bar-keep"><span class="gear" aria-hidden="true">⚙</span>Settings</button>
     <!-- theme toggle out on the bar, so light/dark does not need a trip through Settings -->
     <button id="b-theme" class="tbtn" title="Theme: cycles Auto → Light → Dark"><span id="b-theme-icon" aria-hidden="true">◐</span></button>
-    <div id="viewfilter" class="vf" title="Category — pick one, or neither to show every category">
-      <button data-c="work" title="Work only">💼</button>
-      <button data-c="life" title="Life only">🏠</button>
-      <!-- REMNANT: <button data-c="none">Unassigned</button> — no filter now means "all categories" -->
-    </div>
+    <!-- filled by renderCatFilterButtons(): the set of categories is the user's, not fixed -->
+    <div id="viewfilter" class="vf" title="Category — pick one, or none to show every category"></div>
     <div id="timefilter" class="vf" title="Time — pick one, or neither to show every time">
       <button data-c="business" title="Business hours only">Business</button>
       <button data-c="weekend" title="Weekend only">Weekend</button>
@@ -2374,7 +2374,56 @@
   // View filters. A ticket has at most one category and at most one time, so these are
   // single-select: null means "no filter", i.e. show every value including unassigned.
   // Nothing is ever labelled "unassigned" in the UI — an unset value is simply not filtered on.
-  let catFilter = null;    // null | 'work' | 'life'
+  // ── categories ──
+  // Work and Life are built in: they are the two the whole board assumes (the toolbar's two
+  // buttons, the project columns, the ticket menu) and they cannot be removed. Everything
+  // beyond them is the user's own — "AI", "robot vacuum", "math" — kept here as {key,label,
+  // colour} so a category is a thing with a name and a colour rather than a bare string.
+  //
+  // The key is what lands on t.category, and it is derived from the label once, at creation:
+  // renaming a category later must not orphan every ticket that already carries the old key,
+  // so the label can change while the key never does.
+  const BUILTIN_CATS = [
+    { key:'work', label:'Work', color:'var(--cat-work)', glyph:'💼', builtin:true },
+    { key:'life', label:'Life', color:'var(--cat-life)', glyph:'🏠', builtin:true },
+  ];
+  // the palette a new category is offered, walked in order so two made in a row differ
+  const CAT_PALETTE = ['#7cc4a4','#e0a15c','#8c9ef0','#d78ab8','#6fb3c9','#c2b26a','#a78bc4','#d1857d'];
+  let userCats = [];       // [{key,label,color}]
+  const allCats = () => [...BUILTIN_CATS, ...userCats];
+  const catByKey = k => allCats().find(c=>c.key===k) || null;
+  const catLabel = k => (catByKey(k)||{}).label || k || '';
+  const catColor = k => (catByKey(k)||{}).color || 'var(--cat-none)';
+  const catGlyph = k => (catByKey(k)||{}).glyph || '';
+  // a label becomes a key once: lowercase, spaces to dashes, and anything else dropped. A
+  // collision (or a label that reduces to nothing) gets a numeric suffix rather than silently
+  // merging two categories into one.
+  function catKeyFor(label){
+    let base=(label||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+    if (!base) base='cat';
+    let k=base, n=2;
+    while (catByKey(k)) k=base+'-'+(n++);
+    return k;
+  }
+  function addCategory(label, color){
+    const name=(label||'').trim();
+    if (!name) return null;
+    const existing=allCats().find(c=>c.label.toLowerCase()===name.toLowerCase());
+    if (existing) return existing;
+    const c={ key:catKeyFor(name), label:name, color: color || CAT_PALETTE[userCats.length % CAT_PALETTE.length] };
+    userCats.push(c);
+    return c;
+  }
+  // Removing a category does not touch the tickets that carry it — they keep the key, and a
+  // key with no category behind it reads as its own bare name. That is deliberate: deleting a
+  // label should not silently reclassify work, and re-adding the same label restores it.
+  function removeCategory(key){
+    if (BUILTIN_CATS.some(c=>c.key===key)) return false;
+    userCats=userCats.filter(c=>c.key!==key);
+    if (catFilter===key) catFilter=null;
+    return true;
+  }
+  let catFilter = null;    // null | a category key
   let timeFilter = null;   // null | 'business' | 'weekend'
   let flagFilter = { doing:false, waiting:false, researching:false };  // multi-select, OR
   let attrFilter = null;   // null | 'small' | 'easy' | 'urgent' | 'important' — one at a time
@@ -2581,7 +2630,15 @@
     if (hl || showCat || kids || hasParent || t.forgetExempt || showTime || mark || noteCount || hasBrain || showProj){
       const m=document.createElement('div'); m.className='cmeta';
       if (hl){ const s=document.createElement('span'); s.className='star-badge'; s.textContent=hl>=2?'★★':'★'; s.title=hl>=2?'double starred':'starred'; m.append(s); }
-      if (showCat){ const d=document.createElement('span'); d.className='cdot'; d.textContent=t.category==='work'?'💼':t.category==='life'?'🏠':''; d.title=t.category; m.append(d); }
+      // a built-in wears its emoji; a user category has none, so it wears its initial in
+      // its own colour — enough to tell two apart at card size without a legend
+      if (showCat){
+        const d=document.createElement('span'); d.className='cdot';
+        const c=catByKey(t.category);
+        d.textContent = c ? (c.glyph || c.label.slice(0,1).toUpperCase()) : '';
+        if (c && !c.glyph) d.style.color=c.color;
+        d.title=catLabel(t.category); m.append(d);
+      }
       if (mark){ const s=document.createElement('span'); s.className='cr mk'; s.textContent=mark.length>14?mark.slice(0,14)+'…':mark; s.title=mark; m.append(s); }
       if (showTime){ const s=document.createElement('span'); s.className='cr'; s.textContent=t.timec==='business'?'BH':'WK'; s.title=t.timec==='business'?'business hours':'weekend'; s.style.color=`var(--time-${t.timec})`; m.append(s); }
       if (noteCount){ const s=document.createElement('span'); s.className='cr note'; s.textContent='📝'+noteCount; s.title=noteCount+' note'+(noteCount>1?'s':''); m.append(s); }
@@ -2996,11 +3053,9 @@
     ['doing','Doing'],
     ['starred','Starred'],
   ];
-  const SL_ONLY_CAT_CHOICES = [
-    ['all','Any'],
-    ['work','Work'],
-    ['life','Life'],
-  ];
+  // built from the registry at render time rather than fixed, so a category added anywhere
+  // can narrow this search too
+  const slCatChoices = () => [['all','Any'], ...allCats().map(c=>[c.key,c.label])];
   function slPassesAttrOnly(t){
     if (slOnlyAttr==='all') return true;
     if (slOnlyAttr==='easy') return (t.difficulty||null)==='easy';
@@ -3026,7 +3081,7 @@
     const note=$('#sl-filter-note');
     if (!note) return;
     const attrLbl=(SL_ONLY_ATTR_CHOICES.find(([v])=>v===slOnlyAttr)||['all','Any'])[1];
-    const catLbl=(SL_ONLY_CAT_CHOICES.find(([v])=>v===slOnlyCat)||['all','Any'])[1];
+    const catLbl=(slCatChoices().find(([v])=>v===slOnlyCat)||['all','Any'])[1];
     note.textContent='Only: '+attrLbl+' · Category: '+catLbl;
   }
   // ── the short list, carried into the other views ──
@@ -3290,7 +3345,7 @@
     const attrRow=document.createElement('div'); attrRow.className='sl-filter-row';
     for (const [v,lbl] of SL_ONLY_ATTR_CHOICES) attrRow.append(makeFilterBtn('attr', v, lbl, 'Show only '+lbl.toLowerCase()+' tickets'));
     const catRow=document.createElement('div'); catRow.className='sl-filter-row';
-    for (const [v,lbl] of SL_ONLY_CAT_CHOICES) catRow.append(makeFilterBtn('cat', v, lbl, 'Show only '+lbl.toLowerCase()+' category tickets'));
+    for (const [v,lbl] of slCatChoices()) catRow.append(makeFilterBtn('cat', v, lbl, 'Show only '+lbl.toLowerCase()+' category tickets'));
     const note=document.createElement('div'); note.className='sl-filter-note'; note.id='sl-filter-note';
     filters.append(attrRow,catRow,note);
     const rbody=document.createElement('div'); rbody.className='sl-body'; rbody.id='sl-results';
@@ -3348,56 +3403,91 @@
   //   mark-read — clicking a note logs a read without opening it
   //   memorize  — only notes whose review has come due, on a widening Ebbinghaus schedule
   let notesMarkRead=false, notesMemorize=false;
-  // Work / Home scope. Each view keeps its own pair because they are read for different
-  // reasons — the list is browsed one life at a time, the web is usually read whole. Both on
-  // is the default and means "no filter at all", including notes that were never categorised.
-  let notesScope={ work:true, home:true };
-  let graphScope={ work:true, home:true };
-  // 'life' is the stored category; "Home" is what it is called on screen.
-  const inScope = (t, sc) => (sc.work && sc.home) ? true
-    : (sc.work && (t.category||null)==='work') || (sc.home && (t.category||null)==='life');
-  // Turning the last one off would leave an empty view with no way back, so the pair always
-  // keeps at least one side lit: switching off the only lit side turns the other one on.
-  function toggleScope(sc, side){
-    sc[side]=!sc[side];
-    if (!sc.work && !sc.home) sc[side==='work'?'home':'work']=true;
+  // Category scope. Each view keeps its own because they are read for different reasons —
+  // the list is browsed one subject at a time, the web is usually read whole.
+  //
+  // This was a Work/Home pair of booleans. With categories now open-ended it is a *set* of
+  // category keys, and the empty set means "no filter at all" — which is also what keeps
+  // notes that were never categorised visible, exactly as both-sides-on used to.
+  //
+  // The old shape is still read from disk: {work:true,home:false} becomes {only:['work']}.
+  let notesScope={ only:[] };
+  let graphScope={ only:[] };
+  const inScope = (t, sc) => !sc.only.length || sc.only.includes(t.category||null);
+  const scopeHas = (sc, key) => sc.only.includes(key);
+  // Clicking a lit category turns it off; clicking an unlit one adds it. Turning the last one
+  // off is allowed here — unlike the old pair, empty means "everything", not "nothing".
+  function toggleScope(sc, key){
+    sc.only = scopeHas(sc,key) ? sc.only.filter(k=>k!==key) : [...sc.only, key];
   }
+  // A row of every category, plus All. Same control in both views: the Graph used to get a
+  // two-button toggle and the list a three-button one, which meant the same question was
+  // asked two different ways depending on which view you were standing in.
   function scopeToggles(sc, onChange){
     const wrap=document.createElement('div'); wrap.className='nv-scope';
-    for (const [side,label,title] of [
-      ['work','Work','Show notes filed under Work'],
-      ['home','Home','Show notes filed under Life / Home'],
-    ]){
+    const all=document.createElement('button');
+    all.className='nv-toggle'+(sc.only.length?'':' on');
+    all.textContent='All'; all.title='Show every RE note, whatever it is filed under';
+    all.onclick=()=>{ sc.only=[]; persist(); onChange(); };
+    wrap.append(all);
+    for (const c of allCats()){
       const b=document.createElement('button');
-      b.className='nv-toggle'+(sc[side]?' on':'');
-      b.textContent=label; b.title=title;
-      b.onclick=()=>{ toggleScope(sc, side); persist(); onChange(); };
+      const on=scopeHas(sc,c.key);
+      b.className='nv-toggle'+(on?' on':'');
+      b.textContent=(c.glyph?c.glyph+' ':'')+c.label;
+      b.title='Show notes filed under '+c.label+(on?' — click to stop showing them':'')
+             +(c.builtin?'':'\n\nRight-click to rename or remove it');
+      if (on) b.style.background=c.color;
+      b.onclick=()=>{ toggleScope(sc, c.key); persist(); onChange(); };
+      // The registry has to be editable from somewhere, and this row is where a category is
+      // most often found wanting. Built-ins are not editable: the board assumes those two.
+      if (!c.builtin) b.addEventListener('contextmenu', e=>{
+        e.preventDefault(); e.stopPropagation();
+        openCtxMenu(e.clientX, e.clientY, [
+          { label:'Rename…', fn:()=>{
+            const raw=prompt('Rename “'+c.label+'” to:', c.label);
+            if (raw===null || !raw.trim()) return;
+            // the key never changes, so every ticket already filed under it follows the rename
+            c.label=raw.trim(); save(); renderCatFilterButtons(); onChange();
+          }},
+          { label:'Remove', danger:true, fn:()=>{
+            const n=tasks.filter(t=>(t.category||null)===c.key).length;
+            if (n && !confirm('Remove the category “'+c.label+'”?\n\n'
+                  +n+' ticket'+(n===1?'':'s')+' filed under it keep it — they are not reclassified, '
+                  +'and re-adding the same name brings the category back.')) return;
+            removeCategory(c.key);
+            sc.only=sc.only.filter(k=>k!==c.key);
+            save(); renderCatFilterButtons(); onChange();
+          }},
+        ]);
+      });
       wrap.append(b);
     }
+    // uncategorised is a real answer to "which of these", so it gets a button of its own
+    const none=document.createElement('button');
+    const noneOn=scopeHas(sc,null);
+    none.className='nv-toggle'+(noneOn?' on':'');
+    none.textContent='Unfiled'; none.title='Show notes with no category';
+    none.onclick=()=>{ toggleScope(sc, null); persist(); onChange(); };
+    wrap.append(none);
+    // making a category from where the filter is read, since that is where its absence is felt
+    const add=document.createElement('button');
+    add.className='nv-toggle nv-toggle-add'; add.textContent='+';
+    add.title='Add a category — it appears here and in every ticket’s Category menu';
+    add.onclick=()=>{
+      const raw=prompt('Name the category (e.g. AI, robot vacuum, math):');
+      if (raw===null) return;
+      const c=addCategory(raw);
+      if (!c) return;
+      save(); renderCatFilterButtons(); onChange();
+    };
+    wrap.append(add);
     return wrap;
   }
-  const scopeMode = sc => (sc.work && sc.home) ? 'all' : sc.work ? 'work' : 'home';
-  function setScopeMode(sc, mode){
-    if (mode==='work'){ sc.work=true; sc.home=false; }
-    else if (mode==='home'){ sc.work=false; sc.home=true; }
-    else { sc.work=true; sc.home=true; }
-  }
-  function notesScopeToggles(sc, onChange){
-    const wrap=document.createElement('div'); wrap.className='nv-scope';
-    const mode=scopeMode(sc);
-    for (const [val,label,title] of [
-      ['all','All','Show all RE notes'],
-      ['work','Work','Show only Work RE notes'],
-      ['home','Home','Show only Life/Home RE notes'],
-    ]){
-      const b=document.createElement('button');
-      b.className='nv-toggle'+(mode===val?' on':'');
-      b.textContent=label; b.title=title;
-      b.onclick=()=>{ setScopeMode(sc, val); persist(); onChange(); };
-      wrap.append(b);
-    }
-    return wrap;
-  }
+  // one control for both views now; the old name is kept so the notes view reads the same
+  const notesScopeToggles = scopeToggles;
+  // A scope narrowed to exactly one category is a statement about which subject you are in.
+  const scopeCategoryOf = sc => (sc.only.length===1 && sc.only[0]!=null) ? sc.only[0] : null;
   // self-healing: a perm note that arrived by duplication or an old save may lack its bookkeeping
   // REMNANT: notesComposeFocus kept the inline composer focused across the re-render that
   // filing a note triggered. The composer is a button that opens the detail sheet now.
@@ -3408,7 +3498,7 @@
   // A scope pinned to one side is a statement about which life you are in, so a note born
   // under it starts in that category — the same inheritance createTicketAt() already does for
   // the board's filters. Both sides lit says nothing, so it leaves the category unset.
-  const scopeCategory = sc => (sc.work && sc.home) ? null : sc.work ? 'work' : 'life';
+  const scopeCategory = sc => scopeCategoryOf(sc || notesScope);
   function newRENote(sc){
     const cat = scopeCategory(sc || notesScope);
     const t=createTicketAt(null, null, cat ? { kind:'perm', category:cat } : { kind:'perm' });
@@ -6519,13 +6609,15 @@
 
       const catRow=document.createElement('div'); catRow.className='proj-prow';
       const catBox=document.createElement('div'); catBox.className='proj-cat';
-      for (const [key,glyph,label] of [['work','💼','Work'],['life','🏠','Life']]){
-        const b=document.createElement('button'); b.dataset.c=key;
-        b.textContent=glyph+' '+label;
-        b.classList.toggle('on', proj.category===key);
-        b.title = proj.category===key ? 'This project is '+label+' — click to clear' : 'Mark this project as '+label;
+      for (const c of allCats()){
+        const b=document.createElement('button'); b.dataset.c=c.key;
+        b.textContent=(c.glyph?c.glyph+' ':'')+c.label;
+        const on=proj.category===c.key;
+        b.classList.toggle('on', on);
+        if (on) b.style.boxShadow='inset 0 -2px 0 '+c.color;
+        b.title = on ? 'This project is '+c.label+' — click to clear' : 'Mark this project as '+c.label;
         b.addEventListener('pointerdown', e=>e.stopPropagation());
-        b.onclick=e=>{ e.stopPropagation(); setProjectCategory(proj, key); };
+        b.onclick=e=>{ e.stopPropagation(); setProjectCategory(proj, c.key); };
         catBox.append(b);
       }
       catRow.append(catBox);
@@ -7716,10 +7808,11 @@
   }
   function renderQuickCat(){
     const w=$('#quick-cat'); w.innerHTML='';
-    for (const [val,label] of [['work','💼'],['life','🏠'],['','Unassigned']]){
+    const rows=[...allCats().map(c=>[c.key, c.glyph||c.label, c.label, c.color]), ['','Unassigned','Unassigned',null]];
+    for (const [val,label,title,color] of rows){
       const on=(quickCat||'')===val; const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label;
-      b.title = val==='work'?'Work':val==='life'?'Life':'Unassigned';
-      if (on) b.style.background= val?`var(--cat-${val})`:'var(--cat-none)';
+      b.title=title;
+      if (on) b.style.background= color || 'var(--cat-none)';
       b.onclick=()=>{ quickCat=val||null; renderQuickCat(); }; w.append(b);
     }
   }
@@ -8004,11 +8097,11 @@
   // scrollIntoView() — the board's tracks and the graph's camera answer to neither.
   function revealTicket(rec, v){
     if (findFilterHidden(v, rec)) clearFindFilters();
-    // The note is one this view filtered out by Work/Home. Light both sides so it is on screen:
+    // The note is one this view filtered out by category. Clear the filter so it is on screen:
     // the filter was a convenience, and searching for the note by name outranks it.
     if ((v==='notes' || v==='graph') && !inScope(rec, v==='notes'?notesScope:graphScope)){
       const sc = v==='notes' ? notesScope : graphScope;
-      sc.work=true; sc.home=true; persist();
+      sc.only=[]; persist();
       if (v==='notes') renderNotesView(); else renderGraph();
     }
     // Likewise a runner hidden only by Race's own exclusions: turn off whichever one is
@@ -8450,13 +8543,16 @@
     touch(t); render();
     if (onAfter) onAfter();
   }
-  function openPropMenu(t, prop, choices, x, y, onAfter){
+  // `opts.extra` are rows appended after the choices and before Clear — Category uses it to
+  // offer "+ New category…", since the set of categories is no longer fixed.
+  function openPropMenu(t, prop, choices, x, y, onAfter, opts){
     const items=choices.map(([val,label,swatch,key])=>({
       label, swatch,
       key: key||null,
       active:(t[prop]||null)===val,
       fn:()=>setTicketProp(t, prop, val, onAfter),
     }));
+    for (const row of (opts&&opts.extra)||[]) items.push(row);
     if (t[prop]) items.push({ label:'Clear', danger:true, fn:()=>setTicketProp(t, prop, t[prop], onAfter) });
     openCtxMenu(x,y,items);
   }
@@ -8501,7 +8597,18 @@
     ]);
   }
   function openCategoryMenu(t,x,y,onAfter){
-    openPropMenu(t,'category',[['work','💼 Work','var(--cat-work)','w'],['life','🏠 Life','var(--cat-life)','l']],x,y,onAfter);
+    const rows=allCats().map((c,i)=>[c.key, (c.glyph?c.glyph+' ':'')+c.label, c.color,
+                                     c.key==='work'?'w':c.key==='life'?'l':String(i+1)]);
+    openPropMenu(t,'category',rows,x,y,onAfter,{
+      extra:[{ label:'+ New category…', fn:()=>{
+        const raw=prompt('Name the category (e.g. AI, robot vacuum, math):');
+        if (raw===null) return;
+        const c=addCategory(raw);
+        if (!c) return;
+        setTicketProp(t,'category',c.key,onAfter);
+        save(); renderCatFilterButtons();
+      }}],
+    });
   }
   function openDifficultyMenu(t,x,y,onAfter){
     openPropMenu(t,'difficulty',[['easy','Easy',DIFF_COLORS.easy,'e'],['hard','Hard',DIFF_COLORS.hard,'h']],x,y,onAfter);
@@ -10182,13 +10289,27 @@
   }
   function renderCatBtns(){
     const w=$('#cat-row'); w.innerHTML='';
-    const mk=(val,label,title)=>{
+    const mk=(val,label,title,color)=>{
       const on=(draftCat||'')===val;
       const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label; if(title) b.title=title;
-      if (on) b.style.background= val?`var(--cat-${val})`:'var(--cat-none)';
+      if (on) b.style.background= color || 'var(--cat-none)';
       b.onclick=()=>{ draftCat=val||null; renderCatBtns(); }; w.append(b);
     };
-    mk('work','💼','Work'); mk('life','🏠','Life'); mk('','Unassigned');
+    for (const c of allCats()) mk(c.key, c.glyph||c.label, c.label, c.color);
+    // a ticket already filed under a category that has since been removed still says so, or
+    // the sheet would quietly show it as unassigned and write that back on the next save
+    if (draftCat && !catByKey(draftCat)) mk(draftCat, draftCat, draftCat+' (removed category)', 'var(--cat-none)');
+    mk('','Unassigned');
+    // adding one from the sheet, since this is where a ticket's category is usually decided
+    const add=document.createElement('button'); add.textContent='+';
+    add.title='Add a category';
+    add.onclick=()=>{
+      const raw=prompt('Name the category (e.g. AI, robot vacuum, math):');
+      if (raw===null) return;
+      const c=addCategory(raw); if(!c) return;
+      draftCat=c.key; save(); renderCatFilterButtons(); renderCatBtns();
+    };
+    w.append(add);
   }
   function renderTimeRow(){
     const w=$('#time-row'); w.innerHTML='';
@@ -11945,7 +12066,7 @@
         tdone.append(dago);
         const t2=document.createElement('div'); t2.className='t2';
         const bits=[];
-        if (p.category) bits.push(p.category==='work'?'work':'life');
+        if (p.category) bits.push(catLabel(p.category));
         bits.push((p.memberCount||0)+' ticket'+((p.memberCount||0)===1?'':'s'));
         if ((p.note||'').trim()) bits.push('note kept');
         if ((p.dod||'').trim()) bits.push('definition of done kept');
@@ -12265,13 +12386,28 @@
     }
   }
   applyTheme();
-  const VF_COLORS={ work:'var(--cat-work)', life:'var(--cat-life)' };
+  // Built from the registry each time it changes, so a category added from a ticket menu or
+  // from the RE Notes filter shows up on the toolbar without a reload. A user category has no
+  // glyph, so it wears its label; the two built-ins keep the emoji the toolbar has always used.
+  function renderCatFilterButtons(){
+    const box=$('#viewfilter'); if(!box) return;
+    box.innerHTML='';
+    for (const c of allCats()){
+      const b=document.createElement('button');
+      b.dataset.c=c.key;
+      b.textContent=c.glyph || c.label;
+      b.title=c.label+' only';
+      b.onclick=()=>{ catFilter = (catFilter===c.key) ? null : c.key; afterFilterChange(); };
+      box.append(b);
+    }
+    renderViewFilter();
+  }
   const TF_COLORS={ business:'var(--time-business)', weekend:'var(--time-weekend)' };
   const FF_COLOR='var(--sp)';
   function renderViewFilter(){
     document.querySelectorAll('#viewfilter button').forEach(b=>{
       const on=catFilter===b.dataset.c; b.classList.toggle('on',on);
-      b.style.background = on ? VF_COLORS[b.dataset.c] : '';
+      b.style.background = on ? catColor(b.dataset.c) : '';
     });
     document.querySelectorAll('#timefilter button').forEach(b=>{
       const on=timeFilter===b.dataset.c; b.classList.toggle('on',on);
@@ -12297,9 +12433,7 @@
   }
   // Category and Time are single-select — a ticket only ever has one of each, and clicking the
   // active one clears the filter, which means "show every value, assigned or not".
-  document.querySelectorAll('#viewfilter button').forEach(b=>{
-    b.onclick=()=>{ catFilter = (catFilter===b.dataset.c) ? null : b.dataset.c; afterFilterChange(); };
-  });
+  // (Category's buttons are built in renderCatFilterButtons(), which wires its own clicks.)
   document.querySelectorAll('#timefilter button').forEach(b=>{
     b.onclick=()=>{ timeFilter = (timeFilter===b.dataset.c) ? null : b.dataset.c; afterFilterChange(); };
   });
@@ -12394,7 +12528,7 @@
   }
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, noteCols,
     catFilter, timeFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
-    notesMarkRead, notesMemorize, notesScope, graphScope,
+    notesMarkRead, notesMemorize, notesScope, graphScope, userCats,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, journalAddTier,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts,
     cardW:widthPct, rowH:rowhPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist });
@@ -12436,7 +12570,14 @@
       // Filters used to be objects of booleans (with an explicit "none" member). Anything saved
       // in the old shape can't be mapped onto a single-select filter meaningfully, so it just
       // loads as "no filter" — which shows everything, the safest default.
-      catFilter  = (s.catFilter==='work'||s.catFilter==='life') ? s.catFilter : null;
+      // categories load before catFilter, so a filter pinned to a user category survives
+      userCats = Array.isArray(s.userCats)
+        ? s.userCats.filter(c=>c && typeof c==='object' && typeof c.key==='string' && c.key
+                                && !BUILTIN_CATS.some(b=>b.key===c.key))
+                    .map(c=>({ key:c.key, label:typeof c.label==='string'&&c.label?c.label:c.key,
+                               color:typeof c.color==='string'&&c.color?c.color:'var(--cat-none)' }))
+        : [];
+      catFilter  = (typeof s.catFilter==='string' && catByKey(s.catFilter)) ? s.catFilter : null;
       timeFilter = (s.timeFilter==='business'||s.timeFilter==='weekend') ? s.timeFilter : null;
       flagFilter = { doing:!!(s.flagFilter&&s.flagFilter.doing), waiting:!!(s.flagFilter&&s.flagFilter.waiting), researching:!!(s.flagFilter&&s.flagFilter.researching) };
       attrFilter = (s.attrFilter && ATTR_TEST[s.attrFilter]) ? s.attrFilter : null;
@@ -12469,8 +12610,18 @@
         };
       }
       // a saved scope with both sides off would be unusable, so it falls back to both on
-      const readScope = v => (v && typeof v==='object' && (v.work || v.home))
-        ? { work:!!v.work, home:!!v.home } : { work:true, home:true };
+      // {only:[…]} is the shape now; {work,home} is what older saves hold, and a pair with
+      // one side off becomes the single-category set that meant the same thing
+      const readScope = v => {
+        if (v && typeof v==='object' && Array.isArray(v.only)){
+          return { only: v.only.filter(k=>k===null || (typeof k==='string' && k)) };
+        }
+        if (v && typeof v==='object' && ('work' in v || 'home' in v)){
+          if (v.work && !v.home) return { only:['work'] };
+          if (v.home && !v.work) return { only:['life'] };
+        }
+        return { only:[] };
+      };
       notesScope=readScope(s.notesScope);
       graphScope=readScope(s.graphScope);
       if (typeof s.notesMarkRead==='boolean') notesMarkRead=s.notesMarkRead;
@@ -12540,7 +12691,7 @@
         ? { name:p, note:'', emptySince:null, category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:null, origin:null, ticketId:null, ticket:null }
         : { name:String(p.name||'').trim(), note:typeof p.note==='string'?p.note:'',
             emptySince:typeof p.emptySince==='number'?p.emptySince:null,
-            category:(p.category==='work'||p.category==='life')?p.category:null,
+            category:(typeof p.category==='string' && p.category)?p.category:null,
             // priority is optional: a project that has never been given one stays null, and
             // ranks below every project that has, rather than being guessed at as "medium"
             priority:PRIORITIES.some(x=>x.key===p.priority)?p.priority:null,
@@ -12582,7 +12733,9 @@
       // a ticket may name a project the saved list has lost — keep the panel rather than the orphan
       for (const t of tasks) if (t.project && !seenP.has(t.project)){ projects.push({...newProject(t.project), emptySince:null}); seenP.add(t.project); }
       syncProjectEmptiness();
-      renderViewFilter();
+      // a loaded file can bring its own set of categories, so the toolbar is rebuilt, not
+      // merely repainted
+      renderCatFilterButtons();
     }
     function migrateStatus(t){
       setTaskKanbanStage(t, t.kanbanStage ?? t.status);
@@ -13112,7 +13265,7 @@
   (function boot(){
     tasks=[]; forgotten=[]; completed=[]; deleted=[]; nextId=1;
     setView('board');
-    setFont(100); setZoom(100); setWidth(widthPct); setRowH(rowhPct); setSubW(subWPct); renderViewFilter();
+    setFont(100); setZoom(100); setWidth(widthPct); setRowH(rowhPct); setSubW(subWPct); renderCatFilterButtons();
     setCloudStatus('ok','synced','No unpushed changes');
     // journal days already on disk predate person and line ids; give them one now and write it
     // back, so the ids are stable across reloads rather than re-minted on every render
