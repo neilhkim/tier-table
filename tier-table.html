@@ -1384,19 +1384,24 @@
   .tbtn.push-pending:hover{ background:linear-gradient(135deg, rgba(232,180,95,.34), rgba(232,180,95,.48)); }
   .tbtn.accent{ background:var(--accent); color:var(--on-accent); border-color:var(--accent); font-weight:700; }
   /* cloud sync is an indicator now, not a button — no pointer, no hover affordance */
-  .cloud-ind{ cursor:default; box-shadow:none; opacity:.8; }
-  .cloud-ind:hover{ color:var(--ink-soft); background:var(--surface); }
-  .cloud-ind.pending{ color:var(--ink); border-color:rgba(232,180,95,.7); background:linear-gradient(135deg, rgba(232,180,95,.22), rgba(232,180,95,.36)); }
-  /* Actively pushing or pulling — the one state where something is happening right now, and
-     the only one that used to carry no mark at all (a default border on a dimmed chip). It
-     gets the accent treatment and full opacity so the moment is visible, and since animation
-     is out, the highlight is steady rather than a throb or a spinner. */
-  .cloud-ind.busy{ opacity:1; color:var(--on-accent); font-weight:700;
-    background:var(--accent); border-color:var(--accent);
-    box-shadow:0 0 0 1px rgba(232,180,95,.35), 0 0 12px rgba(232,180,95,.3); }
+  /* The sync chip reports; it does not ask for anything. Nothing here is an action the writer
+     has to take — the push happens on its own — so every state below is readable when looked
+     at and quiet when not. Only a real failure, which IS actionable, keeps any urgency. */
+  .cloud-ind{ cursor:default; box-shadow:none; opacity:.65; }
+  .cloud-ind:hover{ color:var(--ink-soft); background:var(--surface); opacity:1; }
+  /* Unpushed work is the normal state of a table being written in, not a warning: a tinted
+     border and nothing else. It used to be a filled amber gradient sitting in the corner of
+     the eye for the whole time an entry was being typed. */
+  .cloud-ind.pending{ color:var(--ink-soft); border-color:rgba(232,180,95,.45); background:transparent; }
+  /* Actively pushing or pulling. Visible if you glance at it, but it is a moment that passes
+     on its own and needs no more than a tint — the filled accent chip with a glow around it
+     was announcing a thing the writer cannot act on anyway. */
+  .cloud-ind.busy{ opacity:.85; color:var(--ink); font-weight:600;
+    background:rgba(232,180,95,.12); border-color:rgba(232,180,95,.5); }
   /* the chip is not clickable, so hover must not undo the state it is showing */
-  .cloud-ind.busy:hover{ color:var(--on-accent); background:var(--accent); }
-  .cloud-ind.failed{ color:#ffb0b0; border-color:rgba(224,96,95,.5); background:rgba(224,96,95,.14); }
+  .cloud-ind.busy:hover{ color:var(--ink); background:rgba(232,180,95,.12); }
+  /* the one state worth interrupting for: it will not fix itself */
+  .cloud-ind.failed{ opacity:1; color:#ffb0b0; border-color:rgba(224,96,95,.5); background:rgba(224,96,95,.14); }
   .cloud-ind.ok{ color:var(--tag-started); border-color:var(--line); }
   /* Settings ▸ Cloud sync */
   .ghbox{ display:flex; flex-direction:column; gap:8px; background:var(--row-bg);
@@ -15108,21 +15113,38 @@
   settings.addEventListener('pointerdown',e=>{ if(e.target===settings) settings.hidden=true; });
 
   // ── save / load ──
-  // Every change auto-pushes to GitHub after a short debounce (coalesces rapid-fire
-  // edits — e.g. dragging a slider or typing — into a single commit instead of one per keystroke).
+  // Every change auto-pushes to GitHub after a debounce, which coalesces a run of edits into
+  // one commit rather than one per keystroke.
+  //
+  // The debounce is long on purpose. At 1.5s it fired on every pause in a sentence: a single
+  // journal entry became a string of commits, the indicator flickered the whole time it was
+  // being written, and the phone spent the session talking to the network. Nothing needs the
+  // cloud to have the latest word within a second — the copy that matters while you are typing
+  // is the local one. Half a minute of quiet is a much better signal that a thought is finished
+  // than a pause for breath is, and a burst of edits now costs one commit instead of a dozen.
   let pushPending = false;
   let autoPushTimer = null;
   let autoPushInFlight = false;
-  const AUTO_PUSH_DEBOUNCE_MS = 1500;
+  const AUTO_PUSH_DEBOUNCE_MS = 30000;
 
+  // A debounce alone would never fire while someone keeps typing: every edit pushes the
+  // deadline back, so a long entry written without a 30s gap would sit unpushed until it was
+  // finished. The ceiling is what stops that — however the edits keep coming, the wait from
+  // the FIRST unpushed change is capped, so work reaches the cloud on a predictable schedule
+  // rather than only when the writer pauses.
+  const AUTO_PUSH_MAX_WAIT_MS = 180000;
+  let pushPendingSince = 0;
   function clearAutoPushTimer(){ if (autoPushTimer){ clearTimeout(autoPushTimer); autoPushTimer=null; } }
   function scheduleAutoPush(){
     clearAutoPushTimer();
     if (!pushPending || !ghConfigured()) return;
+    if (!pushPendingSince) pushPendingSince = now();
+    const waited = now() - pushPendingSince;
+    const wait = Math.max(0, Math.min(AUTO_PUSH_DEBOUNCE_MS, AUTO_PUSH_MAX_WAIT_MS - waited));
     autoPushTimer = setTimeout(() => {
       if (!pushPending || autoPushInFlight){ scheduleAutoPush(); return; }
       cloudSave({ auto:true });
-    }, AUTO_PUSH_DEBOUNCE_MS);
+    }, wait);
   }
   window.addEventListener('click', clearRandomFocus, { capture:true, passive:true });
 
@@ -15145,7 +15167,9 @@
       setCloudStatus('off','local only','Saved in this browser only — add a token in Settings ▸ Cloud sync to sync');
       return;
     }
-    if (pending) setCloudStatus('pending','unsaved','Changes not yet pushed — they push automatically in a moment');
+    // "unsaved" was a small lie that read as a warning: the work IS saved, in this browser,
+    // the moment it is typed. What is outstanding is only the push to the cloud.
+    if (pending) setCloudStatus('pending','saved here','Saved on this device — the cloud copy updates on its own shortly');
     else setCloudStatus('ok','synced','Everything is pushed to the cloud');
   }
   function markPushPending(){
@@ -15154,6 +15178,7 @@
   }
   function clearPushPending(){
     setPushReminder(false);
+    pushPendingSince = 0;          // the ceiling is measured from the next unpushed change
     clearAutoPushTimer();
   }
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, noteCols,
@@ -16045,7 +16070,13 @@
   // deleted ticket used to come back. So: pull when the tab becomes visible (covers hopping
   // between devices) and poll slowly while it stays open (covers a tab left in the foreground).
   // Both are cheap next to GitHub's 5000/hr authenticated budget.
-  const POLL_MS = 45000;
+  // Polling every 45s meant a network round-trip a hundred times an hour at a table nobody
+  // else was touching. The events are what actually catch a change worth catching: coming back
+  // to the tab, refocusing the window, reconnecting. Those fire exactly when another device
+  // might have moved something, and they cost nothing when it has not. The poll is the backstop
+  // for a tab left open and visible for hours, so it can be slow — five minutes is still well
+  // inside "I hopped devices and it caught up", without a request every time you pause.
+  const POLL_MS = 300000;
   let pollTimer=null, syncInFlight=false, lastSyncAt=0;
 
   // A pull merges remote state and re-renders, which tears down whatever input you were
@@ -16119,7 +16150,7 @@
       if (!data || data.kind!=='tier-table') return;
       cloudSha=file.sha;
       if (mergeRemote(data)){
-        persist();
+        persistNow();     // a merge is real incoming data, not a keystroke — write it now
         // render() already dispatches to the current view's renderer and puts the caret back
         // afterwards. Re-rendering a view again here rebuilt its DOM a second time, throwing
         // away that restored focus — which is how an idle background poll ended up yanking the
@@ -16133,7 +16164,13 @@
       if (!pushPending) setCloudStatus('ok','synced','Pulled '+shortWhen(now()));
     }catch(err){
       console.warn('Background pull failed:', err.message);
-    }finally{ syncInFlight=false; }
+    }finally{
+      syncInFlight=false;
+      // We have just paid for a round-trip and know the remote sha, so if there is unpushed
+      // work this is the cheapest moment there will be to send it — no waiting out a debounce
+      // that would only cost another connection later. Pushes ride along with pulls.
+      if (pushPending && !autoPushInFlight && ghConfigured()) cloudSave({ auto:true });
+    }
   }
   function startPoll(){
     if (pollTimer) clearInterval(pollTimer);
