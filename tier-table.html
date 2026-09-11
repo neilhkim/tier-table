@@ -15164,8 +15164,38 @@
     cardW:widthPct, rowH:rowhPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
   // save(): persists AND marks a real ticket-data change, which triggers the auto-push.
-  function persist(){ try{ localStorage.setItem(LS_KEY,JSON.stringify(serialize())); }catch(_){} }
-  function save(){ persist(); markPushPending(); }
+  //
+  // ── why persist() is debounced ────────────────────────────────────────────────────────
+  // Every text field in this table calls persist() on input, and persist() writes the WHOLE
+  // table: every ticket, every completed and deleted record, every journal day, every note and
+  // every history line. That is a JSON.stringify over the entire corpus followed by a
+  // synchronous localStorage write, run once per keystroke, on the main thread.
+  //
+  // Text alone is enough to hurt: a few hundred tickets and a couple of years of journal days,
+  // with no pasted pictures anywhere, already runs to megabytes, and Korean prose costs more
+  // per character than Latin to encode and escape. Measured at ~11ms per keystroke on a desktop
+  // for that shape; a phone is several times slower again, and the storage write lands on top.
+  // The caret visibly lags the keyboard. Pasted images share this object as base64 and add to
+  // it, but once compressed they are a small share of the bytes — the prose is the weight.
+  //
+  // Typing now only schedules the write. The delay is short enough that a write lands between
+  // words rather than after the thought, and every way of leaving the text — blur, closing the
+  // panel, switching view, backgrounding the phone, closing the tab — flushes first, so what is
+  // on screen and what is in storage part company only for the moment between two keystrokes.
+  const PERSIST_DEBOUNCE_MS = 400;
+  let persistTimer=null;
+  function persistNow(){
+    if (persistTimer){ clearTimeout(persistTimer); persistTimer=null; }
+    try{ localStorage.setItem(LS_KEY,JSON.stringify(serialize())); }catch(_){}
+  }
+  function persist(){
+    if (persistTimer) return;              // a write is already booked; this keystroke joins it
+    persistTimer=setTimeout(()=>{ persistTimer=null; persistNow(); }, PERSIST_DEBOUNCE_MS);
+  }
+  // A real data change is worth the write immediately: these are single actions (a drag, a
+  // delete, a Done) rather than a stream of them, so there is nothing to coalesce and no
+  // stutter to avoid — and it keeps the push looking at current bytes.
+  function save(){ persistNow(); markPushPending(); }
   function applyState(s, mode){
     if (mode==='new'){ tasks=[]; forgotten=[]; completed=[]; deleted=[]; graveyard=[]; nextId=1; }
     const shift= mode==='add'?nextId:0;
@@ -16114,10 +16144,18 @@
   function stopPoll(){
     if (pollTimer){ clearInterval(pollTimer); pollTimer=null; }
   }
+  // Leaving the page is the one moment a debounced write must not still be pending. On a phone
+  // 'beforeunload' often never runs — the browser is backgrounded and may be killed without it —
+  // so the flush hangs off pagehide and the hidden half of visibilitychange, which do fire.
   document.addEventListener('visibilitychange', ()=>{
-    if (document.hidden) return;
+    if (document.hidden){ persistNow(); return; }
     syncPull('visible');
   });
+  window.addEventListener('pagehide', persistNow);
+  // Leaving a field settles it. Not every text box flushes on its own blur — the journal's do,
+  // via save() — and one delegated listener covers the ones that do not, including any added
+  // later, without every call site having to remember.
+  document.addEventListener('focusout', ()=>{ if (persistTimer) persistNow(); }, true);
   window.addEventListener('focus', ()=>syncPull('focus'));
   window.addEventListener('online', ()=>syncPull('online'));
   if (ghConfigured()) startPoll();
@@ -16125,6 +16163,7 @@
   // ask to push on page close (best-effort; GitHub's PUT can't be sent via sendBeacon,
   // which doesn't support custom headers/auth, so rely on the idle auto-push instead)
   window.addEventListener('beforeunload', e=>{
+    persistNow();
     if (!ghConfigured() || !pushPending) return;
     e.preventDefault();
     e.returnValue='Push changes to cloud before leaving?';
