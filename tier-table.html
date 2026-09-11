@@ -1835,6 +1835,11 @@
     color:#fff; overflow:hidden; padding:0 12px; min-width:0; }
   .bk-bar:hover{ filter:brightness(1.08); }
   /* a book fallen off: grey, and visibly not one of the live ones */
+  /* how much of it is read, along the foot of the bar — the bar's own length is elapsed time */
+  .bk-bar-read{ position:absolute; left:0; bottom:0; height:3px; border-radius:0 2px 2px 0;
+                background:rgba(255,255,255,.72); pointer-events:none; }
+  :root[data-theme="light"] .bk-bar-read{ background:rgba(0,0,0,.42); }
+  @media (prefers-color-scheme:light){ :root:not([data-theme]) .bk-bar-read{ background:rgba(0,0,0,.42); } }
   .bk-bar.dropped{ background:var(--line-2) !important; color:var(--muted); }
   .bk-bar.done{ box-shadow:inset 0 0 0 2px rgba(255,255,255,.35); }
   .bk-bar-t{ font-weight:800; font-size:12px; line-height:1.2; max-width:100%;
@@ -1865,6 +1870,11 @@
   .bk-note{ display:flex; gap:10px; align-items:baseline; padding:5px 0; border-top:1px solid var(--line-2); }
   .bk-note-d{ flex:0 0 100px; font:700 10px/1.4 ui-monospace,monospace; color:var(--ink-soft); cursor:pointer; }
   .bk-note-d:hover{ color:var(--accent); }
+  /* the standing note about the book, as against the day notes listed under it */
+  .bk-note-ta{ width:100%; box-sizing:border-box; resize:vertical; min-height:56px;
+    background:var(--surface-2); color:var(--ink); border:1px solid var(--line); border-radius:8px;
+    padding:8px 10px; font-family:inherit; font-size:12.5px; line-height:1.45; outline:none; }
+  .bk-note-ta:focus{ border-color:var(--accent); }
   .bk-note-t{ flex:1 1 auto; min-width:0; font-size:12.5px; color:var(--ink);
     white-space:pre-wrap; word-break:break-word; }
 
@@ -2784,6 +2794,46 @@
   // and anything typed into a percentage prompt. One helper so no path can slip off the grid.
   const PCT_STEP = 5;
   const snapPct = v => clamp(Math.round((+v||0)/PCT_STEP)*PCT_STEP, 0, 100);
+  // A percentage as a bar you can drag plus a number you can type into. Projects had this
+  // built into their column; books want the same thing, and a second implementation of a
+  // drag-to-set control is exactly the kind of thing that drifts, so it is one function.
+  // `commit` is called once, on release — a save and re-render per pointermove would rebuild
+  // the row under the finger doing the dragging.
+  function pctScrubRow(pct, commit, opts){
+    const o=opts||{};
+    const row=document.createElement('div'); row.className='proj-prow';
+    const bar=document.createElement('div'); bar.className='proj-prog-bar'+(pct===100?' done':'');
+    bar.title=o.barTitle||'Drag to set (5% steps)';
+    const fill=document.createElement('div'); fill.className='proj-prog-fill'; fill.style.width=pct+'%';
+    bar.append(fill);
+    const pctEl=document.createElement('span'); pctEl.className='proj-prog-pct'; pctEl.textContent=pct+'%';
+    pctEl.title='Click to type a percentage (rounded to the nearest 5%)';
+    const pctFrom = ev => { const r=bar.getBoundingClientRect(); return snapPct((ev.clientX-r.left)/Math.max(1,r.width)*100); };
+    bar.addEventListener('pointerdown', e=>{
+      if (e.button!==0) return;
+      e.stopPropagation(); e.preventDefault();
+      bar.setPointerCapture?.(e.pointerId);
+      let v=pctFrom(e);
+      const paint=()=>{ fill.style.width=v+'%'; pctEl.textContent=v+'%'; };
+      paint();
+      const mv=ev=>{ v=pctFrom(ev); paint(); };
+      const up=()=>{
+        bar.removeEventListener('pointermove',mv); bar.removeEventListener('pointerup',up); bar.removeEventListener('pointercancel',up);
+        commit(v);
+      };
+      bar.addEventListener('pointermove',mv); bar.addEventListener('pointerup',up); bar.addEventListener('pointercancel',up);
+    });
+    pctEl.addEventListener('pointerdown', e=>e.stopPropagation());
+    pctEl.onclick=e=>{
+      e.stopPropagation();
+      const raw=prompt(o.promptTitle||'Percentage (0–100, snapped to 5%):', String(pct));
+      if (raw===null) return;
+      const v=parseFloat(raw);
+      if (isFinite(v)) commit(v);
+    };
+    row.append(bar, pctEl);
+    return row;
+  }
   const now = ()=>Date.now();
   const tierVar = t => `var(${TIER_COLORS[t||'BL']})`;
   const shortWhen = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
@@ -2855,7 +2905,7 @@
   // Each pair shares one group number — the doubled and single spellings mean the same thing,
   // so the builder need not care which was typed.
   const FMT_RE = new RegExp([
-    /\\([*_~`()\\])/,
+    /\\([*_~`()[\]\\])/,
     /(?<!\\)\*\*(?!\s)((?:[^\n\\]|\\.)*?)(?<![\s\\])\*\*/,
     /(?<![A-Za-z0-9\\])\*(?!\s)((?:[^*\n\\]|\\.)*?)(?<![\s\\])\*(?![A-Za-z0-9])/,
     /(?<!\\)__(?!\s)((?:[^\n\\]|\\.)*?)(?<![\s\\])__/,
@@ -2868,17 +2918,23 @@
 
   // Does this string hold anything the formatter would act on? Cheap gate so the common case
   // (prose with no markers) never builds a regex match or touches the DOM.
-  const FMT_CHARS = /[*_~`(\\]/;
+  const FMT_CHARS = /[*_~`([\\]/;
 
   // Walk the plain text nodes of an already-built element and replace the markers with spans.
   // Text nodes only, and never inside code or an anchor: a '*' in a URL is part of the URL, and
   // a marker inside `code` was meant literally. Every piece goes back through createTextNode,
   // so a string can style itself but can never inject markup.
   function formatInline(el){
+    // Skipped: the inside of `code`, a hashtag, and a bare URL's own characters — a '*' in a
+    // link belongs to the link. The label of a [words](url) link is ordinary prose, so it is
+    // put in a .fmt-label span that says so; anything else inside an anchor is an address.
     const walker=document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-      acceptNode: n => n.parentElement && n.parentElement.closest('a, .fmt-c, .hashtag')
-        ? NodeFilter.FILTER_REJECT
-        : (n.nodeValue && FMT_CHARS.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+      acceptNode: n => {
+        const p=n.parentElement;
+        if (!p || p.closest('.fmt-c, .hashtag')) return NodeFilter.FILTER_REJECT;
+        if (p.closest('a') && !p.closest('.fmt-label')) return NodeFilter.FILTER_REJECT;
+        return n.nodeValue && FMT_CHARS.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      },
     });
     const hits=[];
     let n; while ((n=walker.nextNode())) hits.push(n);
@@ -2927,29 +2983,86 @@
     }
   }
 
+  // One place decides what may become a link and what an anchor looks like. Returns null when
+  // the address is not http(s) — a javascript: or data: string must never be given an href,
+  // and anything else would be a dead link wearing a link's clothes.
+  function safeAnchor(rawHref, label){
+    const hrefRaw = /^www\./i.test(rawHref) ? 'https://'+rawHref : rawHref;
+    let href=null;
+    try{
+      const u=new URL(hrefRaw);
+      if (/^https?:$/.test(u.protocol)) href=u.href;
+    }catch(_){ }
+    if (!href) return null;
+    const a=document.createElement('a');
+    a.href=href;
+    a.target='_blank';
+    a.rel='noopener noreferrer';
+    a.textContent=label;
+    a.addEventListener('pointerdown',ev=>ev.stopPropagation());
+    a.addEventListener('click',ev=>ev.stopPropagation());
+    return a;
+  }
+
+  // appendLinkedText() clears whatever it is given, so a recursive call for one stretch of text
+  // needs its own box to fill rather than the parent everything else has already been put in.
+  function spanInto(el){
+    const s=document.createElement('span');
+    el.append(s);
+    return s;
+  }
+
+  // A link whose address is not on show: [the words](https://…) renders as just "the words",
+  // clickable, with the URL kept only in the stored text. Markdown's spelling, so pasting a
+  // link out of anywhere else lands as one, and the address is still plain characters on disk —
+  // greppable, exportable, and readable by anything that does not know this syntax.
+  // The label may hold its own marks; the address may not, so it is taken verbatim.
+  const MD_LINK_RE = /(?<!\\)\[([^\]\n]+)\]\(\s*([^)\s]+)\s*\)/g;
+
   function appendLinkedText(el, text){
     const raw=String(text||'');
     el.textContent='';
     if (!raw) return 0;
     let links=0, last=0, m;
+    // Labelled links first: the bare-URL pass below would otherwise linkify the address inside
+    // the parentheses and leave the brackets stranded around it.
+    if (raw.includes('](')){
+      MD_LINK_RE.lastIndex=0;
+      const hits=[...raw.matchAll(MD_LINK_RE)];
+      if (hits.length){
+        for (const h of hits){
+          if (h.index>last) appendLinkedText(spanInto(el), raw.slice(last,h.index));
+          const a=safeAnchor(h[2], h[1]);
+          if (a){
+            // The label is prose and may carry its own emphasis. formatInline() refuses text
+            // sitting directly in an anchor — that rule keeps a bare URL's own characters
+            // literal — so the label goes in a span inside the anchor, which it will format.
+            a.textContent='';
+            const lbl=document.createElement('span');
+            lbl.className='fmt-label';
+            lbl.textContent=h[1];
+            a.append(lbl);
+            formatInline(lbl);
+            // the address is not on show, so it is worth having on hover
+            a.title=h[2];
+            el.append(a);
+            links++;
+          } else {
+            // not a usable address — show what was written rather than a link that goes nowhere
+            el.append(document.createTextNode(h[0]));
+          }
+          last=h.index+h[0].length;
+        }
+        if (last<raw.length) appendLinkedText(spanInto(el), raw.slice(last));
+        return links;
+      }
+    }
     URL_RE.lastIndex=0;
     while ((m=URL_RE.exec(raw))!==null){
       const hit=m[1], i=m.index;
       if (i>last) el.append(document.createTextNode(raw.slice(last,i)));
-      const hrefRaw = hit.startsWith('www.') ? `https://${hit}` : hit;
-      let href=null;
-      try{
-        const u=new URL(hrefRaw);
-        if (/^https?:$/.test(u.protocol)) href=u.href;
-      }catch(_){ }
-      if (href){
-        const a=document.createElement('a');
-        a.href=href;
-        a.target='_blank';
-        a.rel='noopener noreferrer';
-        a.textContent=hit;
-        a.addEventListener('pointerdown',ev=>ev.stopPropagation());
-        a.addEventListener('click',ev=>ev.stopPropagation());
+      const a=safeAnchor(hit, hit);
+      if (a){
         el.append(a);
         links++;
       } else {
@@ -3585,11 +3698,22 @@
       lbl.textContent=b.title||'(untitled)';
       const sub=document.createElement('div'); sub.className='bk-bar-s';
       const days=Math.max(1, Math.round((dayKeyToMs(endK)-dayKeyToMs(b.started||today))/DAY)+1);
+      const read=bookProgress(b);
       sub.textContent=shortDay(b.started)+' – '
         +(b.finished?shortDay(b.finished):(b.dropped?shortDay(endK):'now'))
-        +' · '+days+'d'+(b.chapter?' · '+b.chapter:'');
+        +' · '+days+'d'+(read?' · '+read+'%':'')+(b.chapter?' · '+b.chapter:'');
+      // How far in, as a line along the foot of the bar: the bar's length is how long it has
+      // been going, which says nothing about how much of it is read. One that is finished is
+      // read through by definition, so the line would say only what the bar already does.
+      if (read>0 && read<100 && !b.dropped){
+        const fill=document.createElement('span'); fill.className='bk-bar-read';
+        fill.style.width=read+'%';
+        bar.append(fill);
+      }
       bar.append(lbl,sub);
       bar.title=(b.title||'(untitled)')+(b.author?' — '+b.author:'')
+        +'\n'+read+'% read'
+        +((b.note||'').trim()?'\n\n'+b.note.trim():'')
         +(b.dropped?'\n\nFell off this one':'')+'\n\nClick for its notes';
       bar.onclick=()=>{ booksSelected=(booksSelected===b.id?null:b.id); renderBooksView(); };
       for (const note of bookNotes(b.id)){
@@ -3658,6 +3782,36 @@
       field('Started', b.started, v=>{ if(/^\d{4}-\d{2}-\d{2}$/.test(v)) b.started=v; }, 'yyyy-mm-dd')
     );
     p.append(grid);
+
+    // How far in. Separate from Chapter, which is a label ("ch. 7", "part II") rather than a
+    // measure — this is the one that can be compared and drawn.
+    const pl=document.createElement('div'); pl.className='bk-noteshead'; pl.style.marginTop='8px';
+    pl.textContent='How far in';
+    p.append(pl);
+    p.append(pctScrubRow(bookProgress(b), v=>{
+      b.progress=snapPct(v);
+      // Reaching the end is what finishing a book is; saying so here saves saying it twice.
+      // Not the reverse: winding the bar back from 100 does not un-finish it, because a book
+      // can be finished and then re-read.
+      if (b.progress===100 && !b.finished && !b.dropped) b.finished=todayKey();
+      save(); renderBooksView();
+    }, { barTitle:'How much of it is read — drag to set (5% steps)',
+         promptTitle:'How far into “'+(b.title||'this book')+'” (0–100, snapped to 5%):' }));
+
+    // The standing note about the book itself, as against the day notes below, which are what
+    // was thought on one particular day.
+    const nl=document.createElement('div'); nl.className='bk-noteshead';
+    nl.textContent='About the book';
+    p.append(nl);
+    const bnote=document.createElement('textarea');
+    bnote.className='bk-note-ta';
+    bnote.rows=3;
+    bnote.placeholder='What it is about, what it is for, what you make of it so far…';
+    bnote.value=b.note||'';
+    bnote.oninput=()=>{ b.note=bnote.value; persist(); growJournalInput(bnote); };
+    bnote.onblur=()=>{ save(); };
+    queueGrow(bnote);
+    p.append(bnote);
 
     const acts=document.createElement('div'); acts.className='bk-acts';
     const mk=(text,title,fn,cls)=>{ const x=document.createElement('button');
@@ -7736,42 +7890,10 @@
       props.append(colRow);
 
       // progress: scrub the bar, or click the number to type an exact value
-      const pct=projProgress(proj);
-      const progRow=document.createElement('div'); progRow.className='proj-prow';
-      const bar=document.createElement('div'); bar.className='proj-prog-bar'+(pct===100?' done':'');
-      bar.title='Project progress — drag to set (5% steps)';
-      const fill=document.createElement('div'); fill.className='proj-prog-fill'; fill.style.width=pct+'%';
-      bar.append(fill);
-      const pctEl=document.createElement('span'); pctEl.className='proj-prog-pct'; pctEl.textContent=pct+'%';
-      pctEl.title='Click to type a percentage (rounded to the nearest 5%)';
-      // Scrubbing paints locally and commits once on release: a save()+re-render per pointermove
-      // would rebuild the column under the finger doing the dragging.
-      // the scrub snaps to the same 5% grid the slider in the detail sheet uses
-      const pctFrom = ev => { const r=bar.getBoundingClientRect(); return snapPct((ev.clientX-r.left)/Math.max(1,r.width)*100); };
-      bar.addEventListener('pointerdown', e=>{
-        if (e.button!==0) return;
-        e.stopPropagation(); e.preventDefault();
-        bar.setPointerCapture?.(e.pointerId);
-        let v=pctFrom(e);
-        const paint=()=>{ fill.style.width=v+'%'; pctEl.textContent=v+'%'; };
-        paint();
-        const mv=ev=>{ v=pctFrom(ev); paint(); };
-        const up=()=>{
-          bar.removeEventListener('pointermove',mv); bar.removeEventListener('pointerup',up); bar.removeEventListener('pointercancel',up);
-          setProjectProgress(proj, v);
-        };
-        bar.addEventListener('pointermove',mv); bar.addEventListener('pointerup',up); bar.addEventListener('pointercancel',up);
-      });
-      pctEl.addEventListener('pointerdown', e=>e.stopPropagation());
-      pctEl.onclick=e=>{
-        e.stopPropagation();
-        const raw=prompt('Progress for “'+name+'” (0–100, snapped to 5%):', String(pct));
-        if (raw===null) return;
-        const v=parseFloat(raw);
-        if (isFinite(v)) setProjectProgress(proj, v);
-      };
-      progRow.append(bar, pctEl);
-      props.append(progRow);
+      props.append(pctScrubRow(projProgress(proj), v=>setProjectProgress(proj, v), {
+        barTitle:'Project progress — drag to set (5% steps)',
+        promptTitle:'Progress for “'+name+'” (0–100, snapped to 5%):',
+      }));
 
       // definition of done: the standing answer to "how do we know this project is finished?"
       const open=dodIsOpen(proj);
@@ -8973,8 +9095,13 @@
       const u=new URL(/^www\./i.test(url) ? 'https://'+url : url);
       if (!/^https?:$/.test(u.protocol)){ alert('Only http and https links are supported.'); return; }
     }catch(_){ alert('That does not look like a web address.'); return; }
-    const ins = sel ? sel+' ('+url+')' : url;
+    // With words selected, the link goes *on* them: [the words](url) shows only the words,
+    // clickable, and keeps the address out of the sentence. With nothing selected there is
+    // nothing to label, so the address is the text.
+    const ins = sel ? '['+sel+']('+url+')' : url;
     host.value = val.slice(0,start)+ins+val.slice(end);
+    // Caret after the inserted run; with a label, inside nothing — the sentence reads on from
+    // the words that were selected, which are still where they were.
     const caret=start+ins.length;
     host.setSelectionRange(caret, caret);
     // as with the tag autocomplete: a scripted write fires no input event, and that event is
@@ -9747,7 +9874,28 @@
       // A project is the ultimate mother ticket: promoting one ticket into it is the other
       // answer to "this is bigger than one thing to do".
       { label:'Turn into a project…', fn:()=>ticketToProject(t) },
-      { label:'Complete', key:'c', fn:after(()=>completeTicket(t)) },
+    );
+    // Completing a project is completing the column, not just the ticket standing for it —
+    // completeTicket() would take the ticket and leave the column behind with nothing to open.
+    // Routed through completeProject() from wherever the ticket is met (Race, the board, the
+    // Matrix), so it no longer has to be done from the Projects view.
+    // Not wrapped in after(): completeProject() awaits a confirm and re-renders itself, so
+    // running onAfter now would re-render behind the dialog that is still open.
+    if (isProject(t)) items.push({ label:'Complete project…', key:'c', fn:()=>{
+      const p=projectOf(t);
+      if (p) completeProject(p.name); else completeTicket(t);
+    } });
+    else if (!isNote(t)) items.push({ label:'Complete', key:'c', fn:after(()=>completeTicket(t)) });
+    if (isProject(t)) items.push({ label:'Forget project', key:'f', fn:after(()=>{
+      // forgetTicket() refuses a project outright, so this menu entry used to do nothing at
+      // all. forgetProject() is the real move; it leaves saving to its caller, because the
+      // sweep that usually calls it batches a whole run of them into one save.
+      const p=projectOf(t);
+      if (!p) return;
+      forgetProject(p.name);
+      save(); render();
+    }) });
+    else if (!isNote(t)) items.push(
       { label:'Forget', key:'f', fn:after(()=>forgetTicket(t)) },
     );
     if (!isProject(t)) items.push({ label:inShortlist(t)?'Remove from short list':'Short list',
@@ -10063,10 +10211,13 @@
   const BOOK_COLORS = ['#b8358f','#f0a020','#12aab0','#d81552','#6f9e3f','#5566d6','#c2632a','#7a4fb0'];
   function newBook(title){
     return { id:newId(), title:(title||'').trim(), author:'', year:'', chapter:'',
-             started:todayKey(), finished:null, dropped:false, note:'',
+             started:todayKey(), finished:null, dropped:false, note:'', progress:0,
              color:BOOK_COLORS[books.length % BOOK_COLORS.length] };
   }
   const bookById = id => books.find(b=>String(b.id)===String(id)) || null;
+  // Books saved before there was a percentage have none; a finished one is by definition read
+  // through, so it reads as 100 rather than as 0.
+  const bookProgress = b => snapPct(b && b.progress!=null ? b.progress : (b && b.finished ? 100 : 0));
   const bookIsOpen = b => !!b && !b.finished && !b.dropped;
   // Reading now, most recently started first — what the daily view shows.
   const booksReading = () => books.filter(bookIsOpen)
@@ -11364,6 +11515,7 @@
     ['`code`',              'monospaced, and marks inside it are left alone'],
     ['(red:coloured words)', 'red · orange · yellow · green · blue · purple · grey · accent'],
     ['https://example.com', 'a web address becomes a link on its own'],
+    ['[these words](https://example.com)', 'a link on the words — the address stays out of sight'],
     ['#tag',                'a tag — click it to see everything tagged the same'],
     ['\\*not a mark\\*',    'a backslash keeps the next character as itself'],
   ];
@@ -14788,6 +14940,10 @@
         finished: DAYK.test(b.finished||'') ? b.finished : null,
         dropped: !!b.dropped,
         note: typeof b.note==='string'?b.note:'',
+        // absent in books saved before there was a percentage: a finished one reads as read
+        // through, anything else starts at nothing
+        progress: (typeof b.progress==='number'&&isFinite(b.progress)) ? snapPct(b.progress)
+                : (DAYK.test(b.finished||'') ? 100 : 0),
         color: typeof b.color==='string'&&b.color ? b.color : BOOK_COLORS[i%BOOK_COLORS.length],
       })) : [];
       if (typeof s.journalDays==='number' && isFinite(s.journalDays)) journalDays=clamp(Math.round(s.journalDays),1,3650);
