@@ -238,6 +238,30 @@
     z-index:2;
   }
 
+  /* The board dims cards; the other views dim whatever they use for a row instead — a
+     short-list line, a race lane, an RE note. Same two states, so a spotlit set reads the
+     same way whichever view you are looking at it in. */
+  body.spotlight-active .sl-item,
+  body.spotlight-active .sl-rail-item,
+  body.spotlight-active .race-lane,
+  body.spotlight-active .nv-item{
+    filter:saturate(.15) brightness(.72); opacity:.5;
+    transition:filter .18s ease, opacity .18s ease, box-shadow .18s ease;
+  }
+  body.spotlight-active .sl-item.spotlit,
+  body.spotlight-active .sl-rail-item.spotlit,
+  body.spotlight-active .race-lane.spotlit,
+  body.spotlight-active .nv-item.spotlit{
+    filter:none; opacity:1;
+    box-shadow:0 0 0 2px var(--accent), 0 0 18px 3px rgba(240,198,116,.42);
+    z-index:2;
+  }
+  /* while picking, a row says it is a target rather than a link */
+  body.spotlight-picking .sl-item,
+  body.spotlight-picking .sl-rail-item,
+  body.spotlight-picking .race-lane,
+  body.spotlight-picking .nv-item{ cursor:copy; }
+
   /* ── card ── */
   .card{
     flex:0 0 auto; position:relative;
@@ -3322,10 +3346,28 @@
   let spotlightOn=false, spotlightPicking=false, spotlightIds=new Set();
   function syncSpotlightBtn(){
     document.body.classList.toggle('spotlight-active', spotlightOn);
+    document.body.classList.toggle('spotlight-picking', spotlightPicking);
     const b=$('#b-spotlight');
     b.classList.toggle('picking', spotlightPicking);
     b.classList.toggle('on', spotlightIds.size>0);
     $('#n-spotlight').textContent=spotlightIds.size;
+  }
+  // Spotlight began as a board gesture and stayed one, so every other view showed the picked
+  // set as though nothing had been picked. The dimming is pure CSS keyed off one class, so a
+  // view joins in by marking its own rows: whatever element stands for a ticket gets 'spotlit'
+  // when that ticket is in the set. `t` may be null — the race lays out project lanes too, and
+  // a lane that is not a ticket simply never lights up.
+  function markSpotlit(el, t){
+    if (el && t && spotlightOn && spotlightIds.has(t.id)) el.classList.add('spotlit');
+    return el;
+  }
+  // Picking is a board gesture too — elsewhere a row is a link, not a target — so a view that
+  // lists rows opts in through this: while picking, a click chooses instead of opening.
+  // Returns true when the click was spent on picking and the caller should do nothing more.
+  function spotlightClick(t){
+    if (!spotlightPicking || !t) return false;
+    toggleSpotlightFor(t);
+    return true;
   }
   function toggleSpotlightPicking(){
     if (!spotlightOn){ spotlightOn=true; spotlightPicking=true; }
@@ -4442,6 +4484,7 @@
     shortlist.forEach((id,i)=>{
       const t=findTask(id); if(!t) return;
       const row=document.createElement('div'); row.className='sl-rail-item'; row.dataset.id=id;
+      markSpotlit(row, findTask(id));
       row.style.borderLeftColor = projectColorOf(t.project) || tierVar(t.tier);
       const num=document.createElement('span'); num.className='n'; num.textContent=(i+1)+'.';
       const t1=document.createElement('span'); t1.className='t1';
@@ -4462,7 +4505,7 @@
       rm.onclick=e=>{ e.stopPropagation();
         shortlist=shortlist.filter(x=>x!==id); if(slSelected===id) slSelected=null; save(); back(); };
       row.append(rm);
-      row.onclick=()=>openDetail(t);
+      row.onclick=()=>{ if (spotlightClick(t)) return; openDetail(t); };
       row.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation();
         openTicketMenu(t, e.clientX, e.clientY, back); });
       body.append(row);
@@ -4514,12 +4557,13 @@
       shortlist.forEach((id,i)=>{
         const t=findTask(id); if(!t) return;
         const item=document.createElement('div'); item.className='sl-item'+(slSelected===id?' active':''); item.draggable=true; item.dataset.id=id;
+        markSpotlit(item, t);
         item.style.borderLeftColor=tierVar(t.tier);
         let slHeldOpen=false;   // set by a long press, so the trailing click is swallowed
         const n=document.createElement('span'); n.className='n'; n.textContent=(i+1)+'.';
         const t1=document.createElement('span'); t1.className='t1'; t1.textContent=t.text||'(untitled)'; t1.title=t.text||'';
         // a long press has already opened the sheet; the trailing click must not re-render under it
-        t1.onclick=()=>{ if (slHeldOpen) return; slSelected=id; renderSL(); };
+        t1.onclick=()=>{ if (spotlightClick(t)) return; if (slHeldOpen) return; slSelected=id; renderSL(); };
         appendRowThumb(item, t);
         const rm=document.createElement('button'); rm.className='mini'; rm.textContent='Remove';
         rm.onclick=()=>{ shortlist=shortlist.filter(x=>x!==id); if(slSelected===id) slSelected=null; save(); renderSL(); };
@@ -4704,10 +4748,11 @@
     for (const t of results){
       const inList=shortlist.includes(t.id);
       const item=document.createElement('div'); item.className='sl-item'; item.draggable=true; item.dataset.id=t.id;
+      markSpotlit(item, t);
       item.style.borderLeftColor=tierVar(t.tier);
       if (inList) item.style.opacity='.45';
       const t1=document.createElement('span'); t1.className='t1'; t1.textContent=t.text||'(untitled)'; t1.title=t.text||'';
-      t1.onclick=()=>openDetail(t);
+      t1.onclick=()=>{ if (spotlightClick(t)) return; openDetail(t); };
       const add=document.createElement('button'); add.className='mini'; add.textContent=inList?'Added':'+ Add'; add.disabled=inList;
       add.onclick=()=>{ if(!shortlist.includes(t.id)){ shortlist.push(t.id); save(); renderSL(); } };
       item.append(t1);
@@ -4904,6 +4949,7 @@
   // one row, shared by both listings
   function permRow(t, extras){
     const item=document.createElement('div'); item.className='nv-item'; item.dataset.id=t.id;
+    markSpotlit(item, t);
     // The spine says one thing at a time, in the order the thing was chosen deliberately: the
     // colour you gave this note, else the due-for-review violet, else its tier.
     const own=noteColorCss(t.noteColor);
@@ -4968,6 +5014,7 @@
         const row=permRow(t,[open]);
         row.classList.toggle('markable', notesMarkRead);
         row.onclick=()=>{
+          if (spotlightClick(t)) return;
           if (notesMarkRead){ markPermRead(t); save(); renderNotesView(); }
           else openDetail(t);
         };
@@ -4997,7 +5044,7 @@
       const row=permRow(t,[got,again]);
       row.classList.add('markable');
       // clicking the note itself is a review: read it, then push the schedule out
-      row.onclick=()=>{ reviewPerm(t,true); save(); openDetail(t); };
+      row.onclick=()=>{ if (spotlightClick(t)) return; reviewPerm(t,true); save(); openDetail(t); };
       g.append(row);
     }
     body.append(g);
@@ -7324,12 +7371,13 @@
         const lane=document.createElement('div');
         lane.className='race-lane'+(p===100?' done':'')+(proj?' projlane':'');
         if (t) lane.dataset.id=t.id;
+        markSpotlit(lane, t);
         const col = proj ? (projectColorCss(proj.color) || 'var(--accent)') : tierVar(t.tier);
         const name=document.createElement('span'); name.className='rl-name';
         const label = proj ? proj.name : (t.text||'(untitled)');
         name.textContent=label; name.title=label;
         name.style.borderLeftColor=col;
-        name.onclick=()=> proj ? openProjectDetail(proj.name) : openDetail(t);
+        name.onclick=()=>{ if (spotlightClick(t)) return; proj ? openProjectDetail(proj.name) : openDetail(t); };
         if (proj){
           // the priority the block is ordered by, said out loud on the lane itself
           const pr=PRIORITY[proj.priority];
@@ -8936,7 +8984,9 @@
         else if (!moved){
           n.fixed=false;
           const im = graphSim.downThumb;
-          if (im) openLightbox(im.src); else openDetail(n.t);
+          // a picture expands whatever the mode; only the note itself is a picking target
+          if (im) openLightbox(im.src);
+          else if (!spotlightClick(n.t)) openDetail(n.t);
         }
         else graphPos.set(n.id, { x:n.x, y:n.y, fixed:true });   // dragged into place = pinned
       }
@@ -9061,7 +9111,12 @@
     ctx.scale(graphCam.k, graphCam.k);
 
     const hoverId=graphSim.hover;
-    const lit = hoverId!=null ? new Set([hoverId, ...(nb.get(hoverId)||[])]) : null;
+    // The graph already dims everything but the hovered note and its neighbours, so spotlight
+    // has a channel here without inventing one: with nothing hovered, the lit set is the
+    // spotlit notes. Hover still wins while the pointer is on a node — it is the more
+    // immediate question ("what is this one wired to?"), and letting go returns to the set.
+    const spotLit = (spotlightOn && spotlightIds.size) ? spotlightIds : null;
+    const lit = hoverId!=null ? new Set([hoverId, ...(nb.get(hoverId)||[])]) : spotLit;
     // getComputedStyle is far too expensive to call per link per frame — resolve once
     const inkSoft=cssVal('--ink-soft'), ink=cssVal('--ink'), bg=cssVal('--bg'),
           accent=cssVal('--accent'), line=cssVal('--line'), surface=cssVal('--surface-2');
