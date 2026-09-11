@@ -1826,7 +1826,19 @@
   .bk-head h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em;
     text-transform:uppercase; color:var(--ink-soft); }
   .bk-empty{ color:var(--muted); font-size:12.5px; font-style:italic; padding:12px 4px; }
-  .bk-chart{ background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; padding:12px 12px 0; }
+  /* the date window: presets, stepping, zoom, and what stretch is on screen */
+  .bk-range{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .bk-range-gap{ width:6px; }
+  .bk-range-lbl{ margin-left:auto; font:700 10.5px/1 ui-monospace,monospace; color:var(--muted);
+                 white-space:nowrap; }
+  .bk-hidden-note{ font-size:11px; color:var(--muted); font-style:italic; padding:0 4px; }
+  .bk-chart{ background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; padding:12px 12px 0;
+             overflow:hidden; cursor:grab; touch-action:pan-y; }
+  .bk-chart.bk-panning{ cursor:grabbing; }
+  /* a bar running past an edge is cut square there, so it does not read as starting or
+     stopping inside the window */
+  .bk-bar.clipL{ border-top-left-radius:2px; border-bottom-left-radius:2px; }
+  .bk-bar.clipR{ border-top-right-radius:2px; border-bottom-right-radius:2px; }
   .bk-lanes{ display:flex; flex-direction:column; gap:7px; }
   .bk-lane{ position:relative; height:42px; border-radius:8px; background:var(--surface-2); }
   .bk-lane.sel{ outline:1px solid var(--accent); outline-offset:1px; }
@@ -3648,6 +3660,118 @@
   // The days notes were written sit on the bar as ticks, so a glance says not only how long a
   // book took but where the attention actually was.
   let booksSelected = null;
+  // ── the chart's date window ──────────────────────────────────────────────────────────────
+  // What span of time the bars are drawn across. `null` means "fit everything", which is what
+  // the chart always used to do — fine once a shelf has years on it, useless on the day a book
+  // is started, when one day against a 30-day floor drew a 26px stub.
+  //
+  // A window is {from, to} day keys. Presets set both; zooming keeps the middle and changes the
+  // width; dragging keeps the width and moves both. Kept on disk because which stretch of the
+  // year you are looking at is a place in the app, not a transient.
+  let booksWindow = null;              // {from, to} | null = fit every book
+  const BK_MIN_DAYS = 7;               // a week is the tightest useful zoom
+  const BK_BAR_MIN_PX = 96;            // enough to read a title in, whatever the zoom
+  const BK_MAX_DAYS = 40*365;          // and a lifetime the loosest
+  // Presets are relative to today, so "this quarter" means the one being lived in.
+  const BK_PRESETS = [
+    { key:'fit', label:'All',  title:'Fit every book on the shelf' },
+    { key:'q',   label:'Q',    title:'The quarter today is in' },
+    { key:'h',   label:'Half', title:'The half-year today is in' },
+    { key:'y',   label:'Year', title:'The calendar year today is in' },
+  ];
+  // The window a preset means, as day keys. Built off the calendar rather than counted back
+  // from today: a quarter is Jan–Mar, not "the last 90 days".
+  function bkPresetWindow(key, anchorMs){
+    const d=new Date(anchorMs!=null?anchorMs:now());
+    const y=d.getFullYear(), m=d.getMonth();
+    if (key==='y') return { from:dayKeyOf(new Date(y,0,1).getTime()), to:dayKeyOf(new Date(y,11,31).getTime()) };
+    if (key==='h'){
+      const first=m<6?0:6;
+      return { from:dayKeyOf(new Date(y,first,1).getTime()), to:dayKeyOf(new Date(y,first+5,new Date(y,first+6,0).getDate()).getTime()) };
+    }
+    if (key==='q'){
+      const first=Math.floor(m/3)*3;
+      return { from:dayKeyOf(new Date(y,first,1).getTime()), to:dayKeyOf(new Date(y,first+2,new Date(y,first+3,0).getDate()).getTime()) };
+    }
+    return null;                        // 'fit'
+  }
+  // Which preset the current window happens to equal, so its button can show as the one on.
+  function bkActivePreset(){
+    if (!booksWindow) return 'fit';
+    for (const p of BK_PRESETS){
+      if (p.key==='fit') continue;
+      const w=bkPresetWindow(p.key, dayKeyToMs(booksWindow.from));
+      if (w && w.from===booksWindow.from && w.to===booksWindow.to) return p.key;
+    }
+    return null;                        // a hand-made window matches nothing
+  }
+  // The span actually drawn: the window if there is one, else every book with a 30-day floor,
+  // which is the behaviour this view has always had when left alone.
+  function bkSpan(){
+    const today=todayKey();
+    if (booksWindow){
+      const a=dayKeyToMs(booksWindow.from), b=dayKeyToMs(booksWindow.to);
+      return [a, Math.max(b, a+BK_MIN_DAYS*DAY)];
+    }
+    const from=books.reduce((m,b)=>(b.started && b.started<m ? b.started : m), today);
+    const to=books.reduce((m,b)=>{ const e=bookEndKey(b); return e>m ? e : m; }, today);
+    const t0=dayKeyToMs(from);
+    return [t0, Math.max(dayKeyToMs(to), t0+30*DAY)];
+  }
+  // Set the window from two instants, clamped to the zoom limits. Anything that changes the
+  // window goes through here so the limits cannot be escaped by one path.
+  function bkSetSpan(aMs, bMs){
+    let a=Math.min(aMs,bMs), b=Math.max(aMs,bMs);
+    const days=(b-a)/DAY;
+    if (days<BK_MIN_DAYS){ const mid=(a+b)/2; a=mid-BK_MIN_DAYS*DAY/2; b=mid+BK_MIN_DAYS*DAY/2; }
+    if (days>BK_MAX_DAYS){ const mid=(a+b)/2; a=mid-BK_MAX_DAYS*DAY/2; b=mid+BK_MAX_DAYS*DAY/2; }
+    booksWindow={ from:dayKeyOf(a), to:dayKeyOf(b) };
+    persist();
+  }
+  // Zoom about a point: `at` is 0–1 across the chart, so the day under the cursor stays under
+  // the cursor. factor<1 zooms in.
+  //
+  // With no `at` — the ＋/－ buttons — zooming about the window's bare middle walks off the
+  // books, because the middle of a stretch of time is rarely where the reading is. So the
+  // buttons zoom about the middle of what is actually on screen, and only fall back to the
+  // window's centre when the window holds nothing.
+  function bkZoom(factor, at){
+    const [a,b]=bkSpan();
+    const span=b-a;
+    let where=at;
+    if (where==null){
+      const shown=books.filter(x=>{
+        const s=dayKeyToMs(x.started||todayKey()), e=dayKeyToMs(bookEndKey(x));
+        return e>=a && s<=b;
+      });
+      if (shown.length){
+        let lo=Infinity, hi=-Infinity;
+        for (const x of shown){
+          lo=Math.min(lo, dayKeyToMs(x.started||todayKey()));
+          hi=Math.max(hi, dayKeyToMs(bookEndKey(x)));
+        }
+        const mid=(Math.max(lo,a)+Math.min(hi,b))/2;
+        where=clamp((mid-a)/span, 0, 1);
+      } else where=0.5;
+    }
+    const focus=a+span*where;
+    const next=clamp(span*factor, BK_MIN_DAYS*DAY, BK_MAX_DAYS*DAY);
+    bkSetSpan(focus-(focus-a)*(next/span), focus+(b-focus)*(next/span));
+  }
+  // Make sure one book is inside the window, widening it to hold the book whole rather than
+  // jumping to a preset — the stretch being looked at is kept when it already works.
+  function bkRevealBook(b){
+    if (!b || !booksWindow) return;
+    const a=b.started||todayKey(), z=bookEndKey(b);
+    if (a>=booksWindow.from && z<=booksWindow.to) return;
+    bkSetSpan(dayKeyToMs(a<booksWindow.from?a:booksWindow.from),
+              dayKeyToMs(z>booksWindow.to?z:booksWindow.to));
+  }
+  function bkPan(fraction){
+    const [a,b]=bkSpan();
+    const by=(b-a)*fraction;
+    bkSetSpan(a+by, b+by);
+  }
   function renderBooksView(){
     showViewContainer('books');
     const root=$('#books-view'); root.innerHTML='';
@@ -3661,7 +3785,13 @@
       const title=prompt('What are you reading?');
       if (title===null) return;
       const b=newBook(title);
-      books.push(b); booksSelected=b.id; save(); renderBooksView();
+      books.push(b); booksSelected=b.id;
+      // A book started today lands outside a window pointed at last spring, and a new book
+      // that cannot be seen reads as one that was not added. Bring the window to it.
+      if (booksWindow && (b.started<booksWindow.from || b.started>booksWindow.to)){
+        booksWindow=bkPresetWindow('q', dayKeyToMs(b.started));
+      }
+      save(); renderBooksView();
     };
     head.append(h,n,add);
     root.append(head);
@@ -3673,26 +3803,37 @@
       return;
     }
 
-    // the span the chart covers: from the earliest start to the latest end, at least a month
+    // the span the chart covers — a chosen window, or every book when none is chosen
     const today=todayKey();
-    const from=books.reduce((m,b)=>(b.started && b.started<m ? b.started : m), today);
-    const to=books.reduce((m,b)=>{ const e=bookEndKey(b); return e>m ? e : m; }, today);
-    const t0=dayKeyToMs(from), t1=Math.max(dayKeyToMs(to), t0+30*DAY);
+    const [t0,t1]=bkSpan();
     const span=Math.max(1, t1-t0);
     const pctOf = k => 100*(dayKeyToMs(k)-t0)/span;
+    root.append(bkRangeBar(t0,t1));
 
     const chart=document.createElement('div'); chart.className='bk-chart';
     const lanes=document.createElement('div'); lanes.className='bk-lanes';
     const ordered=[...books].sort((a,b)=>String(a.started||'').localeCompare(String(b.started||'')));
+    let hidden=0;
     for (const b of ordered){
-      const lane=document.createElement('div'); lane.className='bk-lane'+(booksSelected===b.id?' sel':'');
       const endK=bookEndKey(b);
-      const left=Math.max(0, pctOf(b.started||today));
-      const right=Math.min(100, pctOf(endK));
+      const rawL=pctOf(b.started||today), rawR=pctOf(endK);
+      // Entirely outside the window: no lane at all. Clamping it would park a stub against an
+      // edge, which reads as "a book that was being read right here" — the opposite of true.
+      if (rawR<0 || rawL>100){ hidden++; continue; }
+      const lane=document.createElement('div'); lane.className='bk-lane'+(booksSelected===b.id?' sel':'');
+      const left=Math.max(0, rawL);
+      const right=Math.min(100, rawR);
       const bar=document.createElement('div');
-      bar.className='bk-bar'+(b.dropped?' dropped':'')+(b.finished?' done':'');
+      // runs-past markers, so a clipped bar does not pretend to start or stop at the edge
+      bar.className='bk-bar'+(b.dropped?' dropped':'')+(b.finished?' done':'')
+        +(rawL<0?' clipL':'')+(rawR>100?' clipR':'');
       bar.style.left=left+'%';
-      bar.style.width=Math.max(2, right-left)+'%';
+      // A bar is a span of days, and a book started today is one day wide — which at any zoom
+      // is a stub too small to read a title in. So the drawn width has a floor in pixels
+      // rather than in percent: at a tight zoom the true span is already wider than the floor
+      // and nothing is exaggerated, and at a loose one the bar stays clickable and legible.
+      bar.style.width=Math.max(0.4, right-left)+'%';
+      bar.style.minWidth=BK_BAR_MIN_PX+'px';
       if (!b.dropped) bar.style.background=b.color||'var(--accent)';
       const lbl=document.createElement('div'); lbl.className='bk-bar-t';
       lbl.textContent=b.title||'(untitled)';
@@ -3717,8 +3858,10 @@
         +(b.dropped?'\n\nFell off this one':'')+'\n\nClick for its notes';
       bar.onclick=()=>{ booksSelected=(booksSelected===b.id?null:b.id); renderBooksView(); };
       for (const note of bookNotes(b.id)){
+        const at=pctOf(note.day);
+        if (at<0 || at>100) continue;         // a note outside the window is not on this chart
         const tick=document.createElement('span'); tick.className='bk-tick';
-        tick.style.left=pctOf(note.day)+'%';
+        tick.style.left=at+'%';
         tick.title=dayLabel(note.day)+(note.chapter?' · '+note.chapter:'')+'\n\n'+note.text;
         tick.onclick=ev=>{ ev.stopPropagation(); goToJournalDay(note.day); };
         lane.append(tick);
@@ -3726,9 +3869,21 @@
       lane.append(bar);
       lanes.append(lane);
     }
+    if (!lanes.children.length){
+      const e=document.createElement('div'); e.className='bk-empty';
+      e.textContent='No books were being read in this stretch — “All” fits every book back on.';
+      lanes.append(e);
+    }
     chart.append(lanes);
     chart.append(bkMonthScale(t0, t1));
+    // Wheel and drag belong to the chart, which is the thing being zoomed and panned.
+    bkAttachZoom(chart, t0, t1);
     root.append(chart);
+    if (hidden){
+      const n=document.createElement('div'); n.className='bk-hidden-note';
+      n.textContent=hidden+' book'+(hidden===1?'':'s')+' outside this stretch';
+      root.append(n);
+    }
 
     if (booksSelected){
       const b=bookById(booksSelected);
@@ -3744,19 +3899,127 @@
     persist(); render();
     requestAnimationFrame(()=>scrollJournalToDay(dayK));
   }
+  // ── the range bar: presets, step, zoom ───────────────────────────────────────────────────
+  // Reading the label first and the buttons second: what stretch am I looking at, then how to
+  // change it. "All" is the state this view has always had, so it stays first and reachable.
+  function bkRangeBar(t0, t1){
+    const bar=document.createElement('div'); bar.className='bk-range';
+    const active=bkActivePreset();
+    for (const p of BK_PRESETS){
+      const b=document.createElement('button');
+      b.className='rl-btn'+(active===p.key?' on':'');
+      b.textContent=p.label; b.title=p.title;
+      b.onclick=()=>{
+        booksWindow = p.key==='fit' ? null : bkPresetWindow(p.key);
+        persist(); renderBooksView();
+      };
+      bar.append(b);
+    }
+    const gap=document.createElement('span'); gap.className='bk-range-gap';
+    bar.append(gap);
+    // Step by a whole window at a time — the same move as turning a page.
+    const mk=(text,title,fn)=>{ const b=document.createElement('button'); b.className='rl-btn';
+      b.textContent=text; b.title=title; b.onclick=fn; return b; };
+    bar.append(mk('‹','Earlier by one window (or drag the chart)',()=>{ bkPan(-1); renderBooksView(); }));
+    bar.append(mk('›','Later by one window',()=>{ bkPan(1); renderBooksView(); }));
+    bar.append(mk('＋','Zoom in (or wheel over the chart)',()=>{ bkZoom(0.6); renderBooksView(); }));
+    bar.append(mk('－','Zoom out',()=>{ bkZoom(1/0.6); renderBooksView(); }));
+    bar.append(mk('Today','Centre the window on today',()=>{
+      const [a,b2]=bkSpan(); const half=(b2-a)/2, mid=now();
+      bkSetSpan(mid-half, mid+half); renderBooksView();
+    }));
+    const lbl=document.createElement('span'); lbl.className='bk-range-lbl';
+    const days=Math.round((t1-t0)/DAY);
+    lbl.textContent = booksWindow
+      ? shortDay(dayKeyOf(t0))+' – '+shortDay(dayKeyOf(t1))+'  ·  '+days+'d'
+      : 'Every book  ·  '+days+'d';
+    bar.append(lbl);
+    return bar;
+  }
+
+  // Wheel to zoom about the cursor, drag to pan. Both work off the chart's own width, so the
+  // day under the pointer is the day that stays put.
+  function bkAttachZoom(chart, t0, t1){
+    chart.addEventListener('wheel', e=>{
+      // Ctrl+wheel is the app's font zoom, and plain wheel scrolls the page; this view's own
+      // gesture is Shift+wheel, which is already "sideways" everywhere else here.
+      if (e.ctrlKey || e.metaKey) return;
+      if (!e.shiftKey) return;
+      e.preventDefault();
+      const r=chart.getBoundingClientRect();
+      const at=clamp((e.clientX-r.left)/Math.max(1,r.width), 0, 1);
+      bkZoom(e.deltaY<0 ? 0.85 : 1/0.85, at);
+      renderBooksView();
+    }, { passive:false });
+    chart.addEventListener('pointerdown', e=>{
+      if (e.button!==0) return;
+      // a bar, a tick and the panel below all want their own clicks
+      if (e.target.closest('.bk-bar, .bk-tick, button, input, textarea')) return;
+      const r=chart.getBoundingClientRect();
+      const span=t1-t0;
+      const x0=e.clientX;
+      let moved=false;
+      // Capture can fail (a synthetic event, a pointer already released); it is an optimisation
+      // for the drag, never a requirement, so a failure must not take the handler down with it.
+      try{ chart.setPointerCapture?.(e.pointerId); }catch(_){ }
+      const mv=ev=>{
+        const dx=ev.clientX-x0;
+        if (!moved && Math.abs(dx)<3) return;   // a click is not a drag
+        moved=true;
+        chart.classList.add('bk-panning');
+        // paint by sliding the whole chart, and commit the real window on release: a
+        // re-render per pointermove would rebuild the chart under the finger dragging it
+        chart.style.transform='translateX('+dx+'px)';
+      };
+      const up=ev=>{
+        chart.removeEventListener('pointermove',mv);
+        chart.removeEventListener('pointerup',up);
+        chart.removeEventListener('pointercancel',up);
+        chart.classList.remove('bk-panning');
+        chart.style.transform='';
+        if (!moved) return;
+        const dx=ev.clientX-x0;
+        const by=-(dx/Math.max(1,r.width))*span;
+        bkSetSpan(t0+by, t1+by);
+        renderBooksView();
+      };
+      chart.addEventListener('pointermove',mv);
+      chart.addEventListener('pointerup',up);
+      chart.addEventListener('pointercancel',up);
+    });
+  }
+
   // the scale: one cell per month across the span, under the bars
+  // The scale under the bars. Its unit follows the zoom: days when the window is a fortnight,
+  // months at the middle zooms, years once it spans decades — a month cell per month across
+  // forty years would be 480 unreadable slivers.
   function bkMonthScale(t0, t1){
     const row=document.createElement('div'); row.className='bk-scale';
-    const span=t1-t0;
-    let d=new Date(t0); d=new Date(d.getFullYear(), d.getMonth(), 1);
+    const span=Math.max(1, t1-t0);
+    const days=span/DAY;
+    const unit = days<=45 ? 'day' : days<=1200 ? 'month' : 'year';
+    // start of the cell t0 falls inside
+    const s=new Date(t0);
+    let d = unit==='day'  ? new Date(s.getFullYear(), s.getMonth(), s.getDate())
+          : unit==='month'? new Date(s.getFullYear(), s.getMonth(), 1)
+          :                 new Date(s.getFullYear(), 0, 1);
+    const step = x => unit==='day'  ? new Date(x.getFullYear(), x.getMonth(), x.getDate()+1)
+                    : unit==='month'? new Date(x.getFullYear(), x.getMonth()+1, 1)
+                    :                 new Date(x.getFullYear()+1, 0, 1);
     let guard=0;
-    while (d.getTime() < t1 && guard++ < 400){
-      const next=new Date(d.getFullYear(), d.getMonth()+1, 1);
+    while (d.getTime() < t1 && guard++ < 500){
+      const next=step(d);
       const a=Math.max(t0, d.getTime()), z=Math.min(t1, next.getTime());
       const cell=document.createElement('div'); cell.className='bk-mon';
       cell.style.left=(100*(a-t0)/span)+'%';
       cell.style.width=(100*(z-a)/span)+'%';
-      cell.textContent=MONTH_NAMES[d.getMonth()]+(d.getMonth()===0?' '+String(d.getFullYear()).slice(2):'');
+      cell.textContent = unit==='day'
+        ? (d.getDate()===1 ? MONTH_NAMES[d.getMonth()]+' '+d.getDate() : String(d.getDate()))
+        : unit==='month'
+          ? MONTH_NAMES[d.getMonth()]+(d.getMonth()===0?' '+String(d.getFullYear()).slice(2):'')
+          : String(d.getFullYear());
+      // a cell too narrow to read its own label is better left as a plain tick
+      if ((100*(z-a)/span) < 2.2) cell.textContent='';
       row.append(cell);
       d=next;
     }
@@ -6413,7 +6676,9 @@
       const t=document.createElement('span'); t.className='jr-book-t';
       t.textContent=b.title||'(untitled book)';
       t.title='Open it in the Books view';
-      t.onclick=()=>{ booksSelected=b.id; setView('books'); };
+      // Arriving from the journal, the book asked for has to be on the chart — a window left
+      // pointing somewhere else would open the view on a shelf it is not on.
+      t.onclick=()=>{ booksSelected=b.id; bkRevealBook(b); setView('books'); };
       head.append(t);
       const by=document.createElement('span'); by.className='jr-book-by';
       by.textContent=[b.author, b.year].filter(Boolean).join(' · ');
@@ -14769,7 +15034,7 @@
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, noteCols,
     catFilter, timeFilter, actionFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesScope, graphScope, userCats, tagsSelected, imgQuality,
-    journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, journalAddTier, books,
+    journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, journalAddTier, books, booksWindow,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts,
     cardW:widthPct, rowH:rowhPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
@@ -14946,6 +15211,12 @@
                 : (DAYK.test(b.finished||'') ? 100 : 0),
         color: typeof b.color==='string'&&b.color ? b.color : BOOK_COLORS[i%BOOK_COLORS.length],
       })) : [];
+      // Two day keys in order, or nothing — a half-written window would draw a broken chart,
+      // and "fit every book" is the safe thing to fall back to.
+      booksWindow = (s.booksWindow && typeof s.booksWindow==='object'
+                     && DAYK.test(s.booksWindow.from||'') && DAYK.test(s.booksWindow.to||'')
+                     && s.booksWindow.from <= s.booksWindow.to)
+        ? { from:s.booksWindow.from, to:s.booksWindow.to } : null;
       if (typeof s.journalDays==='number' && isFinite(s.journalDays)) journalDays=clamp(Math.round(s.journalDays),1,3650);
       journalOpen = (s.journalOpen && typeof s.journalOpen==='object') ? {...s.journalOpen} : {};
       journalOnly = ONLY_FIELDS.includes(s.journalOnly) ? s.journalOnly : null;
