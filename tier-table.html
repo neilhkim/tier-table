@@ -1795,6 +1795,23 @@
     letter-spacing:.03em; }
   .tags-empty{ color:var(--muted); font-size:12px; font-style:italic; padding:10px 4px; }
 
+  /* ── "here it is" — the field that actually carries the tag you came from ──
+     Arriving from the Tags view drops you into a ticket or a journal day that may hold a dozen
+     boxes of prose; without this you are left re-reading all of them to find the one word that
+     brought you. The outline marks the box, the chip marks the word inside it, and both fade on
+     the next click so the record goes back to looking like itself. */
+  .tag-hit{ position:relative; outline:2px solid var(--accent);
+    outline-offset:1px; border-radius:6px;
+    box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
+    animation:tag-hit-in .9s ease-out; }
+  @keyframes tag-hit-in{
+    0%  { box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 60%, transparent); }
+    100%{ box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+  }
+  /* the tag word itself, inside a marked field */
+  .hashtag.tag-hit-word{ background:var(--accent); color:var(--on-accent); outline:none;
+    box-shadow:none; animation:none; }
+
   /* a #tag rendered inside read-only prose — a chip, not a link, since it goes to a view
      rather than out to the web */
   .hashtag{ cursor:pointer; font-weight:700; color:var(--accent); border-radius:4px; padding:0 1px; }
@@ -2878,7 +2895,7 @@
         if (!tag) continue;
         if (at>last) frag.append(document.createTextNode(raw.slice(last, at)));
         const a=document.createElement('span');
-        a.className='hashtag'; a.textContent='#'+word;
+        a.className='hashtag'; a.textContent='#'+word; a.dataset.tag=tag;
         a.title='Show everything tagged #'+tag;
         a.addEventListener('pointerdown', ev=>ev.stopPropagation());
         a.addEventListener('click', ev=>{
@@ -4197,19 +4214,89 @@
     right.append(rbody);
     root.append(left,right);
   }
+  // ── "which box was it in?" ──────────────────────────────────────────────────────────────
+  // A record reached from the Tags view may carry a dozen boxes of prose, and the tag that
+  // brought you there is one word in one of them. Marking the box (and the word inside it)
+  // is the difference between arriving and having to search again by eye.
+  //
+  // The scan is over the rendered DOM rather than over the record's fields, deliberately:
+  // every view spells its own fields differently — the detail panel has three textareas and a
+  // grid of notes, a journal day has a dozen boxes plus per-person and per-letter ones — and a
+  // list of field names here would have to be revisited every time any of them gained a field.
+  // What they all share is that the tag is visible on screen, either in a value or in a
+  // .hashtag chip, and that is what this looks for.
+  let tagHitTag=null;   // the tag being marked, so a re-render can re-hang the marks
+  function clearTagHits(root){
+    (root||document).querySelectorAll('.tag-hit, .tag-hit-word')
+      .forEach(e=>e.classList.remove('tag-hit','tag-hit-word'));
+  }
+  // Does this prose mention the tag? Reuses the one hashtag grammar rather than a looser
+  // substring test, so #work does not light up a field that only says #workshop.
+  const textHasTag = (text, tag) => tagsInText(text).includes(tag);
+  // `scroll` is opt-in: in the detail panel nothing else has moved the view, so bringing the
+  // marked box into sight is the whole point. The journal has already snapped the day to the
+  // top and dropped the caret into "Letter to myself" — scrolling again there would undo both.
+  function markTagHits(scope, tag, scroll){
+    if (!scope || !tag) return;
+    clearTagHits(scope);
+    let first=null;
+    // fields still being typed into: the tag lives in the value, not in the DOM text
+    scope.querySelectorAll('textarea, input[type="text"], input:not([type])').forEach(el=>{
+      if (!textHasTag(el.value, tag)) return;
+      el.classList.add('tag-hit');
+      first = first || el;
+    });
+    // rendered prose: the chip is already in the DOM, so mark the word and the box holding it
+    scope.querySelectorAll('.hashtag').forEach(h=>{
+      if (h.dataset.tag !== tag) return;
+      h.classList.add('tag-hit-word');
+      // The nearest thing that reads as a box — a note card, a record row — rather than the
+      // inline span's immediate parent, which may be a fragment of a sentence. A note card is
+      // preferred over the .ntxt inside it so the outline hugs the card, not the paragraph.
+      const box = h.closest('.ntxt, .jr-item, .nv-item, .bk-note-t, .tags-rec') || h.parentElement;
+      const card = h.closest('.note');
+      const mark = card || box;
+      if (mark){ mark.classList.add('tag-hit'); first = first || mark; }
+    });
+    // a chip on the ticket's own tag row counts too: a curated tag may appear nowhere in the
+    // prose, so the chip row is the only place there is to point at
+    scope.querySelectorAll('.tagchip').forEach(c=>{
+      // the chip is "#tag" plus a × button; the label is its first child
+      const lbl=c.firstChild ? c.firstChild.textContent : '';
+      if (normTag(String(lbl).replace(/^#/,'')) !== tag) return;
+      c.classList.add('tag-hit');
+      first = first || c;
+    });
+    if (first && scroll) try{ first.scrollIntoView({ block:'center', behavior:'smooth' }); }catch(_){}
+  }
+  // Marks fade once the record is no longer the thing you just arrived at — any click that is
+  // not on a marked box, or a switch to another view, puts it back to looking like itself.
+  document.addEventListener('pointerdown', ev=>{
+    if (!tagHitTag) return;
+    if (ev.target.closest && ev.target.closest('.tag-hit')) return;
+    tagHitTag=null; clearTagHits();
+  }, true);
+
   // Clicking a record goes to the thing itself, in whichever view owns it. A journal day is a
   // date rather than a ticket, so it is reached by opening the journal on that day.
   function openTaggedRecord(r){
+    const tag = r.tag || tagsSelected;
+    tagHitTag = tag;
     if (r.kind==='journal'){
       view='journal'; journalScope='day'; journalOnly=null; journalAnchor=null;
       persist(); render();
-      requestAnimationFrame(()=>scrollJournalToDay(r.id));
+      requestAnimationFrame(()=>{
+        scrollJournalToDay(r.id);
+        const sec=document.querySelector('#journal .jr-day[data-day="'+cssEscape(String(r.id))+'"]');
+        if (sec) markTagHits(sec, tag);
+      });
       return;
     }
     if (r.kind==='period'){
       const [sc,key]=String(r.id).split(':');
       view='journal'; journalScope=sc; journalAnchor=key; journalOnly=null;
       persist(); render();
+      requestAnimationFrame(()=>markTagHits($('#journal'), tag));
       return;
     }
     const t = findTask(r.id)
@@ -4217,7 +4304,14 @@
            || completed.find(x=>String(x.id)===String(r.id));
     if (!t) return;
     // a forgotten or completed record is history: it opens read-only, as it does everywhere else
+    // A collapsed note clamps to two lines, which can hide the very word that brought you
+    // here. Any note carrying the tag is opened first, so the panel renders it already showing.
+    // Set on the note rather than through setNoteExpanded so this does not save an expand the
+    // user did not ask for — it is how the record is being read now, not a change to it.
+    for (const n of (t.notes||[])) if (textHasTag(n && n.text, tag)) n.expanded=true;
     openDetail(t, (r.kind==='forgotten'||r.kind==='completed') ? { readonly:true } : undefined);
+    // after the panel has been filled and laid out — a hidden element cannot be scrolled to
+    requestAnimationFrame(()=>markTagHits(detail, tag, true));
   }
 
   // ── short list: hand-picked tickets in a chosen sequence, separate from tier/backlog ──
@@ -9198,6 +9292,9 @@
     const map=new Map();
     const add=(tag, rec)=>{
       if (!map.has(tag)) map.set(tag, []);
+      // the tag is carried on the record so that opening it can mark the field it came from
+      // without depending on what the view happens to have selected at that moment
+      rec.tag=tag;
       map.get(tag).push(rec);
     };
     const listOf=(arr, kind)=>{
