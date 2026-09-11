@@ -4250,9 +4250,8 @@
   // Does this prose mention the tag? Reuses the one hashtag grammar rather than a looser
   // substring test, so #work does not light up a field that only says #workshop.
   const textHasTag = (text, tag) => tagsInText(text).includes(tag);
-  // `scroll` is opt-in: in the detail panel nothing else has moved the view, so bringing the
-  // marked box into sight is the whole point. The journal has already snapped the day to the
-  // top and dropped the caret into "Letter to myself" — scrolling again there would undo both.
+  // `scroll` is opt-in, because not every caller wants the view moved under it — a mark that
+  // re-hangs after a re-render, say, should stay where the reader left it.
   function markTagHits(scope, tag, scroll){
     if (!scope || !tag) return;
     clearTagHits(scope);
@@ -4303,9 +4302,13 @@
       view='journal'; journalScope='day'; journalOnly=null; journalAnchor=null;
       persist(); render();
       requestAnimationFrame(()=>{
-        scrollJournalToDay(r.id);
+        // no caret: the marked field is what you came for, and focusing "Letter to myself"
+        // would scroll it back off screen
+        scrollJournalToDay(r.id, { noFocus:true });
         const sec=document.querySelector('#journal .jr-day[data-day="'+cssEscape(String(r.id))+'"]');
-        if (sec) markTagHits(sec, tag);
+        // the day is snapped to the top and nothing has taken the caret, so the marked field
+        // is now free to scroll itself into view
+        if (sec) markTagHits(sec, tag, true);
       });
       return;
     }
@@ -4313,7 +4316,8 @@
       const [sc,key]=String(r.id).split(':');
       view='journal'; journalScope=sc; journalAnchor=key; journalOnly=null;
       persist(); render();
-      requestAnimationFrame(()=>markTagHits($('#journal'), tag));
+      // a week or month page takes no caret of its own, so the mark can scroll itself into view
+      requestAnimationFrame(()=>markTagHits($('#journal'), tag, true));
       return;
     }
     const t = findTask(r.id)
@@ -5348,7 +5352,12 @@
   };
   // Snappy on purpose: an assignment, not scrollIntoView({behavior:'smooth'}). Stepping through
   // a fortnight of days should feel like paging, and a 400ms ease per step does not.
-  function scrollJournalToDay(key){
+  //
+  // `opts.noFocus` skips the caret. Landing in "Letter to myself" is right when the day itself
+  // is what you picked, but arriving from the Tags view you came to read one particular field,
+  // and focusing a different box both scrolls it back out of sight and puts the cursor
+  // somewhere you did not ask for.
+  function scrollJournalToDay(key, opts){
     // The stack only builds a window of the days it knows about, so a jump to an older one
     // has to widen the window and rebuild before the section exists to scroll to.
     if (journalScope==='day' && !journalOnly && !document.querySelector('#journal .jr-day[data-day="'+cssEscape(key)+'"]')
@@ -5362,8 +5371,10 @@
     sec.classList.remove('flash'); void sec.offsetWidth; sec.classList.add('flash');
     // Selecting a day is the moment writing should be frictionless — land the cursor straight
     // in "Letter to myself" rather than making the user click for it.
-    const note=sec.querySelector('[data-jr-field="etc"]');
-    if (note){ const v=note.value; note.focus(); note.setSelectionRange(v.length, v.length); }
+    if (!(opts && opts.noFocus)){
+      const note=sec.querySelector('[data-jr-field="etc"]');
+      if (note){ const v=note.value; note.focus(); note.setSelectionRange(v.length, v.length); }
+    }
     return true;
   }
   // Move the rail's highlight (and, if the day is in another month, the rail's month) without
