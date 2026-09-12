@@ -3546,6 +3546,17 @@
     try{ if (f.start!=null) el.setSelectionRange(f.start, f.end); }catch(_){ /* not a text field */ }
     if (f.scroll) el.scrollTop=f.scroll;
   }
+  // Put the caret into a journal field that a render is about to create — how the "+ Add"
+  // buttons hand you the row they just made. The key is the one focusKeyFor() builds, so the
+  // shape of a field's name stays defined in exactly one place.
+  function focusJournalField(key, field){
+    requestAnimationFrame(()=>{
+      const el=fieldByFocusKey('jr:'+key+'\u0000'+field);
+      if (!el) return;
+      el.focus({ preventScroll:false });
+      try{ el.setSelectionRange(el.value.length, el.value.length); }catch(_){}
+    });
+  }
   function render(){
     Object.keys(shuffleOrders).forEach(k=>delete shuffleOrders[k]); // revert shuffles on any user action
     syncProjectEmptiness();
@@ -6890,17 +6901,18 @@
   // `mantra` string the first version wrote is folded into that list on load.
   //
   // What makes them unlike the letters is that they stand. A letter belongs to the day it was
-  // written; a mantra is in force until it is replaced. So a day that has written none shows
-  // the set from the most recent day that did — read-only, above its own empty box, under a
-  // line saying which day they have been standing since. They are shown rather than copied in:
-  // copying would make every untouched day non-empty and stop it being pruned, and disk would
-  // fill with restatements of a line that never changed. Writing one here starts the day's own
-  // set, and from then on this day is what the days after it carry forward.
+  // written; a mantra is in force until it is replaced. So a day that has named none of its own
+  // shows the set from the most recent day that did — read-only, above the button that starts
+  // today's, under a line saying which day they have been standing since. They are shown rather
+  // than copied in: copying would make every untouched day non-empty and stop it being pruned,
+  // and disk would fill with restatements of a line that never changed. Adding one here starts
+  // the day's own set, and from then on this day is what the days after it carry forward.
   function journalMantra(key){
     const box=document.createElement('div'); box.className='jr-mantras';
-    const own=mantrasOf(journalEntry(key,false));
+    // an added-but-still-blank row counts as today having started its own set: the carried
+    // lines step aside the moment you ask for a box, not only once you have filled it
+    const own=mantrasRaw(journalEntry(key,false));
 
-    // nothing written today: show what is still in force, and offer one empty box under it
     if (!own.length){
       const prevKey=lastMantraKeyBefore(key);
       const carried=prevKey ? mantrasOf(journal[prevKey]) : [];
@@ -6911,45 +6923,31 @@
       }
       if (carried.length){
         const c=document.createElement('div'); c.className='jr-hint jr-mantra-carry';
-        c.textContent='Standing since '+dayLabel(prevKey)+' — write below to set today’s own';
+        c.textContent='Standing since '+dayLabel(prevKey)+' — add one below to set today’s own';
         box.append(c);
       }
     }
 
     // Each row resolves itself by id at call time rather than closing over an index, for the
     // same reason the letters do: a prune or a merge renumbers the array.
-    const rowFor=(mid0, text0)=>{
-      let mid=mid0;
-      const w=document.createElement('div'); w.className='jr-mantra'+(mid===null?' draft':'');
+    const rowFor=(mid, text0)=>{
+      const w=document.createElement('div'); w.className='jr-mantra';
       const ta=document.createElement('textarea'); ta.className='jr-input jr-mantra-ta'; ta.rows=1;
-      ta.placeholder = mid===null && !own.length
-        ? JR_PLACEHOLDER.mantra
-        : 'Another line to hold today to…';
+      ta.placeholder=JR_PLACEHOLDER.mantra;
       ta.value=text0||'';
-      const ensure = () => {
+      const find = () => {
         const e=journalEntry(key,true);
         e.mantras=e.mantras||[];
-        let row=e.mantras.find(m=>m.mid===mid);
-        if (!row){
-          if (mid===null) mid=newId();
-          row={ mid, text:'' };
-          e.mantras.push(row);
-          w.classList.remove('draft');
-          ta.dataset.jrField='mantras:'+mid+':text';
-          rm.hidden=false;
-          w.after(rowFor(null,''));        // a fresh empty line below this one
-        }
-        return row;
+        return e.mantras.find(m=>m.mid===mid) || null;
       };
-      ta.dataset.jrKey=key; ta.dataset.jrField='mantras:'+(mid===null?'draft':mid)+':text';
-      ta.oninput=()=>{ ensure().text=ta.value; persist(); growJournalInput(ta); };
+      ta.dataset.jrKey=key; ta.dataset.jrField='mantras:'+mid+':text';
+      ta.oninput=()=>{ const r=find(); if(r){ r.text=ta.value; persist(); } growJournalInput(ta); };
       ta.onblur=()=>{ pruneJournal(); save(); };
       ta.addEventListener('pointerdown', e=>e.stopPropagation());
       queueGrow(ta);
 
       const rm=document.createElement('button'); rm.className='jr-letter-x jr-mantra-x';
       rm.textContent='×'; rm.title='Remove this mantra';
-      rm.hidden = mid===null;
       rm.onclick=()=>{
         const e=journalEntry(key,true);
         e.mantras=(e.mantras||[]).filter(m=>m.mid!==mid);
@@ -6959,7 +6957,24 @@
       return w;
     };
     for (const m of own) box.append(rowFor(m.mid, m.text));
-    box.append(rowFor(null,''));            // the one waiting at the foot
+
+    // A row is added when it is asked for, not in advance. An empty box that appears under
+    // every line it is given makes the field look like it is owed something; the button says
+    // the day's set is complete and offers another only to someone who wants one.
+    const bar=document.createElement('div'); bar.className='jr-refbtns';
+    const add=document.createElement('button'); add.className='rl-btn';
+    add.textContent = own.length ? '+ Another mantra' : '+ Mantra';
+    add.title='Add a line to hold today to';
+    add.onclick=()=>{
+      const e=journalEntry(key,true);
+      e.mantras=e.mantras||[];
+      const mid=newId();
+      e.mantras.push({ mid, text:'' });
+      save(); renderJournal();
+      focusJournalField(key, 'mantras:'+mid+':text');
+    };
+    bar.append(add);
+    box.append(bar);
     renderImageStrip(box, journalFieldImgsRO(key, 'mantras'), true, ()=>{ pruneJournal(); save(); renderJournal(); });
     return box;
   }
@@ -6976,40 +6991,26 @@
   // is folded into that list on load, so nothing already written moves or is lost.
   function journalLetter(key){
     const box=document.createElement('div'); box.className='jr-letters';
-    const list=journalEntry(key,false).letters||[];
+    const list=(journalEntry(key,false).letters||[]).filter(l=>l&&typeof l==='object');
     // Each row resolves itself by id at call time rather than closing over an index: a prune
     // or a merge renumbers the array, and an index would then write into the wrong letter.
-    const rowFor=(lid0, to0, text0)=>{
-      let lid=lid0;
-      const w=document.createElement('div'); w.className='jr-letter'+(lid===null?' draft':'');
+    const rowFor=(lid, to0, text0)=>{
+      const w=document.createElement('div'); w.className='jr-letter';
       const head=document.createElement('div'); head.className='jr-letter-head';
       const dear=document.createElement('span'); dear.className='jr-letter-dear'; dear.textContent='Dear';
       const to=document.createElement('input'); to.className='jr-letter-to'; to.type='text';
       to.placeholder='who this is to'; to.autocomplete='off'; to.value=to0||'';
-      const find = () => (journalEntry(key,false).letters||[]).find(l=>l.lid===lid) || null;
-      const ensure = () => {
+      const find = () => {
         const e=journalEntry(key,true);
         e.letters=e.letters||[];
-        let row=e.letters.find(l=>l.lid===lid);
-        if (!row){
-          if (lid===null) lid=newId();
-          row={ lid, to:to.value, text:'' };
-          e.letters.push(row);
-          w.classList.remove('draft');
-          to.dataset.jrField='letters:'+lid+':to';
-          ta.dataset.jrField='letters:'+lid+':text';
-          rm.hidden=false;
-          w.after(rowFor(null,'',''));      // a fresh waiting letter below this one
-        }
-        return row;
+        return e.letters.find(l=>l.lid===lid) || null;
       };
-      to.dataset.jrKey=key; to.dataset.jrField='letters:'+(lid===null?'draft':lid)+':to';
-      to.oninput=()=>{ ensure().to=to.value; persist(); };
+      to.dataset.jrKey=key; to.dataset.jrField='letters:'+lid+':to';
+      to.oninput=()=>{ const r=find(); if(r){ r.to=to.value; persist(); } };
       to.onblur=()=>{ pruneJournal(); save(); };
       to.addEventListener('pointerdown', e=>e.stopPropagation());
       const rm=document.createElement('button'); rm.className='jr-letter-x'; rm.textContent='\u00d7';
       rm.title='Remove this letter';
-      rm.hidden = lid===null;
       rm.onclick=()=>{
         const e=journalEntry(key,true);
         e.letters=(e.letters||[]).filter(l=>l.lid!==lid);
@@ -7021,8 +7022,8 @@
       const ta=document.createElement('textarea'); ta.className='jr-input'; ta.rows=2;
       ta.placeholder='What you would say to them, if you were ever going to say it\u2026';
       ta.value=text0||'';
-      ta.dataset.jrKey=key; ta.dataset.jrField='letters:'+(lid===null?'draft':lid)+':text';
-      ta.oninput=()=>{ ensure().text=ta.value; persist(); growJournalInput(ta); };
+      ta.dataset.jrKey=key; ta.dataset.jrField='letters:'+lid+':text';
+      ta.oninput=()=>{ const r=find(); if(r){ r.text=ta.value; persist(); } growJournalInput(ta); };
       ta.onblur=()=>{ pruneJournal(); save(); };
       ta.addEventListener('pointerdown', e=>e.stopPropagation());
       queueGrow(ta);
@@ -7030,7 +7031,24 @@
       return w;
     };
     for (const l of list) box.append(rowFor(l.lid, l.to, l.text));
-    box.append(rowFor(null,'',''));          // the one waiting at the foot
+
+    // A letter is started when one is asked for. The empty salutation that used to appear
+    // under the last one made every day look like it owed somebody a letter; a button offers
+    // the next one without implying it is owed.
+    const bar=document.createElement('div'); bar.className='jr-refbtns';
+    const add=document.createElement('button'); add.className='rl-btn';
+    add.textContent = list.length ? '+ Another letter' : '+ Letter';
+    add.title='Write to someone — it is never sent';
+    add.onclick=()=>{
+      const e=journalEntry(key,true);
+      e.letters=e.letters||[];
+      const lid=newId();
+      e.letters.push({ lid, to:'', text:'' });
+      save(); renderJournal();
+      focusJournalField(key, 'letters:'+lid+':to');   // the caret starts on who it is to
+    };
+    bar.append(add);
+    box.append(bar);
     return box;
   }
 
@@ -11245,7 +11263,11 @@
     && !(e.books||[]).some(n=>(n?.text||'').trim()));
   // The mantras actually written on a day, blanks dropped — an empty row is a box that was
   // offered and never filled, not a mantra.
-  const mantrasOf = e => ((e&&e.mantras)||[]).filter(m=>m&&(m.text||'').trim());
+  // Two views of the same list. The editor shows every row it holds, including one just added
+  // and still blank — a row you asked for must appear. Everything that reads mantras (the
+  // carry-forward, the threads, the tag scan) wants only the ones with words in them.
+  const mantrasRaw = e => ((e&&e.mantras)||[]).filter(m=>m&&typeof m==='object');
+  const mantrasOf  = e => mantrasRaw(e).filter(m=>(m.text||'').trim());
   // The most recent day strictly before this one that set any mantras — the set still in force.
   // Keys are sortable date strings, so this is a descending scan over the days that hold one,
   // and there are only ever as many of those as the mantras were actually changed on.
