@@ -817,8 +817,20 @@
     font:800 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.12em; text-transform:uppercase;
     color:var(--muted); padding-bottom:3px; border-bottom:1px solid var(--line-2); }
   .jr-hint{ font-weight:400; font-size:9px; line-height:1.2; letter-spacing:0; text-transform:none; color:var(--muted); opacity:.7; }
-  /* the standing mantra, shown under an untouched box as the line still in force */
-  .jr-mantra-carry{ opacity:.85; padding:1px 2px; }
+  /* ── mantras: several per day, the same shape as the letters ── */
+  .jr-mantras{ display:flex; flex-direction:column; gap:5px; }
+  /* the × sits on the line itself rather than on a salutation row, so the row is the flexbox */
+  .jr-mantra{ display:flex; align-items:flex-start; gap:6px; }
+  .jr-mantra .jr-mantra-ta{ flex:1 1 auto; min-width:0; min-height:0; }
+  .jr-mantra-x{ align-self:flex-start; margin-top:5px; }
+  .jr-mantras:hover .jr-mantra-x,
+  .jr-mantras:focus-within .jr-mantra-x{ opacity:.55; transform:scale(1); }
+  /* a mantra still in force from an earlier day: shown, not copied, so it reads as quoted
+     rather than as something written here — indented behind a rule, in the serif the letters use */
+  .jr-mantra-standing{ font:600 12.5px/1.45 ui-serif,Georgia,serif; color:var(--ink-soft);
+    border-left:2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    padding:1px 0 1px 9px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .jr-mantra-carry{ opacity:.85; padding:1px 2px 3px; }
   .jr-foldlbl{ cursor:pointer; }
   .jr-foldlbl:hover{ color:var(--ink-soft); }
   .jr-foldlbl .fold{ font-weight:800; font-size:8px; line-height:1; transition:transform .15s ease; }
@@ -5730,6 +5742,7 @@
     const has = e => field==='ok' ? (e.ok!=null || (e.okFeeling||'').trim() || (e.okWhy||'').trim())
                    : field==='people' ? peopleOf(e).length>0
                    : field==='letters' ? lettersOf(e).length>0
+                   : field==='mantra' ? mantrasOf(e).length>0
                    : !!(e[field]||'').trim();
     const keys=Object.keys(journal).filter(k=>journal[k] && has(journal[k])).sort();
     const colors=onlyColorMap(field, keys);
@@ -5806,6 +5819,13 @@
           const body=document.createElement('span');
           appendLinkedText(body, l.text||'');
           one.append(body);
+          v.append(one);
+        }
+      } else if (field==='mantra'){
+        // a day can hold several, and they are separate lines rather than one paragraph
+        for (const m of mantrasOf(journal[k])){
+          const one=document.createElement('div'); one.className='jr-only-person-note';
+          appendLinkedText(one, m.text);
           v.append(one);
         }
       } else {
@@ -6862,6 +6882,88 @@
     return wrap;
   }
 
+  // The mantras: the lines today is being held to. A day can name several, because the things
+  // worth repeating to yourself rarely reduce to one — what to do more of and what to stop
+  // doing are two lines, and making the second wait for tomorrow is the same as not writing it.
+  //
+  // On disk they are `mantras:[{mid,text}]`, the same shape the letters use, and the single
+  // `mantra` string the first version wrote is folded into that list on load.
+  //
+  // What makes them unlike the letters is that they stand. A letter belongs to the day it was
+  // written; a mantra is in force until it is replaced. So a day that has written none shows
+  // the set from the most recent day that did — read-only, above its own empty box, under a
+  // line saying which day they have been standing since. They are shown rather than copied in:
+  // copying would make every untouched day non-empty and stop it being pruned, and disk would
+  // fill with restatements of a line that never changed. Writing one here starts the day's own
+  // set, and from then on this day is what the days after it carry forward.
+  function journalMantra(key){
+    const box=document.createElement('div'); box.className='jr-mantras';
+    const own=mantrasOf(journalEntry(key,false));
+
+    // nothing written today: show what is still in force, and offer one empty box under it
+    if (!own.length){
+      const prevKey=lastMantraKeyBefore(key);
+      const carried=prevKey ? mantrasOf(journal[prevKey]) : [];
+      for (const m of carried){
+        const st=document.createElement('div'); st.className='jr-mantra-standing';
+        appendLinkedText(st, m.text);
+        box.append(st);
+      }
+      if (carried.length){
+        const c=document.createElement('div'); c.className='jr-hint jr-mantra-carry';
+        c.textContent='Standing since '+dayLabel(prevKey)+' — write below to set today’s own';
+        box.append(c);
+      }
+    }
+
+    // Each row resolves itself by id at call time rather than closing over an index, for the
+    // same reason the letters do: a prune or a merge renumbers the array.
+    const rowFor=(mid0, text0)=>{
+      let mid=mid0;
+      const w=document.createElement('div'); w.className='jr-mantra'+(mid===null?' draft':'');
+      const ta=document.createElement('textarea'); ta.className='jr-input jr-mantra-ta'; ta.rows=1;
+      ta.placeholder = mid===null && !own.length
+        ? JR_PLACEHOLDER.mantra
+        : 'Another line to hold today to…';
+      ta.value=text0||'';
+      const ensure = () => {
+        const e=journalEntry(key,true);
+        e.mantras=e.mantras||[];
+        let row=e.mantras.find(m=>m.mid===mid);
+        if (!row){
+          if (mid===null) mid=newId();
+          row={ mid, text:'' };
+          e.mantras.push(row);
+          w.classList.remove('draft');
+          ta.dataset.jrField='mantras:'+mid+':text';
+          rm.hidden=false;
+          w.after(rowFor(null,''));        // a fresh empty line below this one
+        }
+        return row;
+      };
+      ta.dataset.jrKey=key; ta.dataset.jrField='mantras:'+(mid===null?'draft':mid)+':text';
+      ta.oninput=()=>{ ensure().text=ta.value; persist(); growJournalInput(ta); };
+      ta.onblur=()=>{ pruneJournal(); save(); };
+      ta.addEventListener('pointerdown', e=>e.stopPropagation());
+      queueGrow(ta);
+
+      const rm=document.createElement('button'); rm.className='jr-letter-x jr-mantra-x';
+      rm.textContent='×'; rm.title='Remove this mantra';
+      rm.hidden = mid===null;
+      rm.onclick=()=>{
+        const e=journalEntry(key,true);
+        e.mantras=(e.mantras||[]).filter(m=>m.mid!==mid);
+        pruneJournal(); save(); renderJournal();
+      };
+      w.append(ta,rm);
+      return w;
+    };
+    for (const m of own) box.append(rowFor(m.mid, m.text));
+    box.append(rowFor(null,''));            // the one waiting at the foot
+    renderImageStrip(box, journalFieldImgsRO(key, 'mantras'), true, ()=>{ pruneJournal(); save(); renderJournal(); });
+    return box;
+  }
+
   // The unsent letter: a "Dear —" line and the letter under it. The recipient is a separate
   // field rather than the letter's first line, because who it is to is the thing worth finding
   // later — and because writing the name first is what makes the rest come out as a letter
@@ -7016,21 +7118,7 @@
     else if (spec.key==='ok')       wrap.append(journalOkBlock(key));
     else if (spec.key==='letters')  wrap.append(journalLetter(key));
     else if (spec.key==='books')    wrap.append(journalBooks(key));
-    // A mantra is meant to stand for longer than a day. Rather than copying yesterday's into
-    // today's entry — which would make every untouched day non-empty and stop it being pruned
-    // — the last one written before today is shown as the placeholder. It reads as today's
-    // mantra until something replaces it, and disk still only holds the days it changed on.
-    else if (spec.key==='mantra'){
-      const carried=lastMantraBefore(key);
-      wrap.append(journalTextarea(key, 'mantra',
-        carried || JR_PLACEHOLDER.mantra, 2));
-      if (carried && !(journalEntry(key,false).mantra||'').trim()){
-        const c=document.createElement('div'); c.className='jr-hint jr-mantra-carry';
-        c.textContent='Still standing from '+dayLabel(lastMantraKeyBefore(key))+' — write to change it';
-        wrap.append(c);
-      }
-      renderImageStrip(wrap, journalFieldImgsRO(key, 'mantra'), true, ()=>{ pruneJournal(); save(); renderJournal(); });
-    }
+    else if (spec.key==='mantra')   wrap.append(journalMantra(key));
     else {
       // Every field starts at the same two rows, Essay included: a tall empty box is a
       // demand for a page, and the field grows to fit what is actually written anyway.
@@ -9486,6 +9574,7 @@
     for (const f of JOURNAL_TEXT_FIELDS) out.push(e[f]);
     for (const pr of (e.people||[])) { if (pr) { out.push(pr.name); out.push(pr.text); } }
     for (const l of (e.letters||[])) { if (l) { out.push(l.to); out.push(l.text); } }
+    for (const m of (e.mantras||[])) { if (m) out.push(m.text); }
     for (const n of (e.books||[])) { if (n) out.push(n.text); }
     for (const f of ['remember','lookout'])
       for (const it of (e[f]||[])) if (it && typeof it==='object' && typeof it.text==='string') out.push(it.text);
@@ -10895,7 +10984,7 @@
   // Every plain-text field a day's entry holds, in one list: the tag scanner reads it rather
   // than re-deriving the set from the three section tables, and a field added to those tables
   // must be added here too or its hashtags go unseen.
-  const JOURNAL_TEXT_FIELDS = ['done','donework','work','elsewhere','mantra','etc',
+  const JOURNAL_TEXT_FIELDS = ['done','donework','work','elsewhere','etc',
                                'essay','ramble','parenting','faith','others','okFeeling','okWhy'];
   // The Ok scale is deliberately 1-good..5-bad: it is read at a glance down a column of days,
   // and a low number reading as a good day matches how the rest of the table ranks things.
@@ -11089,6 +11178,18 @@
       e.letters.unshift({ lid:newId(), to, text:(typeof e.letter==='string'?e.letter:'') });
     }
     delete e.letter; delete e.letterTo;
+    // the single mantra the first version wrote becomes the first of the day's list
+    const mtext=(typeof e.mantra==='string' ? e.mantra : '').trim();
+    if (mtext){
+      e.mantras=Array.isArray(e.mantras)?e.mantras:[];
+      e.mantras.unshift({ mid:newId(), text:(typeof e.mantra==='string'?e.mantra:'') });
+    }
+    delete e.mantra;
+    // the pictures pasted into the single mantra belong to the list it became
+    if (e.imgs && e.imgs.mantra){
+      e.imgs['mantras']=e.imgs.mantra;
+      delete e.imgs.mantra;
+    }
     // the pictures pasted into the single letter belong to the letter it became
     if (e.imgs && e.imgs.letter){
       e.imgs['letters']=e.imgs.letter;
@@ -11097,7 +11198,7 @@
     return e;
   }
 
-  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', letters:[], parenting:'', faith:'', ok:null, okFeeling:'', okWhy:'', etc:'', essay:'', ramble:'', others:'', books:[] }; }
+  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', letters:[], mantras:[], parenting:'', faith:'', ok:null, okFeeling:'', okWhy:'', etc:'', essay:'', ramble:'', others:'', books:[] }; }
   // Entries are created on demand and only kept if something was written into them, so browsing
   // back through a quiet fortnight does not litter the save file with empty days.
   // Person rows are addressed by id, so every row must have one no matter which path installed
@@ -11134,28 +11235,28 @@
   const refItemHasContent = it => (it && typeof it==='object' && typeof it.text==='string')
     ? !!it.text.trim() : it!=null;
   const entryHasImgs = e => !!(e && e.imgs && Object.values(e.imgs).some(b=>b && (b.imgs||[]).length));
-  const entryIsEmpty = e => !e || (!entryHasImgs(e) && !(e.done||'').trim() && !(e.donework||'').trim() && !(e.work||'').trim() && !(e.elsewhere||'').trim() && !(e.mantra||'').trim() && !(e.etc||'').trim()
+  const entryIsEmpty = e => !e || (!entryHasImgs(e) && !(e.done||'').trim() && !(e.donework||'').trim() && !(e.work||'').trim() && !(e.elsewhere||'').trim() && !(e.etc||'').trim()
     && !(e.parenting||'').trim() && !(e.faith||'').trim() && e.ok==null && !(e.essay||'').trim() && !(e.ramble||'').trim()
     && !(e.okFeeling||'').trim() && !(e.okWhy||'').trim()
     && !(e.letters||[]).some(l=>(l?.to||'').trim() || (l?.text||'').trim()) && !(e.others||'').trim()
+    && !(e.mantras||[]).some(m=>(m?.text||'').trim())
     && !(e.remember||[]).some(refItemHasContent) && !(e.lookout||[]).some(refItemHasContent)
     && !(e.people||[]).some(p=>(p?.name||'').trim() || (p?.text||'').trim())
     && !(e.books||[]).some(n=>(n?.text||'').trim()));
-  // The most recent day strictly before that day which has a mantra written on it. Keys are
-  // sortable date strings, so this is a descending scan of the days that hold one — there are
-  // only ever as many as the mantra was actually changed on, so the list stays short.
+  // The mantras actually written on a day, blanks dropped — an empty row is a box that was
+  // offered and never filled, not a mantra.
+  const mantrasOf = e => ((e&&e.mantras)||[]).filter(m=>m&&(m.text||'').trim());
+  // The most recent day strictly before this one that set any mantras — the set still in force.
+  // Keys are sortable date strings, so this is a descending scan over the days that hold one,
+  // and there are only ever as many of those as the mantras were actually changed on.
   function lastMantraKeyBefore(key){
     let best=null;
     for (const k of Object.keys(journal)){
       if (k>=key) continue;
-      if (!(journal[k]?.mantra||'').trim()) continue;
+      if (!mantrasOf(journal[k]).length) continue;
       if (best===null || k>best) best=k;
     }
     return best;
-  }
-  function lastMantraBefore(key){
-    const k=lastMantraKeyBefore(key);
-    return k ? journal[k].mantra.trim() : '';
   }
   function pruneJournal(){ for (const k of Object.keys(journal)) if (entryIsEmpty(journal[k])) delete journal[k]; }
   // Every person ever named in the journal, most recently written first — this is what the
@@ -15682,7 +15783,13 @@
             ok:    OK_SCALE.includes(e.ok)?e.ok:null,
             okFeeling: typeof e.okFeeling==='string'?e.okFeeling:'',
             okWhy: typeof e.okWhy==='string'?e.okWhy:'',
-            mantra:typeof e.mantra==='string'?e.mantra:'',
+            // several mantras per day; the original single string is folded in below
+            mantras: Array.isArray(e.mantras)
+              ? e.mantras.filter(m=>m&&typeof m==='object')
+                         .map(m=>({ mid:(typeof m.mid==='string'&&m.mid)?m.mid:newId(),
+                                    text:typeof m.text==='string'?m.text:'' }))
+              : [],
+            mantra:typeof e.mantra==='string'?e.mantra:'',   // folded into mantras below, then dropped
             etc:   typeof e.etc==='string'?e.etc:'',
             essay: typeof e.essay==='string'?e.essay:'',
             ramble: typeof e.ramble==='string'?e.ramble:'',
@@ -16035,7 +16142,7 @@
     // different fields of the same day (or one device's tab being stale and empty) can never
     // erase the other's text the way a wholesale overwrite did.
     let journalMerged=0, periodsMerged=0;
-    const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','mantra','etc','essay','ramble','others','okFeeling','okWhy'];
+    const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','etc','essay','ramble','others','okFeeling','okWhy'];
     const mergeStr = (a,b) => (a&&a.trim()) ? a : (b||'');
     const mergeList = (a,b) => (Array.isArray(a)&&a.length) ? a : (Array.isArray(b)?b:[]);
     if (remote.journal && typeof remote.journal==='object'){
@@ -16054,7 +16161,7 @@
           out[f]=merged;
         }
         if (out.ok==null && rEntry.ok!=null){ out.ok=rEntry.ok; changed=true; }
-        for (const f of ['remember','lookout','people','books','letters']){
+        for (const f of ['remember','lookout','people','books','letters','mantras']){
           const merged=mergeList(lEntry[f], rEntry[f]);
           if (merged!==lEntry[f]) changed=true;
           out[f]=merged;
