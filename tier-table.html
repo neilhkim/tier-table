@@ -864,6 +864,17 @@
     box-shadow:0 10px 26px rgba(0,0,0,.45); cursor:grabbing; }
   body.jr-dragging{ touch-action:none; }
   .jr-empty{ color:var(--muted); font-size:11.5px; font-style:italic; padding:5px 3px; }
+  /* the "log something already done" line: shaped like a jr-item so it reads as the next empty
+     row of the list, but dashed and unfilled so it is plainly a place to type rather than a
+     record that is already there */
+  .jr-logdone{ display:flex; align-items:center; gap:8px;
+    border:1px dashed var(--line-2); border-radius:9px; padding:6px 9px; background:transparent; }
+  .jr-logdone:focus-within{ border-color:var(--accent); border-style:solid; }
+  .jr-logdone-p{ flex:0 0 auto; color:var(--muted); font-size:13px; line-height:1; opacity:.7; }
+  .jr-logdone:focus-within .jr-logdone-p{ color:var(--accent); opacity:1; }
+  .jr-logdone-i{ flex:1 1 auto; min-width:0; background:transparent; border:0; outline:none;
+    color:var(--ink); font:13px/1.4 ui-sans-serif,system-ui,sans-serif; padding:1px 0; }
+  .jr-logdone-i::placeholder{ color:var(--muted); font-style:italic; }
   /* height is set in script to fit the text (to a ten-line cap), so overflow starts hidden and
      is turned back on only once there is more text than the cap can show */
   .jr-input{ width:100%; resize:vertical; min-height:44px; overflow-y:hidden;
@@ -6478,10 +6489,11 @@
     const list=document.createElement('div'); list.className='jr-done-list'; list.dataset.day=key;
     if (!done.length){
       const e=document.createElement('div'); e.className='jr-empty';
-      e.textContent='Nothing completed on this day — drag a ticket here to file it under this date.';
+      e.textContent='Nothing completed on this day — type below, or drag a ticket here to file it under this date.';
       list.append(e);
     }
     for (const rec of done) list.append(journalDoneRow(rec, key));
+    list.append(journalLogDoneRow(key));
     // HTML5 drag is the mouse gesture; the pointer fallback below covers touch.
     list.addEventListener('dragover', e=>{
       if (![...(e.dataTransfer.types||[])].includes('text/journal-move')) return;
@@ -6530,6 +6542,54 @@
     foot.append(dayNavPair(key));
     sec.append(foot);
     return sec;
+  }
+
+  // The line at the foot of a day's tickets: type what was done, press Enter, and it is a
+  // completed ticket on that day. Deliberately the last row of the list rather than a button
+  // in the header, so it reads as the next empty line of the record it is adding to.
+  function journalLogDoneRow(key){
+    const row=document.createElement('div'); row.className='jr-logdone';
+    const plus=document.createElement('span'); plus.className='jr-logdone-p'; plus.textContent='+';
+    const inp=document.createElement('input'); inp.type='text'; inp.className='jr-logdone-i';
+    inp.placeholder='Something you did — Enter files it as done on this day';
+    inp.title='A thing that was done without ever being a ticket. It is recorded straight onto '
+            + 'this day, completed — it never reaches the board.';
+    let committing=false;
+    const commit=(keep)=>{
+      // Rebuilding the list pulls this very input out of the document, which fires blur again
+      // — and blur is one of the two things that commit. Without the latch the second pass
+      // would file the line a second time.
+      if (committing) return;
+      committing=true;
+      const rec=logDoneOnDay(key, inp.value);
+      if (!rec){ committing=false; return; }
+      inp.value='';
+      // Only the day that changed is rebuilt, so the caret survives and a long journal does
+      // not jump under the hands of someone logging several things in a row.
+      const sec=document.querySelector('#journal .jr-day[data-day="'+cssEscape(String(key))+'"]');
+      const host=sec && sec.querySelector('.jr-done-list');
+      if (!host){ renderJournal(); return; }
+      host.innerHTML='';
+      for (const r of completedOn(key)) host.append(journalDoneRow(r, key));
+      host.append(journalLogDoneRow(key));
+      const n=sec.querySelector('.jr-day-head .jr-n');
+      if (n){ const c=completedOn(key).length; n.textContent=c+(c===1?' done':' done'); }
+      // Only Enter earns the caret back. A commit on the way out means the user was already
+      // heading somewhere else, and pulling focus back would be a box that cannot be left.
+      if (keep){
+        const again=host.querySelector('.jr-logdone-i');
+        if (again) again.focus();
+      }
+    };
+    inp.addEventListener('keydown', e=>{
+      if (e.key==='Enter'){ e.preventDefault(); commit(true); }
+      else if (e.key==='Escape'){ e.preventDefault(); inp.value=''; inp.blur(); }
+    });
+    // A line typed and then clicked away from is still a thing that was done — losing it
+    // because the Enter was missed would be the worst way for this box to behave.
+    inp.addEventListener('blur', ()=>{ if (inp.value.trim()) commit(); });
+    row.append(plus, inp);
+    return row;
   }
 
   // one finished ticket inside a day
@@ -11386,6 +11446,33 @@
     if (dayPopKey && !$('#daypop').hidden) renderDayPop();
     return true;
   }
+  // ── logging something that was done without ever being a ticket ───────────────────────
+  // The two free-text boxes under "I've done" catch what the tickets miss, but prose is a
+  // worse record than a row: it is not counted in the day's tally, it carries no tier or
+  // project, and it cannot be re-dated or reached by search. Most of what lands in those
+  // boxes is simply work that was done before anyone thought to make a ticket of it.
+  //
+  // So a day can be given one directly. The ticket is born and completed in the same breath
+  // and never appears on the board — it did not need tracking, it needed recording. The
+  // free-text boxes stay: a day still holds things that are not tasks at all.
+  function logDoneOnDay(key, text){
+    const title=(text||'').trim();
+    if (!title) return null;
+    // Completed at the day's own clock — today gets the real time, since a thing logged at
+    // 16:20 today was done around then and the rows are ordered by it. An earlier day has no
+    // such moment to borrow, so it takes the end of its working evening rather than 00:00,
+    // which would file it below every ticket genuinely completed that day.
+    const when = key===todayKey() ? new Date()
+                                  : (()=>{ const [y,m,d]=key.split('-').map(Number);
+                                           return new Date(y,(m||1)-1,d||1,18,0,0,0); })();
+    const t=newTask(title, null);
+    const rec=snapOf(t,{ completedAt:when.getTime() });
+    rec.history=[{ type:'tag', t:now(), label:'Logged as already done on '+key }];
+    completed.unshift(rec);
+    save();
+    return rec;
+  }
+
   // ── RE notes: reading log + spaced repetition ─────────────────────────────────────────
   // Ebbinghaus-shaped ladder. Each successful review moves one rung up, so the gap between
   // reviews stretches as the note sticks; "Again" drops it back to the first rung.
