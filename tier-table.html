@@ -4368,6 +4368,8 @@
       g.append(gl);
       for (const r of list){
         const row=document.createElement('div'); row.className='tags-rec';
+        // the id is what Find points at when it reveals a ticket in this view
+        row.dataset.id=r.id;
         const t1=document.createElement('div'); t1.className='t1'; t1.textContent=r.title;
         const t2=document.createElement('div'); t2.className='t2'; t2.textContent=r.sub||'';
         row.append(t1,t2);
@@ -10097,6 +10099,9 @@
       .filter(t=>!(raceHide100 && snapPct(t.progress)===100));
     if (v==='proj') return tasks.filter(t=>passesFilter(t) && (t.project || isProject(t)));
     if (v==='journal') return completed.slice();
+    // The Tags view shows one tag at a time, so its main area is whatever carries the tag that
+    // is currently selected — the same records the right-hand column is listing.
+    if (v==='tags') return tagsPoolFor(tagsSelected);
     return tasks.filter(t=>passesFilter(t));   // board, tboard, em
   }
   // What the view ALSO renders, off to the side. Short List and Projects each carry a rail of
@@ -10114,14 +10119,55 @@
     // one of this view's runners, so picking it turns the toggle off instead of leaving.
     if (v==='race') return tasks.filter(t=>passesFilter(t) && !isNote(t))
       .filter(t=>(raceHide0 && snapPct(t.progress)===0) || (raceHide100 && snapPct(t.progress)===100));
+    // A ticket under some other tag is still a ticket this view can show: picking it selects
+    // the tag it carries rather than sending you elsewhere, the same way Race relaxes a toggle.
+    if (v==='tags'){
+      const here=new Set(tagsPoolFor(tagsSelected).map(t=>String(t.id)));
+      return tagsPoolAll().filter(t=>!here.has(String(t.id)));
+    }
     return [];
+  }
+
+  // ── the Tags view's own pools ──────────────────────────────────────────────────────────
+  // The tag index is keyed by tag and its rows are display records, not tickets — but Find
+  // deals in tickets, so both pools resolve each row back to the live ticket (or completed
+  // record) behind it. A journal day or a period row has no ticket and simply drops out.
+  function tagsRecTicket(r){
+    if (!r || r.kind==='journal' || r.kind==='period') return null;
+    return tasks.find(t=>String(t.id)===String(r.id))
+        || completed.find(c=>String(c.id)===String(r.id))
+        || forgotten.find(f=>String(f.id)===String(r.id))
+        || null;
+  }
+  function tagsPoolFrom(recs){
+    const seen=new Set(), out=[];
+    for (const r of recs||[]){
+      const t=tagsRecTicket(r); if(!t) continue;
+      const id=String(t.id); if (seen.has(id)) continue;
+      seen.add(id); out.push(t);
+    }
+    return out;
+  }
+  const tagsPoolFor = tag => tag ? tagsPoolFrom(buildTagIndex().get(tag)) : [];
+  function tagsPoolAll(){
+    const all=[];
+    for (const recs of buildTagIndex().values()) all.push(...recs);
+    return tagsPoolFrom(all);
+  }
+  // Which tag to switch to in order to show this ticket — the selected one if it already
+  // carries it, otherwise the first tag it has, so picking a result always lands somewhere.
+  function tagsTagFor(rec){
+    const idx=buildTagIndex();
+    if (tagsSelected && (idx.get(tagsSelected)||[]).some(r=>String(r.id)===String(rec.id))) return tagsSelected;
+    for (const [tag, recs] of idx) if (recs.some(r=>String(r.id)===String(rec.id))) return tag;
+    return null;
   }
   const findPool = v => findPoolMain(v).concat(findPoolSide(v));
 
   // Where a ticket can be shown, in order of preference: the view you are already in — main
   // area first, then its side rail — and only then somewhere else. Staying put matters more
   // than landing in the "natural" view for the ticket: you searched from here.
-  const FIND_ELSEWHERE=['board','notes','sl','proj','race','graph','journal'];
+  const FIND_ELSEWHERE=['board','notes','sl','proj','race','graph','journal','tags'];
   const findHas = (pool, rec) => pool.some(t=>String(t.id)===String(rec.id));
   // The last thing standing between a ticket and the view it belongs in is usually the toolbar
   // filters, which are chrome rather than a property of the ticket. A view that would show the
@@ -10268,6 +10314,21 @@
       graphCam.x=-n.x*graphCam.k; graphCam.y=-n.y*graphCam.k;
       graphFound={ id:rec.id };
       heatGraph(0);
+      return;
+    }
+    // The Tags view is a tag at a time, so pointing at a ticket means selecting the tag that
+    // carries it first — and clearing the tag filter box, which can be hiding that tag from
+    // the left-hand list even once it is selected.
+    if (v==='tags'){
+      const tag=tagsTagFor(rec);
+      if (!tag){ openDetail(rec); return; }
+      if (tag!==tagsSelected || tagsQuery){ tagsSelected=tag; tagsQuery=''; persist(); renderTagsView(); }
+      requestAnimationFrame(()=>{
+        const node=document.querySelector('#tags-view .tags-rec[data-id="'+cssEscape(String(rec.id))+'"]');
+        if (!node){ openDetail(rec); return; }
+        try{ node.scrollIntoView({ block:'center' }); }catch(_){}
+        flashFound(node);
+      });
       return;
     }
     if (v==='journal'){
