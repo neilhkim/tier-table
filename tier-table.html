@@ -749,6 +749,20 @@
   .graph-tip{ position:absolute; z-index:5; max-width:260px; pointer-events:none;
     background:var(--surface); border:1px solid var(--line); border-radius:9px; padding:7px 9px;
     box-shadow:0 6px 20px rgba(0,0,0,.35); font-size:12px; color:var(--ink); line-height:1.35; }
+  /* Link-picking banner: while a relationship is half-chosen, the view has to say so — the
+     canvas otherwise looks exactly as it did, and a click would land somewhere surprising. */
+  .graph-link-bar[hidden]{ display:none; }
+  .graph-link-bar{ position:absolute; left:50%; transform:translateX(-50%); top:8px; z-index:6;
+    display:flex; align-items:center; gap:9px; max-width:calc(100% - 20px);
+    background:var(--surface); border:1px solid var(--accent); border-radius:9px;
+    padding:6px 8px 6px 10px; box-shadow:0 6px 20px rgba(0,0,0,.35);
+    font-size:12px; color:var(--ink); line-height:1.3; }
+  .graph-link-bar b{ color:var(--accent); }
+  .graph-link-bar .glb-x{ flex:0 0 auto; border:1px solid var(--line); background:transparent;
+    color:var(--muted); border-radius:6px; padding:2px 7px; font-size:11px; cursor:pointer; }
+  .graph-link-bar .glb-x:hover{ color:var(--ink); border-color:var(--line-2); }
+  /* every node is a target while picking, so the whole canvas advertises it */
+  .graph-stage.linking canvas{ cursor:crosshair; }
   .graph-tip .gt-sub{ margin-top:3px; font:700 9px/1.3 ui-monospace,monospace; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
 
   /* ── journal view: one section per day, oldest first ──
@@ -8822,6 +8836,14 @@
   // The node Find landed on: a steady ring that stays until the next search or a change of
   // view, matching what the other views do with .found-flash. { id } while lit, null otherwise.
   let graphFound = null;
+  // ── linking by pointing ────────────────────────────────────────────────────────────────
+  // The pickers ask for a note by name in a modal list, which is the wrong question when both
+  // notes are already on screen in front of you. This is the other half: pick the role from
+  // one note's menu, then click the note it should be attached to. `graphLinking` holds the
+  // note whose menu was used and which end of the relationship the NEXT click supplies.
+  //   role:'daughter' — the clicked note becomes a daughter of graphLinking.t
+  //   role:'mother'   — the clicked note becomes the mother of graphLinking.t
+  let graphLinking = null;
 
   const cssVal = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888';
   // REMNANT: hashHue(name) gave each project a stable hue for the graph's "colour by project"
@@ -8835,6 +8857,8 @@
     // scratch and re-settle a layout you had already read
     for (const n of graphSim.nodes) graphPos.set(n.id, { x:n.x, y:n.y, fixed:n.fixed });
     graphSim=null;
+    // the half-chosen relationship belongs to the canvas that is going away
+    graphLinking=null;
   }
 
   function renderGraph(){
@@ -8925,6 +8949,8 @@
     stage.append(empty);
     const tip=document.createElement('div'); tip.className='graph-tip'; tip.hidden=true;
     stage.append(tip);
+    const bar=document.createElement('div'); bar.className='graph-link-bar'; bar.hidden=true;
+    stage.append(bar);
     return stage;
   }
 
@@ -9100,6 +9126,9 @@
   function attachGraph(stage){
     const canvas=stage.querySelector('canvas');
     const tip=stage.querySelector('.graph-tip');
+    // a re-render throws the old stage away, so the armed state has to be re-announced on the
+    // new one rather than assumed to still be on screen
+    setTimeout(syncGraphLinkBar, 0);
     graphSim={ stage, canvas, ctx:canvas.getContext('2d'), tip,
                nodes:[], links:[], byId:new Map(), nb:new Map(),
                settled:false, dpr:1, hover:null, raf:0, ro:null, pan:null, node:null, downThumb:null };
@@ -9239,7 +9268,7 @@
           const im = graphSim.downThumb;
           // a picture expands whatever the mode; only the note itself is a picking target
           if (im) openLightbox(im.src);
-          else if (!spotlightClick(n.t)) openDetail(n.t);
+          else if (!graphLinkClick(n.t) && !spotlightClick(n.t)) openDetail(n.t);
         }
         else graphPos.set(n.id, { x:n.x, y:n.y, fixed:true });   // dragged into place = pinned
       }
@@ -9252,7 +9281,10 @@
         graphSim.pan=null; stage.classList.remove('dragging');
         // seed it at the spot that was clicked, so the note appears where it was asked for
         // rather than at the random position an unknown node would otherwise get
-        if (wasClick){ const t=newRENote(graphScope); if (t && at) graphPos.set(t.id, { x:at.x, y:at.y, fixed:false }); }
+        // While a link is half-chosen, empty space means "never mind" — spawning a fresh note
+        // there would be a surprising answer to a click that was aiming at an existing one.
+        if (wasClick && graphLinking) cancelGraphLink();
+        else if (wasClick){ const t=newRENote(graphScope); if (t && at) graphPos.set(t.id, { x:at.x, y:at.y, fixed:false }); }
       }
     };
     canvas.addEventListener('pointerup', release);
@@ -9520,13 +9552,21 @@
     const mother = t.parentId!=null ? findTask(t.parentId) : null;
     const short = s => { const v=(s||'(untitled note)').trim()||'(untitled note)'; return v.length>34?v.slice(0,33)+'…':v; };
     const items=[
-      { label:'＋ Add a daughter…', fn:()=>pickGraphDaughter(t) },
+      // Pointing first: both notes are usually already on screen, and picking the one you can
+      // see beats finding it again by name in a list.
+      { label:'＋ Daughter — click one on the canvas', fn:()=>startGraphLink(t,'daughter') },
+      { label:'＋ Add a daughter… (by name)', fn:()=>pickGraphDaughter(t) },
     ];
     if (kids.length) items.push({ label:'Unlink a daughter ▸ ('+kids.length+')', fn:()=>openCtxMenu(x,y,
       kids.map(k=>({ label:short(k.text), fn:()=>unlinkGraphNote(k) }))) });
-    items.push(mother
-      ? { label:'Mother: '+short(mother.text)+' — unlink', danger:true, fn:()=>unlinkGraphNote(t) }
-      : { label:'Set a mother…', fn:()=>pickGraphMother(t) });
+    if (mother){
+      items.push({ label:'Mother: '+short(mother.text)+' — unlink', danger:true, fn:()=>unlinkGraphNote(t) });
+    } else {
+      items.push(
+        { label:'↑ Mother — click one on the canvas', fn:()=>startGraphLink(t,'mother') },
+        { label:'Set a mother… (by name)', fn:()=>pickGraphMother(t) },
+      );
+    }
     items.push(
       { label:'Open note', fn:()=>openDetail(t) },
       { label:'★',  active:t.highlight===1, fn:()=>{ t.highlight=(t.highlight===1?0:1); touch(t); render(); } },
@@ -9539,6 +9579,64 @@
         } },
     );
     openCtxMenu(x,y,items);
+  }
+  // Arm the canvas: the next node clicked supplies the other end of `role`.
+  function startGraphLink(t, role){
+    graphLinking={ id:t.id, role };
+    syncGraphLinkBar();
+  }
+  function cancelGraphLink(){
+    if (!graphLinking) return;
+    graphLinking=null;
+    syncGraphLinkBar();
+  }
+  // Can `sel` legally stand at the open end of the armed relationship? Same rules the modal
+  // pickers enforce, kept in one place so the banner, the hit test and the commit agree.
+  function graphLinkAccepts(sel){
+    if (!graphLinking || !sel) return false;
+    const t=findTask(graphLinking.id);
+    if (!t || !isPerm(sel) || sel.id===t.id) return false;
+    return graphLinking.role==='daughter'
+      ? (sel.parentId!==t.id && canSetParent(sel.id, t.id))
+      : canSetParent(t.id, sel.id);
+  }
+  // The click that completes it. Returns true when the click was spent on linking, so the
+  // canvas knows not to also open the note.
+  function graphLinkClick(sel){
+    if (!graphLinking) return false;
+    const t=findTask(graphLinking.id);
+    const role=graphLinking.role;
+    // Clicking the note you started from is the plainest way to say "never mind".
+    if (!t || sel.id===t.id){ cancelGraphLink(); return true; }
+    if (!graphLinkAccepts(sel)){
+      // The only way to fail here is a loop — every other note is a legal target — so say that
+      // rather than silently doing nothing to a note the finger clearly aimed at.
+      alert('That would make a loop — a note cannot end up as its own ancestor.');
+      cancelGraphLink();
+      return true;
+    }
+    cancelGraphLink();
+    if (role==='daughter') graphLink(t, sel); else graphLink(sel, t);
+    return true;
+  }
+  function syncGraphLinkBar(){
+    const stage=graphSim ? graphSim.stage : null;
+    if (!stage) return;
+    stage.classList.toggle('linking', !!graphLinking);
+    const bar=stage.querySelector('.graph-link-bar');
+    if (!bar) return;
+    if (!graphLinking){ bar.hidden=true; return; }
+    const t=findTask(graphLinking.id);
+    if (!t){ graphLinking=null; bar.hidden=true; stage.classList.remove('linking'); return; }
+    const name=(t.text||'(untitled note)').trim()||'(untitled note)';
+    bar.innerHTML='';
+    const msg=document.createElement('span');
+    const who=document.createElement('b'); who.textContent=name.length>30?name.slice(0,29)+'…':name;
+    msg.append(graphLinking.role==='daughter' ? 'Click the note that becomes a daughter of ' : 'Click the note that becomes the mother of ', who);
+    const x=document.createElement('button'); x.className='glb-x'; x.textContent='Cancel';
+    x.onclick=()=>cancelGraphLink();
+    bar.append(msg, x);
+    bar.hidden=false;
   }
   function graphLink(mother, daughter){
     if (!canSetParent(daughter.id, mother.id)){
@@ -16600,6 +16698,9 @@
           && settings.hidden && drawer.hidden && $('#preview').hidden){
         journalOnly=null; persist(); renderJournal(); return;
       }
+      // a half-chosen graph link is the innermost thing Esc can back out of here
+      if (graphLinking && ctx.hidden && ctxSub.hidden && findEl.hidden && detail.hidden
+          && settings.hidden && picker.hidden && quick.hidden){ e.preventDefault(); cancelGraphLink(); return; }
       if (!findEl.hidden) closeFind();
       else if (!$('#scratch').hidden) closeScratch();
       else if (!qnote.hidden) closeQuickNote();
