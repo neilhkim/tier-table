@@ -765,6 +765,31 @@
   .graph-stage.linking canvas{ cursor:crosshair; }
   .graph-tip .gt-sub{ margin-top:3px; font:700 9px/1.3 ui-monospace,monospace; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
 
+  /* ── Sorts view: one flat list, ordered by one field ──
+     Every other view groups — by tier, by project, by day. This one deliberately does not: the
+     question it answers is "what is at the top of THIS ordering", which a grouping would break
+     back apart. It borrows the .nv-* row vocabulary so a ticket looks the same here as it does
+     in any other list. */
+  #sorts-view[hidden]{ display:none; }
+  #sorts-view{ display:flex; flex-direction:column; gap:12px; min-height:100%; padding-bottom:20px; }
+  .st-main{ flex:0 1 900px; min-width:0; max-width:900px; width:100%; display:flex; flex-direction:column; gap:12px; }
+  .st-keys{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+  /* the sort key doubles as the direction control: pressing the active key flips it, so there
+     is no second row of asc/desc buttons to keep in sync with it */
+  .st-key{ cursor:pointer; font-weight:700; font-size:11px; line-height:1; border:1px solid var(--line);
+    background:var(--surface-2); color:var(--ink-soft); border-radius:8px; padding:8px 11px;
+    display:inline-flex; align-items:center; gap:5px; }
+  .st-key:hover{ color:var(--ink); }
+  .st-key.on{ background:var(--accent); border-color:transparent; color:var(--on-accent); }
+  .st-key .st-dir{ font-size:9px; opacity:.85; }
+  /* the value the row is sorted BY, pulled out to the right where it lines up down the column
+     and the ordering can be read at a glance instead of inferred */
+  .st-val{ flex:0 0 auto; font:800 11px/1 ui-monospace,monospace; color:var(--ink-soft);
+    background:rgba(128,128,128,.16); border-radius:6px; padding:5px 8px; white-space:nowrap; }
+  .st-val.none{ color:var(--muted); background:transparent; border:1px dashed var(--line-2); }
+  .st-rank{ flex:0 0 auto; width:26px; text-align:right; font:800 10px/1 ui-monospace,monospace; color:var(--muted); }
+  .st-empty{ color:var(--muted); font-size:12.5px; font-style:italic; padding:18px 2px; }
+
   /* ── journal view: one section per day, oldest first ──
      The whole view is a single readable column: a journal is read down, not across, so it is
      width-capped rather than stretched across a wide screen the way the board is. */
@@ -2325,7 +2350,7 @@
 </head>
 <body>
   <!-- REMNANT: <div id="kanban" hidden></div> lived here before the kanban view was removed -->
-  <div id="board"><div id="rows"></div><div id="em" hidden></div><div id="sl" hidden></div><div id="race" hidden></div><div id="proj" hidden></div><div id="graph" hidden></div><div id="notes-view" hidden></div><div id="journal" hidden></div><div id="tags-view" hidden></div><div id="books-view" hidden></div><div id="board-maxim">If a ticket feels hard to start, it is probably more than one ticket. Split it until step one is obvious.</div></div>
+  <div id="board"><div id="rows"></div><div id="em" hidden></div><div id="sl" hidden></div><div id="race" hidden></div><div id="proj" hidden></div><div id="graph" hidden></div><div id="notes-view" hidden></div><div id="journal" hidden></div><div id="tags-view" hidden></div><div id="books-view" hidden></div><div id="sorts-view" hidden></div><div id="board-maxim">If a ticket feels hard to start, it is probably more than one ticket. Split it until step one is obvious.</div></div>
   <div id="jr-curtain"></div>
   <div id="ins"></div>
   <div id="ctx" hidden></div>
@@ -2409,6 +2434,7 @@
       <button data-v="notes" title="RE notes (RN) — the notes that remain behind when the tasks are done; kept off the board, grouped by how recently they were read">RE Notes</button>
       <button data-v="journal" title="Journal — one section per day: what you finished that day, what is still in progress, and what the day was worth writing down">Journal</button>
       <button data-v="books" title="Books — what you are reading and what you have read, on one timeline">Books</button>
+      <button data-v="sorts" title="Sorts — every live ticket as one flat list, ordered by whichever single field you ask for">Sorts</button>
       <button data-v="tags" title="Tags — every hashtag in use and everything carrying it: tickets, projects, notes and journal days in one list">Tags</button>
     </div>
     <!-- REMNANT: <button id="b-kdone" class="tbtn" hidden>Show Stage 5</button> — kanban-only toggle -->
@@ -3446,7 +3472,7 @@
   }
   // 'tboard' is the board transposed — same rows, tiers as columns. REMNANT: 'kanban' was a view too.
   let view='board';   // 'board' | 'tboard' | 'em' | 'sl' | 'race' | 'proj' | 'graph' | 'notes' | 'journal'
-  const VIEWS = new Set(['board','tboard','em','sl','race','proj','graph','notes','journal','tags','books']);
+  const VIEWS = new Set(['board','tboard','em','sl','race','proj','graph','notes','journal','tags','books','sorts']);
   // ── spotlight mode: dim every card except the picked selection; selection is in-memory only ──
   // spotlightOn: the dimmed overlay is showing · spotlightPicking: clicking a ticket toggles it in/out
   let spotlightOn=false, spotlightPicking=false, spotlightIds=new Set();
@@ -3596,7 +3622,7 @@
     const focused=captureFocus();
     // REMNANT: if (view==='kanban') renderKanban(); else …
     // 'board' and 'tboard' both land in renderBoard(), which reads `view` for the orientation
-    if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else if (view==='tags') renderTagsView(); else if (view==='books') renderBooksView(); else renderBoard();
+    if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else if (view==='tags') renderTagsView(); else if (view==='books') renderBooksView(); else if (view==='sorts') renderSortsView(); else renderBoard();
     paintFoundMarker();   // the search marker outlives the render that just rebuilt the DOM
     // Pins run BEFORE focus is restored, not after. syncAllPins() reaches every field, and
     // taWrapFor() moves a field that has no .ta-wrap yet into a wrapper it creates — and moving
@@ -3644,7 +3670,7 @@
   }
   // shows exactly one of the view containers ('rows' | 'em' | 'sl' | 'race' | 'proj' | 'graph' | 'notes')
   function showViewContainer(which){
-    const map={ rows:['#rows','flex'], em:['#em','flex'], sl:['#sl','flex'], race:['#race','flex'], proj:['#proj','flex'], graph:['#graph','flex'], notes:['#notes-view','flex'], journal:['#journal','flex'], tags:['#tags-view','flex'], books:['#books-view','flex'] };
+    const map={ rows:['#rows','flex'], em:['#em','flex'], sl:['#sl','flex'], race:['#race','flex'], proj:['#proj','flex'], graph:['#graph','flex'], notes:['#notes-view','flex'], journal:['#journal','flex'], tags:['#tags-view','flex'], books:['#books-view','flex'], sorts:['#sorts-view','flex'] };
     for (const k in map){ const el=$(map[k][0]); if(el) el.style.display = (k===which ? map[k][1] : 'none'); }
     // cleared here rather than in renderBoard(), so leaving the transposed board for any other
     // view drops the class even though renderBoard() never runs on that render
@@ -4896,6 +4922,8 @@
   // notes that were never categorised visible, exactly as both-sides-on used to.
   //
   // The old shape is still read from disk: {work:true,home:false} becomes {only:['work']}.
+  // Sorts view: which single field orders the flat list, and which way it points.
+  let sortsKey='tier', sortsAsc=true;
   let notesScope={ only:[] };
   let graphScope={ only:[] };
   const inScope = (t, sc) => !sc.only.length || sc.only.includes(t.category||null);
@@ -4993,6 +5021,146 @@
   // The rail the current render is wiring rows to. Set by renderNotesView() before it builds
   // any rows, so permRow() — which both listings share — need not take it as an argument.
   let nvCalHost=null;
+
+  // ── Sorts view ─────────────────────────────────
+  // The board answers "what tier is this in", the Race "how far along", Projects "whose is it".
+  // None of them answer "which ticket is furthest along", or "which have I been avoiding", or
+  // "which is about to be forgotten" — because every one of them groups first, and a grouping
+  // cuts the very ordering those questions ask for. So this view groups by nothing at all: one
+  // flat list of every live ticket, ordered by exactly one field, with that field's value shown
+  // on each row so the ordering can be read rather than inferred.
+  //
+  // `get` returns the number to sort by, or null for "this ticket has no value here" — those
+  // sink to the bottom whichever direction is chosen, because an unset field is not a low value,
+  // it is an absent one, and burying it under the extreme of a sort would be a lie.
+  // `show` renders that value for the row. `asc` is the direction the key reads best in first.
+  const SORT_KEYS = [
+    { key:'tier', label:'Tier', asc:true,
+      // one flat list across every tier, which is the thing the board cannot show
+      get:t=>{ const k=displayKeyFor(t.tier); const i=TIER_UNIVERSE.indexOf(k); return i<0?TIER_UNIVERSE.length:i; },
+      show:t=>{ const k=displayKeyFor(t.tier); return k==='BL'?'Backlog':'Tier '+k; } },
+    { key:'progress', label:'Progress', asc:false,
+      get:t=>snapPct(t.progress), show:t=>snapPct(t.progress)+'%' },
+    { key:'willing', label:'Willingness', asc:false,
+      get:t=>t.willing?WILLING_ORDER[t.willing]:null,
+      show:t=>t.willing?WILLING_LABELS[t.willing]:'—' },
+    { key:'star', label:'Star', asc:false,
+      get:t=>(+t.highlight||0)||null,
+      show:t=>(+t.highlight||0)>=2?'★★':(+t.highlight||0)===1?'★':'—' },
+    { key:'added', label:'Added', asc:false,
+      get:t=>t.createdAt||null, show:t=>t.createdAt?shortAgo(t.createdAt):'—' },
+    { key:'touched', label:'Last touched', asc:false,
+      get:t=>t.lastTouched||null, show:t=>t.lastTouched?shortAgo(t.lastTouched):'—' },
+    { key:'forget', label:'Time to forget', asc:true,
+      // the point of this one is the top of the list: what vanishes first. A forget-exempt
+      // ticket has no countdown at all, so it is absent rather than infinitely far away.
+      get:t=>t.forgetExempt?null:daysLeft(t),
+      show:t=>{ if (t.forgetExempt) return '∞';
+                const d=daysLeft(t); return d<=0?'now':d<1?'<1d':Math.ceil(d)+'d'; } },
+    { key:'moved', label:'Progress moved', asc:false,
+      get:t=>t.progressAt||null, show:t=>t.progressAt?shortAgo(t.progressAt):'—' },
+    { key:'difficulty', label:'Difficulty', asc:true,
+      get:t=>t.difficulty==='easy'?0:t.difficulty==='hard'?1:null,
+      show:t=>t.difficulty?(t.difficulty==='easy'?'Easy':'Hard'):'—' },
+    { key:'size', label:'Size', asc:true,
+      get:t=>t.size==='small'?0:t.size==='big'?1:null,
+      show:t=>t.size?(t.size==='small'?'Small':'Big'):'—' },
+    { key:'notes', label:'Notes', asc:false,
+      get:t=>(t.notes||[]).length||null, show:t=>String((t.notes||[]).length||'—') },
+  ];
+  const sortKeyDef = k => SORT_KEYS.find(d=>d.key===k) || SORT_KEYS[0];
+  // compact enough to sit in a fixed-width column next to every other row's value
+  function shortAgo(ms){
+    const d=(now()-ms)/DAY;
+    if (d<1) return 'today';
+    if (d<2) return '1d';
+    if (d<365) return Math.floor(d)+'d';
+    return (d/365).toFixed(1)+'y';
+  }
+
+  function renderSortsView(){
+    showViewContainer('sorts');
+    const root=$('#sorts-view'); root.innerHTML='';
+    const main=document.createElement('div'); main.className='st-main'; root.append(main);
+    const def=sortKeyDef(sortsKey);
+
+    // Projects and notes are not runners in an ordering of work: a project has no willingness
+    // and no progress of its own here, and an RE note has no tier that means anything. The
+    // toolbar filter still applies, so this view narrows with everything else.
+    const pool=tasks.filter(t=>passesFilter(t) && !isNote(t) && !isProject(t));
+
+    const head=document.createElement('div'); head.className='nv-head';
+    const h=document.createElement('h4'); h.textContent='Sorts';
+    const cnt=document.createElement('span'); cnt.className='nv-count'; cnt.textContent=pool.length;
+    head.append(h,cnt); main.append(head);
+
+    const keys=document.createElement('div'); keys.className='st-keys';
+    for (const d of SORT_KEYS){
+      const on=d.key===sortsKey;
+      const b=document.createElement('button'); b.className='st-key'+(on?' on':'');
+      b.append(document.createTextNode(d.label));
+      if (on){ const a=document.createElement('span'); a.className='st-dir'; a.textContent=sortsAsc?'▲':'▼'; b.append(a); }
+      b.title = on ? 'Sorted by '+d.label+' — click to reverse' : 'Sort by '+d.label;
+      // pressing the key you are already on reverses it; pressing another adopts the direction
+      // that key reads best in, rather than inheriting one chosen for a different field
+      b.onclick=()=>{ if (on) sortsAsc=!sortsAsc; else { sortsKey=d.key; sortsAsc=d.asc; } persist(); renderSortsView(); };
+      keys.append(b);
+    }
+    main.append(keys);
+
+    if (!pool.length){
+      const e=document.createElement('div'); e.className='st-empty';
+      e.textContent='No live tickets to sort.';
+      main.append(e); return;
+    }
+
+    const dir=sortsAsc?1:-1;
+    const rows=pool.slice().sort((a,b)=>{
+      const va=def.get(a), vb=def.get(b);
+      // absent values sink, whichever way the list is pointing
+      if (va==null && vb==null) return (a.text||'').localeCompare(b.text||'');
+      if (va==null) return 1;
+      if (vb==null) return -1;
+      if (va!==vb) return (va-vb)*dir;
+      return (a.text||'').localeCompare(b.text||'');   // a stable, readable tie-break
+    });
+
+    const body=document.createElement('div'); body.className='nv-body'; main.append(body);
+    rows.forEach((t,i)=>{
+      const row=document.createElement('div'); row.className='nv-item'; row.dataset.id=t.id;
+      if ((+t.highlight||0)>=2) row.classList.add('hl2'); else if ((+t.highlight||0)===1) row.classList.add('hl1');
+      row.style.borderLeftColor=tierVar(displayKeyFor(t.tier));
+
+      const rank=document.createElement('div'); rank.className='st-rank'; rank.textContent=(i+1);
+      const it=document.createElement('div'); it.className='nv-it';
+      const t1=document.createElement('div'); t1.className='t1';
+      const title=document.createElement('span'); title.className='nv-title';
+      title.textContent=t.text||'(untitled)';
+      t1.append(title);
+      const hl=+t.highlight||0;
+      if (hl){ const st=document.createElement('span'); st.className='nv-star'+(hl>=2?' two':''); st.textContent=hl>=2?'★★':'★'; t1.append(st); }
+      const t2=document.createElement('div'); t2.className='t2';
+      const bits=[ displayKeyFor(t.tier)==='BL' ? 'Backlog' : 'Tier '+displayKeyFor(t.tier) ];
+      if (t.project) bits.push(t.project);
+      if (t.category) bits.push(t.category);
+      if (t.mark) bits.push(t.mark);
+      t2.textContent=bits.join(' · ');
+      it.append(t1,t2);
+
+      const val=document.createElement('div');
+      const txt=def.show(t);
+      val.className='st-val'+(def.get(t)==null?' none':'');
+      val.textContent=txt;
+      val.title=def.label+': '+txt;
+
+      row.append(rank,it,val);
+      markSpotlit(row, t);
+      row.onclick=()=>{ if (!spotlightClick(t)) openDetail(t); };
+      row.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(t, e.clientX, e.clientY); });
+      body.append(row);
+    });
+  }
+
   function renderNotesView(){
     showViewContainer('notes');
     const root=$('#notes-view'); root.innerHTML='';
@@ -10249,7 +10417,8 @@
   let findResults=[], findCur=0;
 
   const VIEW_LABEL={ board:'Board', tboard:'Columns', em:'Matrix', sl:'Short List', race:'Race',
-                     proj:'Projects', graph:'Graph', notes:'RE Notes', journal:'Journal', tags:'Tags', books:'Books' };
+                     proj:'Projects', graph:'Graph', notes:'RE Notes', journal:'Journal', tags:'Tags', books:'Books',
+                     sorts:'Sorts' };
 
   // What a view shows in its main area. Board/Columns/Matrix/Projects share the board's own
   // filter, so a ticket the toolbar filters out is genuinely not on screen.
@@ -10264,6 +10433,8 @@
       .filter(t=>!(raceHide100 && snapPct(t.progress)===100));
     if (v==='proj') return tasks.filter(t=>passesFilter(t) && (t.project || isProject(t)));
     if (v==='journal') return completed.slice();
+    // Sorts is one flat list of every live ticket, so Find over it is that same list
+    if (v==='sorts') return tasks.filter(t=>passesFilter(t) && !isNote(t) && !isProject(t));
     // The Tags view shows one tag at a time, so its main area is whatever carries the tag that
     // is currently selected — the same records the right-hand column is listing.
     if (v==='tags') return tagsPoolFor(tagsSelected);
@@ -10332,14 +10503,14 @@
   // Where a ticket can be shown, in order of preference: the view you are already in — main
   // area first, then its side rail — and only then somewhere else. Staying put matters more
   // than landing in the "natural" view for the ticket: you searched from here.
-  const FIND_ELSEWHERE=['board','notes','sl','proj','race','graph','journal','tags'];
+  const FIND_ELSEWHERE=['board','notes','sl','proj','race','graph','journal','tags','sorts'];
   const findHas = (pool, rec) => pool.some(t=>String(t.id)===String(rec.id));
   // The last thing standing between a ticket and the view it belongs in is usually the toolbar
   // filters, which are chrome rather than a property of the ticket. A view that would show the
   // ticket with those cleared still counts as this view — clearFindFilters() does the clearing
   // at reveal time. RE notes and completed records are not filter-hidden, they are a different
   // kind of thing, so this only speaks for the views built on passesFilter().
-  const FILTERED_VIEWS=new Set(['board','tboard','em','race','proj','sl']);
+  const FILTERED_VIEWS=new Set(['board','tboard','em','race','proj','sl','sorts']);
   function findFilterHidden(v, rec){
     if (!FILTERED_VIEWS.has(v) || isPerm(rec) || isProject(rec)) return false;
     if (passesFilterBase(rec)) return false;          // not the filters' doing
@@ -10504,7 +10675,7 @@
       requestAnimationFrame(()=>flashFound(document.querySelector('#journal .jr-item[data-id="'+cssEscape(String(rec.id))+'"]')));
       return;
     }
-    const host={ board:'#rows', tboard:'#rows', em:'#em', sl:'#sl', race:'#race', proj:'#proj', notes:'#notes-view' }[v] || '#rows';
+    const host={ board:'#rows', tboard:'#rows', em:'#em', sl:'#sl', race:'#race', proj:'#proj', notes:'#notes-view', sorts:'#sorts-view' }[v] || '#rows';
     const at = () => document.querySelector(host+' [data-id="'+cssEscape(String(rec.id))+'"]');
     let node=at();
     // Not in the main area, but this view carries a rail of every live ticket — Projects'
@@ -15913,7 +16084,7 @@
   }
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, noteCols,
     catFilter, timeFilter, actionFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
-    notesMarkRead, notesMemorize, notesStarredOnly, notesScope, graphScope, userCats, tagsSelected, imgQuality,
+    notesMarkRead, notesMemorize, notesStarredOnly, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, journalAddTier, books, booksWindow,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts,
     cardW:widthPct, rowH:rowhPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist });
@@ -16050,6 +16221,10 @@
         }
         return { only:[] };
       };
+      // an unknown key (a save from a later version, a hand edit) falls back rather than
+      // leaving the view sorted by a field it cannot read
+      if (typeof s.sortsKey==='string' && SORT_KEYS.some(d=>d.key===s.sortsKey)) sortsKey=s.sortsKey;
+      if (typeof s.sortsAsc==='boolean') sortsAsc=s.sortsAsc;
       notesScope=readScope(s.notesScope);
       graphScope=readScope(s.graphScope);
       if (typeof s.notesMarkRead==='boolean') notesMarkRead=s.notesMarkRead;
