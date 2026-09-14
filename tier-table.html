@@ -2434,6 +2434,7 @@
       <label><input type="checkbox" data-m="category" checked>Category</label>
       <label><input type="checkbox" data-m="time" checked>Time</label>
       <label><input type="checkbox" data-m="diff" checked>Difficulty</label>
+      <label><input type="checkbox" data-m="willing" checked>Willingness</label>
       <label><input type="checkbox" data-m="size" checked>Size</label>
       <label><input type="checkbox" data-m="urgent" checked>Urgent</label>
       <label><input type="checkbox" data-m="important" checked>Important</label>
@@ -2530,6 +2531,8 @@
       <div class="seg task-only" id="diff-row"></div>
       <div class="field-label task-only">Size</div>
       <div class="seg task-only" id="size-row"></div>
+      <div class="field-label task-only">Willingness</div>
+      <div class="seg task-only" id="willing-row"></div>
       <div class="field-label task-only" id="forget-lbl">Auto-forget</div>
       <div class="seg task-only" id="forget-row"></div>
       <!-- REMNANT: Removability field — forgotten is never permanent, completed is never removed, deleted is instant
@@ -2937,7 +2940,7 @@
   const sanAction = v => (v==='defined'||v==='undefined') ? v : null;
   let flagFilter = { doing:false, waiting:false, researching:false };  // multi-select, OR
   let attrFilter = null;   // null | 'small' | 'easy' | 'urgent' | 'important' — one at a time
-  let markShow = { flag:true, category:true, time:true, diff:true, size:true, urgent:true, important:true, project:true, action:true };
+  let markShow = { flag:true, category:true, time:true, diff:true, size:true, willing:true, urgent:true, important:true, project:true, action:true };
   let relFilter = { highest:false, lowest:false };
   const ATTR_TEST = {
     small:     t => t.size==='small',
@@ -3340,12 +3343,16 @@
     // REMNANT: the kanban-stage tag used to be drawn here, gated on markShow.kanbanStage.
     const showFlags = markShow.flag && special.length;
     const showDiff = !isNote(t) && markShow.diff && t.difficulty;
+    const showWill = !isNote(t) && markShow.willing && t.willing;
     const showSize = !isNote(t) && markShow.size && t.size;
     const showUrgent = !isNote(t) && markShow.urgent && t.emUrgency==='high';
     const showImportant = !isNote(t) && markShow.important && t.emImportance==='high';
-    if (showFlags || showDiff || showSize || showUrgent || showImportant){
+    if (showFlags || showDiff || showWill || showSize || showUrgent || showImportant){
       const rc=document.createElement('div'); rc.className='cmeta-r';
       if (showDiff){ const s=document.createElement('span'); s.className='rtag'; s.textContent=t.difficulty==='easy'?'EZ':'HD'; s.style.background=DIFF_COLORS[t.difficulty]; s.title='Difficulty: '+t.difficulty; rc.append(s); }
+      // the willingness tag reads as an arrow rather than a letter, so it never has to be told
+      // apart from the difficulty tag sitting next to it
+      if (showWill){ const s=document.createElement('span'); s.className='rtag'; s.textContent=t.willing==='high'?'▲':t.willing==='low'?'▼':'▬'; s.style.background=WILLING_COLORS[t.willing]; s.title='Willingness: '+WILLING_LABELS[t.willing]; rc.append(s); }
       if (showSize){ const s=document.createElement('span'); s.className='rtag'; s.textContent=t.size==='small'?'SM':'BG'; s.style.background=SIZE_COLORS[t.size]; s.title='Size: '+t.size; rc.append(s); }
       if (showUrgent){ const s=document.createElement('span'); s.className='rtag'; s.textContent='URG'; s.style.background='var(--tier-S)'; s.title='Urgency: high'; rc.append(s); }
       if (showImportant){ const s=document.createElement('span'); s.className='rtag'; s.textContent='IMP'; s.style.background='var(--tier-A)'; s.title='Importance: high'; rc.append(s); }
@@ -9941,14 +9948,14 @@
     const tr = tier ?? null;
     const task = Object.assign({ id:newId(), text:text||'', tier:tr, order:orderForInsert(displayKeyFor(tr),null),
       kind:'task',
-      kanbanStage:0, special:[], mark:'', difficulty:null, size:null, brain:'', category:null, timec:null, action:null, tags:[], parentId:null, forgetExempt:false, highlight:0, noteColor:null, notes:[], imgs:[],
+      kanbanStage:0, special:[], mark:'', difficulty:null, size:null, willing:null, brain:'', category:null, timec:null, action:null, tags:[], parentId:null, forgetExempt:false, highlight:0, noteColor:null, notes:[], imgs:[],
       emImportance:null, emUrgency:null, progress:0, project:null, projectOrder:null,
       lastTouched:now(), createdAt:now(), history:[], cf:1 }, extra||{});
     setTaskKanbanStage(task, task.kanbanStage ?? task.status);
     return task;
   }
   function snapOf(t, extra){
-    const task = Object.assign({ id:t.id, text:t.text, tier:t.tier, kind:t.kind||'task', kanbanStage:getTaskKanbanStage(t), special:[...(t.special||[])], mark:t.mark||'', difficulty:t.difficulty||null, size:t.size||null, brain:t.brain||'', category:t.category||null, timec:t.timec||null, action:t.action||null,
+    const task = Object.assign({ id:t.id, text:t.text, tier:t.tier, kind:t.kind||'task', kanbanStage:getTaskKanbanStage(t), special:[...(t.special||[])], mark:t.mark||'', difficulty:t.difficulty||null, size:t.size||null, willing:t.willing||null, brain:t.brain||'', category:t.category||null, timec:t.timec||null, action:t.action||null,
       tags:t.tags||[], parentId:(t.parentId??null), highlight:t.highlight||0, noteColor:normNoteColor(t.noteColor), forgetExempt:!!t.forgetExempt,
       emImportance:t.emImportance||null, emUrgency:t.emUrgency||null, progress:snapPct(t.progress),
       project:t.project||null, projectOrder:(typeof t.projectOrder==='number'?t.projectOrder:null),
@@ -10637,7 +10644,7 @@
     return base;
   }
   function duplicateTicket(t, openIt){
-    const copy=newTask(uniqueTitle(t.text), t.tier, { kind:isProject(t)?'task':(t.kind||'task'), special:[...(t.special||[])], mark:t.mark||'', difficulty:t.difficulty||null, size:t.size||null, brain:t.brain||'', category:t.category, timec:t.timec, action:t.action||null, tags:[...(t.tags||[])],
+    const copy=newTask(uniqueTitle(t.text), t.tier, { kind:isProject(t)?'task':(t.kind||'task'), special:[...(t.special||[])], mark:t.mark||'', difficulty:t.difficulty||null, size:t.size||null, willing:t.willing||null, brain:t.brain||'', category:t.category, timec:t.timec, action:t.action||null, tags:[...(t.tags||[])],
       emImportance:t.emImportance||null, emUrgency:t.emUrgency||null, progress:snapPct(t.progress),
       project:t.project||null,
       // the copy lands just under the original in its project column
@@ -10674,6 +10681,7 @@
         { label:t.category?('Category: '+t.category+' ▸'):'Category ▸', fn:()=>openCategoryMenu(t,null,null,onAfter) },
         { label:t.difficulty?('Difficulty: '+t.difficulty+' ▸'):'Difficulty ▸', fn:()=>openDifficultyMenu(t,null,null,onAfter) },
         { label:t.size?('Size: '+t.size+' ▸'):'Size ▸', fn:()=>openSizeMenu(t,null,null,onAfter) },
+        { label:t.willing?('Willingness: '+WILLING_LABELS[t.willing]+' ▸'):'Willingness ▸', fn:()=>openWillingMenu(t,null,null,onAfter) },
         { label:t.emUrgency ? ('Urgency: '+t.emUrgency+' ▸') : 'Urgency ▸', fn:()=>openUrgencyMenu(t,null,null,onAfter) },
         { label:t.emImportance ? ('Importance: '+t.emImportance+' ▸') : 'Importance ▸', fn:()=>openImportanceMenu(t,null,null,onAfter) },
         { label:'Add note…', fn:after(()=>openQuickNote(t,x,y)) },
@@ -10745,6 +10753,9 @@
       h:()=>setTicketProp(t,'difficulty','hard',onAfter),
       s:()=>setTicketProp(t,'size','small',onAfter),
       b:()=>setTicketProp(t,'size','big',onAfter),
+      1:()=>setTicketProp(t,'willing','low',onAfter),
+      2:()=>setTicketProp(t,'willing','medium',onAfter),
+      3:()=>setTicketProp(t,'willing','high',onAfter),
       u:()=>setTicketUrgency(t,'high',onAfter),
       n:()=>setTicketUrgency(t,'low',onAfter),
       i:()=>setTicketImportance(t,'high',onAfter),
@@ -10828,12 +10839,13 @@
     const next=(prev===value) ? null : value;
     if (prev===next) return;
     t[prop]=next;
-    const NAME={ category:'Category', difficulty:'Difficulty', size:'Size', action:'Physical action', noteColor:'Colour' };
+    const NAME={ category:'Category', difficulty:'Difficulty', size:'Size', willing:'Willingness', action:'Physical action', noteColor:'Colour' };
     t.history.push({ type:'tag', t:now(), label:NAME[prop]+': '+(prev||'—')+' → '+(next||'—') });
     if (editing && editing.id===t.id){
       if (prop==='category'){ draftCat=next; renderCatBtns(); }
       else if (prop==='difficulty'){ draftDiff=next; renderDiffRow(); }
       else if (prop==='size'){ draftSize=next; renderSizeRow(); }
+      else if (prop==='willing'){ draftWilling=next; renderWillingRow(); }
       else if (prop==='action'){ draftAction=next; renderActionRow(); }
       else if (prop==='noteColor'){ draftNoteColor=next; renderNoteColorRow(); }
     }
@@ -10918,6 +10930,9 @@
   }
   function openDifficultyMenu(t,x,y,onAfter){
     openPropMenu(t,'difficulty',[['easy','Easy',DIFF_COLORS.easy,'e'],['hard','Hard',DIFF_COLORS.hard,'h']],x,y,onAfter);
+  }
+  function openWillingMenu(t,x,y,onAfter){
+    openPropMenu(t,'willing',[['low','Low',WILLING_COLORS.low,'1'],['medium','Medium',WILLING_COLORS.medium,'2'],['high','High',WILLING_COLORS.high,'3']],x,y,onAfter);
   }
   function openSizeMenu(t,x,y,onAfter){
     openPropMenu(t,'size',[['small','Small',SIZE_COLORS.small,'s'],['big','Big',SIZE_COLORS.big,'b']],x,y,onAfter);
@@ -11536,7 +11551,7 @@
     if ((t.kind||'task')===kind) return;
     t.kind=kind;
     if (kind!=='task'){
-      t.special=[]; t.notes=[]; t.brain=''; t.difficulty=null; t.size=null;
+      t.special=[]; t.notes=[]; t.brain=''; t.difficulty=null; t.size=null; t.willing=null;
       t.emImportance=null; t.emUrgency=null; t.forgetExempt=false;
       t.history.push({type:'tag',t:now(),label:kind==='perm'?'Turned into an RE note (RN)':'Turned into a Temp note (TN)'});
       if (kind==='perm') initPerm(t); else t.permSince=null;
@@ -12047,7 +12062,7 @@
   const detail=$('#detail'), detailText=$('#detail-text');
   const detailTitleEl=$('#detail-title');
   // REMNANT: draftKanbanStage and draftPerm (Removability) were drafted here too.
-  let editing=null, detailIsNew=false, detailReadonly=false, draftTier, draftKind='task', draftSpecial=[], draftMark='', draftDiff=null, draftSize=null, draftCat, draftTime, draftTags=[], draftExempt=false, draftHl=null, draftNoteColor=null, draftEmImportance=null, draftEmUrgency=null, draftProgress=0, draftProject=null, draftAction=null;
+  let editing=null, detailIsNew=false, detailReadonly=false, draftTier, draftKind='task', draftSpecial=[], draftMark='', draftDiff=null, draftSize=null, draftWilling=null, draftCat, draftTime, draftTags=[], draftExempt=false, draftHl=null, draftNoteColor=null, draftEmImportance=null, draftEmUrgency=null, draftProgress=0, draftProject=null, draftAction=null;
 
   function updateDetailTitle(text){
     if (!detailTitleEl) return;
@@ -12707,7 +12722,7 @@
     // a project's category and progress live on its record, and the column may have changed
     // them since this ticket was last open
     if (isProject(t)) pullProjectFields(t);
-    detailText.value=t.text; draftTier=t.tier; draftKind=t.kind||'task'; draftSpecial=[...(t.special||[])]; draftMark=t.mark||''; draftDiff=t.difficulty||null; draftSize=t.size||null; draftCat=t.category||null; draftTime=t.timec||null; draftTags=[...(t.tags||[])]; draftExempt=!!t.forgetExempt; draftHl=t.highlight||0; draftNoteColor=normNoteColor(t.noteColor); draftEmImportance=t.emImportance||null; draftEmUrgency=t.emUrgency||null; draftProgress=t.progress||0; draftProject=t.project||null; draftAction=t.action||null;
+    detailText.value=t.text; draftTier=t.tier; draftKind=t.kind||'task'; draftSpecial=[...(t.special||[])]; draftMark=t.mark||''; draftDiff=t.difficulty||null; draftSize=t.size||null; draftWilling=t.willing||null; draftCat=t.category||null; draftTime=t.timec||null; draftTags=[...(t.tags||[])]; draftExempt=!!t.forgetExempt; draftHl=t.highlight||0; draftNoteColor=normNoteColor(t.noteColor); draftEmImportance=t.emImportance||null; draftEmUrgency=t.emUrgency||null; draftProgress=t.progress||0; draftProject=t.project||null; draftAction=t.action||null;
     updateDetailTitle(t.text);
     detailIsNew = !!(opts&&opts.isNew);
     detailReadonly = !!(opts&&opts.readonly);
@@ -12717,7 +12732,7 @@
     renderBrainPreview();
     renderDetailImages();
     // REMNANT: renderKanbanStageBtns() and renderPermRow() were called here.
-    renderKindRow(); renderTierBtns(); renderEmImportanceRow(); renderEmUrgencyRow(); renderSpecialBtns(); renderProgressInput(); renderCatBtns(); renderProjectRow(); renderActionRow(); renderTimeRow(); renderDiffRow(); renderSizeRow(); renderForgetRow(); renderHlRow(); renderNoteColorRow(); renderTagChips(); renderTagSuggest(); renderRelations(); renderColBtns(); renderNotes(); renderForgetNote(); renderHistory(); renderTitleHistory();
+    renderKindRow(); renderTierBtns(); renderEmImportanceRow(); renderEmUrgencyRow(); renderSpecialBtns(); renderProgressInput(); renderCatBtns(); renderProjectRow(); renderActionRow(); renderTimeRow(); renderDiffRow(); renderSizeRow(); renderWillingRow(); renderForgetRow(); renderHlRow(); renderNoteColorRow(); renderTagChips(); renderTagSuggest(); renderRelations(); renderColBtns(); renderNotes(); renderForgetNote(); renderHistory(); renderTitleHistory();
     $('#tag-input').value='';
     let meta='Created '+shortWhen(t.createdAt||now());
     if (isPerm(t)) meta+='   ·   Last read '+(t.lastRead?shortWhen(t.lastRead):'never')
@@ -12763,6 +12778,7 @@
     val('Marker', t.mark, newMark);
     val('Difficulty', t.difficulty, draftDiff);
     val('Size', t.size, draftSize);
+    val('Willingness', t.willing, draftWilling, v=>WILLING_LABELS[v]||none);
     val('Category', t.category, draftCat);
     val('Time', t.timec, draftTime);
     val('Physical action', t.action, draftAction);
@@ -12814,7 +12830,7 @@
     const notesEdited = (t.notes||[]).some(n=>n.edit && ((n._new && n.text.trim()) || (!n._new && n.text!==n._orig)));
     // REMNANT: draftKanbanStage / draftPerm were part of this comparison and written below.
     const changed = newText!==t.text || draftKind!==(t.kind||'task') || newMark!==t.mark
-      || draftDiff!==t.difficulty || draftSize!==t.size || newBrain!==t.brain
+      || draftDiff!==t.difficulty || draftSize!==t.size || draftWilling!==(t.willing||null) || newBrain!==t.brain
       || !sameArr(draftSpecial,t.special) || draftTier!==t.tier
       || (draftCat||null)!==(t.category||null) || (draftTime||null)!==(t.timec||null)
       || (draftAction||null)!==(t.action||null)
@@ -12835,6 +12851,7 @@
     logPropChanges(t, newMark, newBrain);
     t.mark=newMark;
     t.difficulty=draftDiff;
+    t.willing=draftWilling;
     t.size=draftSize;
     t.brain=newBrain;
     t.special=[...draftSpecial];
@@ -12857,7 +12874,7 @@
     }
     // a Note carries none of the task-shaped fields, so strip them on the way out. A project
     // is not a note: it keeps every one of them.
-    if (isNote(t)){ t.special=[]; t.notes=[]; t.brain=''; t.difficulty=null; t.size=null; t.emImportance=null; t.emUrgency=null; t.forgetExempt=false; t.progress=0; }
+    if (isNote(t)){ t.special=[]; t.notes=[]; t.brain=''; t.difficulty=null; t.size=null; t.willing=null; t.emImportance=null; t.emUrgency=null; t.forgetExempt=false; t.progress=0; }
     if (isProject(t)){ t.project=null; t.projectOrder=null; pushProjectFields(t); }
     for (const n of (t.notes||[])){ if (n.edit){ if(!n._new && n.text!==n._orig){ n.history=n.history||[]; n.history.unshift({t:now(),text:n._orig||''}); } delete n._orig; delete n._new; delete n._focus; n.edit=false; } }
     t.notes=(t.notes||[]).filter(n=>n.text.trim());
@@ -14449,6 +14466,13 @@
 
   const DIFF_COLORS = { easy:'#79b874', hard:'#e06a63' };
   const SIZE_COLORS = { small:'#5b9fd0', big:'#e0904a' };
+  // Willingness is how much you actually want to pick the ticket up. It is deliberately not a
+  // priority: a low-willingness S-tier is the most useful thing this field can tell you, and
+  // the colours say so — red for the ones you are avoiding, green for the ones you would take
+  // right now. Three levels, because a fourth would only invite deliberation.
+  const WILLING_COLORS = { low:'#e06a63', medium:'#d9a441', high:'#79b874' };
+  const WILLING_LABELS = { low:'Low', medium:'Medium', high:'High' };
+  const WILLING_ORDER  = { low:0, medium:1, high:2 };
   const NOTE_COLORS = [
     { key:'red',    label:'Red',    hex:'#e0605f' },
     { key:'orange', label:'Orange', hex:'#e0904a' },
@@ -14471,6 +14495,14 @@
       const on=draftDiff===val; const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label;
       if (on) b.style.background=DIFF_COLORS[val];
       b.onclick=()=>{ draftDiff=(draftDiff===val?null:val); renderDiffRow(); }; w.append(b);
+    }
+  }
+  function renderWillingRow(){
+    const w=$('#willing-row'); w.innerHTML='';
+    for (const val of ['low','medium','high']){
+      const on=draftWilling===val; const b=document.createElement('button'); b.className=on?'on':''; b.textContent=WILLING_LABELS[val];
+      if (on) b.style.background=WILLING_COLORS[val];
+      b.onclick=()=>{ draftWilling=(draftWilling===val?null:val); renderWillingRow(); }; w.append(b);
     }
   }
   // The box under the brainstorm field exists to make a URL in it clickable while it is being
@@ -15883,6 +15915,7 @@
           time:s.markShow.time!==false,
           diff:s.markShow.diff!==false,
           size:s.markShow.size!==false,
+          willing:s.markShow.willing!==false,
           urgent:s.markShow.urgent!==false,
           important:s.markShow.important!==false,
           project:s.markShow.project!==false,
