@@ -11934,15 +11934,13 @@
       if (e.pointerType==='mouse'){
         drag={ task:t, node:cardNode, ghost:null, moved:false, startX:e.clientX, startY:e.clientY, ...off };
       } else {
-        // a project column scrolls exactly like a transposed tier column, so it plays the
-        // part of `track` here rather than the part of the matrix's scrolling body
-        const tr=cardNode.closest('.track, .proj-body'), kb=cardNode.closest('.kbody, .em-body');
         tState={ task:t, node:cardNode, ...off, mode:'pending',
                  startX:e.clientX, startY:e.clientY, lastX:e.clientX, lastY:e.clientY,
-                 track:tr, kbody:kb, startLeft:tr?tr.scrollLeft:0,
-                 // transposed, the track is the thing that scrolls vertically, not the board
-                 startTop:kb?kb.scrollTop:(tr?tr.scrollTop:0), top:boardEl.scrollTop,
-                 holdTimer:setTimeout(()=>{ if(tState&&tState.mode==='pending'){ openTicketMenu(tState.task, tState.lastX, tState.lastY); tState.mode='menu'; navigator.vibrate?.(12); } },300) };
+                 pan:cardPanFor(cardNode),
+                 // The hold is the one gesture that reaches past scrolling: it opens the menu,
+                 // and travelling on from it is what moves the card. Until it lands, a drag
+                 // from a card scrolls exactly like a drag from the space beside it.
+                 holdTimer:setTimeout(()=>{ if(tState&&tState.mode==='pending'){ openTicketMenu(tState.task, tState.lastX, tState.lastY); tState.mode='menu'; navigator.vibrate?.(12); } }, CARD_HOLD_MS) };
       }
     } else {
       // Which elements a drag on bare space should scroll. Every view keeps its scrolling
@@ -11958,6 +11956,43 @@
               onCard:!!e.target.closest('.card, .rl-btn, .row-actions') };
     }
   });
+  // How long a finger has to rest on a card before the gesture stops being a scroll. The same
+  // 300ms the graph's nodes use, so a hold feels identical wherever it is done.
+  const CARD_HOLD_MS = 300;
+  // Which elements a drag STARTING ON A CARD should scroll, and on which axis. This is the
+  // card-side twin of panScrollers(): the same views, the same scrollers, so a drag behaves
+  // the same whether it began on a ticket or on the space next to one — which is the whole
+  // point. Each entry is captured with its starting offset, because the scroll is carried by
+  // hand and has to be measured from where the gesture began.
+  function cardPanFor(cardNode){
+    const near = sel => cardNode.closest(sel);
+    const out=[];
+    const add=(el,axis)=>{ if (el) out.push({ el, axis, start: axis==='x' ? el.scrollLeft : el.scrollTop }); };
+    if (view==='tboard'){
+      add(near('.track'), 'y');        // down a tier column
+      add(rowsEl, 'x');                // across the tier strip
+    } else if (view==='proj'){
+      add(near('.proj-body'), 'y');    // down a project column
+      add($('#proj-cols'), 'x');       // across the project strip
+    } else if (view==='em'){
+      add(near('.em-body'), 'y');      // down a quadrant
+      add(boardEl, 'y');               // and the page behind it
+    } else {
+      add(near('.track'), 'x');        // along a tier row
+      add(boardEl, 'y');               // and down the board
+    }
+    return out;
+  }
+  // Apply one gesture's travel to every scroller it collected. A scroller already at its end
+  // simply does not move, which is what lets the board scroll on behind a track that has run
+  // out of cards to slide.
+  function scrollPanBy(pan, dx, dy){
+    for (const s of pan||[]){
+      if (s.axis==='x') s.el.scrollLeft = s.start - dx;
+      else              s.el.scrollTop  = s.start - dy;
+    }
+  }
+
   // Bare-space drag targets, per view. Panels' own text fields and buttons stop the pointer
   // before it ever reaches here, so anything that gets this far really is empty space.
   function panScrollers(target){
@@ -11997,25 +12032,26 @@
     if (tState){
       tState.lastX=e.clientX; tState.lastY=e.clientY;
       const tdx=e.clientX-tState.startX, tdy=e.clientY-tState.startY;
+      // REMNANT: this branch used to read the drag's axis and start MOVING the card the moment
+      // it travelled the "right" way — vertical on the board, sideways transposed and in
+      // Projects. Which way was which changed per view, so the same flick scrolled here and
+      // rearranged the table there, and a card could not be scrolled past at all: touching one
+      // on the way down the board picked it up. The gesture is uniform now: drag scrolls,
+      // hold-then-drag moves, in every view that lays cards out.
       if (tState.mode==='pending'){
-        const ax=Math.abs(tdx), ay=Math.abs(tdy);
-        if (view==='board' && ay>12 && ay>ax){ clearTimeout(tState.holdTimer); beginCardDrag(); return; }  // board: vertical → move now
-        // transposed: axes swap. A sideways swipe crosses tiers, so that is the move gesture,
-        // and a vertical swipe scrolls the column it started in.
-        if (view==='tboard' && ax>12 && ax>ay){ clearTimeout(tState.holdTimer); beginCardDrag(); return; }
-        // Projects are columns now, so they read like the transposed board: sideways crosses
-        // projects (the move gesture), vertical scrolls the column you started in.
-        // REMNANT: free placement meant any direction was a reposition.
-        if (view==='proj' && ax>12 && ax>ay){ clearTimeout(tState.holdTimer); beginCardDrag(); return; }
+        // Travel before the hold completes means this was a scroll all along. Cancelling the
+        // timer is what keeps a flick that happens to start on a card from arming a move.
         if (Math.hypot(tdx,tdy)>8){ clearTimeout(tState.holdTimer); tState.mode='scroll'; }
       }
       if (tState.mode==='scroll'){
-        if (tState.kbody) tState.kbody.scrollTop=tState.startTop-tdy;
-        else if (tState.track) {
-          if (view==='tboard' || view==='proj') tState.track.scrollTop=tState.startTop-tdy;
-          else tState.track.scrollLeft=tState.startLeft-tdx;
-        }
+        // The card sets touch-action:none so a move can never be stolen mid-gesture, which
+        // means the browser will not scroll for us either — every axis the view can scroll is
+        // carried by hand from here. Both axes, not the one this view calls its own: a drag
+        // that scrolls only the "correct" way is the inconsistency this replaced.
+        scrollPanBy(tState.pan, tdx, tdy);
       }
+      // The hold landed and the finger then travelled: that is the move, and the menu that the
+      // hold put on screen steps aside for it.
       else if (tState.mode==='menu' && Math.hypot(tdx,tdy)>6){ closeCtx(); beginCardDrag(); }
       return;
     }
