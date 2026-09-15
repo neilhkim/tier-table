@@ -1632,12 +1632,16 @@
   .tbtn.push-pending{ color:var(--ink); background:linear-gradient(135deg, rgba(232,180,95,.28), rgba(232,180,95,.42)); border-color:rgba(232,180,95,.7); box-shadow:0 0 0 1px rgba(232,180,95,.32), 0 0 12px rgba(232,180,95,.24); }
   .tbtn.push-pending:hover{ background:linear-gradient(135deg, rgba(232,180,95,.34), rgba(232,180,95,.48)); }
   .tbtn.accent{ background:var(--accent); color:var(--on-accent); border-color:var(--accent); font-weight:700; }
-  /* cloud sync is an indicator now, not a button — no pointer, no hover affordance */
+  /* cloud sync reads as an indicator rather than a button, and only offers a pointer in the
+     states where clicking it actually does something */
   /* The sync chip reports; it does not ask for anything. Nothing here is an action the writer
      has to take — the push happens on its own — so every state below is readable when looked
-     at and quiet when not. Only a real failure, which IS actionable, keeps any urgency. */
+     at and quiet when not. Only a real failure, which IS actionable, keeps any urgency.
+     It is still clickable when there is something to do: with work waiting, a click pushes it
+     now instead of waiting out the debounce. That is an impatience valve, not a duty. */
   .cloud-ind{ cursor:default; box-shadow:none; opacity:.65; }
   .cloud-ind:hover{ color:var(--ink-soft); background:var(--surface); opacity:1; }
+  .cloud-ind.actionable{ cursor:pointer; }
   /* Unpushed work is the normal state of a table being written in, not a warning: a tinted
      border and nothing else. It used to be a filled amber gradient sitting in the corner of
      the eye for the whole time an entry was being typed. */
@@ -1647,7 +1651,7 @@
      was announcing a thing the writer cannot act on anyway. */
   .cloud-ind.busy{ opacity:.85; color:var(--ink); font-weight:600;
     background:rgba(232,180,95,.12); border-color:rgba(232,180,95,.5); }
-  /* the chip is not clickable, so hover must not undo the state it is showing */
+  /* mid-flight the chip is not clickable, so hover must not undo the state it is showing */
   .cloud-ind.busy:hover{ color:var(--ink); background:rgba(232,180,95,.12); }
   /* the one state worth interrupting for: it will not fix itself */
   .cloud-ind.failed{ opacity:1; color:#ffb0b0; border-color:rgba(224,96,95,.5); background:rgba(224,96,95,.14); }
@@ -16506,7 +16510,23 @@
     if (state) cloudInd.classList.add(state);
     cloudTxt.textContent=text;
     cloudInd.title=title||'Cloud sync status';
+    // Clickable exactly when a click would do something: there is unpushed work and no push
+    // already in the air. 'ok' has nothing to send, 'busy' is already sending, and 'off' has
+    // nowhere to send it — clicking those would either lie or do nothing.
+    cloudInd.classList.toggle('actionable', (state==='pending'||state==='failed') && !autoPushInFlight);
   }
+  // Click = push now. The chip only ever reports on work waiting to LEAVE this device, so the
+  // action behind it is a push and never a pull: pulling here would replace the very changes
+  // the chip is telling you are still local. (The manual pull stays in Settings ▸ Data, where
+  // it can warn about exactly that.) The debounce is a courtesy to the network, not a rule —
+  // when someone is about to close the laptop and wants the phone to have this, they can say so.
+  if (cloudInd) cloudInd.onclick=()=>{
+    if (autoPushInFlight || !pushPending || !ghConfigured()) return;
+    clearAutoPushTimer();
+    cloudSave({ auto:true });      // auto:true — a failure here reports in the chip, as the
+                                   // scheduled push would, rather than throwing an alert at
+                                   // someone who only nudged it along.
+  };
   function setPushReminder(pending){
     pushPending = !!pending;
     // With no token this device is not syncing at all, and saying "synced" would be a lie
@@ -16517,7 +16537,7 @@
     }
     // "unsaved" was a small lie that read as a warning: the work IS saved, in this browser,
     // the moment it is typed. What is outstanding is only the push to the cloud.
-    if (pending) setCloudStatus('pending','saved here','Saved on this device — the cloud copy updates on its own shortly');
+    if (pending) setCloudStatus('pending','saved here','Saved on this device — the cloud copy updates on its own shortly. Click to push now.');
     else setCloudStatus('ok','synced','Everything is pushed to the cloud');
   }
   function markPushPending(){
@@ -17277,7 +17297,7 @@
       // real edit will trigger another attempt.
       pushPending = true;
       clearAutoPushTimer();
-      setCloudStatus('failed','push failed','Push failed: '+err.message+' — the next edit will retry');
+      setCloudStatus('failed','push failed','Push failed: '+err.message+' — the next edit will retry. Click to try again now.');
       if (auto) console.warn('Auto push failed:', err.message);
       else alert('Cloud push failed: '+err.message);
     }
