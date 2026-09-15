@@ -17070,7 +17070,67 @@
     let journalMerged=0, periodsMerged=0;
     const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','etc','essay','ramble','others','okFeeling','okWhy'];
     const mergeStr = (a,b) => (a&&a.trim()) ? a : (b||'');
-    const mergeList = (a,b) => (Array.isArray(a)&&a.length) ? a : (Array.isArray(b)?b:[]);
+    // Journal lists are unioned per item, not swapped wholesale. The old rule — "whichever
+    // side is non-empty wins, local first" — read a list as a single value, so a day that held
+    // a list on both sides silently discarded one side's rows. Clicking "+ Mantra" writes a
+    // blank row immediately, which is enough to make the local side "non-empty" while the text
+    // is still being typed; the next pull then replaced the array and the mantra was gone.
+    //
+    // Every item in these lists carries a stable id minted by newId() (a UUID), so two devices
+    // never mint the same one: an id present on one side only is a row that side added, and it
+    // is kept. An id on both sides is the same row edited twice, and rather than pick a winner
+    // and throw words away, divergent text is kept as two rows — the second re-keyed, since one
+    // id must not name two rows. Losing a line you wrote is far worse than seeing it twice.
+    const ID_KEYS=['mid','lid','pid','rid','id'];
+    const idKeyOf = it => (it && typeof it==='object') ? ID_KEYS.find(k=>it[k]!=null) : null;
+    // What distinguishes one row from another. Ignores the id, so a re-keyed duplicate of a row
+    // we already hold is recognised as the same row and not added a second time on every pull.
+    const itemBody = it => JSON.stringify(Object.keys(it).filter(k=>!ID_KEYS.includes(k)).sort()
+      .map(k=>[k, it[k]]));
+    // A row with nothing written in it is a box that was offered, never an edit — it can't
+    // displace text and it isn't worth splitting a row over.
+    const itemIsBlank = it => !Object.keys(it).some(k=>!ID_KEYS.includes(k)
+      && (typeof it[k]==='string' ? it[k].trim() : it[k]!=null && it[k]!==false));
+    function mergeList(a,b){
+      const A=Array.isArray(a)?a:[], B=Array.isArray(b)?b:[];
+      if (!B.length) return A;
+      if (!A.length) return B;
+      // Non-id items (older saves, plain strings) have nothing to match on, so they keep the
+      // old all-or-nothing rule rather than being merged into nonsense.
+      if (!A.every(idKeyOf) || !B.every(idKeyOf)) return A.length ? A : B;
+      const out=[...A];
+      const byId=new Map(A.map(it=>[String(it[idKeyOf(it)]), it]));
+      const bodies=new Set(A.map(itemBody));
+      for (const rIt of B){
+        const key=String(rIt[idKeyOf(rIt)]);
+        const lIt=byId.get(key);
+        if (!lIt){ out.push(rIt); byId.set(key, rIt); bodies.add(itemBody(rIt)); continue; }
+        const rBody=itemBody(rIt);
+        if (rBody===itemBody(lIt)) continue;          // same row, same words — nothing to do
+        if (itemIsBlank(rIt)) continue;               // remote row never filled in
+        if (bodies.has(rBody)) continue;              // already here under some other id
+        // Fill in field by field first, the way the day's string fields merge: a field we left
+        // empty takes the remote's text outright. Only a field where both sides wrote something
+        // *different* is a real divergence, and only that forces a second row.
+        let conflict=false;
+        for (const f of Object.keys(rIt)){
+          if (ID_KEYS.includes(f)) continue;
+          const lv=lIt[f], rv=rIt[f];
+          if (JSON.stringify(lv)===JSON.stringify(rv)) continue;
+          const lBlank = (typeof lv==='string') ? !lv.trim() : (lv==null || lv===false);
+          const rBlank = (typeof rv==='string') ? !rv.trim() : (rv==null || rv===false);
+          if (rBlank) continue;                       // nothing offered for this field
+          if (lBlank){ lIt[f]=rv; continue; }         // our blank takes their text
+          conflict=true;                              // both wrote, and wrote differently
+        }
+        bodies.add(itemBody(lIt));
+        if (!conflict) continue;
+        const k=idKeyOf(rIt);
+        const copy={...rIt, [k]:newId()};
+        out.push(copy); byId.set(String(copy[k]), copy); bodies.add(rBody);
+      }
+      return out;
+    }
     if (remote.journal && typeof remote.journal==='object'){
       for (const k of Object.keys(remote.journal)){
         // a device still on the old shape can push `feeling`; fold it before merging so the
@@ -17078,7 +17138,21 @@
         const rEntry=foldSingleLetter(foldFeelingIntoEssay(remote.journal[k]));
         if (entryIsEmpty(rEntry)) continue;
         const lEntry=journal[k];
-        if (!lEntry || entryIsEmpty(lEntry)){ journal[k]={...rEntry}; journalMerged++; continue; }
+        // A day with nothing written in it holds no words to lose, so the remote's copy is
+        // taken whole — but empty rows the user just asked for are not nothing: clicking
+        // "+ Mantra" adds a blank row that this would otherwise sweep away underneath the
+        // caret sitting in it. Carry those rows across, then fall through to the field merge.
+        if (!lEntry || entryIsEmpty(lEntry)){
+          const fresh={...rEntry};
+          if (lEntry){
+            for (const f of ['remember','lookout','people','books','letters','mantras']){
+              const kept=(lEntry[f]||[]).filter(it=>it && typeof it==='object' && idKeyOf(it)
+                && !(fresh[f]||[]).some(r=>String(r[idKeyOf(it)])===String(it[idKeyOf(it)])));
+              if (kept.length) fresh[f]=[...(fresh[f]||[]), ...kept];
+            }
+          }
+          journal[k]=fresh; journalMerged++; continue;
+        }
         let changed=false;
         const out={...lEntry};
         for (const f of STR_FIELDS){
@@ -17088,8 +17162,13 @@
         }
         if (out.ok==null && rEntry.ok!=null){ out.ok=rEntry.ok; changed=true; }
         for (const f of ['remember','lookout','people','books','letters','mantras']){
+          // mergeList fills empty fields on our own row objects in place, so by the time it
+          // returns, `lEntry[f]` already reads as the merged value and comparing against it
+          // would report no change — and the merge would never be persisted. Snapshot first,
+          // and compare contents rather than identity.
+          const before=JSON.stringify(lEntry[f]||[]);
           const merged=mergeList(lEntry[f], rEntry[f]);
-          if (merged!==lEntry[f]) changed=true;
+          if (JSON.stringify(merged)!==before) changed=true;
           out[f]=merged;
         }
         if (rEntry.imgs && typeof rEntry.imgs==='object'){
