@@ -959,6 +959,22 @@
   .jr-only-pick:hover{ color:var(--ink); border-color:var(--accent); }
   .jr-only-pick.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
   .jr-only-count{ margin-left:auto; font-size:11px; color:var(--muted); }
+  /* all-filled: a day is a block of label/value lines, one per field that has something. The
+     label column matches the date column of the single-field rows, so switching between the
+     two readings does not move the text. */
+  .jr-all{ gap:8px; }
+  .jr-all-day{ border:1px solid transparent; border-radius:8px; padding:6px 8px; }
+  .jr-all-day:nth-child(odd){ background:var(--surface-2); }
+  .jr-all-day:hover{ border-color:var(--line-2); }
+  .jr-all-day.cur{ box-shadow:inset 2px 0 0 var(--ink-soft); }
+  .jr-all-d{ margin-bottom:4px; }
+  .jr-all-row{ display:grid; grid-template-columns:104px 1fr; gap:10px; align-items:baseline;
+    padding:1px 0; }
+  .jr-all-lbl{ font-size:10.5px; line-height:1.45; color:var(--muted); cursor:pointer;
+    text-align:right; overflow-wrap:anywhere; }
+  .jr-all-lbl:hover{ color:var(--accent); text-decoration:underline; }
+  @media (max-width:640px){ .jr-all-row{ grid-template-columns:1fr; gap:0; }
+    .jr-all-lbl{ text-align:left; } }
   .jr-only-people{ padding-top:0; }
   .jr-only-person-note+.jr-only-person-note{ margin-top:6px; }
   .jr-only-person-name{ font-weight:600; color:var(--ink-soft); }
@@ -5565,7 +5581,8 @@
     // read), but they must rest *below* the day header rather than under it — the header wraps
     // to two or three rows on a narrow window, so this is measured, not a fixed guess.
     root.style.setProperty('--jr-head-h', headEl.getBoundingClientRect().height+'px');
-    if (journalScope==='day' && journalOnly) root.append(journalOnlyBody(journalOnly));
+    if (journalScope==='day' && journalOnly===ONLY_ALL) root.append(journalAllBody());
+    else if (journalScope==='day' && journalOnly) root.append(journalOnlyBody(journalOnly));
     else if (journalScope==='day') root.append(journalDailyBody());
     else root.append(journalPeriodBody(journalScope, journalAnchorKey()));
     // Oldest-first puts today near the bottom; entering Journal should still open on today —
@@ -5637,8 +5654,10 @@
       today.onclick=()=>{ scrollJournalToDay(todayKey()); };
       const only=document.createElement('button'); only.className='rl-btn'+(journalOnly?' on':'');
       only.textContent='One field';
-      only.title='Read a single field down every day (o)';
-      only.onclick=()=>{ journalOnly = journalOnly || 'essay'; persist(); renderJournal(); scrollJournalOnlyToLatest(); };
+      only.title='Read compactly — every day as only the fields it filled, or one field down every day (o)';
+      // opens on All filled: it is the reading that needs no field chosen first, and the bar
+      // it opens with is where a single field is picked
+      only.onclick=()=>{ journalOnly = journalOnly || ONLY_ALL; persist(); renderJournal(); scrollJournalOnlyToLatest(); };
       nav.append(prev,next,today,only);
       head.append(nav);
     } else {
@@ -5859,13 +5878,26 @@
   // chosen from a second row that only appears once "People" itself is picked.
   let journalOnlyPerson=null;
   const onlySpec = k => JOURNAL_SECTIONS.find(s=>s.key===k) || JOURNAL_LEFT_SECTIONS.find(s=>s.key===k) || { key:k, label:k };
-  const ONLY_LABEL = { donework:"Done at work", done:"Done elsewhere", people:'People' };
+  // The sentinel that means "not one field, but every field that has something in it". It rides
+  // in journalOnly beside the real field keys so one flag still says which reading is on.
+  const ONLY_ALL = 'all';
+  const ONLY_LABEL = { donework:"Done at work", done:"Done elsewhere", people:'People', all:'All filled' };
   const onlyLabel = k => ONLY_LABEL[k] || onlySpec(k).label;
 
   function journalOnlyBar(){
     const bar=document.createElement('div'); bar.className='jr-only-bar';
     const lbl=document.createElement('span'); lbl.className='jr-only-lbl'; lbl.textContent='One field';
     bar.append(lbl);
+    // leads the row: it is the reading that needs no choice made first, and the one the other
+    // buttons are a narrowing of
+    const all=document.createElement('button');
+    all.className='jr-only-pick'+(journalOnly===ONLY_ALL?' on':'');
+    all.textContent=onlyLabel(ONLY_ALL);
+    all.title='Read every day as only the fields it actually filled';
+    all.onclick=()=>{ journalOnly = (journalOnly===ONLY_ALL) ? null : ONLY_ALL;
+      journalOnlyMonth=null; journalOnlyDay=null; journalOnlyPerson=null;
+      persist(); renderJournal(); if (journalOnly) scrollJournalOnlyToLatest(); else boardEl.scrollTop=0; };
+    bar.append(all);
     for (const k of ONLY_FIELDS){
       const b=document.createElement('button');
       b.className='jr-only-pick'+(journalOnly===k?' on':'');
@@ -5944,19 +5976,91 @@
   // Every day that has something in this field, oldest first, so today lands at the bottom.
   // Days with nothing are left out
   // entirely — the point is the thread, and blank rows are not part of it.
+  // Whether one field of one day counts as written, and how it is drawn. Both questions are
+  // asked in two places now — the single-field thread and the all-filled stack — so they live
+  // out here where the two cannot drift apart on what "filled" means.
+  const onlyPeopleOf = e => (e.people||[]).filter(p=>(p.text||'').trim()
+    && (!journalOnlyPerson || (p.name||'').trim()===journalOnlyPerson));
+  const onlyLettersOf = e => (e.letters||[]).filter(l=>(l.text||'').trim() || (l.to||'').trim());
+  function onlyFieldFilled(e, field){
+    if (!e) return false;
+    return field==='ok' ? (e.ok!=null || (e.okFeeling||'').trim() || (e.okWhy||'').trim())
+         : field==='people' ? onlyPeopleOf(e).length>0
+         : field==='letters' ? onlyLettersOf(e).length>0
+         : field==='mantra' ? mantrasOf(e).length>0
+         : !!(e[field]||'').trim();
+  }
+  // Fills `v` with day `k`'s value for `field`. `swatch` is the colour the Ok pill takes: in
+  // the thread each day has its own, in the all-filled stack the whole day shares one.
+  function onlyFieldValue(v, k, field, swatch){
+    const e=journal[k]; if (!e) return;
+    if (field==='ok'){
+      const n=e.ok;
+      if (n!=null){
+        const pill=document.createElement('span');
+        pill.className='pill'; pill.textContent=n;
+        pill.style.background=swatch||OK_COLORS[n-1];
+        v.append(pill);
+        const t=document.createElement('span'); t.textContent=' '+OK_LABELS[n];
+        v.append(t);
+      }
+      // the number is the shape of the run; the words are why it had that shape, and
+      // reading the scale as a thread is exactly when they are wanted
+      const why=[e.okFeeling, e.okWhy].map(x=>(x||'').trim()).filter(Boolean);
+      if (why.length){
+        const w=document.createElement('span'); w.className='jr-only-okwhy';
+        appendLinkedText(w, (n!=null?' — ':'')+why.join(' · '));
+        v.append(w);
+      }
+    } else if (field==='people'){
+      for (const p of onlyPeopleOf(e)){
+        const note=document.createElement('div'); note.className='jr-only-person-note';
+        if ((p.name||'').trim()){
+          const nm=document.createElement('span'); nm.className='jr-only-person-name'; nm.textContent=p.name.trim()+': ';
+          note.append(nm);
+        }
+        // into its own child: appendLinkedText clears its host, which was quietly deleting
+        // the name that had just been put there
+        const ptext=document.createElement('span');
+        appendLinkedText(ptext, p.text);
+        note.append(ptext);
+        v.append(note);
+      }
+    } else if (field==='letters'){
+      // a letter read as a thread is unreadable without knowing who each one is to, and a
+      // day can hold several — so each gets its own line under its own salutation
+      for (const l of onlyLettersOf(e)){
+        const one=document.createElement('div'); one.className='jr-only-person-note';
+        if ((l.to||'').trim()){
+          const to=document.createElement('span'); to.className='jr-only-person-name';
+          to.textContent='Dear '+l.to.trim()+' — ';
+          one.append(to);
+        }
+        // its own child: appendLinkedText clears whatever it is given, which would take
+        // the salutation with it
+        const body=document.createElement('span');
+        appendLinkedText(body, l.text||'');
+        one.append(body);
+        v.append(one);
+      }
+    } else if (field==='mantra'){
+      // a day can hold several, and they are separate lines rather than one paragraph
+      for (const m of mantrasOf(e)){
+        const one=document.createElement('div'); one.className='jr-only-person-note';
+        appendLinkedText(one, m.text);
+        v.append(one);
+      }
+    } else {
+      appendLinkedText(v, e[field]);
+    }
+  }
+
   function journalOnlyBody(field){
     const outer=document.createElement('div'); outer.className='jr-only-wrap';
     const wrap=document.createElement('div'); wrap.className='jr-only';
     wrap.append(journalOnlyBar());
 
-    const peopleOf = e => (e.people||[]).filter(p=>(p.text||'').trim()
-      && (!journalOnlyPerson || (p.name||'').trim()===journalOnlyPerson));
-    const lettersOf = e => (e.letters||[]).filter(l=>(l.text||'').trim() || (l.to||'').trim());
-    const has = e => field==='ok' ? (e.ok!=null || (e.okFeeling||'').trim() || (e.okWhy||'').trim())
-                   : field==='people' ? peopleOf(e).length>0
-                   : field==='letters' ? lettersOf(e).length>0
-                   : field==='mantra' ? mantrasOf(e).length>0
-                   : !!(e[field]||'').trim();
+    const has = e => onlyFieldFilled(e, field);
     const keys=Object.keys(journal).filter(k=>journal[k] && has(journal[k])).sort();
     const colors=onlyColorMap(field, keys);
 
@@ -5987,63 +6091,7 @@
       // ends with wanting the day around one entry in it.
       d.onclick=()=>{ journalOnly=null; persist(); renderJournal(); scrollJournalToDay(k); };
       const v=document.createElement('div'); v.className='jr-only-v';
-      if (field==='ok'){
-        const n=journal[k].ok;
-        const pill=document.createElement('span');
-        pill.className='pill'; pill.textContent=n;
-        pill.style.background=colors[k];
-        v.append(pill);
-        const t=document.createElement('span'); t.textContent=' '+OK_LABELS[n];
-        v.append(t);
-        // the number is the shape of the run; the words are why it had that shape, and
-        // reading the scale as a thread is exactly when they are wanted
-        const why=[journal[k].okFeeling, journal[k].okWhy].map(x=>(x||'').trim()).filter(Boolean);
-        if (why.length){
-          const w=document.createElement('span'); w.className='jr-only-okwhy';
-          appendLinkedText(w, ' \u2014 '+why.join(' \u00b7 '));
-          v.append(w);
-        }
-      } else if (field==='people'){
-        for (const p of peopleOf(journal[k])){
-          const note=document.createElement('div'); note.className='jr-only-person-note';
-          if ((p.name||'').trim()){
-            const nm=document.createElement('span'); nm.className='jr-only-person-name'; nm.textContent=p.name.trim()+': ';
-            note.append(nm);
-          }
-          // into its own child: appendLinkedText clears its host, which was quietly deleting
-          // the name that had just been put there
-          const ptext=document.createElement('span');
-          appendLinkedText(ptext, p.text);
-          note.append(ptext);
-          v.append(note);
-        }
-      } else if (field==='letters'){
-        // a letter read as a thread is unreadable without knowing who each one is to, and a
-        // day can hold several — so each gets its own line under its own salutation
-        for (const l of lettersOf(journal[k])){
-          const one=document.createElement('div'); one.className='jr-only-person-note';
-          if ((l.to||'').trim()){
-            const to=document.createElement('span'); to.className='jr-only-person-name';
-            to.textContent='Dear '+l.to.trim()+' — ';
-            one.append(to);
-          }
-          // its own child: appendLinkedText clears whatever it is given, which would take
-          // the salutation with it
-          const body=document.createElement('span');
-          appendLinkedText(body, l.text||'');
-          one.append(body);
-          v.append(one);
-        }
-      } else if (field==='mantra'){
-        // a day can hold several, and they are separate lines rather than one paragraph
-        for (const m of mantrasOf(journal[k])){
-          const one=document.createElement('div'); one.className='jr-only-person-note';
-          appendLinkedText(one, m.text);
-          v.append(one);
-        }
-      } else {
-        appendLinkedText(v, journal[k][field]);
-      }
+      onlyFieldValue(v, k, field, colors[k]);
       // Pointing at a row rings its day in the rail, and only swings the rail to another month
       // when the row actually lives in one — the calendar stays put otherwise.
       row.onmouseenter=()=>{
@@ -6068,6 +6116,82 @@
     return outer;
   }
 
+  // ── all-filled: every field that has something, and nothing else ──
+  // The single-field view answers "what has this one field said over time". This answers the
+  // other half of the same question — "what did this day actually say" — by taking the same
+  // compact row layout and running it down the fields of a day instead of down the days of a
+  // field. Empty boxes are simply absent, so a day that filled three fields is three lines
+  // rather than a screen of headings with nothing under them.
+  function journalAllBody(){
+    const outer=document.createElement('div'); outer.className='jr-only-wrap';
+    const wrap=document.createElement('div'); wrap.className='jr-only jr-all';
+    wrap.append(journalOnlyBar());
+
+    const filledOf = k => ONLY_FIELDS.filter(f=>onlyFieldFilled(journal[k], f));
+    // a day counts only if something in it survives the filter — with a person picked, most days do not
+    const keys=Object.keys(journal).filter(k=>journal[k] && filledOf(k).length).sort();
+    const colors=onlyColorMap('all', keys);
+
+    const count=document.createElement('span'); count.className='jr-only-count';
+    count.textContent = keys.length ? keys.length+' day'+(keys.length===1?'':'s') : '';
+    wrap.querySelector('.jr-only-bar').append(count);
+
+    if (!keys.length){
+      const e=document.createElement('div'); e.className='jr-empty';
+      e.textContent='Nothing written on any day yet.';
+      wrap.append(e); outer.append(wrap); return outer;
+    }
+    if (!journalOnlyDay || !keys.includes(journalOnlyDay)) journalOnlyDay=keys[keys.length-1];
+    for (const k of keys){
+      const day=document.createElement('div'); day.className='jr-all-day'+(k===journalOnlyDay?' cur':'');
+      day.dataset.day=k;
+      // the date is the heading of the block rather than a column, because a day here owns
+      // several lines and a column label beside the first of them reads as belonging to it
+      const d=document.createElement('div'); d.className='jr-only-d jr-all-d';
+      const sw=document.createElement('span'); sw.className='jr-only-swatch';
+      sw.style.background=colors[k];
+      d.append(sw);
+      const dt=document.createElement('span');
+      dt.textContent=relDayLabel(k)==='Today'||relDayLabel(k)==='Yesterday' ? relDayLabel(k) : dayLabel(k);
+      d.append(dt);
+      d.title='Open '+dayLabel(k);
+      d.onclick=()=>{ journalOnly=null; persist(); renderJournal(); scrollJournalToDay(k); };
+      day.append(d);
+      for (const f of filledOf(k)){
+        const row=document.createElement('div'); row.className='jr-all-row';
+        const lbl=document.createElement('div'); lbl.className='jr-all-lbl';
+        lbl.textContent=onlyLabel(f);
+        lbl.title='Read '+onlyLabel(f)+' across every day';
+        // the field name is the way into that field's own thread — the two views are each
+        // other's obvious next question
+        lbl.onclick=()=>{ journalOnly=f; journalOnlyMonth=null; journalOnlyDay=k;
+          persist(); renderJournal(); scrollJournalOnlyToLatest(); };
+        const v=document.createElement('div'); v.className='jr-only-v';
+        onlyFieldValue(v, k, f, colors[k]);
+        row.append(lbl,v);
+        day.append(row);
+      }
+      day.onmouseenter=()=>{
+        journalOnlyDay=k;
+        const mk=monthKeyOf(dayKeyToMs(k));
+        const rail=outer.querySelector('.jr-only-rail');
+        if (mk!==(journalOnlyMonth || monthKeyOf(dayKeyToMs(keys[keys.length-1])))){
+          journalOnlyMonth=mk;
+          if (rail){ rail.replaceWith(journalOnlyRail('all', keys, colors)); }
+        } else if (rail){
+          rail.querySelectorAll('.mc-day.sel').forEach(c=>c.classList.remove('sel'));
+          const cell=rail.querySelector('.mc-day[data-day="'+cssEscape(k)+'"]');
+          if (cell) cell.classList.add('sel');
+        }
+        outer.querySelectorAll('.jr-all-day.cur').forEach(r=>r.classList.remove('cur'));
+        day.classList.add('cur');
+      };
+      wrap.append(day);
+    }
+    outer.append(wrap, journalOnlyRail('all', keys, colors));
+    return outer;
+  }
+
   // The rail: one standing month, every day that has an entry painted in that entry's colour.
   function journalOnlyRail(field, keys, colors){
     const rail=document.createElement('div'); rail.className='jr-only-rail';
@@ -6087,6 +6211,8 @@
     const legend=document.createElement('div'); legend.className='jr-only-legend';
     legend.textContent = field==='ok'
       ? 'Each day is coloured by how the day was: green good through red bad.'
+      : field===ONLY_ALL
+      ? 'Each day that was written in at all carries its own colour, matching the swatch beside its date.'
       : 'Each day with a '+onlyLabel(field).toLowerCase()+' entry carries its own colour, matching the swatch beside the entry.';
     rail.append(legend);
     return rail;
@@ -16350,7 +16476,7 @@
         ? { from:s.booksWindow.from, to:s.booksWindow.to } : null;
       if (typeof s.journalDays==='number' && isFinite(s.journalDays)) journalDays=clamp(Math.round(s.journalDays),1,3650);
       journalOpen = (s.journalOpen && typeof s.journalOpen==='object') ? {...s.journalOpen} : {};
-      journalOnly = ONLY_FIELDS.includes(s.journalOnly) ? s.journalOnly : null;
+      journalOnly = (s.journalOnly===ONLY_ALL || ONLY_FIELDS.includes(s.journalOnly)) ? s.journalOnly : null;
       journalAddTier = TIER_UNIVERSE.includes(s.journalAddTier) ? s.journalAddTier : 'E';
       // Period notes, validated the same way and keyed by shape: a week key must look like a
       // week key, or a hand-edited file could put a month under 'week' and break every label.
@@ -16989,7 +17115,7 @@
     else if (k==='o'){
       e.preventDefault();
       if (journalScope!=='day'){ journalScope='day'; journalAnchor=null; }
-      journalOnly = journalOnly ? null : 'essay';
+      journalOnly = journalOnly ? null : ONLY_ALL;
       persist(); renderJournal();
       if (journalOnly) scrollJournalOnlyToLatest(); else boardEl.scrollTop=0;
     }
