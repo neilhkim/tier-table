@@ -9168,7 +9168,8 @@
   //
   // Two ways to read a node: a dot with its title beside it (dense, good for structure), or a
   // card with the note's text set inside a rounded rectangle (readable, good for content).
-  let graphOpts = { labels:true, hideOrphans:false, starredOnly:false, linkDist:110, repel:1, cards:false };
+  let graphOpts = { labels:true, hideOrphans:false, starredOnly:false, linkDist:110, repel:1, cards:false,
+                    crossCat:true };
   const graphPos = new Map();     // ticket id → {x,y} — survives re-renders, so nothing jumps
   let graphCam = { x:0, y:0, k:1 };
   let graphSim = null;            // live canvas + node set; null whenever the view is off
@@ -9249,6 +9250,8 @@
     mkFlag('Labels','Show a title beside every dot (cards always show their text)', ()=>graphOpts.labels, v=>graphOpts.labels=v);
     mkFlag('Hide loners','Hide notes with neither a mother nor a daughter', ()=>graphOpts.hideOrphans, v=>graphOpts.hideOrphans=v);
     mkFlag('Starred only','Show only the notes marked important', ()=>graphOpts.starredOnly, v=>graphOpts.starredOnly=v);
+    mkFlag('Links out','Show links to notes filed outside this view, as a small pale stub at the far end',
+           ()=>graphOpts.crossCat, v=>graphOpts.crossCat=v);
     head.append(flags);
 
     const newBtn=document.createElement('button'); newBtn.className='rl-btn'; newBtn.textContent='+ New RE note';
@@ -9365,10 +9368,39 @@
     const ids=new Set(list.map(t=>t.id));
     const deg=new Map(list.map(t=>[t.id,0]));
     const pairs=[];
-    for (const t of list) if (t.parentId!=null && ids.has(t.parentId)){
+    // ── links that leave the view ──
+    // Filing notes under categories cuts the web into pieces, and until now the cuts were
+    // invisible: a note whose mother is filed elsewhere looked like a note with no mother at
+    // all. So a link with exactly one end in view keeps its other end as a stub — a small pale
+    // node standing for "there is more of this, filed somewhere you are not looking".
+    // Deliberately one stub per off-view note, not one per link: the stub is a real note, and
+    // two daughters of the same absent mother are hanging off the same thing.
+    const outside=new Map();     // id → the off-view note, for the stubs to stand for
+    const noteById=new Map(permNotes().map(t=>[t.id,t]));
+    const stubFor = id => {
+      const t=noteById.get(id);
+      // only an RE note earns a stub; a parent that is a task ticket was never in this view
+      if (!t || ids.has(id)) return false;
+      if (!outside.has(id)) outside.set(id, t);
+      return true;
+    };
+    for (const t of list){
+      if (t.parentId==null) continue;
+      if (ids.has(t.parentId)){
+        pairs.push([t.parentId, t.id]);
+        deg.set(t.parentId, deg.get(t.parentId)+1);
+        deg.set(t.id, deg.get(t.id)+1);
+      } else if (graphOpts.crossCat && stubFor(t.parentId)){
+        pairs.push([t.parentId, t.id]);
+        deg.set(t.id, deg.get(t.id)+1);
+      }
+    }
+    // the other direction: a daughter filed elsewhere, hanging off a mother that is in view
+    if (graphOpts.crossCat) for (const t of permNotes()){
+      if (t.parentId==null || ids.has(t.id) || !ids.has(t.parentId)) continue;
+      if (!stubFor(t.id)) continue;
       pairs.push([t.parentId, t.id]);
       deg.set(t.parentId, deg.get(t.parentId)+1);
-      deg.set(t.id, deg.get(t.id)+1);
     }
     const kept = graphOpts.hideOrphans ? list.filter(t=>deg.get(t.id)>0) : list;
 
@@ -9396,10 +9428,28 @@
         n.card = null;
         // Size is the one channel left to say importance in dot mode once the colour may have
         // been spent on the note's own hue, so a star grows the dot rather than nudging it.
+        // The step used to be 2px and 4px on a 4.5px dot, which at a normal zoom was a
+        // difference you had to already know about to see — a marked note should stand out
+        // across the canvas, not reward comparing two dots side by side.
         const hl=+n.t.highlight||0;
-        n.r = 4.5 + 2.4*Math.sqrt(n.kids) + (hl>=2 ? 4 : hl===1 ? 2 : 0);
+        n.r = 4.5 + 2.4*Math.sqrt(n.kids) + (hl>=2 ? 8 : hl===1 ? 4 : 0);
       }
     }
+    // Stubs, added only for off-view notes that actually ended up attached to something drawn.
+    // Always a small dot, never a card: it stands for a note rather than showing one, and a
+    // full card would read as being in view when the whole point is that it is not.
+    const shownIds=new Set(nodes.map(n=>n.id));
+    for (const [id, t] of outside){
+      if (!pairs.some(([s,d])=>(s===id && shownIds.has(d)) || (d===id && shownIds.has(s)))) continue;
+      const old=prev.get(id), seed=graphPos.get(id);
+      const anchor=nodes.find(n=>n.id===t.parentId) || nodes.find(n=>n.t.parentId===id) || null;
+      nodes.push({ id, t, ghost:true,
+        x: old ? old.x : (seed ? seed.x : (anchor ? anchor.x+(Math.random()-.5)*80 : (Math.random()-.5)*400)),
+        y: old ? old.y : (seed ? seed.y : (anchor ? anchor.y+60+Math.random()*30 : (Math.random()-.5)*400)),
+        vx:old?old.vx:0, vy:old?old.vy:0, fixed: old ? old.fixed : (seed ? !!seed.fixed : false),
+        kids:0, r:3.5, color:graphNodeColor(t), label:(t.text||'(untitled note)'), card:null });
+    }
+
     const byId=new Map(nodes.map(n=>[n.id,n]));
     const links=[];
     for (const [s,d] of pairs){ const a=byId.get(s), b=byId.get(d); if (a&&b) links.push({ a, b }); }
@@ -9412,11 +9462,13 @@
     graphSim.nb=nb;
     if (grew) heatGraph(0);
 
+    // the count is of notes in this view; a stub is a note that is not
+    const real=nodes.filter(n=>!n.ghost).length;
     const cntEl=document.getElementById('graph-count');
-    if (cntEl) cntEl.textContent=nodes.length;
+    if (cntEl) cntEl.textContent=real;
 
     const empty=graphSim.stage.querySelector('.graph-empty');
-    empty.hidden=nodes.length>0;
+    empty.hidden=real>0;
     empty.textContent = list.length
       ? (graphOpts.hideOrphans
           ? 'Nothing linked yet — every RE note is on its own. Turn off “Hide loners”, or hold a note and give it a daughter.'
@@ -9433,10 +9485,30 @@
   function graphNodeColor(t){
     const own=noteColorCss(t.noteColor);
     if (own) return own;
+    // The board's two highlight tokens are tuned to tint a card's background, so read as a
+    // dot they come out washed and nearly alike. Here they are the whole of the mark, so the
+    // graph saturates them rather than borrowing them flat.
     const hl=+t.highlight||0;
-    if (hl>=2) return cssVal('--highlight-strong');
-    if (hl===1) return cssVal('--highlight');
+    if (hl>=2) return punchier(cssVal('--highlight-strong'), 1.5);
+    if (hl===1) return punchier(cssVal('--highlight'), 1.35);
     return cssVal('--perm');
+  }
+  // Pushes a colour away from grey by `amt`, keeping its hue and roughly its lightness. Takes
+  // whatever cssVal() hands back, so it has to cope with #rgb, #rrggbb and rgb(...).
+  function punchier(css, amt){
+    const c=(css||'').trim();
+    let r,g,b;
+    const hex=c.replace('#','');
+    if (/^[0-9a-f]{3}$/i.test(hex)) [r,g,b]=[...hex].map(h=>parseInt(h+h,16));
+    else if (/^[0-9a-f]{6}$/i.test(hex)) [r,g,b]=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16));
+    else {
+      const m=c.match(/-?\d+(\.\d+)?/g);
+      if (!m || m.length<3) return css;
+      [r,g,b]=m.slice(0,3).map(Number);
+    }
+    const mid=(r+g+b)/3;
+    const f=v=>Math.round(clamp(mid+(v-mid)*amt, 0, 255));
+    return 'rgb('+f(r)+','+f(g)+','+f(b)+')';
   }
   // Where a link should meet a node: the circle's rim, or the card's border. `ux,uy` is a unit
   // vector pointing out of the node's centre.
@@ -9573,14 +9645,21 @@
       canvas.style.cursor = h ? (thumbAt(h, e.clientX, e.clientY) ? 'zoom-in' : 'pointer') : '';
       // Cards already set the note's text inside the node, so the hover card would only
       // repeat what is on screen: it belongs to Dots mode only.
-      if (h && !graphOpts.cards){
+      // A stub is the one node whose card would say something new — it has no card and the
+      // whole question about it is "what is that, and where does it live" — so it keeps its
+      // hover card in card mode too.
+      if (h && (!graphOpts.cards || h.ghost)){
         const r=stage.getBoundingClientRect();
         const t=h.t;
         const mother = t.parentId!=null ? findTask(t.parentId) : null;
         tip.innerHTML='';
         const title=document.createElement('div'); title.textContent=t.text||'(untitled note)';
         const sub=document.createElement('div'); sub.className='gt-sub';
-        const bits=[ agoText(t.lastRead), dueText(t) ];
+        const bits=[];
+        // for a stub this is the point of the card: it says which filing you would have to
+        // switch to in order to see the rest of the thread
+        if (h.ghost) bits.push('not in this view — filed under '+(catLabel(t.category)||'nothing'));
+        bits.push(agoText(t.lastRead), dueText(t));
         if (h.kids) bits.push(h.kids+' daughter'+(h.kids>1?'s':''));
         if (mother) bits.push('mother: '+(mother.text||'(untitled)').slice(0,32));
         if (t.tags && t.tags.length) bits.push(t.tags.map(s=>'#'+s).join(' '));
@@ -9752,15 +9831,21 @@
     ctx.lineCap='round';
     for (const l of links){
       const on = !lit || (lit.has(l.a.id) && lit.has(l.b.id));
+      // a link with one end outside the view is drawn as a link you cannot follow: dashed,
+      // fainter, thinner — present enough to say "this goes somewhere", quiet enough not to
+      // compete with the web that is actually here
+      const out = l.a.ghost || l.b.ghost;
       const dx=l.b.x-l.a.x, dy=l.b.y-l.a.y, d=Math.hypot(dx,dy)||1;
       const ux=dx/d, uy=dy/d;
       // start and end on the two nodes' boundaries, so the arrow does not vanish under a card
       const from=graphEdgePoint(l.a,  ux,  uy);
       const to  =graphEdgePoint(l.b, -ux, -uy);
-      ctx.globalAlpha = on ? (lit?0.9:0.5) : 0.07;
+      ctx.globalAlpha = on ? (lit?0.9:0.5) * (out?0.55:1) : 0.07;
       ctx.strokeStyle = (on && lit) ? accent : inkSoft;
       ctx.lineWidth = (on && lit) ? 2 : 1.3;
+      if (out){ ctx.lineWidth*=0.8; ctx.setLineDash([4/graphCam.k, 4/graphCam.k]); }
       ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+      ctx.setLineDash([]);
       const s=Math.max(5, 6/graphCam.k);
       ctx.beginPath();
       ctx.moveTo(to.x, to.y);
@@ -9770,10 +9855,38 @@
     }
 
     // ── nodes ──
+    // A stub is drawn the same way in both modes, because it is the same thing in both: a
+    // hollow, dashed, undersized ring in the note's own colour, saying "a note, not here".
+    const drawGhost=n=>{
+      const on = !lit || lit.has(n.id);
+      ctx.globalAlpha = (on ? 1 : 0.13) * 0.65;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI*2);
+      ctx.fillStyle=bg; ctx.fill();
+      ctx.setLineDash([2.5/graphCam.k, 2/graphCam.k]);
+      ctx.lineWidth = (n.id===hoverId ? 1.8 : 1.2)/Math.max(graphCam.k,.5);
+      ctx.strokeStyle = n.id===hoverId ? ink : n.color;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Card mode has no label pass of its own — a card carries its own words — so a stub
+      // there would be an anonymous ring. It says its name itself.
+      if (graphOpts.cards && graphCam.k>0.6){
+        ctx.save();
+        ctx.font='500 '+(9.5/graphCam.k).toFixed(2)+'px ui-sans-serif,system-ui,sans-serif';
+        ctx.textAlign='center'; ctx.textBaseline='top'; ctx.lineJoin='round';
+        const s=n.label.length>26 ? n.label.slice(0,25)+'…' : n.label;
+        const y=n.y+n.r+4/graphCam.k;
+        ctx.lineWidth=3/graphCam.k; ctx.strokeStyle=bg; ctx.strokeText(s, n.x, y);
+        ctx.fillStyle=inkSoft; ctx.fillText(s, n.x, y);
+        ctx.restore();
+      }
+    };
+
     if (graphOpts.cards){
+      for (const n of nodes) if (n.ghost) drawGhost(n);
       ctx.textAlign='left'; ctx.textBaseline='top';
       ctx.font='600 '+GCARD.fs+'px ui-sans-serif,system-ui,sans-serif';
       for (const n of nodes){
+        if (n.ghost) continue;
         const on = !lit || lit.has(n.id);
         ctx.globalAlpha = on ? 1 : 0.13;
         const w=n.card.w, h=n.card.h, x=n.x-w/2, y=n.y-h/2;
@@ -9781,11 +9894,18 @@
         // note's colour carried on a left spine rather than by tinting the whole thing
         roundRect(ctx, x, y, w, h, GCARD.radius);
         ctx.fillStyle=surface; ctx.fill();
-        ctx.lineWidth = (n.id===hoverId) ? 2 : (n.fixed ? 1.6 : 1);
-        ctx.strokeStyle = (n.id===hoverId) ? ink : (n.fixed ? accent : line);
+        // A marked note carries its colour on the card's whole border rather than only the
+        // spine, and the spine widens with it. The 3.5px stripe was the only thing saying
+        // "starred" in card mode, and against a page of identical white cards it disappeared.
+        const hl=+n.t.highlight||0;
+        ctx.lineWidth = (n.id===hoverId) ? 2 : (n.fixed ? 1.6 : (hl>=2 ? 2 : hl===1 ? 1.4 : 1));
+        ctx.strokeStyle = (n.id===hoverId) ? ink : (n.fixed ? accent : (hl ? n.color : line));
         ctx.stroke();
         ctx.save(); ctx.clip();
-        ctx.fillStyle=n.color; ctx.fillRect(x, y, 3.5, h);
+        ctx.fillStyle=n.color; ctx.fillRect(x, y, hl>=2 ? 7 : hl===1 ? 5 : 3.5, h);
+        // the strongest mark also tints the paper, so it reads as a different kind of card
+        // from across the canvas rather than only at reading distance
+        if (hl>=2){ ctx.globalAlpha*=0.11; ctx.fillRect(x, y, w, h); ctx.globalAlpha=on?1:0.13; }
         ctx.restore();
         ctx.fillStyle=ink;
         n.card.lines.forEach((ln,i)=>ctx.fillText(ln, x+GCARD.pad+3, y+GCARD.pad+i*GCARD.lh));
@@ -9827,13 +9947,28 @@
       }
     } else {
       for (const n of nodes){
+        if (n.ghost){ drawGhost(n); continue; }
         const on = !lit || lit.has(n.id);
         ctx.globalAlpha = on ? 1 : 0.13;
+        // A starred note gets a halo in its own colour before the dot goes down. Size alone
+        // was doing all the work of saying "this one matters" and it was too quiet to read
+        // at a glance; the glow is the same signal in a channel the eye actually catches.
+        const hl=+n.t.highlight||0;
+        if (hl){
+          ctx.save();
+          ctx.shadowColor=n.color; ctx.shadowBlur=(hl>=2?16:9)/Math.max(graphCam.k,.6);
+          ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI*2);
+          ctx.fillStyle=n.color; ctx.fill();
+          if (hl>=2) ctx.fill();   // twice, so the strongest mark reads as genuinely brighter
+          ctx.restore();
+        }
         ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI*2);
         ctx.fillStyle=n.color; ctx.fill();
         // a pinned node wears a ring, so you can see which ones you placed by hand
         if (n.fixed){ ctx.lineWidth=1.6; ctx.strokeStyle=accent; ctx.stroke(); }
         else if (n.id===hoverId){ ctx.lineWidth=2; ctx.strokeStyle=ink; ctx.stroke(); }
+        // and a hard rim in the same colour, so the dot keeps a crisp edge inside the halo
+        else if (hl>=2){ ctx.lineWidth=1.4/Math.max(graphCam.k,.6); ctx.strokeStyle=bg; ctx.stroke(); }
       }
       // ── labels last, so nothing draws over them ──
       if (graphOpts.labels && graphCam.k>0.42){
@@ -9843,7 +9978,16 @@
         for (const n of nodes){
           const on = !lit || lit.has(n.id);
           if (!on && graphCam.k<1) continue;
-          ctx.globalAlpha = on ? 1 : 0.12;
+          // a stub is worth naming — knowing which note is off there is the difference between
+          // "there is more" and a useful thought — but quietly, and only up close
+          if (n.ghost){
+            if (graphCam.k<0.75) continue;
+            ctx.globalAlpha=(on?1:0.12)*0.5;
+            ctx.font='500 '+(9.5/graphCam.k).toFixed(2)+'px ui-sans-serif,system-ui,sans-serif';
+          } else {
+            ctx.globalAlpha = on ? 1 : 0.12;
+            ctx.font='600 '+(11/graphCam.k).toFixed(2)+'px ui-sans-serif,system-ui,sans-serif';
+          }
           const s=n.label.length>26 ? n.label.slice(0,25)+'…' : n.label;
           const y=n.y+n.r+4/graphCam.k;
           // a halo in the page background keeps text readable where it crosses a link
@@ -16412,6 +16556,9 @@
           hideOrphans:!!g.hideOrphans,
           starredOnly:!!g.starredOnly,
           cards:!!g.cards,
+          // on unless it was turned off: a link that leaves the view is a fact about the note,
+          // and hiding it by default is what made categories look like separate webs
+          crossCat:g.crossCat!==false,
           linkDist:(typeof g.linkDist==='number'&&isFinite(g.linkDist))?clamp(g.linkDist,40,220):110,
           repel:(typeof g.repel==='number'&&isFinite(g.repel))?clamp(g.repel,.2,3):1,
         };
