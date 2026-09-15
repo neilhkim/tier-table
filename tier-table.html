@@ -108,6 +108,27 @@
   .row.dragover{ border-color:var(--line); background:rgba(240,198,116,.06); }
   .row.backlog{ margin-top:8px; position:relative; }
   .row.backlog::before{ content:""; position:absolute; top:-5px; left:52px; right:4px; height:1px; background:var(--line); }
+  /* Stacked board only. Backlog is the one row with no ordering to read along it — it is a
+     heap, not a ranking — so a single sideways-scrolling strip of full-size cards hid most of
+     it behind an edge. It keeps the board's full width; what changes is the density: each
+     ticket becomes a half-height strip (the same one the Matrix uses) and they wrap into as
+     many columns and rows as fit, so far more of the heap is visible at once. The
+     .row/.track/.card DOM is untouched, so drag-and-drop, the insertion marker and the add
+     hint keep working. Columns view (.transposed) already stacks Backlog as its own column
+     and is left alone. */
+  #rows:not(.transposed) .row.backlog{ height:auto; }
+  #rows:not(.transposed) .row.backlog .track{
+    display:grid; grid-template-columns:repeat(auto-fill, minmax(calc(148px * var(--scale) * var(--card-w,1)), 1fr));
+    grid-auto-rows:calc(86px * var(--scale) * var(--row-h,1) * .5);
+    gap:6px; align-content:start;
+    overflow-x:hidden; overflow-y:auto;
+    /* four strips deep before it scrolls — still no taller than two ordinary board rows */
+    max-height:calc((86px * var(--scale) * var(--row-h,1) * .5 + 6px) * 4);
+    min-height:calc(86px * var(--scale) * var(--row-h,1) + 12px * var(--scale)); }
+  /* the grid cell sizes the card, so its own fixed width would only leave ragged gaps */
+  #rows:not(.transposed) .row.backlog .track > .card{ width:auto !important; height:auto !important; }
+  /* the trailing "+" is a grid cell of its own, not a tail on a scrolling strip */
+  #rows:not(.transposed) .row.backlog .track > .addhint{ align-self:center; justify-self:start; padding:0 8px; }
 
   .row-label{
     flex:0 0 auto; width:calc(38px * var(--scale)); min-width:32px; max-width:54px;
@@ -116,7 +137,11 @@
     font-weight:800; font-size:calc(19px * var(--scale)); line-height:1; color:#17171a; letter-spacing:.01em;
     overflow:hidden;
   }
-  .row-label.bl{ font-size:calc(10px * var(--scale)); font-weight:700; letter-spacing:.12em; color:#fff; text-align:center; line-height:1.35; }
+  /* BACKLOG is seven characters where every other label is one, so it is set well below the
+     tier letters' size and its tracking tightened until it clears the narrow label column on
+     one line. nowrap so it never falls back to a mid-word break. */
+  .row-label.bl{ font-size:calc(7.5px * var(--scale)); font-weight:800; letter-spacing:.04em;
+    color:#fff; text-align:center; line-height:1.1; white-space:nowrap; }
   .row-actions{ flex:0 0 auto; display:flex; flex-direction:column; gap:3px; align-items:stretch; justify-content:center; margin:5px 5px 5px 0; overflow:hidden; }
   body.hide-row-btns .row-actions{ display:none; }
   /* Four buttons stacked in a column are ~110px tall regardless of the row's own height, so
@@ -130,8 +155,13 @@
   body.compact-rows .row-actions .rl-btn{ padding:2px 4px; min-width:calc(20px * var(--scale)); }
   body.ultra-rows .row-actions .rl-btn{ padding:1px 3px; font-size:calc(9px * var(--scale)); min-width:calc(16px * var(--scale)); }
   /* the tier letter is the last floor under a short row */
-  body.compact-rows .row-label{ margin:3px 0 3px 4px; font-size:calc(15px * var(--scale)); }
-  body.ultra-rows .row-label{ margin:2px 0 2px 3px; font-size:calc(11px * var(--scale)); }
+  /* :not(.bl) — these shrink the tier *letters* as the row gets short. BACKLOG is a word, not
+     a letter, and is already set far smaller above; letting these later rules win would put it
+     back to 15px and straight back into a mid-word wrap. */
+  body.compact-rows .row-label:not(.bl){ margin:3px 0 3px 4px; font-size:calc(15px * var(--scale)); }
+  body.ultra-rows .row-label:not(.bl){ margin:2px 0 2px 3px; font-size:calc(11px * var(--scale)); }
+  body.compact-rows .row-label.bl{ margin:3px 0 3px 4px; }
+  body.ultra-rows .row-label.bl{ margin:2px 0 2px 3px; font-size:calc(6.5px * var(--scale)); }
   body.compact-rows .track{ padding:3px; }
   body.ultra-rows .track{ padding:2px; }
   .rl-btn{ display:flex; align-items:center; justify-content:center;
@@ -186,7 +216,9 @@
   /* the tier label becomes the column header */
   #rows.transposed .row-label{ width:auto; min-width:0; max-width:none; margin:5px 5px 0;
     padding:calc(5px * var(--scale)) 0; font-size:calc(14px * var(--scale)); }
-  #rows.transposed .row-label.bl{ font-size:calc(10px * var(--scale)); }
+  /* transposed the label is a full-width column header, not a 38px gutter: there is room
+     for it at the same size as the tier letters beside it, still on one line */
+  #rows.transposed .row-label.bl{ font-size:calc(14px * var(--scale)); letter-spacing:.06em; white-space:nowrap; }
   /* Stacked, Backlog is the last row and gets a gap plus a hairline rule to set it apart from
      the tiers above it. Transposed it is just another column beside them, so both would only
      push its header out of line with the rest and hang a stray line over it. */
@@ -395,7 +427,9 @@
   ── end kanban remnant ── */
 
   /* ── Eisenhower matrix view ── */
-  #em{ display:flex; gap:14px; align-items:flex-start; min-height:100%; padding-bottom:20px; }
+  /* stretch, not flex-start: the side lists and the rail are grids on the same row template
+     as .em-grid, and they can only match its row heights if they are as tall as it is. */
+  #em{ display:flex; gap:14px; align-items:stretch; min-height:100%; padding-bottom:20px; }
   #em[hidden]{ display:none; }
 
   /* ── projects view: one column per project, ordered left → right by importance ──
@@ -1324,15 +1358,19 @@
   .sl-rail-item .mini.slmove:hover{ background:rgba(128,128,128,.3); color:var(--ink); }
   .sl-rail-item .mini.slmove:disabled{ cursor:default; background:rgba(128,128,128,.1); }
   .sl-rail .sl-empty{ padding:4px 2px; font-size:11.5px; }
-  /* under the board: full width, and capped so a long sequence cannot bury the tiers */
-  .sl-rail-wide{ margin-top:10px; }
-  .sl-rail-wide .sl-rail-body{ max-height:240px; }
+  /* Stacked board: the short list used to run the full width of the board as one long
+     single-file column, so a dozen entries meant a dozen near-empty lines and a scrollbar.
+     Cap it at a readable measure and let the sequence flow into columns instead — the numbers
+     still read 1,2,3… down the first column and on into the next. */
+  .sl-rail-wide{ margin-top:10px; max-width:calc(880px * var(--scale)); }
+  .sl-rail-wide .sl-rail-body{ max-height:240px;
+    display:grid; grid-template-columns:repeat(auto-fill, minmax(calc(200px * var(--scale)), 1fr));
+    gap:5px 10px; align-content:start; }
   /* at the end of the transposed strip: a column like the tier columns beside it */
   .sl-rail-col{ flex:0 0 auto; width:calc(190px * var(--scale)); align-self:stretch; min-height:0; }
   .sl-rail-col .sl-rail-body{ flex:1 1 auto; min-height:0; }
   /* in the Matrix side and the Projects rail */
   .sl-rail-side .sl-rail-body{ max-height:200px; }
-  .em-side .sl-rail .sl-rail-body{ max-height:220px; }
 
   /* ── short list view ── */
   /* ── RE Notes view: RN notes, grouped by read recency or by review due date ── */
@@ -1452,29 +1490,35 @@
      default to min-width:auto — without this one long title widens its quadrant past its
      1fr track and shoves the rest of the matrix off-screen */
   .em-box{ background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; display:flex; flex-direction:column; min-height:200px; min-width:0; }
+  /* a grid row already sets the box's height; an intrinsic floor would only overflow it */
+  .em-grid > .em-box, .em-side > .em-box{ min-height:0; }
   .em-box.dragover{ border-color:var(--accent); background:rgba(240,198,116,.06); }
   .em-head{ font:800 12px/1.3 ui-sans-serif,system-ui,sans-serif; letter-spacing:.02em; color:var(--ink-soft); padding:11px 12px 9px; flex:0 0 auto; display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
   .em-head .em-sub{ font:700 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
   .em-head .n{ font-weight:800; opacity:.6; font-variant-numeric:tabular-nums; }
   .em-body{ display:flex; flex-direction:column; gap:8px; padding:0 10px 12px; overflow-y:auto; overflow-x:hidden; flex:1 1 auto; min-width:0; }
-  /* matrix + its Uncategorized/Backlog side lists show every ticket as a short strip — plenty
-     for scanning at a glance without the board's normal per-ticket footprint */
-  .em-body .card{ width:auto !important; height:calc(86px * var(--scale) * var(--row-h,1) * .5) !important; }
+  /* The half-height ticket strip. The matrix's four quadrants, its Uncategorized/Backlog side
+     lists and the board's own Backlog row all show tickets this way — plenty for scanning at
+     a glance without the board's normal per-ticket footprint, and it packs several times as
+     many into the same space. */
+  .em-body .card, #rows:not(.transposed) .row.backlog .track .card{ width:auto !important; height:calc(86px * var(--scale) * var(--row-h,1) * .5) !important; }
   /* A half-height strip has no room to stack the meta row above the title: the title's
      14px top padding pushed it clean out of the visible box, so nothing rendered. Lay the
      strip out as a flex row instead — meta left, title centred, tags right. */
-  .em-body .card{ display:flex; align-items:center; gap:calc(6px * var(--scale));
+  .em-body .card, #rows:not(.transposed) .row.backlog .track .card{ display:flex; align-items:center; gap:calc(6px * var(--scale));
     padding-top:calc(4px * var(--scale)); padding-bottom:calc(4px * var(--scale)); }
-  .em-body .card .txt{
+  .em-body .card .txt, #rows:not(.transposed) .row.backlog .track .card .txt{
     order:2; flex:1 1 auto; min-width:0;
     height:auto !important; padding-top:0 !important;
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     -webkit-mask-image:none !important; mask-image:none !important;
   }
-  .em-body .card .cmeta{ order:1; position:static; flex:0 0 auto; max-width:45%; }
-  .em-body .card .cmeta-r{ order:3; position:static; flex:0 0 auto; }
-  .em-body .card .warn{ order:4; position:static; flex:0 0 auto; }
-  .em-body .card .card-prog{ position:absolute; left:0; right:0; bottom:0; }
+  .em-body .card .cmeta, #rows:not(.transposed) .row.backlog .track .card .cmeta{ order:1; position:static; flex:0 0 auto; max-width:45%; }
+  .em-body .card .cmeta-r, #rows:not(.transposed) .row.backlog .track .card .cmeta-r{ order:3; position:static; flex:0 0 auto; }
+  .em-body .card .warn, #rows:not(.transposed) .row.backlog .track .card .warn{ order:4; position:static; flex:0 0 auto; }
+  .em-body .card .card-prog, #rows:not(.transposed) .row.backlog .track .card .card-prog{ position:absolute; left:0; right:0; bottom:0; }
+  /* the strip is too short for the board's drag-to-resize grips to be grabbable */
+  #rows:not(.transposed) .row.backlog .track .card .wgrip, #rows:not(.transposed) .row.backlog .track .card .hgrip{ display:none; }
   .em-body.empty{ align-items:center; justify-content:center; }
   /* same click-the-empty-space-to-add affordance the matrix boxes use, for the project
      column and the short list's parking area */
@@ -1482,8 +1526,52 @@
   .sl-body.addable{ cursor:copy; }
   .em-empty{ color:var(--muted); font-size:11.5px; font-style:italic; padding:6px 2px; }
   .em-body.em-addable{ cursor:copy; }
-  .em-side{ flex:1 1 0; min-width:190px; max-width:300px; display:flex; flex-direction:column; gap:10px; align-self:stretch; }
-  .em-side .em-box{ min-height:140px; flex:1 1 0; max-height:calc((100vh - 150px) / 2); }
+  /* The two side lists are holding pens, not the thing being ranked — Uncategorized and
+     Backlog only need to say which tickets are waiting, so they shrink to the short-list
+     rail's own line height and gap and fit several times as many in the same column. The
+     four quadrants keep the taller strip: those are the ones being read. */
+  .em-side .em-body{ gap:5px; }
+  .em-side .em-body .card{ height:auto !important; min-height:0;
+    padding-top:6px !important; padding-bottom:6px !important; }
+  .em-side .em-body .card .txt{ font-size:12px !important; line-height:1.15 !important; }
+  /* Uncategorized and Backlog are the same kind of thing as a quadrant — a box of tickets —
+     so they are laid out on the same two-row rhythm as the grid beside them rather than each
+     sizing itself to its own contents. Same row template, same gap, same 200px floor, so the
+     four quadrants and the two side lists all end at the same two heights. The short list is
+     a different kind of thing (a sequence, not a bucket) and gets its own column. */
+  /* .em-grid is two 1fr quadrant columns on flex:1.6; matching that ratio at flex:0.8 makes a
+     side box the same width as one quadrant, so a ticket strip is the same size in all six. */
+  .em-side{ flex:0.8 1 0; min-width:190px; max-width:400px; align-self:stretch;
+    display:grid; grid-template-rows:22px 1fr 1fr; gap:10px; }
+  /* the sequence is a list of names and two arrows — it needs far less width than a box of
+     tickets, and taking a full column's worth only squeezed the quadrants */
+  /* min-width:0 the whole way down, and a hard max-width on top of the basis. A grid/flex
+     item defaults to min-width:auto, so one long ticket title — .sl-rail-item .t1 is a single
+     nowrap line — was widening the rail past its `width` and eating the quadrants, the same
+     way a long title used to blow out .em-box. The flex basis sets the size, max-width stops
+     the contents from ever arguing with it, and min-width:0 on every box in between lets the
+     title ellipsize instead of pushing. */
+  .em-rail{ flex:0 0 auto; width:190px; min-width:0; max-width:190px; align-self:stretch;
+    display:grid; grid-template-rows:22px 1fr; gap:10px; min-height:0; overflow:hidden; }
+  .em-rail .sl-rail{ min-width:0; min-height:0; max-width:100%; }
+  .em-rail .sl-rail-head{ min-width:0; }
+  .em-rail .sl-rail-body{ max-height:none; flex:1 1 auto; min-height:0; min-width:0;
+    overflow-x:hidden; }
+  .em-rail .sl-rail-item{ min-width:0; }
+  /* three columns need ~760px before the quadrants start being squeezed. Below that the side
+     lists and the rail drop under the matrix rather than crushing it, and each goes back to
+     sizing to its own contents — there are no grid rows left to line up with. */
+  @media (max-width:820px){
+    #em{ flex-wrap:wrap; }
+    .em-grid{ flex:1 1 100%; max-width:none; }
+    /* width too, not just max-width: the rail's 190px above is a pin, and wrapped below the
+       matrix it should spread like the side lists rather than stay a thin stripe */
+    .em-side, .em-rail{ flex:1 1 300px; width:auto; max-width:none; align-self:auto;
+      display:flex; flex-direction:column; gap:10px; overflow:visible; }
+    .em-side > div:empty, .em-rail > div:empty{ display:none; }
+    .em-side .em-box{ min-height:180px; }
+    .em-rail .sl-rail .sl-rail-body{ max-height:260px; }
+  }
 
   #ins{ position:fixed; z-index:190; width:3px; border-radius:2px; background:var(--accent); box-shadow:0 0 8px var(--accent); pointer-events:none; display:none; }
   .row-label{ touch-action:auto; cursor:pointer; }
@@ -3329,10 +3417,12 @@
       const row=document.createElement('div'); row.className='row'+(blClass?' backlog':''); row.dataset.tier=key;
       const label=document.createElement('div'); label.className='row-label'+(blClass?' bl':''); label.style.background=tierVar(key);
       const lt=document.createElement('div');
-      // BACKLOG is too wide for the label column and wraps mid-word into "BACK"/"LOG";
-      // break it explicitly so the two halves are whole words.
-      if (blClass){ lt.append('BACK', document.createElement('br'), 'LOG'); }
-      else lt.textContent=labelText;
+      // REMNANT: BACKLOG used to be split into an explicit 'BACK'/<br>/'LOG' because at the
+      // tier letters' size it wrapped mid-word in the narrow label column. It is now simply
+      // set smaller than the letters (see .row-label.bl) and fits on one line in both
+      // orientations, so the hard break — which the Columns header had no room for either —
+      // is gone.
+      lt.textContent=labelText;
       label.append(lt);
       // action buttons — vertical column next to the label
       const acts=document.createElement('div'); acts.className='row-actions';
@@ -3928,15 +4018,20 @@
              makeBox(qLL.key,qLL.sub,qLL.color,groups['low-low'],'Click to add a ticket',()=>createTicketAt(qLL.tier,null,{emImportance:qLL.importance,emUrgency:qLL.urgency})),
     );
 
+    // Uncategorized and Backlog sit on the grid's own two rows, so the six boxes all line up.
+    // The leading empty cell is the counterpart of the grid's column-label row.
     const side=document.createElement('div'); side.className='em-side';
     side.append(
+      document.createElement('div'),
       makeBox('uncategorized','Uncategorized',null,groups.uncategorized,'Everything tiered is categorized'),
       makeBox('backlog','Backlog',null,groups.backlog,'Backlog is empty'),
-      // the sequence belongs beside the quadrants: what the matrix ranks, the short list orders
-      buildShortlistRail({ rerender:()=>renderEM() }),
     );
 
-    em.append(grid, side);
+    // the sequence belongs beside the quadrants: what the matrix ranks, the short list orders
+    const rail=document.createElement('div'); rail.className='em-rail';
+    rail.append(document.createElement('div'), buildShortlistRail({ rerender:()=>renderEM() }));
+
+    em.append(grid, side, rail);
   }
 
   // ── the Tags view ──
