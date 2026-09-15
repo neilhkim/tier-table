@@ -1582,6 +1582,11 @@
   .cloud-ind.off{ color:var(--muted); opacity:.6; }
   .tbtn .n{ font-weight:800; opacity:.75; font-variant-numeric:tabular-nums; }
   .tbtn.picking{ border-style:dashed; border-color:var(--ink-soft); }
+  /* only present while something is spotlit, so it never reads as an action with no object */
+  .spotlight-sl{ margin-left:6px; font-weight:700; font-size:10px; letter-spacing:.02em;
+    opacity:.6; padding:1px 4px; border-radius:5px; border:1px solid var(--line-2); }
+  .spotlight-sl:hover{ opacity:1; color:var(--accent); border-color:var(--accent); }
+  .spotlight-sl.sent{ opacity:1; color:var(--tag-started); border-color:var(--tag-started); }
   .spotlight-x{ margin-left:6px; opacity:.55; }
   .spotlight-x:hover{ opacity:1; color:var(--danger); }
   .vf{ display:flex; gap:4px; align-items:stretch; padding:3px; background:rgba(128,128,128,.09); border:1px solid var(--line); border-radius:11px; box-shadow:0 2px 8px rgba(0,0,0,.15); }
@@ -2435,7 +2440,7 @@
   <div id="bar-wrap"><div id="bar">
     <!-- REMNANT: <button id="b-add" class="tbtn">+ Ticket</button> — removed; add via a tier row, its label, or the + hint -->
     <button id="b-gray" class="tbtn bar-keep">Muted</button>
-    <button id="b-spotlight" class="tbtn bar-keep">Spotlight <span class="n" id="n-spotlight">0</span><span class="spotlight-x" id="b-spotlight-x" title="Clear all spotlighted tickets">✕</span></button>
+    <button id="b-spotlight" class="tbtn bar-keep">Spotlight <span class="n" id="n-spotlight">0</span><span class="spotlight-sl" id="b-spotlight-sl" title="Send the spotlighted tickets to the short list" hidden>→ List</span><span class="spotlight-x" id="b-spotlight-x" title="Clear all spotlighted tickets">✕</span></button>
     <button id="b-find" class="tbtn bar-keep" title="Find a ticket by name in this view  ( / )">🔍 Find</button>
     <button id="b-scratch" class="tbtn bar-keep" title="Scratch pad — one rough note shared by every view. Local to this device, never synced, and cleared at the start of each day  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button>
     <div id="viewswitch" class="vf bar-keep">
@@ -3499,6 +3504,46 @@
     b.classList.toggle('picking', spotlightPicking);
     b.classList.toggle('on', spotlightIds.size>0);
     $('#n-spotlight').textContent=spotlightIds.size;
+    // while the send confirmation is showing, the button is saying something of its own —
+    // a render in the middle of that must not wipe it
+    const sl=$('#b-spotlight-sl');
+    if (!sl.classList.contains('sent')) sl.hidden = spotlightIds.size===0;
+  }
+  // Spotlight picks a set out of whatever view is in front of you; the short list is where a set
+  // is put in an order and worked through. Sending one to the other is the step between, and it
+  // was the one thing spotlight could not do — the set had to be re-picked a ticket at a time.
+  // Appended in board order (tier, then position in the tier) rather than the order they were
+  // clicked, because that is the order the set was read in when it was picked.
+  function spotlightToShortlist(){
+    const picked=tasks.filter(t=>spotlightIds.has(t.id));
+    if (!picked.length) return;
+    const rank=t=>{ const i=TIER_UNIVERSE.indexOf(displayKeyFor(t.tier)); return i<0 ? TIER_UNIVERSE.length : i; };
+    picked.sort((a,b)=>rank(a)-rank(b) || (a.order||0)-(b.order||0));
+    // already-listed tickets keep the place they have — this adds to the sequence, never reorders it
+    const added=picked.filter(t=>!inShortlist(t));
+    for (const t of added) shortlist.push(t.id);
+    save();
+    render();
+    // Nothing visibly happens on the board when the short list grows — and staying put is the
+    // point, since jumping to the Short List would throw away the view the picking was done in.
+    // So the button itself says what it did, for a moment, and then goes back to being a button.
+    flashSpotlightSend(added.length
+      ? '✓ '+added.length+(added.length<picked.length ? ' (+'+(picked.length-added.length)+' already)' : '')
+      : 'already listed');
+  }
+  let spotlightSendTimer=null;
+  function flashSpotlightSend(msg){
+    const el=$('#b-spotlight-sl'); if (!el) return;
+    clearTimeout(spotlightSendTimer);
+    el.hidden=false;
+    el.textContent=msg;
+    el.classList.add('sent');
+    spotlightSendTimer=setTimeout(()=>{
+      el.classList.remove('sent');
+      el.textContent='→ List';
+      // the set may have been cleared while the message was up; syncing restores the right state
+      syncSpotlightBtn();
+    }, 1600);
   }
   // Spotlight began as a board gesture and stayed one, so every other view showed the picked
   // set as though nothing had been picked. The dimming is pure CSS keyed off one class, so a
@@ -10533,6 +10578,7 @@
   $('#b-gray').onclick=()=>{ grayMode=!grayMode; applyGray(); };
   $('#b-spotlight').onclick=()=>toggleSpotlightPicking();
   $('#b-spotlight-x').onclick=e=>{ e.stopPropagation(); exitSpotlight(); };
+  $('#b-spotlight-sl').onclick=e=>{ e.stopPropagation(); spotlightToShortlist(); };
   applyGray();
   // ── find: search a view's tickets by name, then land on the one you pick ───────────────
   // Every view shows a different slice of the same tasks — the board hides RE notes, the Graph
