@@ -5126,10 +5126,18 @@
   let graphScope={ only:[] };
   const inScope = (t, sc) => !sc.only.length || sc.only.includes(t.category||null);
   const scopeHas = (sc, key) => sc.only.includes(key);
-  // Clicking a lit category turns it off; clicking an unlit one adds it. Turning the last one
-  // off is allowed here — unlike the old pair, empty means "everything", not "nothing".
-  function toggleScope(sc, key){
-    sc.only = scopeHas(sc,key) ? sc.only.filter(k=>k!==key) : [...sc.only, key];
+  // Reading one subject at a time is the common case, so a plain click means "only this": it
+  // replaces the selection rather than adding to it, and clicking the lit one goes back to All.
+  // Building a set of two or three is the rarer want, so that moves to Ctrl/Cmd-click, which
+  // keeps the old add/remove behaviour. Empty means "everything", not "nothing".
+  // Example: with Work and git lit, clicking vim shows vim alone; Ctrl-clicking shows all three.
+  function toggleScope(sc, key, additive){
+    if (additive){
+      sc.only = scopeHas(sc,key) ? sc.only.filter(k=>k!==key) : [...sc.only, key];
+      return;
+    }
+    // already alone on this one -> clicking it again is the way back to All
+    sc.only = (sc.only.length===1 && scopeHas(sc,key)) ? [] : [key];
   }
   // A row of every category, plus All. Same control in both views: the Graph used to get a
   // two-button toggle and the list a three-button one, which meant the same question was
@@ -5146,10 +5154,12 @@
       const on=scopeHas(sc,c.key);
       b.className='nv-toggle'+(on?' on':'');
       b.textContent=(c.glyph?c.glyph+' ':'')+c.label;
-      b.title='Show notes filed under '+c.label+(on?' — click to stop showing them':'')
+      b.title=(on && sc.only.length===1 ? 'Showing only '+c.label+' — click for All'
+                                        : 'Show only '+c.label)
+             +'\nCtrl-click to add it to what is already shown'
              +(c.builtin?'':'\n\nRight-click to rename or remove it');
       if (on) b.style.background=c.color;
-      b.onclick=()=>{ toggleScope(sc, c.key); persist(); onChange(); };
+      b.onclick=e=>{ toggleScope(sc, c.key, e.ctrlKey||e.metaKey); persist(); onChange(); };
       // The registry has to be editable from somewhere, and this row is where a category is
       // most often found wanting. Built-ins are not editable: the board assumes those two.
       if (!c.builtin) b.addEventListener('contextmenu', e=>{
@@ -5178,8 +5188,11 @@
     const none=document.createElement('button');
     const noneOn=scopeHas(sc,null);
     none.className='nv-toggle'+(noneOn?' on':'');
-    none.textContent='Unfiled'; none.title='Show notes with no category';
-    none.onclick=()=>{ toggleScope(sc, null); persist(); onChange(); };
+    none.textContent='Unfiled';
+    none.title=(noneOn && sc.only.length===1 ? 'Showing only unfiled notes — click for All'
+                                             : 'Show only notes with no category')
+              +'\nCtrl-click to add them to what is already shown';
+    none.onclick=e=>{ toggleScope(sc, null, e.ctrlKey||e.metaKey); persist(); onChange(); };
     wrap.append(none);
     // making a category from where the filter is read, since that is where its absence is felt
     const add=document.createElement('button');
