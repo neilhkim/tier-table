@@ -3113,9 +3113,14 @@
     important: t => t.emImportance==='high',
   };
   // passesFilterBase applies the toolbar filters only. passesFilter adds the rule that a
-  // RE note is never part of any ordinary view — the RE Notes view calls the base form.
+  // RE note is never part of any ordinary view — the RE Notes view calls passesFilterNoCat.
   const passesFilterBase = t => {
     if (catFilter && (t.category||null)!==catFilter) return false;
+    return passesFilterNoCat(t);
+  };
+  // Everything passesFilterBase tests except the category. The RE Notes view and the Graph
+  // filter by category themselves, so they take this form instead of stacking two filters.
+  const passesFilterNoCat = t => {
     if (timeFilter && (t.timec||null)!==timeFilter) return false;
     // unset never matches either side: a ticket nobody has judged yet belongs in neither list
     if (actionFilter && (t.action||null)!==actionFilter) return false;
@@ -5201,7 +5206,12 @@
   // self-healing: a perm note that arrived by duplication or an old save may lack its bookkeeping
   // REMNANT: notesComposeFocus kept the inline composer focused across the re-render that
   // filing a note triggered. The composer is a button that opens the detail sheet now.
-  const permNotes = () => tasks.filter(t=>isPerm(t) && passesFilterBase(t)).map(t=>(initPerm(t),t));
+  // The toolbar's category filter is deliberately NOT applied here. RE Notes and the Graph
+  // have a category control of their own — the scope row — and running both meant the scope
+  // could never widen past whatever the toolbar happened to allow: with the toolbar on Work,
+  // clicking the "git" scope button showed nothing, because every git note was already gone.
+  // Two controls answering the same question, one of them invisible from this view.
+  const permNotes = () => tasks.filter(t=>isPerm(t) && passesFilterNoCat(t)).map(t=>(initPerm(t),t));
   // The one way a note is born from this view. createTicketAt() opens the detail sheet with the
   // ticket already kind:'perm', so the sheet comes up with RN selected and nothing to pick.
   // It also inherits whatever the filters pin down, so a note made under a filter stays visible.
