@@ -2846,6 +2846,9 @@
       </div>
       <div class="field-label" style="margin-top:2px">Tiers shown</div>
       <div class="seg" id="tier-layout"></div>
+      <div class="field-label" style="margin-top:8px">Tickets in a hidden tier</div>
+      <div class="seg" id="tier-overflow"></div>
+      <div class="ghnote small" id="tier-overflow-note"></div>
       <div class="setting"><label><input type="checkbox" id="show-row-btns" checked style="margin-right:6px">Show tier row buttons (list / random focus / reorder / undo reorder)</label></div>
       <div class="field-label" style="margin-top:2px">Marking up text</div>
       <div class="ghnote small">Journal fields and a ticket's brainstorm read the marks below. What is
@@ -3448,8 +3451,21 @@
   }
   buildRows();
 
-  // where a ticket is shown on the board: its tier if active, else nearest active tier below it,
-  // else the Backlog row ('BL'). The Backlog row is also browsable via the Backlog button.
+  // What happens to a ticket whose own tier row is hidden. Two settings, and they are genuinely
+  // different intents rather than a cosmetic choice:
+  //   'hide'  (default) — the row is not shown, so neither is its ticket. Hiding C means you are
+  //           not looking at C work right now; sliding it into D would misfile it as D work and,
+  //           worse, let it be reordered there against tickets it was never ranked against.
+  //   'catch' — the older behaviour: the ticket falls to the nearest shown row below (Backlog if
+  //           there is none), so every ticket is always on the board somewhere.
+  // A hidden ticket is only out of sight: it is still live, still counted where counts are about
+  // the whole set rather than the board, and still reachable by search and the drawers.
+  let tierOverflow = 'hide';                         // 'hide' | 'catch'
+
+  // Where a ticket *lands* — its own tier if shown, else the nearest shown tier below it, else
+  // Backlog. This always names a real row, whatever tierOverflow says: it is what ordering and
+  // ranking are built on, and "which bucket would this join" has an answer even for a ticket that
+  // is not currently drawn. Whether it is drawn at all is onBoard()'s question, not this one.
   function displayKeyFor(tier){
     if (!tier) return 'BL';
     if (activeTiers.includes(tier)) return tier;
@@ -3459,6 +3475,14 @@
     for (let j=i-1;j>=0;j--)                if (activeTiers.includes(TIER_UNIVERSE[j])) return TIER_UNIVERSE[j];
     return 'BL';
   }
+
+  // Does this ticket appear on the board at all? Under 'catch' everything does. Under 'hide' a
+  // ticket is drawn only when it is already where it belongs — Backlog, or a tier that is shown.
+  const tierOnBoard = tier => tierOverflow==='catch' || !tier || activeTiers.includes(tier);
+  const onBoard = t => tierOnBoard(t.tier);
+  // The board's own "which row, or nowhere" — the pairing of the two above, and what every
+  // placement filter should ask. Returns null for a ticket the board is not showing.
+  const boardKeyFor = tier => tierOnBoard(tier) ? displayKeyFor(tier) : null;
 
   const touch = t => t.lastTouched = now();
   // Progress carries its own timestamp, separate from lastTouched: the Race view asks "when did
@@ -3690,7 +3714,7 @@
     (!document.activeElement || document.activeElement===document.body);
 
   function shuffleTier(key){
-    const pool=tasks.filter(t=>passesFilter(t)&&displayKeyFor(t.tier)===key);
+    const pool=tasks.filter(t=>passesFilter(t)&&boardKeyFor(t.tier)===key);
     if (!pool.length) return;
     const ids=[...pool.map(t=>t.id)];
     for (let i=ids.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [ids[i],ids[j]]=[ids[j],ids[i]]; }
@@ -3797,7 +3821,7 @@
     // when the DOM was last rebuilt so the accelerators can refuse to fire in the window right
     // after one. A lost keystroke is recoverable; a silent jump to another day is not.
     lastRenderAt=now();
-    $('#n-backlog').textContent=tasks.filter(t=>passesFilter(t)&&displayKeyFor(t.tier)==='BL'&&!isNote(t)).length;
+    $('#n-backlog').textContent=tasks.filter(t=>passesFilter(t)&&boardKeyFor(t.tier)==='BL'&&!isNote(t)).length;
     $('#n-fading').textContent=fadingTasks().length;
     $('#n-adef').textContent=actionTasks('defined').length;
     $('#n-aundef').textContent=actionTasks('undefined').length;
@@ -3858,7 +3882,7 @@
     rowsEl.classList.toggle('transposed', transposed);
     document.body.classList.toggle('tboard', transposed);
     for (const k in trackOf) trackOf[k].innerHTML='';
-    const by={}; for (const t of tasks){ if(!passesFilter(t)) continue; (by[displayKeyFor(t.tier)] ||= []).push(t); }
+    const by={}; for (const t of tasks){ if(!passesFilter(t)) continue; const k=boardKeyFor(t.tier); if(k==null) continue; (by[k] ||= []).push(t); }
     for (const k in trackOf){
       let list=(by[k]||[]);
       if (shuffleOrders[k]){
@@ -3900,7 +3924,7 @@
   }
   function randomFocus(key, fromDrawer){
     const currentFocusId = rowsEl.querySelector('.card.focused')?.dataset?.id;
-    let pool = tasks.filter(t=>passesFilter(t) && displayKeyFor(t.tier)===key);
+    let pool = tasks.filter(t=>passesFilter(t) && boardKeyFor(t.tier)===key);
     if (!pool.length){ alert('No tickets in this tier.'); return; }
     // exclude currently focused unless it's the only one
     const candidates = pool.length > 1 ? pool.filter(t=>String(t.id)!==currentFocusId) : pool;
@@ -3941,8 +3965,9 @@
   function rowSiblings(t){
     // an RE note has no row — its neighbours are the other RE notes, newest read first
     if (isPerm(t)) return permNotes().sort((a,b)=>(b.lastRead||0)-(a.lastRead||0));
-    const k=displayKeyFor(t.tier);
-    return tasks.filter(x=>displayKeyFor(x.tier)===k && passesFilter(x)).sort((a,b)=>a.order-b.order);
+    const k=boardKeyFor(t.tier);
+    if (k==null) return [t];          // not on the board: it has no row neighbours to step through
+    return tasks.filter(x=>boardKeyFor(x.tier)===k && passesFilter(x)).sort((a,b)=>a.order-b.order);
   }
   function gotoAdjacent(dir){
     if(!editing) return;
@@ -12513,7 +12538,7 @@
     if (press){
       if (!cancelled && !press.moved){
         if (press.labelTier){
-          const firstSib=tasks.filter(t=>passesFilter(t)&&displayKeyFor(t.tier)===press.labelTier).sort((a,b)=>a.order-b.order)[0];
+          const firstSib=tasks.filter(t=>passesFilter(t)&&boardKeyFor(t.tier)===press.labelTier).sort((a,b)=>a.order-b.order)[0];
           createTicketAt(press.labelTier, firstSib?firstSib.id:null);
         } else if (press.isAddhint){
           createTicketAt(press.track.dataset.tier);
@@ -15487,7 +15512,7 @@
     let src=[];
     if (drawerMode==='backlog'||drawerMode==='tier'){
       src=(drawerMode==='tier'
-        ?tasks.filter(t=>displayKeyFor(t.tier)===drawerTier&&passesFilter(t))
+        ?tasks.filter(t=>boardKeyFor(t.tier)===drawerTier&&passesFilter(t))
         :backlogTasks()).filter(x=>!q||(x.text||'').toLowerCase().includes(q));
     } else if (drawerMode==='fading'){
       src=fadingTasks().filter(x=>!q||(x.text||'').toLowerCase().includes(q));
@@ -15513,7 +15538,7 @@
   // REMNANT: 'deleted' and 'doing' were drawer modes too — deletion is permanent now, and
   // Doing is a view toggle rather than its own list.
   const currentList=()=> drawerMode==='forgotten'?forgotten : drawerMode==='completed'?completed : null;
-  const backlogTasks=()=> tasks.filter(t=>displayKeyFor(t.tier)==='BL' && passesFilter(t));
+  const backlogTasks=()=> tasks.filter(t=>boardKeyFor(t.tier)==='BL' && passesFilter(t));
   // The live tickets the countdown badge is warning about — the same test the card draws from,
   // so the list and the badges can never disagree. Soonest to go first; already past due (the
   // sweep has not run yet) sorts to the very top.
@@ -15716,7 +15741,7 @@
     if (!hasCal){ doneCal.innerHTML=''; calPanels.delete(doneCal); }
     if (drawerMode==='backlog' || drawerMode==='tier'){
       const _sorted = (drawerMode==='tier'
-          ? tasks.filter(t=>displayKeyFor(t.tier)===drawerTier && passesFilter(t))
+          ? tasks.filter(t=>boardKeyFor(t.tier)===drawerTier && passesFilter(t))
           : backlogTasks())
         .filter(x=>!q||(x.text||'').toLowerCase().includes(q))
         .sort((a,b)=> drawerMode==='tier' ? a.order-b.order
@@ -15766,7 +15791,7 @@
             const all=[...listEl.querySelectorAll('.item[draggable]')];
             const fromIdx=all.indexOf(dragSrc), toIdx=all.indexOf(el);
             // recompute orders: get sorted tasks for this tier and swap order values
-            const tierTasks=tasks.filter(t=>displayKeyFor(t.tier)===drawerTier&&passesFilter(t)).sort((a,b)=>a.order-b.order);
+            const tierTasks=tasks.filter(t=>boardKeyFor(t.tier)===drawerTier&&passesFilter(t)).sort((a,b)=>a.order-b.order);
             const fromId=dragSrc.dataset.id, toId=el.dataset.id;
             const fi=tierTasks.findIndex(t=>String(t.id)===fromId), ti=tierTasks.findIndex(t=>String(t.id)===toId);
             if(fi<0||ti<0) return;
@@ -16344,6 +16369,33 @@
     else activeTiers=TIER_UNIVERSE.filter(x=>activeTiers.includes(x)||x===t);  // keep universe order
     buildRows(); renderTierLayout(); renderNoPush();
   }
+  const TIER_OVERFLOW_OPTS=[
+    ['hide',  'Hide them',      'A ticket whose tier is hidden is simply not on the board. It stays live and keeps its tier — turn the row back on and it is where you left it.'],
+    ['catch', 'Fall and catch', 'A ticket whose tier is hidden drops to the nearest shown row below it, or Backlog. Everything is on the board somewhere, but a C ticket sits among the D ones.'],
+  ];
+  function renderTierOverflow(){
+    const w=$('#tier-overflow'); if(!w) return;
+    w.innerHTML='';
+    for (const [val,label] of TIER_OVERFLOW_OPTS){
+      const b=document.createElement('button');
+      b.className=(tierOverflow===val?'on':''); b.textContent=label;
+      if (tierOverflow===val) b.style.background='var(--accent)';
+      b.onclick=()=>setTierOverflow(val);
+      w.append(b);
+    }
+    const note=$('#tier-overflow-note');
+    if (note) note.textContent=(TIER_OVERFLOW_OPTS.find(o=>o[0]===tierOverflow)||[])[2]||'';
+  }
+  function setTierOverflow(val){
+    if (val!=='hide' && val!=='catch') return;
+    if (tierOverflow===val) return;
+    tierOverflow=val;
+    renderTierOverflow();
+    // Nothing about the tickets changed — only which of them the board draws — so this is a
+    // persist, not a save: it must not look like a ticket edit to the sync.
+    renderNoPush();
+  }
+  renderTierOverflow();
   let showRowBtns=true;
   function applyRowBtns(){ document.body.classList.toggle('hide-row-btns',!showRowBtns); $('#show-row-btns').checked=showRowBtns; try{localStorage.setItem('tier-table-rowbtns',showRowBtns?'1':'0');}catch(_){} }
   try{ const v=localStorage.getItem('tier-table-rowbtns'); if(v!=null) showRowBtns=(v==='1'); }catch(_){}
@@ -16444,7 +16496,7 @@
       return { ok:false, why:(err && err.message) || 'network error' };
     }
   }
-  $('#b-settings').onclick=()=>{ renderTierLayout(); renderThemeRow(); renderFmtHelp(); $('#show-row-btns').checked=showRowBtns; syncGhFields(); syncImgQuality(); settings.hidden=false; };
+  $('#b-settings').onclick=()=>{ renderTierLayout(); renderTierOverflow(); renderThemeRow(); renderFmtHelp(); $('#show-row-btns').checked=showRowBtns; syncGhFields(); syncImgQuality(); settings.hidden=false; };
   $('#imgmgr-x').onclick=()=>$('#imgmgr').hidden=true;
   $('#imgmgr').addEventListener('pointerdown', e=>{ if(e.target===$('#imgmgr')) $('#imgmgr').hidden=true; });
   imgmgrSortEl().onchange=()=>{ imgmgrSort=imgmgrSortEl().value; renderImgMgr(); };
@@ -16552,7 +16604,7 @@
     pushPendingSince = 0;          // the ceiling is measured from the next unpushed change
     clearAutoPushTimer();
   }
-  const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, noteCols,
+  const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, tierOverflow, noteCols,
     catFilter, timeFilter, actionFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesStarredOnly, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, journalAddTier, books, booksWindow,
@@ -16619,6 +16671,7 @@
       if (typeof s.forgetDaysProj==='number'){ forgetDaysProj=s.forgetDaysProj; forgetProjS.value=forgetDaysProj; $('#forget-proj-val').textContent=forgetDaysProj+(forgetDaysProj===1?' day':' days'); }
       // REMNANT: s.archiveDays was restored here, back when archives expired.
       if (Array.isArray(s.activeTiers)){ activeTiers=TIER_UNIVERSE.filter(x=>s.activeTiers.includes(x)); buildRows(); renderTierLayout(); }
+      if (s.tierOverflow==='hide'||s.tierOverflow==='catch'){ tierOverflow=s.tierOverflow; renderTierOverflow(); }
       if (s.noteCols===2||s.noteCols===3) noteCols=s.noteCols;
       // REMNANT: s.kanbanDone ("Show Stage 5") was restored here.
       // Restore the last view used, with a safe fallback if the saved value is unknown.
