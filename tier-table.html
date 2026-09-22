@@ -850,6 +850,15 @@
     background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:8px 6px; text-align:center; }
   .rc-unit{ font:600 11.5px/1 inherit; color:var(--ink); background:var(--surface);
     border:1px solid var(--line); border-radius:8px; padding:8px 7px; cursor:pointer; }
+  .rc-start{ font:600 11.5px/1 ui-monospace,monospace; color:var(--ink); background:var(--surface);
+    border:1px solid var(--line); border-radius:8px; padding:7px 8px; cursor:pointer; }
+  .rc-start:focus{ outline:none; border-color:var(--accent); }
+  .rc-startfixed{ font:600 11.5px/1 ui-monospace,monospace; color:var(--muted); padding:7px 2px; }
+  .rc-fold{ margin-left:auto; cursor:pointer; font-weight:700; font-size:10.5px; line-height:1;
+    border:1px solid var(--line); background:var(--surface); color:var(--ink-soft);
+    border-radius:8px; padding:8px 10px; }
+  .rc-fold:hover{ color:var(--ink); background:rgba(128,128,128,.14); }
+  .rc-fold + .rc-add{ margin-left:0; }
   .rc-bar{ display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
   .rc-status{ font:800 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em;
     text-transform:uppercase; border-radius:20px; padding:5px 9px;
@@ -3107,7 +3116,8 @@
   //
   // Shape: { id, text, every, unit, tier, emImportance, emUrgency, category, timec, difficulty,
   //          size, special[], tags[], forgetExempt, count, lastSpawnAt, liveId, paused,
-  //          anchor, createdAt }
+  //          startAt, createdAt }
+  // `startAt` is when the first ticket is wanted; null means "one interval from creation".
   // `count` is the running number written into each ticket's title; `liveId` is the ticket it
   // is currently waiting on.
   let recurring = [];
@@ -3118,10 +3128,24 @@
   ];
   const recurUnit = k => RECUR_UNITS.find(u=>u.key===k) || RECUR_UNITS[0];
   const recurIntervalMs = r => Math.max(1, +r.every||1) * recurUnit(r.unit).ms;
-  // Due when the interval has elapsed since the last spawn. A rule that has never fired is due
-  // from its anchor, which is normally the moment it was created — so a new rule fires at once
-  // unless the user pushed the first one out.
-  const recurDueAt = r => (r.lastSpawnAt || r.anchor || r.createdAt || 0) + recurIntervalMs(r);
+  // When the next ticket is due.
+  //
+  // Once a rule has fired, it is simply one interval after the last one. Before that, the start
+  // date decides: a rule you gave an explicit start fires ON that date, not an interval after it
+  // — picking "the 1st" and getting the first ticket on the 8th would be a surprise. A rule with
+  // no start date set waits one interval from when it was made, so a weekly chore created today
+  // arrives next week rather than instantly.
+  const recurDueAt = r => r.lastSpawnAt
+    ? r.lastSpawnAt + recurIntervalMs(r)
+    : (r.startAt != null ? r.startAt : (r.createdAt||0) + recurIntervalMs(r));
+  // Local-midnight timestamp for a yyyy-mm-dd string, and back. The picker deals in days, so a
+  // start date means the beginning of that day in the user's own timezone.
+  const recurDayToMs = str => {
+    const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(str||'')); if(!m) return null;
+    const d=new Date(+m[1], +m[2]-1, +m[3], 0, 0, 0, 0);
+    return isNaN(d.getTime()) ? null : d.getTime();
+  };
+  const recurMsToDay = ms => (typeof ms==='number' && isFinite(ms)) ? dayStamp(ms) : '';
   const recurTitleOf = r => (r.text||'(untitled)').trim() + ' #' + ((+r.count||0) + 1);
 
   const LEGACY_STAGE_MAP = {
@@ -5425,7 +5449,9 @@
   // One card per rule. The card IS the editor: there is no separate sheet, because a rule is a
   // handful of defaults and a number, and hiding those behind a dialog would make the common
   // act — "actually, make it fortnightly" — a three-click trip.
-  let recurOpen = null;   // id of the card whose defaults are expanded
+  // ids of the cards whose defaults are expanded. A Set rather than a single id, so several
+  // can stand open at once and Expand all has something to fill.
+  const recurOpen = new Set();
 
   function recurStatusOf(r){
     if (!(r.text||'').trim()) return { cls:'wait', label:'Unnamed — give it a name to start' };
@@ -5434,6 +5460,9 @@
     if (live) return { cls:'wait', label:'Waiting on #'+(live.recurN||r.count)+' — still on the board' };
     const due=recurDueAt(r), t=now();
     if (t>=due) return { cls:'due', label:'Due now' };
+    // before the first ticket, the date on the card IS the start date — say so, rather than
+    // calling it "next" when there has been no previous one
+    if (!r.lastSpawnAt) return { cls:'ok', label:'Starts '+shortWhen(due) };
     return { cls:'ok', label:'Next '+shortWhen(due) };
   }
 
@@ -5452,10 +5481,24 @@
     add.onclick=()=>{
       const r={ id:newId(), text:'', every:1, unit:'week', tier:null, emImportance:null, emUrgency:null,
         category:null, timec:null, difficulty:null, size:null, special:[], tags:[], forgetExempt:true,
-        count:0, lastSpawnAt:null, liveId:null, paused:false, anchor:now(), createdAt:now() };
-      recurring.unshift(r); recurOpen=r.id; save(); renderRecurView();
+        count:0, lastSpawnAt:null, liveId:null, paused:false, startAt:null, createdAt:now() };
+      recurring.unshift(r); recurOpen.add(r.id); save(); renderRecurView();
       requestAnimationFrame(()=>{ const el=root.querySelector('.rc-name'); if(el) el.focus(); });
     };
+    // One button, not two: with every card already open the only useful move is to close them,
+    // and vice versa. It reads the current state and offers the opposite.
+    if (recurring.length>1){
+      const allOpen = recurring.every(r=>recurOpen.has(r.id));
+      const fold=document.createElement('button'); fold.className='rc-fold';
+      fold.textContent = allOpen ? 'Collapse all' : 'Expand all';
+      fold.title = allOpen ? 'Fold every rule\u2019s defaults away' : 'Show every rule\u2019s defaults';
+      fold.onclick=()=>{
+        recurOpen.clear();
+        if (!allOpen) for (const r of recurring) recurOpen.add(r.id);
+        renderRecurView();
+      };
+      head.append(fold);
+    }
     head.append(add);
     main.append(head);
 
@@ -5496,6 +5539,23 @@
       }
       unit.onchange=()=>{ r.unit=unit.value; save(); renderRecurView(); };
       top.append(ev, every, unit);
+
+      // Start date. Only meaningful until the rule has fired once — after that the schedule
+      // runs off the last ticket, so the field would be a lie. It is shown as a plain date
+      // then, for the record.
+      const from=document.createElement('span'); from.className='rc-evlbl'; from.textContent='from';
+      if (r.lastSpawnAt){
+        const fixed=document.createElement('span'); fixed.className='rc-startfixed';
+        fixed.textContent=recurMsToDay(r.lastSpawnAt);
+        fixed.title='The clock now runs from the last ticket this rule made, so the start date no longer applies.';
+        top.append(from, fixed);
+      } else {
+        const start=document.createElement('input'); start.className='rc-start'; start.type='date';
+        start.value=recurMsToDay(r.startAt);
+        start.title='When the first ticket is wanted. Leave it empty to start one interval from now.';
+        start.onchange=()=>{ r.startAt=recurDayToMs(start.value); save(); renderRecurView(); };
+        top.append(from, start);
+      }
       card.append(top);
 
       // ── row 2: what it is doing right now, and the buttons ──
@@ -5513,9 +5573,9 @@
 
       const btns=document.createElement('div'); btns.className='rc-btns';
       const more=document.createElement('button'); more.className='rc-mini';
-      more.textContent = recurOpen===r.id ? 'Defaults \u25b4' : 'Defaults \u25be';
+      more.textContent = recurOpen.has(r.id) ? 'Defaults \u25b4' : 'Defaults \u25be';
       more.title='The values every ticket this rule makes starts with';
-      more.onclick=()=>{ recurOpen = recurOpen===r.id ? null : r.id; renderRecurView(); };
+      more.onclick=()=>{ if (recurOpen.has(r.id)) recurOpen.delete(r.id); else recurOpen.add(r.id); renderRecurView(); };
       btns.append(more);
 
       const nowBtn=document.createElement('button'); nowBtn.className='rc-mini';
@@ -5546,7 +5606,7 @@
       card.append(bar);
 
       // ── row 3 (folded away): the defaults each new ticket is born with ──
-      if (recurOpen===r.id) card.append(recurDefaultsEditor(r));
+      if (recurOpen.has(r.id)) card.append(recurDefaultsEditor(r));
 
       body.append(card);
     }
@@ -17370,8 +17430,11 @@
         lastSpawnAt: (typeof r.lastSpawnAt==='number')?r.lastSpawnAt:null,
         liveId: (r.liveId!=null)?r.liveId:null,
         paused: !!r.paused,
-        anchor: (typeof r.anchor==='number')?r.anchor:null,
-        createdAt: (typeof r.createdAt==='number')?r.createdAt:now(),
+        // `anchor` was the same idea under an older name, but it meant "one interval after
+        // this", so it is carried over as the creation stamp rather than as a start date.
+        startAt: (typeof r.startAt==='number')?r.startAt:null,
+        createdAt: (typeof r.createdAt==='number')?r.createdAt
+                 : (typeof r.anchor==='number')?r.anchor : now(),
       })) : [];
       // a ticket may name a project the saved list has lost — keep the panel rather than the orphan
       for (const t of tasks) if (t.project && !seenP.has(t.project)){ projects.push({...newProject(t.project), emptySince:null}); seenP.add(t.project); }
