@@ -812,6 +812,8 @@
      in any other list. */
   #sorts-view[hidden]{ display:none; }
   #sorts-view{ display:flex; flex-direction:column; gap:12px; min-height:100%; padding-bottom:20px; }
+  #recur-view[hidden]{ display:none; }
+  #recur-view{ display:flex; flex-direction:column; gap:12px; min-height:100%; padding-bottom:20px; }
   .st-main{ flex:0 1 900px; min-width:0; max-width:900px; width:100%; display:flex; flex-direction:column; gap:12px; }
   .st-keys{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
   /* the sort key doubles as the direction control: pressing the active key flips it, so there
@@ -829,6 +831,56 @@
   .st-val.none{ color:var(--muted); background:transparent; border:1px dashed var(--line-2); }
   .st-rank{ flex:0 0 auto; width:26px; text-align:right; font:800 10px/1 ui-monospace,monospace; color:var(--muted); }
   .st-empty{ color:var(--muted); font-size:12.5px; font-style:italic; padding:18px 2px; }
+
+  /* ── Recurring view ── */
+  .rc-add{ margin-left:auto; cursor:pointer; font-weight:800; font-size:11px; line-height:1;
+    border:1px solid transparent; background:var(--accent); color:var(--on-accent);
+    border-radius:8px; padding:8px 12px; }
+  .rc-add:hover{ filter:brightness(1.08); }
+  .rc-note{ max-width:900px; color:var(--muted); font-size:11.5px; line-height:1.5; margin:-4px 2px 0; }
+  .rc-card{ background:var(--surface-2); border:1px solid var(--line); border-left:3px solid var(--line);
+    border-radius:10px; padding:11px 12px; display:flex; flex-direction:column; gap:9px; }
+  .rc-card.off{ opacity:.55; }
+  .rc-top{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .rc-name{ flex:1 1 260px; min-width:0; font:600 13px/1.3 inherit; color:var(--ink);
+    background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .rc-name:focus{ outline:none; border-color:var(--accent); }
+  .rc-evlbl{ font:600 11px/1 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
+  .rc-every{ width:58px; font:700 12px/1 ui-monospace,monospace; color:var(--ink);
+    background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:8px 6px; text-align:center; }
+  .rc-unit{ font:600 11.5px/1 inherit; color:var(--ink); background:var(--surface);
+    border:1px solid var(--line); border-radius:8px; padding:8px 7px; cursor:pointer; }
+  .rc-bar{ display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+  .rc-status{ font:800 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em;
+    text-transform:uppercase; border-radius:20px; padding:5px 9px;
+    background:rgba(128,128,128,.16); color:var(--ink-soft); }
+  .rc-status.due{ background:var(--tier-S); color:var(--on-accent); }
+  .rc-status.ok{ background:rgba(128,128,128,.14); color:var(--ink-soft); }
+  .rc-status.wait{ background:rgba(128,128,128,.10); color:var(--muted); }
+  .rc-status.paused{ background:transparent; color:var(--muted); border:1px dashed var(--line); }
+  .rc-count{ font:700 10px/1 ui-monospace,monospace; color:var(--muted); }
+  .rc-next{ font:500 10.5px/1.3 ui-monospace,monospace; color:var(--muted);
+    min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:34ch; }
+  .rc-btns{ margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+  .rc-mini{ cursor:pointer; font-weight:700; font-size:10.5px; line-height:1; border:1px solid var(--line);
+    background:var(--surface); color:var(--ink-soft); border-radius:7px; padding:7px 9px; white-space:nowrap; }
+  .rc-mini:hover:not(:disabled){ color:var(--ink); background:rgba(128,128,128,.14); }
+  .rc-mini:disabled{ opacity:.4; cursor:default; }
+  .rc-mini.danger:hover:not(:disabled){ background:var(--danger); border-color:transparent; color:#fff; }
+  .rc-def{ display:flex; flex-direction:column; gap:7px; margin-top:2px;
+    padding-top:10px; border-top:1px solid var(--line); }
+  .rc-seg{ display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+  .rc-seglbl{ flex:0 0 84px; font:700 9.5px/1.4 ui-sans-serif,system-ui,sans-serif;
+    letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .rc-row{ display:flex; gap:5px; flex-wrap:wrap; flex:1 1 auto; }
+  .rc-opt{ cursor:pointer; font-weight:700; font-size:10.5px; line-height:1; border:1px solid var(--line);
+    background:var(--surface); color:var(--ink-soft); border-radius:7px; padding:6px 8px; }
+  .rc-opt:hover{ color:var(--ink); background:rgba(128,128,128,.14); }
+  .rc-opt.on{ border-color:transparent; background:var(--accent); color:var(--on-accent); }
+  @media (max-width:640px){
+    .rc-seglbl{ flex-basis:100%; }
+    .rc-btns{ margin-left:0; width:100%; }
+  }
 
   /* ── journal view: one section per day, oldest first ──
      The whole view is a single readable column: a journal is read down, not across, so it is
@@ -2498,7 +2550,7 @@
 </head>
 <body>
   <!-- REMNANT: <div id="kanban" hidden></div> lived here before the kanban view was removed -->
-  <div id="board"><div id="rows"></div><div id="em" hidden></div><div id="sl" hidden></div><div id="race" hidden></div><div id="proj" hidden></div><div id="graph" hidden></div><div id="notes-view" hidden></div><div id="journal" hidden></div><div id="tags-view" hidden></div><div id="books-view" hidden></div><div id="sorts-view" hidden></div><div id="board-maxim">If a ticket feels hard to start, it is probably more than one ticket. Split it until step one is obvious.</div></div>
+  <div id="board"><div id="rows"></div><div id="em" hidden></div><div id="sl" hidden></div><div id="race" hidden></div><div id="proj" hidden></div><div id="graph" hidden></div><div id="notes-view" hidden></div><div id="journal" hidden></div><div id="tags-view" hidden></div><div id="books-view" hidden></div><div id="sorts-view" hidden></div><div id="recur-view" hidden></div><div id="board-maxim">If a ticket feels hard to start, it is probably more than one ticket. Split it until step one is obvious.</div></div>
   <div id="jr-curtain"></div>
   <div id="ins"></div>
   <div id="ctx" hidden></div>
@@ -2595,6 +2647,7 @@
       <button data-v="journal" title="Journal — one section per day: what you finished that day, what is still in progress, and what the day was worth writing down">Journal</button>
       <button data-v="books" title="Books — what you are reading and what you have read, on one timeline">Books</button>
       <button data-v="sorts" title="Sorts — every live ticket as one flat list, ordered by whichever single field you ask for">Sorts</button>
+      <button data-v="recur" title="Recurring — standing orders for chores that come back: each one creates its own numbered ticket on its own schedule">Recurring</button>
       <button data-v="tags" title="Tags — every hashtag in use and everything carrying it: tickets, projects, notes and journal days in one list">Tags</button>
     </div>
     <!-- REMNANT: <button id="b-kdone" class="tbtn" hidden>Show Stage 5</button> — kanban-only toggle -->
@@ -3041,6 +3094,35 @@
   }
   // NOTE: 'Doing' replaces the old kanban 'doing' stage — it's now a flag, not a kanban stage.
   const DAY = 86400000, WARN_DAYS = 2, LS_KEY = 'tier-table-v1';
+
+  // ── recurring rules ──
+  // A rule is a standing order for a chore that comes back: "check the mailbox", "call Mum".
+  // It is NOT a ticket. It spawns one, on its own schedule, and then waits.
+  //
+  // The rule that makes this usable rather than a nagging machine: a rule may have at most ONE
+  // live ticket at a time. If the last one it made is still sitting on the board, the chore has
+  // not been done, and a second copy would only be noise — so nothing is created until that one
+  // leaves (completed, forgotten or deleted). A missed week therefore produces one ticket, not
+  // seven.
+  //
+  // Shape: { id, text, every, unit, tier, emImportance, emUrgency, category, timec, difficulty,
+  //          size, special[], tags[], forgetExempt, count, lastSpawnAt, liveId, paused,
+  //          anchor, createdAt }
+  // `count` is the running number written into each ticket's title; `liveId` is the ticket it
+  // is currently waiting on.
+  let recurring = [];
+  const RECUR_UNITS = [
+    { key:'day',   label:'days',   ms:DAY },
+    { key:'week',  label:'weeks',  ms:DAY*7 },
+    { key:'month', label:'months', ms:DAY*30 },   // a nominal month: these are chores, not invoices
+  ];
+  const recurUnit = k => RECUR_UNITS.find(u=>u.key===k) || RECUR_UNITS[0];
+  const recurIntervalMs = r => Math.max(1, +r.every||1) * recurUnit(r.unit).ms;
+  // Due when the interval has elapsed since the last spawn. A rule that has never fired is due
+  // from its anchor, which is normally the moment it was created — so a new rule fires at once
+  // unless the user pushed the first one out.
+  const recurDueAt = r => (r.lastSpawnAt || r.anchor || r.createdAt || 0) + recurIntervalMs(r);
+  const recurTitleOf = r => (r.text||'(untitled)').trim() + ' #' + ((+r.count||0) + 1);
 
   const LEGACY_STAGE_MAP = {
     todo:0, 'not started':0, 'not-started':0,
@@ -3665,7 +3747,7 @@
   }
   // 'tboard' is the board transposed — same rows, tiers as columns. REMNANT: 'kanban' was a view too.
   let view='board';   // 'board' | 'tboard' | 'em' | 'sl' | 'race' | 'proj' | 'graph' | 'notes' | 'journal'
-  const VIEWS = new Set(['board','tboard','em','sl','race','proj','graph','notes','journal','tags','books','sorts']);
+  const VIEWS = new Set(['board','tboard','em','sl','race','proj','graph','notes','journal','tags','books','sorts','recur']);
   // ── spotlight mode: dim every card except the picked selection; selection is in-memory only ──
   // spotlightOn: the dimmed overlay is showing · spotlightPicking: clicking a ticket toggles it in/out
   let spotlightOn=false, spotlightPicking=false, spotlightIds=new Set();
@@ -3855,7 +3937,7 @@
     const focused=captureFocus();
     // REMNANT: if (view==='kanban') renderKanban(); else …
     // 'board' and 'tboard' both land in renderBoard(), which reads `view` for the orientation
-    if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else if (view==='tags') renderTagsView(); else if (view==='books') renderBooksView(); else if (view==='sorts') renderSortsView(); else renderBoard();
+    if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else if (view==='tags') renderTagsView(); else if (view==='books') renderBooksView(); else if (view==='sorts') renderSortsView(); else if (view==='recur') renderRecurView(); else renderBoard();
     paintFoundMarker();   // the search marker outlives the render that just rebuilt the DOM
     // Pins run BEFORE focus is restored, not after. syncAllPins() reaches every field, and
     // taWrapFor() moves a field that has no .ta-wrap yet into a wrapper it creates — and moving
@@ -3903,7 +3985,7 @@
   }
   // shows exactly one of the view containers ('rows' | 'em' | 'sl' | 'race' | 'proj' | 'graph' | 'notes')
   function showViewContainer(which){
-    const map={ rows:['#rows','flex'], em:['#em','flex'], sl:['#sl','flex'], race:['#race','flex'], proj:['#proj','flex'], graph:['#graph','flex'], notes:['#notes-view','flex'], journal:['#journal','flex'], tags:['#tags-view','flex'], books:['#books-view','flex'], sorts:['#sorts-view','flex'] };
+    const map={ rows:['#rows','flex'], em:['#em','flex'], sl:['#sl','flex'], race:['#race','flex'], proj:['#proj','flex'], graph:['#graph','flex'], notes:['#notes-view','flex'], journal:['#journal','flex'], tags:['#tags-view','flex'], books:['#books-view','flex'], sorts:['#sorts-view','flex'], recur:['#recur-view','flex'] };
     for (const k in map){ const el=$(map[k][0]); if(el) el.style.display = (k===which ? map[k][1] : 'none'); }
     // cleared here rather than in renderBoard(), so leaving the transposed board for any other
     // view drops the class even though renderBoard() never runs on that render
@@ -5337,6 +5419,185 @@
     if (d<2) return '1d';
     if (d<365) return Math.floor(d)+'d';
     return (d/365).toFixed(1)+'y';
+  }
+
+  // ── Recurring view ──
+  // One card per rule. The card IS the editor: there is no separate sheet, because a rule is a
+  // handful of defaults and a number, and hiding those behind a dialog would make the common
+  // act — "actually, make it fortnightly" — a three-click trip.
+  let recurOpen = null;   // id of the card whose defaults are expanded
+
+  function recurStatusOf(r){
+    if (!(r.text||'').trim()) return { cls:'wait', label:'Unnamed — give it a name to start' };
+    if (r.paused) return { cls:'paused', label:'Paused' };
+    const live=recurLiveTicket(r);
+    if (live) return { cls:'wait', label:'Waiting on #'+(live.recurN||r.count)+' — still on the board' };
+    const due=recurDueAt(r), t=now();
+    if (t>=due) return { cls:'due', label:'Due now' };
+    return { cls:'ok', label:'Next '+shortWhen(due) };
+  }
+
+  function renderRecurView(){
+    showViewContainer('recur');
+    const root=$('#recur-view'); root.innerHTML='';
+    const main=document.createElement('div'); main.className='st-main'; root.append(main);
+
+    const head=document.createElement('div'); head.className='nv-head';
+    const h=document.createElement('h4'); h.textContent='Recurring';
+    const cnt=document.createElement('span'); cnt.className='nv-count';
+    cnt.textContent=recurring.filter(r=>!r.paused).length;
+    head.append(h,cnt);
+    const add=document.createElement('button'); add.className='rc-add'; add.textContent='+ New rule';
+    add.title='A standing order for a chore that comes back';
+    add.onclick=()=>{
+      const r={ id:newId(), text:'', every:1, unit:'week', tier:null, emImportance:null, emUrgency:null,
+        category:null, timec:null, difficulty:null, size:null, special:[], tags:[], forgetExempt:true,
+        count:0, lastSpawnAt:null, liveId:null, paused:false, anchor:now(), createdAt:now() };
+      recurring.unshift(r); recurOpen=r.id; save(); renderRecurView();
+      requestAnimationFrame(()=>{ const el=root.querySelector('.rc-name'); if(el) el.focus(); });
+    };
+    head.append(add);
+    main.append(head);
+
+    const note=document.createElement('div'); note.className='rc-note';
+    note.textContent='Each rule keeps at most one ticket on the board at a time. While the last one is still there the chore has not been done, so no new one is made — a rule you ignore for a month gives you one ticket, not thirty.';
+    main.append(note);
+
+    if (!recurring.length){
+      const e=document.createElement('div'); e.className='st-empty';
+      e.textContent='No recurring rules yet. Add one for the chores that keep coming back — the email inbox, the physical mailbox, the call you always forget.';
+      main.append(e); return;
+    }
+
+    const body=document.createElement('div'); body.className='nv-body'; main.append(body);
+    for (const r of recurring){
+      const st=recurStatusOf(r);
+      const card=document.createElement('div'); card.className='rc-card';
+      if (r.paused) card.classList.add('off');
+      card.style.borderLeftColor=tierVar(displayKeyFor(r.tier));
+
+      // ── row 1: the name and how often it comes back ──
+      const top=document.createElement('div'); top.className='rc-top';
+      const name=document.createElement('input'); name.className='rc-name'; name.type='text';
+      name.value=r.text||''; name.placeholder='What comes back? e.g. check hkim@ email inbox';
+      name.oninput=()=>{ r.text=name.value; persist(); };
+      name.onchange=()=>{ save(); renderRecurView(); };
+      top.append(name);
+
+      const ev=document.createElement('span'); ev.className='rc-evlbl'; ev.textContent='every';
+      const every=document.createElement('input'); every.className='rc-every'; every.type='number';
+      every.min='1'; every.max='999'; every.value=String(Math.max(1,+r.every||1));
+      every.title='How many of the unit between one ticket and the next';
+      every.onchange=()=>{ r.every=Math.max(1,Math.min(999,parseInt(every.value,10)||1)); save(); renderRecurView(); };
+      const unit=document.createElement('select'); unit.className='rc-unit';
+      for (const u of RECUR_UNITS){
+        const o=document.createElement('option'); o.value=u.key; o.textContent=u.label;
+        if (u.key===recurUnit(r.unit).key) o.selected=true; unit.append(o);
+      }
+      unit.onchange=()=>{ r.unit=unit.value; save(); renderRecurView(); };
+      top.append(ev, every, unit);
+      card.append(top);
+
+      // ── row 2: what it is doing right now, and the buttons ──
+      const bar=document.createElement('div'); bar.className='rc-bar';
+      const badge=document.createElement('span'); badge.className='rc-status '+st.cls; badge.textContent=st.label;
+      bar.append(badge);
+      const made=document.createElement('span'); made.className='rc-count';
+      made.textContent=(+r.count||0)+' made';
+      made.title=r.lastSpawnAt ? 'Last one '+shortWhen(r.lastSpawnAt) : 'Nothing made yet';
+      bar.append(made);
+      const nextTitle=document.createElement('span'); nextTitle.className='rc-next';
+      nextTitle.textContent='next: '+recurTitleOf(r);
+      nextTitle.title='The title the next ticket will carry';
+      bar.append(nextTitle);
+
+      const btns=document.createElement('div'); btns.className='rc-btns';
+      const more=document.createElement('button'); more.className='rc-mini';
+      more.textContent = recurOpen===r.id ? 'Defaults \u25b4' : 'Defaults \u25be';
+      more.title='The values every ticket this rule makes starts with';
+      more.onclick=()=>{ recurOpen = recurOpen===r.id ? null : r.id; renderRecurView(); };
+      btns.append(more);
+
+      const nowBtn=document.createElement('button'); nowBtn.className='rc-mini';
+      nowBtn.textContent='Create now';
+      const live=recurLiveTicket(r);
+      if (live){ nowBtn.disabled=true; nowBtn.title='Its last ticket is still on the board — finish that one first'; }
+      else if (!(r.text||'').trim()){ nowBtn.disabled=true; nowBtn.title='Give the rule a name first'; }
+      else nowBtn.title='Make this rule\u2019s next ticket right now, and restart its clock';
+      nowBtn.onclick=()=>{ if(nowBtn.disabled) return; spawnRecurring(r); save(); render(); };
+      btns.append(nowBtn);
+
+      const pause=document.createElement('button'); pause.className='rc-mini';
+      pause.textContent = r.paused ? 'Resume' : 'Pause';
+      pause.title = r.paused ? 'Start making tickets again' : 'Keep the rule, but stop it making tickets';
+      pause.onclick=()=>{ r.paused=!r.paused; save(); renderRecurView(); };
+      btns.append(pause);
+
+      const del=document.createElement('button'); del.className='rc-mini danger'; del.textContent='Delete';
+      del.title='Remove the rule. Tickets it already made are left exactly where they are.';
+      del.onclick=async ()=>{
+        const ok=await askConfirm('Delete the recurring rule "'+((r.text||'(untitled)').slice(0,52))+'"?',
+          'It stops making tickets. The '+(+r.count||0)+' it has already made stay where they are.');
+        if(!ok) return;
+        recurring=recurring.filter(x=>x.id!==r.id); save(); renderRecurView();
+      };
+      btns.append(del);
+      bar.append(btns);
+      card.append(bar);
+
+      // ── row 3 (folded away): the defaults each new ticket is born with ──
+      if (recurOpen===r.id) card.append(recurDefaultsEditor(r));
+
+      body.append(card);
+    }
+  }
+
+  // The defaults block. Every control writes straight onto the rule and saves — these are
+  // settings, not a form with an OK button.
+  function recurDefaultsEditor(r){
+    const box=document.createElement('div'); box.className='rc-def';
+    const seg=(label, title)=>{
+      const wrap=document.createElement('div'); wrap.className='rc-seg';
+      const l=document.createElement('div'); l.className='rc-seglbl'; l.textContent=label;
+      if (title) l.title=title;
+      const row=document.createElement('div'); row.className='rc-row';
+      wrap.append(l,row); box.append(wrap); return row;
+    };
+    // one chooser, used for every single-value field on the rule
+    const pick=(row, field, opts)=>{
+      for (const [val,label,color] of opts){
+        const on=(r[field]??null)===val;
+        const b=document.createElement('button'); b.className='rc-opt'+(on?' on':''); b.textContent=label;
+        if (on && color) b.style.background=color;
+        b.onclick=()=>{ r[field]=val; save(); renderRecurView(); };
+        row.append(b);
+      }
+    };
+
+    pick(seg('Tier','The tier each new ticket lands in'), 'tier',
+      [...TIER_UNIVERSE.map(t=>[t,'Tier '+t,'var(--tier-'+t+')']), [null,'Backlog',null]]);
+    pick(seg('Importance'), 'emImportance',
+      [['high','Important','var(--tier-S)'], ['low','Not important',null], [null,'\u2014',null]]);
+    pick(seg('Urgency'), 'emUrgency',
+      [['high','Urgent','var(--tier-S)'], ['low','Not urgent',null], [null,'\u2014',null]]);
+    pick(seg('Category'), 'category',
+      [...allCats().map(c=>[c.key, c.glyph||c.label, c.color]), [null,'Unassigned',null]]);
+    pick(seg('When','Business days, weekends, or any day'), 'timec',
+      [['business','Business',null], ['weekend','Weekend',null], [null,'Anytime',null]]);
+    pick(seg('Difficulty'), 'difficulty',
+      [['easy','Easy',null], ['hard','Hard',null], [null,'\u2014',null]]);
+    pick(seg('Size'), 'size',
+      [['small','Small',null], ['big','Big',null], [null,'\u2014',null]]);
+
+    // a chore that is supposed to come back should not quietly expire while it waits
+    const fRow=seg('Forget clock','A recurring chore is usually worth exempting — otherwise it can be swept away before you get to it');
+    for (const [val,label] of [[true,'Never forget'],[false,'Normal clock']]){
+      const on=!!r.forgetExempt===val;
+      const b=document.createElement('button'); b.className='rc-opt'+(on?' on':''); b.textContent=label;
+      b.onclick=()=>{ r.forgetExempt=val; save(); renderRecurView(); };
+      fRow.append(b);
+    }
+    return box;
   }
 
   function renderSortsView(){
@@ -15607,6 +15868,50 @@
     }
   }
   // ── forgetting sweep ──
+  // ── the recurring engine ──
+  // Is the ticket this rule last made still out there? Completed and forgotten records both
+  // mean the chore is closed, so only the live board counts. A ticket that was deleted
+  // outright is gone from every list, which also frees the rule.
+  function recurLiveTicket(r){
+    if (r.liveId==null) return null;
+    return tasks.find(t=>t.id===r.liveId) || null;
+  }
+  // Build the ticket a rule is standing order for. Everything the rule carries is a default
+  // for the ticket, so editing the ticket afterwards never writes back to the rule.
+  function spawnRecurring(r, whenMs){
+    const stamp = whenMs || now();
+    const t = newTask(recurTitleOf(r), r.tier ?? null, {
+      emImportance:r.emImportance||null, emUrgency:r.emUrgency||null,
+      category:r.category||null, timec:r.timec||null,
+      difficulty:r.difficulty||null, size:r.size||null,
+      special:[...(r.special||[])], tags:[...(r.tags||[])],
+      forgetExempt:!!r.forgetExempt,
+      recurId:r.id, recurN:(+r.count||0)+1,
+    });
+    t.history.push({ type:'tag', t:stamp, label:'Created by the recurring rule "'+(r.text||'(untitled)')+'"' });
+    tasks.push(t);
+    r.count=(+r.count||0)+1;
+    r.lastSpawnAt=stamp;
+    r.liveId=t.id;
+    return t;
+  }
+  // Runs on the same 60s beat as the forget sweep, and once at boot — so a table opened after
+  // three days away settles immediately rather than on the next minute.
+  function runRecurring(){
+    const tnow=now();
+    let made=0;
+    for (const r of recurring){
+      if (r.paused) continue;
+      if (!(r.text||'').trim()) continue;        // an unnamed rule is still being written
+      // still waiting on the last one: the chore has not been done, so it is not due again
+      if (recurLiveTicket(r)) continue;
+      if (r.liveId!=null) r.liveId=null;         // that ticket has left the board — the rule is free
+      if (tnow < recurDueAt(r)) continue;
+      spawnRecurring(r, tnow);
+      made++;
+    }
+    return made;
+  }
   function sweep(){
     // REMNANT: sweepArchives() ran here, expiring old archive entries.
     const keep=[]; let changed=false;
@@ -15615,6 +15920,9 @@
       else keep.push(t);
     }
     tasks=keep;
+    // after the forget pass, not before: a ticket forgotten by this very sweep frees its rule,
+    // and the chore should come back around rather than wait another full interval
+    if (runRecurring()) changed=true;
     // projects go after tickets: a project emptied by this very sweep starts its clock now
     // rather than being forgotten in the same pass.
     syncProjectEmptiness();
@@ -16741,7 +17049,7 @@
     catFilter, timeFilter, actionFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesStarredOnly, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, journalAddTier, books, booksWindow,
-    projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts,
+    projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts, recurring,
     cardW:widthPct, rowH:rowhPct, colW:colWPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
   // save(): persists AND marks a real ticket-data change, which triggers the auto-push.
@@ -17041,6 +17349,30 @@
       forgottenProjects=forgottenProjects.filter(p=>takenP.has(p.name)?false:(takenP.add(p.name),true));
       completedProjects=completedProjects.filter(p=>takenP.has(p.name)?false:(takenP.add(p.name),true));
       projCollapsed = (s.projCollapsed && typeof s.projCollapsed==='object') ? {...s.projCollapsed} : {};
+      // Recurring rules. Every field is re-read defensively: a rule drives ticket creation, so
+      // a malformed one from an older or hand-edited save must not spawn nonsense forever.
+      recurring = Array.isArray(s.recurring) ? s.recurring.map(r=>({
+        id: r.id!=null ? r.id : newId(),
+        text: String(r.text||''),
+        every: Math.max(1, Math.min(999, parseInt(r.every,10)||1)),
+        unit: recurUnit(r.unit).key,
+        tier: TIER_UNIVERSE.includes(r.tier) ? r.tier : null,
+        emImportance: (r.emImportance==='high'||r.emImportance==='low') ? r.emImportance : null,
+        emUrgency: (r.emUrgency==='high'||r.emUrgency==='low') ? r.emUrgency : null,
+        category: r.category||null,
+        timec: (r.timec==='business'||r.timec==='weekend') ? r.timec : null,
+        difficulty: r.difficulty||null,
+        size: r.size||null,
+        special: Array.isArray(r.special)?[...r.special]:[],
+        tags: Array.isArray(r.tags)?[...r.tags]:[],
+        forgetExempt: !!r.forgetExempt,
+        count: Math.max(0, parseInt(r.count,10)||0),
+        lastSpawnAt: (typeof r.lastSpawnAt==='number')?r.lastSpawnAt:null,
+        liveId: (r.liveId!=null)?r.liveId:null,
+        paused: !!r.paused,
+        anchor: (typeof r.anchor==='number')?r.anchor:null,
+        createdAt: (typeof r.createdAt==='number')?r.createdAt:now(),
+      })) : [];
       // a ticket may name a project the saved list has lost — keep the panel rather than the orphan
       for (const t of tasks) if (t.project && !seenP.has(t.project)){ projects.push({...newProject(t.project), emptySince:null}); seenP.add(t.project); }
       syncProjectEmptiness();
@@ -17727,6 +18059,10 @@
     if (ensureJournalIds()) persist();
 
     // auto-pull from cloud on start — only once a token has been entered on this device
+    // A table opened after days away should settle at once rather than on the next 60s tick.
+    // Cloud-loaded tables run it again after the pull, since that is when the real rules arrive.
+    if (runRecurring()) { save(); render(); }
+
     if (ghConfigured()){
       cloudLoad({ silent:true });
     } else {
