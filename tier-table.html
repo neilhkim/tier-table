@@ -2874,6 +2874,21 @@
     </div>
   </div>
 
+  <!-- new book -->
+  <div id="book-add" class="overlay" hidden>
+    <div class="sheet">
+      <h3><span>New book</span><span class="x" id="book-add-x">×</span></h3>
+      <div class="field-label" style="margin-top:0">Title</div>
+      <input id="book-add-title" placeholder="What are you reading?" autocomplete="off" />
+      <div class="field-label">Author</div>
+      <input id="book-add-author" placeholder="optional" autocomplete="off" />
+      <div class="actions">
+        <button class="btn primary" id="book-add-ok">Add</button>
+        <button class="btn" id="book-add-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <!-- quick-add pad -->
   <div id="quick" class="overlay" hidden>
     <div class="sheet">
@@ -4415,9 +4430,8 @@
     const add=document.createElement('button'); add.className='rl-btn'; add.textContent='+ New book';
     add.title='Start tracking a book you are reading';
     add.onclick=()=>{
-      const title=prompt('What are you reading?');
-      if (title===null) return;
-      const b=newBook(title);
+      openBookAdd((title,author)=>{
+      const b=newBook(title,author);
       books.push(b); booksSelected=b.id;
       // A book started today lands outside a window pointed at last spring, and a new book
       // that cannot be seen reads as one that was not added. Bring the window to it.
@@ -4425,6 +4439,7 @@
         booksWindow=bkPresetWindow('q', dayKeyToMs(b.started));
       }
       save(); renderBooksView();
+      });
     };
     head.append(h,n,add);
     root.append(head);
@@ -8106,10 +8121,10 @@
     const add=document.createElement('button'); add.className='rl-btn'; add.textContent='+ New book';
     add.title='Start tracking a book from today — it appears here every day until finished';
     add.onclick=()=>{
-      const title=prompt('What are you reading?');
-      if (title===null) return;
-      const b=newBook(title);
-      books.push(b); booksSelected=b.id; save(); renderJournal();
+      openBookAdd((title,author)=>{
+        const b=newBook(title,author);
+        books.push(b); booksSelected=b.id; save(); renderJournal();
+      });
     };
     bar.append(add);
     return bar;
@@ -12231,12 +12246,34 @@
   // A book with neither finished nor dropped is being read *now*, and its bar runs to today.
   let books = [];
   const BOOK_COLORS = ['#b8358f','#f0a020','#12aab0','#d81552','#6f9e3f','#5566d6','#c2632a','#7a4fb0'];
-  function newBook(title){
-    return { id:newId(), title:(title||'').trim(), author:'', year:'', chapter:'',
+  function newBook(title, author){
+    return { id:newId(), title:(title||'').trim(), author:(author||'').trim(), year:'', chapter:'',
              started:todayKey(), finished:null, dropped:false, note:'', progress:0,
              color:BOOK_COLORS[books.length % BOOK_COLORS.length] };
   }
   const bookById = id => books.find(b=>String(b.id)===String(id)) || null;
+  // ── new-book modal — replaces the old prompt(), styled like the rest of the app's overlays ──
+  const bookAdd=$('#book-add'), bookAddTitle=$('#book-add-title'), bookAddAuthor=$('#book-add-author');
+  let bookAddCb=null;
+  function openBookAdd(onAdd){
+    bookAddCb=onAdd;
+    bookAddTitle.value=''; bookAddAuthor.value='';
+    bookAdd.hidden=false;
+    requestAnimationFrame(()=>bookAddTitle.focus());
+  }
+  function closeBookAdd(){ bookAdd.hidden=true; bookAddCb=null; }
+  function commitBookAdd(){
+    const title=bookAddTitle.value.trim();
+    if (!title){ bookAddTitle.focus(); return; }
+    const cb=bookAddCb, author=bookAddAuthor.value.trim();
+    closeBookAdd();
+    if (cb) cb(title, author);
+  }
+  $('#book-add-x').onclick=closeBookAdd;
+  $('#book-add-cancel').onclick=closeBookAdd;
+  $('#book-add-ok').onclick=commitBookAdd;
+  bookAddAuthor.addEventListener('keydown', e=>{ if (e.key==='Enter'){ e.preventDefault(); commitBookAdd(); } });
+  bookAddTitle.addEventListener('keydown', e=>{ if (e.key==='Enter'){ e.preventDefault(); commitBookAdd(); } if (e.key==='Escape'){ e.preventDefault(); closeBookAdd(); } });
   // Books saved before there was a percentage have none; a finished one is by definition read
   // through, so it reads as 100 rather than as 0.
   const bookProgress = b => snapPct(b && b.progress!=null ? b.progress : (b && b.finished ? 100 : 0));
@@ -14044,7 +14081,11 @@
   }
   function commitDetail(){
     if (!editing) return;
-    if (detailReadonly){ detail.hidden=true; editing=null; detailReadonly=false; renderNoPush(); return; }
+    if (detailReadonly){
+      detail.hidden=true; editing=null; detailReadonly=false; renderNoPush();
+      if (drawerReturnPending){ drawerReturnPending=false; drawer.hidden=false; renderList(); }
+      return;
+    }
     const t=editing;
     const newText=detailText.value.replace(/\s+$/,'');
     // Refuse the save and keep the panel open so the user can rename; returning early
@@ -14122,6 +14163,7 @@
     dcReset();              // unsaved draft subtasks go with her
     scReset();               // unsaved draft sisters go with her too
     if (changed) render(); else renderNoPush();
+    if (drawerReturnPending){ drawerReturnPending=false; drawer.hidden=false; renderList(); }
   }
   function renderTierBtns(){
     const w=$('#tier-row'); w.innerHTML='';
@@ -16047,6 +16089,10 @@
   // ── drawers ──
   const drawer=$('#drawer'), listEl=$('#list'), searchEl=$('#search');
   let drawerMode='forgotten';
+  // Set right before hiding the drawer to open a ticket's detail panel from within it — closing
+  // that panel (X or Escape) then reopens the drawer instead of dropping back to the board.
+  let drawerReturnPending=false;
+  function openDetailFromDrawer(x, opts){ drawerReturnPending=true; drawer.hidden=true; openDetail(x, opts); }
   let drawerShuffleOrder=null; // array of ids = current shuffle; null = sorted normally
   // Backlog is a pile you dig through, so which end you start from matters: newest first to
   // triage what just landed, oldest first to face what has been sitting there.
@@ -16328,7 +16374,7 @@
         const tags=(x.tags&&x.tags.length)?' · '+x.tags.map(s=>'#'+s).join(' '):'';
         t2.textContent=`${isNote(x)?'note · ':''}created ${shortWhen(x.createdAt)}${x.category?' · '+x.category:''}${x.forgetExempt?' · ∞':''}${tags}`;
         it.append(t1,t2);
-        it.style.cursor='pointer'; it.onclick=e=>{ if(e.target.closest('.mini,.drag-grip')||item._held) return; drawer.hidden=true; openDetail(x); };
+        it.style.cursor='pointer'; it.onclick=e=>{ if(e.target.closest('.mini,.drag-grip')||item._held) return; openDetailFromDrawer(x); };
         if (drawerMode==='tier'){
           // same actions as the board's ticket menu, reached the same way: right-click, or a
           // press-and-hold on touch — no per-row buttons cluttering the list.
@@ -16387,7 +16433,7 @@
         t2.textContent=`${x.tier?'Tier '+x.tier:'Backlog'} · ${left} · last touched ${shortWhen(x.lastTouched)}`;
         it.append(t1,t2);
         it.style.cursor='pointer';
-        it.onclick=e=>{ if(e.target.closest('.mini')||item._held) return; drawer.hidden=true; openDetail(x); };
+        it.onclick=e=>{ if(e.target.closest('.mini')||item._held) return; openDetailFromDrawer(x); };
         const keep=document.createElement('button'); keep.className='mini restore'; keep.textContent='Keep';
         keep.title='Reset the auto-forget timer, the same as touching the ticket';
         keep.onclick=()=>{ touch(x); save(); render(); renderList(); };
@@ -16424,7 +16470,7 @@
         t2.textContent=`${x.tier?'Tier '+x.tier:'Backlog'} · last touched ${shortWhen(x.lastTouched)}${x.project?' · '+x.project:''}${tags}`;
         it.append(t1,t2);
         it.style.cursor='pointer';
-        it.onclick=e=>{ if(e.target.closest('.mini')||item._held) return; drawer.hidden=true; openDetail(x); };
+        it.onclick=e=>{ if(e.target.closest('.mini')||item._held) return; openDetailFromDrawer(x); };
         // one button, and it is the other answer: the row leaves this list the moment it is
         // pressed, which is exactly what working down one of these lists means
         const flip=document.createElement('button'); flip.className='mini restore';
@@ -16583,7 +16629,7 @@
       const t2=document.createElement('div'); t2.className='t2';
       t2.textContent=`${x.tier?'Tier '+x.tier:'Backlog'} · forgotten ${shortWhen(x.forgottenAt)}${x.createdAt?' · created '+shortWhen(x.createdAt):''}`;
       it.append(t1,t2);
-      it.style.cursor='pointer'; it.onclick=e=>{ if(e.target.closest('.mini')||item._held) return; drawer.hidden=true; openDetail(x,{readonly:true}); };
+      it.style.cursor='pointer'; it.onclick=e=>{ if(e.target.closest('.mini')||item._held) return; openDetailFromDrawer(x,{readonly:true}); };
       const restore=document.createElement('button'); restore.className='mini restore'; restore.textContent='Revive'; restore.title='Bring this ticket back to the board'; restore.onclick=(ev)=>chooseTierRestore(ev, x.id);
       const kill=document.createElement('button'); kill.className='mini kill'; kill.textContent='Delete'; kill.title='Delete this forgotten ticket for good';
       kill.onclick=()=>{ const i=L.findIndex(y=>y.id===x.id); if(i>=0){L.splice(i,1); tombstone(x.id,'gone');} renderList(); render(); };
