@@ -16127,6 +16127,13 @@
   let doneAttr={ imp:'all', diff:'all', size:'all', hl:'all' };
   let doneProject='all';               // 'all' | 'none' | a project name
   const doneFiltersActive = () => doneProject!=='all' || DONE_ATTRS.some(a=>doneAttr[a.key]!=='all');
+  // Forgotten: narrow by the tier the ticket held when it was forgotten ('all' | 'BL' | a tier letter)
+  let forgottenTier='all';
+  function forgottenTiersUsed(){
+    const s=new Set();
+    for (const x of forgotten) s.add(x.tier ? displayKeyFor(x.tier) : 'BL');
+    return TIER_UNIVERSE.filter(k=>s.has(k)).concat(s.has('BL')?['BL']:[]);
+  }
   // Only offer projects that actually appear in the completed record — an empty filter is noise.
   function doneProjectsUsed(){
     const s=new Set();
@@ -16198,6 +16205,18 @@
         forgotten=[]; renderList(); render();
       },'Delete every forgotten ticket, permanently');
       mkShuffle();
+      const tiersUsed=forgottenTiersUsed();
+      if (tiersUsed.length>1){
+        const l=document.createElement('label');
+        l.style.cssText='display:inline-flex;align-items:center;gap:5px;font-weight:700;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);';
+        const s=document.createElement('select');
+        s.style.cssText='background:var(--surface-2);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:5px 7px;font:inherit;text-transform:none;letter-spacing:0;';
+        const opts=[['all','Any tier'],...tiersUsed.map(k=>[k, k==='BL'?'Backlog':'Tier '+k])];
+        for (const [v,t] of opts){ const o=document.createElement('option'); o.value=v; o.textContent=t; if (v===forgottenTier) o.selected=true; s.append(o); }
+        if (forgottenTier!=='all'){ s.style.borderColor='var(--accent)'; s.style.color='var(--accent)'; }
+        s.onchange=()=>{ forgottenTier=s.value; drawerShuffleOrder=null; renderDrawerActions(); renderList(); };
+        l.append(document.createTextNode('Tier'), s); w.append(l);
+      }
     }
     else if (drawerMode==='fading'){
       mk('Keep all','accent',()=>{
@@ -16551,7 +16570,8 @@
       return;
     }
     const L=currentList();
-    const src=applyShuffle(L.filter(x=>!q||(x.text||'').toLowerCase().includes(q)));
+    let src=applyShuffle(L.filter(x=>!q||(x.text||'').toLowerCase().includes(q)));
+    if (drawerMode==='forgotten' && forgottenTier!=='all') src=src.filter(x=>(x.tier?displayKeyFor(x.tier):'BL')===forgottenTier);
     const newestF=src.reduce((m,x)=>Math.max(m, x.forgottenAt||0), 0);
     calPanelInit(doneCal, newestF||null, 'Forgotten');
     if (!src.length){ listEl.innerHTML=`<div class="list-empty">Nothing ${drawerMode} yet.</div>`; return; }
@@ -16563,6 +16583,7 @@
       const t2=document.createElement('div'); t2.className='t2';
       t2.textContent=`${x.tier?'Tier '+x.tier:'Backlog'} · forgotten ${shortWhen(x.forgottenAt)}${x.createdAt?' · created '+shortWhen(x.createdAt):''}`;
       it.append(t1,t2);
+      it.style.cursor='pointer'; it.onclick=e=>{ if(e.target.closest('.mini')||item._held) return; drawer.hidden=true; openDetail(x,{readonly:true}); };
       const restore=document.createElement('button'); restore.className='mini restore'; restore.textContent='Revive'; restore.title='Bring this ticket back to the board'; restore.onclick=(ev)=>chooseTierRestore(ev, x.id);
       const kill=document.createElement('button'); kill.className='mini kill'; kill.textContent='Delete'; kill.title='Delete this forgotten ticket for good';
       kill.onclick=()=>{ const i=L.findIndex(y=>y.id===x.id); if(i>=0){L.splice(i,1); tombstone(x.id,'gone');} renderList(); render(); };
