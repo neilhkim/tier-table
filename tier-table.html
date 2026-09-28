@@ -211,6 +211,14 @@
   .track.empty::after{ content:"+ click to add"; color:var(--muted); font-size:calc(12px * var(--scale)); padding-left:4px; white-space:nowrap; }
   .addhint{ flex:0 0 auto; align-self:center; color:var(--muted); font-weight:700; font-size:calc(16px * var(--scale)); line-height:1; opacity:.35; padding:0 12px; cursor:pointer; }
   .addhint:hover{ opacity:.85; color:var(--ink-soft); }
+  /* Unlike the bare "+", this is a real, visible button — continuous entry needs to be found,
+     not discovered by hovering the empty part of the row. */
+  .addhint-many{ flex:0 0 auto; align-self:center; justify-self:start; cursor:pointer; font-weight:700;
+    font-size:calc(11px * var(--scale)); line-height:1; color:var(--on-accent); background:var(--accent);
+    border:1px solid var(--accent); border-radius:6px; padding:calc(5px * var(--scale)) calc(9px * var(--scale));
+    margin:0 8px; white-space:nowrap; }
+  .addhint-many:hover{ filter:brightness(1.08); }
+  #rows:not(.transposed) .row.backlog .track > .addhint-many{ align-self:center; justify-self:start; }
 
   /* relationship boundaries */
   .card.rel-child{ border-top-style:dashed; border-right-style:dashed; border-bottom-style:dashed; border-top-color:var(--ink-soft); border-right-color:var(--ink-soft); border-bottom-color:var(--ink-soft); }
@@ -3679,14 +3687,6 @@
         mkBtn('⤨','Reorder (temp) — shuffle this tier for this session only', ()=>shuffleTier(key)),
         mkBtn('↺','Undo reorder — back to the original order', ()=>{ delete shuffleOrders[key]; renderBoard(); }),
       );
-      // Backlog gets one more: continuous entry, added right after normal "+" since a backlog
-      // dump is often several tickets in a row, not one.
-      if (blClass){
-        const addMany=document.createElement('button'); addMany.className='rl-btn accent'; addMany.textContent='+ +';
-        addMany.title='Keep adding — closing each ticket opens the next blank one';
-        addMany.onclick=ev=>{ ev.stopPropagation(); createTicketContinuous(key, false); };
-        acts.append(addMany);
-      }
       const track=document.createElement('div'); track.className='track'; track.dataset.tier=key;
       row.append(label,track,acts); rowsEl.append(row); trackOf[key]=track;
     };
@@ -4153,6 +4153,15 @@
       }
       if (list.length){ const h=document.createElement('div'); h.className='addhint'; h.textContent='+'; h.title='Add a ticket here';
         h.onclick=e=>{ e.stopPropagation(); createTicketAt(k); }; track.append(h); }
+      // Backlog gets a second, more obvious button for continuous entry — .row-actions is
+      // pinned to exactly four buttons' height (see its CSS), so a fifth one there just gets
+      // clipped. The track has no such ceiling, and this is where the plain "+" already lives.
+      if (k==='BL'){
+        const many=document.createElement('button'); many.className='addhint-many'; many.textContent='+ +';
+        many.title='Keep adding — closing each ticket opens the next blank one';
+        many.onclick=e=>{ e.stopPropagation(); createTicketContinuous(k, false); };
+        track.append(many);
+      }
     }
     // #rows is a column upright and a row transposed, so the same append puts the sequence
     // under the tiers on the board and at the right of the strip in Columns
