@@ -6459,7 +6459,7 @@
     const rail=document.querySelector('#journal .jr-rail');
     if (!rail) return;
     const shown=rail.querySelector('.mc-day[data-day="'+cssEscape(key)+'"]');
-    if (!shown && !journalCalMonth){ renderJournal(); return; }   // scrolled into a different month
+    if (!shown && !journalCalMonth){ renderWhenIdle(); return; }   // scrolled into a different month
     rail.querySelectorAll('.mc-day.sel').forEach(c=>c.classList.remove('sel'));
     if (shown) shown.classList.add('sel');
 
@@ -16149,7 +16149,11 @@
     syncProjectEmptiness();
     let projChanged=false;
     for (const p of [...projects]) if (projDaysLeft(p)<=0){ forgetProject(p.name); projChanged=true; }
-    render();
+    // This used to call render(), which marks a push — so every open device committed once a
+    // minute, the cloud copy never stood still, and every sync on the device being typed on
+    // found "remote moved" and rebuilt the view under the caret. Push only on a real change.
+    if (changed || projChanged) save();
+    renderWhenIdle();
     if (changed && !drawer.hidden && drawerMode==='forgotten') renderList();
     if (projChanged && !drawer.hidden && drawerMode==='forgotten-projects') renderList();
   }
@@ -17916,6 +17920,13 @@
           const rBlank = (typeof rv==='string') ? !rv.trim() : (rv==null || rv===false);
           if (rBlank) continue;                       // nothing offered for this field
           if (lBlank){ lIt[f]=rv; continue; }         // our blank takes their text
+          // One side is the other continued ("hello" vs "hello world"): the same line at two
+          // moments, typically an older copy echoed back by another device. Keep the longer.
+          if (typeof lv==='string' && typeof rv==='string'){
+            const l=lv.trim(), r=rv.trim();
+            if (l.startsWith(r)) continue;
+            if (r.startsWith(l)){ lIt[f]=rv; continue; }
+          }
           conflict=true;                              // both wrote, and wrote differently
         }
         bodies.add(itemBody(lIt));
@@ -18032,6 +18043,7 @@
       if (check.missing) cloudSha=null;                 // no file there yet — this push creates it
       else {
         if (cloudSha && check.sha!==cloudSha){
+          if (isTyping()){ holdPushForTyping(); return; }
           try{
             const remoteData=JSON.parse(check.text);
             if (remoteData && remoteData.kind==='tier-table' && mergeRemote(remoteData)) renderNoPush();
@@ -18052,6 +18064,7 @@
       };
       let res=await put();
       if (res.status===409 || res.status===422){
+        if (isTyping()){ holdPushForTyping(); return; }
         const again=await ghReadFile();
         cloudSha = again.missing ? null : again.sha;
         if (!again.missing){
@@ -18075,8 +18088,17 @@
       setCloudStatus('failed','push failed','Push failed: '+err.message+' — the next edit will retry. Click to try again now.');
       if (auto) console.warn('Auto push failed:', err.message);
       else alert('Cloud push failed: '+err.message);
+    }finally{
+      autoPushInFlight = false;
     }
-    autoPushInFlight = false;
+  }
+  // The push found another device's work waiting. Merging it redraws the view, so it waits for
+  // the field to be left; the deferred pull then merges, redraws and pushes (see syncPull).
+  function holdPushForTyping(){
+    pushPending = true;
+    setPushReminder(true);
+    deferredPull = deferredPull || 'push';
+    armTypingIdle();
   }
   async function cloudLoad(opts={}){
     const silent = !!opts.silent;
@@ -18301,43 +18323,6 @@
   new ResizeObserver(syncBarSpace).observe(barEl);
   syncBarSpace();
 
-  // ── boot ──
-  (function boot(){
-    tasks=[]; forgotten=[]; completed=[]; deleted=[]; nextId=1;
-    setView('board');
-    setFont(100); setZoom(100); setWidth(widthPct); setRowH(rowhPct); setColW(colWPct); setSubW(subWPct); renderCatFilterButtons();
-    // the real state is set below, once we know whether this device has a token at all
-    // journal days already on disk predate person and line ids; give them one now and write it
-    // back, so the ids are stable across reloads rather than re-minted on every render
-    if (ensureJournalIds()) persist();
-
-    // auto-pull from cloud on start — only once a token has been entered on this device
-    // A table opened after days away should settle at once rather than on the next 60s tick.
-    // Cloud-loaded tables run it again after the pull, since that is when the real rules arrive.
-    if (runRecurring()) { save(); render(); }
-
-    if (ghConfigured()){
-      cloudLoad({ silent:true });
-    } else {
-      setCloudStatus('off','local only','No cloud token on this device — Settings ▸ Cloud sync');
-    }
-  })();
-
-  // ── staying current ──
-  // Pushing alone is not sync. A device that never pulls keeps an increasingly stale picture,
-  // and its next push writes that picture back over everyone else's work — which is how a
-  // deleted ticket used to come back. So: pull when the tab becomes visible (covers hopping
-  // between devices) and poll slowly while it stays open (covers a tab left in the foreground).
-  // Both are cheap next to GitHub's 5000/hr authenticated budget.
-  // Polling every 45s meant a network round-trip a hundred times an hour at a table nobody
-  // else was touching. The events are what actually catch a change worth catching: coming back
-  // to the tab, refocusing the window, reconnecting. Those fire exactly when another device
-  // might have moved something, and they cost nothing when it has not. The poll is the backstop
-  // for a tab left open and visible for hours, so it can be slow — five minutes is still well
-  // inside "I hopped devices and it caught up", without a request every time you pause.
-  const POLL_MS = 300000;
-  let pollTimer=null, syncInFlight=false, lastSyncAt=0;
-
   // A pull merges remote state and re-renders, which tears down whatever input you were
   // typing into — mid-sentence text in a composer or a detail panel would be lost, or worse,
   // silently overwritten by the remote copy of the same note. So while the caret sits in an
@@ -18376,7 +18361,14 @@
       runDeferredPull();
     }, TYPING_IDLE_MS);
   }
+  // A background redraw (the minute sweep, a month change while scrolling) waits the same way.
+  let renderOwed=false;
+  function renderWhenIdle(){
+    if (isTyping()){ renderOwed=true; armTypingIdle(); return; }
+    renderNoPush();
+  }
   function runDeferredPull(){
+    if (renderOwed){ renderOwed=false; renderNoPush(); }
     if (!deferredPull) return;
     const reason=deferredPull; deferredPull=null;
     syncPull(reason);
@@ -18393,6 +18385,44 @@
     setTimeout(()=>{ if (!isTyping()) runDeferredPull(); }, 0);
   }, true);
 
+  // ── boot ──
+  (function boot(){
+    tasks=[]; forgotten=[]; completed=[]; deleted=[]; nextId=1;
+    setView('board');
+    setFont(100); setZoom(100); setWidth(widthPct); setRowH(rowhPct); setColW(colWPct); setSubW(subWPct); renderCatFilterButtons();
+    // the real state is set below, once we know whether this device has a token at all
+    // journal days already on disk predate person and line ids; give them one now and write it
+    // back, so the ids are stable across reloads rather than re-minted on every render
+    if (ensureJournalIds()) persist();
+
+    // auto-pull from cloud on start — only once a token has been entered on this device
+    // A table opened after days away should settle at once rather than on the next 60s tick.
+    // Cloud-loaded tables run it again after the pull, since that is when the real rules arrive.
+    if (runRecurring()) { save(); render(); }
+
+    if (ghConfigured()){
+      cloudLoad({ silent:true });
+    } else {
+      setCloudStatus('off','local only','No cloud token on this device — Settings ▸ Cloud sync');
+    }
+  })();
+
+  // ── staying current ──
+  // Pushing alone is not sync. A device that never pulls keeps an increasingly stale picture,
+  // and its next push writes that picture back over everyone else's work — which is how a
+  // deleted ticket used to come back. So: pull when the tab becomes visible (covers hopping
+  // between devices) and poll slowly while it stays open (covers a tab left in the foreground).
+  // Both are cheap next to GitHub's 5000/hr authenticated budget.
+  // Polling every 45s meant a network round-trip a hundred times an hour at a table nobody
+  // else was touching. The events are what actually catch a change worth catching: coming back
+  // to the tab, refocusing the window, reconnecting. Those fire exactly when another device
+  // might have moved something, and they cost nothing when it has not. The poll is the backstop
+  // for a tab left open and visible for hours, so it can be slow — five minutes is still well
+  // inside "I hopped devices and it caught up", without a request every time you pause.
+  const POLL_MS = 300000;
+  let pollTimer=null, syncInFlight=false, lastSyncAt=0;
+
+
   // A pull that merges rather than replaces: local unpushed edits must survive it, and the
   // tombstone-aware merge is what lets a remote deletion actually land here.
   async function syncPull(reason){
@@ -18405,6 +18435,9 @@
       const file=await ghReadFile();
       if (file.missing){ cloudSha=null; return; }
       if (file.sha===cloudSha) return;            // nothing moved since we last looked
+      // The check above ran before the fetch; typing can start while it is in the air. Leave
+      // cloudSha alone so the deferred pull sees the change again.
+      if (isTyping()){ deferredPull = deferredPull || reason; armTypingIdle(); return; }
       const data=JSON.parse(file.text);
       if (!data || data.kind!=='tier-table') return;
       cloudSha=file.sha;
@@ -18415,9 +18448,9 @@
         // away that restored focus — which is how an idle background poll ended up yanking the
         // journal onto another day while the calendar rail, holding its own month, stayed put.
         renderNoPush();
-        // The merge changed our state, so what we hold is no longer what the cloud holds.
-        // Push it back so the two agree — unless a push is already queued to do that.
-        markPushPending();
+        // REMNANT: markPushPending() pushed the merged state back. With nothing of our own
+        // pending that is only an echo of the remote — a commit that moved the sha and made the
+        // device being typed on merge (and redraw) again. Our own pending work still goes, below.
       }
       lastSyncAt=now();
       if (!pushPending) setCloudStatus('ok','synced','Pulled '+shortWhen(now()));
