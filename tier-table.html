@@ -4143,8 +4143,8 @@
         }
         track.append(c);
       }
-      if (list.length){ const h=document.createElement('div'); h.className='addhint'; h.textContent='+'; h.title='Add a ticket here';
-        h.onclick=e=>{ e.stopPropagation(); createTicketAt(k); }; track.append(h); }
+      if (list.length){ const h=document.createElement('div'); h.className='addhint'; h.textContent='+'; h.title='Add a ticket here — Alt+click to keep adding one after another';
+        h.onclick=e=>{ e.stopPropagation(); if (e.altKey) createTicketContinuous(k, false); else createTicketAt(k); }; track.append(h); }
     }
     // #rows is a column upright and a row transposed, so the same append puts the sequence
     // under the tiers on the board and at the right of the strip in Columns
@@ -5119,8 +5119,8 @@
     const lh=document.createElement('h4'); lh.textContent='Short List ('+shortlist.length+')';
     // A full list leaves no bare area to click, which is how the whole list gets a ticket
     // added on desktop — this button is the always-there way in, mobile included.
-    const addBtn=document.createElement('button'); addBtn.className='rl-btn accent'; addBtn.textContent='+ Add'; addBtn.title='Add a new ticket to the short list';
-    addBtn.onclick=()=>{ const t=createTicketAt(null,null,{}); shortlist.push(t.id); };
+    const addBtn=document.createElement('button'); addBtn.className='rl-btn accent'; addBtn.textContent='+ Add'; addBtn.title='Add a new ticket to the short list — Alt+click to keep adding one after another';
+    addBtn.onclick=e=>{ if (e.altKey){ createTicketContinuous(null, true); return; } const t=createTicketAt(null,null,{}); shortlist.push(t.id); };
     const reset=document.createElement('button'); reset.className='rl-btn'; reset.textContent='Reset'; reset.title='Clear the short list — tickets themselves are untouched';
     reset.onclick=()=>{ if(!shortlist.length) return; if(!confirm('Clear the short list? Tickets stay where they are — only the sequence is emptied.')) return; shortlist=[]; slSelected=null; save(); renderSL(); };
     const rgroup=document.createElement('div'); rgroup.style.cssText='display:flex;gap:8px;align-items:center;'; rgroup.append(addBtn,reset);
@@ -11194,6 +11194,16 @@
     requestAnimationFrame(()=>detailText.focus());
     return t;
   }
+  // Continuous entry: Alt+Enter (or the "+ keeps adding" button) commits the ticket open right
+  // now and immediately opens a fresh blank one in the same place, instead of closing the panel.
+  // detailContinuous carries where "the same place" is; commitDetail() reads it after saving.
+  let detailContinuous=null;
+  function createTicketContinuous(key, toShortlist){
+    const t=createTicketAt(key, null, {});
+    if (toShortlist) shortlist.push(t.id);
+    detailContinuous={ key: key||null, toShortlist: !!toShortlist };
+    return t;
+  }
 
   // ── quick-add pad: keyboard-driven rapid entry ──
   // Still used by the Add sister ticket / New parent / New subtasks flows, which add several sibling
@@ -14019,6 +14029,7 @@
   function openDetail(t, opts){
     if (!quick.hidden) closeQuick();
     Object.keys(shuffleOrders).forEach(k=>delete shuffleOrders[k]); // revert shuffle on ticket open
+    detailContinuous=null;   // set again right after by createTicketContinuous(), if that's who called
     editing=t; touch(t);
     // the panel is about to be refilled by assignment, which fires no event: drop any preview
     // still standing over the ticket that was open
@@ -14043,6 +14054,7 @@
     let meta='Created '+shortWhen(t.createdAt||now());
     if (isPerm(t)) meta+='   ·   Last read '+(t.lastRead?shortWhen(t.lastRead):'never')
                        +'   ·   Review '+dueText(t)+' (step '+((t.srsStep||0)+1)+'/'+SRS_STEPS_DAYS.length+')';
+    if (detailContinuous) meta+='   ·   Alt+Enter saves this and starts the next one';
     const metaEl=$('#detail-meta');
     metaEl.textContent=meta;
     // a completed ticket's finish date is the headline fact about it, so it is not buried in
@@ -14122,8 +14134,9 @@
         : 'Brainstorm: edited');
     }
   }
-  function commitDetail(){
+  function commitDetail(opts){
     if (!editing) return;
+    const wantContinue = !!(opts && opts.continuous) && !!detailContinuous;
     if (detailReadonly){
       detail.hidden=true; editing=null; detailReadonly=false; renderNoPush();
       if (drawerReturnPending){ drawerReturnPending=false; drawer.hidden=false; renderList(); }
@@ -14208,6 +14221,8 @@
     scReset();               // unsaved draft sisters go with her too
     if (changed) render(); else renderNoPush();
     if (drawerReturnPending){ drawerReturnPending=false; drawer.hidden=false; renderList(); }
+    if (wantContinue){ const c=detailContinuous; createTicketContinuous(c.key, c.toShortlist); }
+    else detailContinuous=null;
   }
   function renderTierBtns(){
     const w=$('#tier-row'); w.innerHTML='';
@@ -15944,6 +15959,17 @@
     if (el && el.tagName==='BUTTON') return;
     e.preventDefault();
     commitDetail();
+  });
+  // Alt+Enter: save this one and open the next blank ticket in the same place — the keyboard
+  // path for continuous entry. Only means anything when the panel was opened that way (or the
+  // "+ keeps adding" button was used); otherwise detailContinuous is null and this is a no-op.
+  detail.addEventListener('keydown', e=>{
+    if (e.key!=='Enter' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.isComposing || !detailContinuous) return;
+    const el=e.target;
+    if (el && el.tagName==='BUTTON') return;
+    e.preventDefault();
+    commitDetail({continuous:true});
   });
   detailText.addEventListener('wheel', e=>{
     if (!(e.ctrlKey||e.metaKey) || !e.shiftKey) return;
