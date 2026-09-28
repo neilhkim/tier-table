@@ -1060,7 +1060,8 @@
   .jr-ok-btn.ok4.on{ background:#d4763f; }
   .jr-ok-btn.ok5.on{ background:#c9504a; }
   /* single-field view: one field, every day, densely */
-  .jr-only{ display:flex; flex-direction:column; gap:2px; padding:4px 2px 40px; }
+  .jr-only{ display:flex; flex-direction:column; gap:2px; padding:4px 2px 40px;
+    max-width:var(--jr-only-w, 520px); }
   .jr-only-row{ display:grid; grid-template-columns:104px 1fr; gap:10px; align-items:baseline;
     padding:6px 8px; border-radius:7px; border:1px solid transparent; }
   .jr-only-row:nth-child(odd){ background:var(--surface-2); }
@@ -1068,18 +1069,28 @@
   .jr-only-d{ font-weight:600; font-size:11px; line-height:1.35; color:var(--muted); cursor:pointer;
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .jr-only-d:hover{ color:var(--accent); text-decoration:underline; }
-  .jr-only-v{ font-size:12.5px; line-height:1.45; color:var(--ink); white-space:pre-wrap;
+  .jr-only-v{ font-size:calc(12.5px * var(--jr-only-fs, 1)); line-height:1.45; color:var(--ink); white-space:pre-wrap;
     overflow-wrap:anywhere; }
   .jr-only-v .pill{ display:inline-block; min-width:19px; text-align:center; color:#fff;
     border-radius:5px; padding:1px 6px; font-weight:600; font-size:11.5px; }
   .jr-only-empty{ color:var(--muted); font-style:italic; }
-  .jr-only-bar{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:2px 2px 8px; }
+  .jr-only-bar{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:2px 2px 8px;
+    position:sticky; top:var(--jr-head-h,0px); z-index:3; background:var(--bg); }
   .jr-only-bar .jr-only-lbl{ font-weight:600; font-size:10px; line-height:1; letter-spacing:.08em;
     text-transform:uppercase; color:var(--muted); margin-right:2px; }
   .jr-only-pick{ cursor:pointer; font-weight:500; font-size:11.5px; line-height:1; color:var(--muted);
     border:1px solid var(--line); background:var(--surface-2); border-radius:999px; padding:5px 10px; }
   .jr-only-pick:hover{ color:var(--ink); border-color:var(--accent); }
   .jr-only-pick.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
+  .jr-only-fs{ display:flex; align-items:center; gap:2px; margin-left:6px; }
+  .jr-only-fs button{ cursor:pointer; font-weight:700; font-size:12px; line-height:1; color:var(--muted);
+    border:1px solid var(--line); background:var(--surface-2); border-radius:6px; width:22px; height:22px;
+    display:inline-flex; align-items:center; justify-content:center; }
+  .jr-only-fs button:hover{ color:var(--ink); border-color:var(--accent); }
+  .jr-only-fs .jr-only-fs-val{ font-size:10.5px; color:var(--muted); min-width:32px; text-align:center; }
+  .jr-only-width{ display:flex; align-items:center; gap:5px; margin-left:6px; }
+  .jr-only-width input[type="range"]{ width:80px; }
+  .jr-only-width .jr-only-width-val{ font-size:10.5px; color:var(--muted); min-width:34px; text-align:right; }
   .jr-only-count{ margin-left:auto; font-size:11px; color:var(--muted); }
   /* all-filled: a day is a block of label/value lines, one per field that has something. The
      label column matches the date column of the single-field rows, so switching between the
@@ -6505,6 +6516,9 @@
   // stack). Reading one thread across months is a different question from reading one day,
   // and the full day layout buries it — so this drops everything except the field asked for.
   let journalOnly=null;
+  // One-field view's own knobs: how wide the entry column runs, and how big its text reads —
+  // independent of the app-wide ticket width/font, since a thread of prose wants its own measure.
+  let jrOnlyWidthPx=520, jrOnlyFontPct=100;
   // The thread reads oldest → newest, so "the top of the thread" is the bottom of the scroller:
   // entering the view, or switching field/person, should land on today, not on the first entry.
   function scrollJournalOnlyToLatest(){
@@ -6554,6 +6568,24 @@
     back.title='Back to the whole day';
     back.onclick=()=>{ journalOnly=null; journalOnlyPerson=null; persist(); renderJournal(); };
     bar.append(back);
+    // font size: +/- rather than a slider, since this is a small, frequent nudge, not a setting
+    // dialed in once and left. Applied via CSS var, so no re-render is needed to see it move.
+    const fs=document.createElement('div'); fs.className='jr-only-fs';
+    const fsVal=document.createElement('span'); fsVal.className='jr-only-fs-val'; fsVal.textContent=jrOnlyFontPct+'%';
+    const setFs=p=>{ jrOnlyFontPct=clamp(p,70,160); document.documentElement.style.setProperty('--jr-only-fs', jrOnlyFontPct/100); fsVal.textContent=jrOnlyFontPct+'%'; persist(); };
+    const fsMinus=document.createElement('button'); fsMinus.textContent='A−'; fsMinus.title='Smaller text'; fsMinus.onclick=()=>setFs(jrOnlyFontPct-10);
+    const fsPlus=document.createElement('button'); fsPlus.textContent='A+'; fsPlus.title='Bigger text'; fsPlus.onclick=()=>setFs(jrOnlyFontPct+10);
+    fs.append(fsMinus,fsVal,fsPlus);
+    bar.append(fs);
+    // column width: a slider, since this is a measure you drag to taste rather than step through
+    const wd=document.createElement('div'); wd.className='jr-only-width';
+    const wdVal=document.createElement('span'); wdVal.className='jr-only-width-val'; wdVal.textContent=jrOnlyWidthPx+'px';
+    const wdInput=document.createElement('input'); wdInput.type='range'; wdInput.min='280'; wdInput.max='1000'; wdInput.step='20'; wdInput.value=jrOnlyWidthPx;
+    wdInput.title='Column width';
+    wdInput.oninput=()=>{ jrOnlyWidthPx=+wdInput.value; document.documentElement.style.setProperty('--jr-only-w', jrOnlyWidthPx+'px'); wdVal.textContent=jrOnlyWidthPx+'px'; };
+    wdInput.onchange=()=>persist();
+    wd.append(wdInput,wdVal);
+    bar.append(wd);
     const wrap=document.createElement('div'); wrap.append(bar);
     if (journalOnly==='people') wrap.append(journalOnlyPersonBar());
     return wrap;
@@ -17222,7 +17254,7 @@
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, tierOverflow, noteCols,
     catFilter, timeFilter, actionFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesStarredOnly, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
-    journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, journalAddTier, books, booksWindow,
+    journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts, recurring,
     cardW:widthPct, rowH:rowhPct, colW:colWPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
@@ -17457,6 +17489,10 @@
       if (typeof s.journalDays==='number' && isFinite(s.journalDays)) journalDays=clamp(Math.round(s.journalDays),1,3650);
       journalOpen = (s.journalOpen && typeof s.journalOpen==='object') ? {...s.journalOpen} : {};
       journalOnly = (s.journalOnly===ONLY_ALL || ONLY_FIELDS.includes(s.journalOnly)) ? s.journalOnly : null;
+      if (typeof s.jrOnlyWidthPx==='number' && isFinite(s.jrOnlyWidthPx)) jrOnlyWidthPx=clamp(Math.round(s.jrOnlyWidthPx),280,1000);
+      if (typeof s.jrOnlyFontPct==='number' && isFinite(s.jrOnlyFontPct)) jrOnlyFontPct=clamp(Math.round(s.jrOnlyFontPct),70,160);
+      document.documentElement.style.setProperty('--jr-only-w', jrOnlyWidthPx+'px');
+      document.documentElement.style.setProperty('--jr-only-fs', jrOnlyFontPct/100);
       journalAddTier = TIER_UNIVERSE.includes(s.journalAddTier) ? s.journalAddTier : 'E';
       // Period notes, validated the same way and keyed by shape: a week key must look like a
       // week key, or a hand-edited file could put a month under 'week' and break every label.
