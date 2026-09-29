@@ -2654,6 +2654,7 @@
       <div class="sub" id="askt-sub"></div>
       <textarea id="askt-input" rows="3" placeholder="How did it go?"></textarea>
       <div class="btns">
+        <button id="askt-preset" hidden></button>
         <button id="askt-no">Cancel</button>
         <button id="askt-yes" class="go">Complete</button>
       </div>
@@ -11851,6 +11852,10 @@
     box.value=(opts&&opts.value)||'';
     box.placeholder=(opts&&opts.placeholder)||'';
     $('#askt-yes').textContent=(opts&&opts.ok)||'OK';
+    // Optional one-click text, e.g. { preset:'Done in the past. Date inaccurate.' }
+    const p=$('#askt-preset'), preset=opts&&opts.preset;
+    p.hidden=!preset; p.textContent=preset||'';
+    p.onclick=()=>{ box.value=box.value.trim() ? box.value.replace(/\s+$/,'')+' '+preset : preset; box.focus(); };
     asktEl.hidden=false;
     box.focus(); box.select();
     return new Promise(res=>{ asktResolve=res; });
@@ -16039,7 +16044,7 @@
     const title=detailText.value.trim().split('\n')[0] || '(untitled ticket)';
     const note=await askText('Complete "'+(title.length>52?title.slice(0,52)+'…':title)+'"',
       'Your comment is kept on the completed record, which is permanent and read-only. Leave it empty to complete without one.',
-      { placeholder:'How did it go?', ok:'Complete' });
+      { placeholder:'How did it go?', ok:'Complete', preset:'Done in the past. Date inaccurate.' });
     if (note===null) return;                       // backed out — the ticket stays open
     if (editing!==t) return;                       // the panel moved on while the popup was up
     completeFromDetail(note);
