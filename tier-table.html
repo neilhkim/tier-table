@@ -13,6 +13,8 @@
     --line:rgba(255,255,255,.09); --line-2:rgba(255,255,255,.055);
     --ink:#eceaf2; --ink-soft:#a6a3b4; --muted:#6f6c7c;
     --accent:#e8b45f; --on-accent:#1b1b1f;
+    /* frequency heat (GitHub-style), kept green so it never reads as the amber selection */
+    --heat-1:#0e4429; --heat-2:#006d32; --heat-3:#26a641; --heat-4:#39d353;
     --perm:#8f7cd8;               /* RE notes (RN) — the RE Notes / Graph accent */
     --danger:#e0605f;
     --row-bg:rgba(255,255,255,.026);
@@ -43,6 +45,7 @@
       --line:rgba(0,0,0,.10); --line-2:rgba(0,0,0,.055);
       --ink:#1c1c24; --ink-soft:#5a5866; --muted:#8a8896;
       --accent:#c08f34; --on-accent:#fff;
+      --heat-1:#9be9a8; --heat-2:#40c463; --heat-3:#30a14e; --heat-4:#216e39;
     --perm:#6d58bd;
       --row-bg:rgba(0,0,0,.02); --card-bg:#ffffff;
       --tag-started:#3f9e83; --tag-waiting:#a97b28;
@@ -64,6 +67,7 @@
     --line:rgba(0,0,0,.10); --line-2:rgba(0,0,0,.055);
     --ink:#1c1c24; --ink-soft:#5a5866; --muted:#8a8896;
     --accent:#c08f34; --on-accent:#fff;
+    --heat-1:#9be9a8; --heat-2:#40c463; --heat-3:#30a14e; --heat-4:#216e39;
     --perm:#6d58bd;
     --row-bg:rgba(0,0,0,.02); --card-bg:#ffffff;
     --tag-started:#3f9e83; --tag-waiting:#a97b28;
@@ -1221,6 +1225,44 @@
   .mc-day.paint.out{ opacity:.5; }
   .mc-day.paint .mc-dots i{ background:#fff; opacity:.85; }
   .mc-day.paint.sel{ box-shadow:0 0 0 2px var(--surface-2), 0 0 0 3.5px var(--ink); }
+  /* frequency heat: a green square inset in the cell, so the amber selection (cell background
+     and ring) still shows around it. e.g. a busy selected day = green square on amber. */
+  .mc-day.heat{ isolation:isolate; }
+  .mc-day.heat::before{ content:''; position:absolute; inset:3px; border-radius:4px; z-index:-1; }
+  .mc-day.heat-1::before{ background:var(--heat-1); }
+  .mc-day.heat-2::before{ background:var(--heat-2); }
+  .mc-day.heat-3::before{ background:var(--heat-3); }
+  .mc-day.heat-4::before{ background:var(--heat-4); }
+  .mc-day.heat-3, .mc-day.heat-4{ color:#fff; text-shadow:0 1px 1.5px rgba(0,0,0,.35); }
+  .mc-day.anchor{ box-shadow:0 0 0 2px var(--accent); }
+  .heat-legend{ display:flex; align-items:center; gap:3px; justify-content:flex-end; margin-top:6px;
+    font:700 8.5px/1 ui-monospace,monospace; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
+  .heat-legend i{ width:9px; height:9px; border-radius:2px; background:var(--line); }
+  .heat-legend i.h1{ background:var(--heat-1); } .heat-legend i.h2{ background:var(--heat-2); }
+  .heat-legend i.h3{ background:var(--heat-3); } .heat-legend i.h4{ background:var(--heat-4); }
+  /* small segmented choice (click mode, graph unit) */
+  .seg{ display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; }
+  .seg button{ cursor:pointer; font:700 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em;
+    padding:5px 7px; border:0; border-right:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); }
+  .seg button:last-child{ border-right:0; }
+  .seg button.on{ background:var(--accent); color:var(--on-accent); }
+  /* count-over-time bar chart (Completed drawer, Journal) */
+  .fgraph{ border:1px solid var(--line); border-radius:10px; background:var(--surface-2); padding:8px 9px 6px; margin-bottom:10px; }
+  .fgraph-head{ display:flex; align-items:center; gap:8px; margin-bottom:4px; }
+  .fgraph-head .calp-title{ flex:1 1 auto; }
+  .fgraph svg{ display:block; width:100%; height:130px; }
+  .fgraph .bar{ fill:var(--heat-3); }
+  .fgraph .col{ cursor:pointer; }
+  .fgraph .col:hover .bar{ fill:var(--heat-4); }
+  .fgraph .col:hover .hit{ fill:rgba(128,128,128,.12); }
+  .fgraph .col.on .bar{ fill:var(--accent); }
+  .fgraph .col.on .hit{ fill:color-mix(in srgb, var(--accent) 14%, transparent); }
+  .fgraph text{ font:600 9px ui-monospace,monospace; fill:var(--muted); }
+  .fgraph .grid{ stroke:var(--line); stroke-width:1; }
+  .scope-bar{ display:flex; align-items:center; gap:8px; margin:0 0 8px; font-weight:800; font-size:12px; color:var(--ink); }
+  .scope-bar .n{ font:700 10px/1 ui-monospace,monospace; color:var(--muted); }
+  .scope-bar button{ margin-left:auto; cursor:pointer; font:700 10px/1 ui-sans-serif,system-ui,sans-serif; border:1px solid var(--line);
+    border-radius:7px; padding:5px 8px; background:var(--surface-2); color:var(--ink-soft); }
   /* the one-field rail: a standing calendar beside the thread */
   .jr-only-wrap{ display:flex; gap:14px; align-items:flex-start; width:100%; }
   .jr-only-wrap > .jr-only{ flex:1 1 0; min-width:0; }
@@ -6103,8 +6145,15 @@
           cell.style.background=col;
           cell.style.borderColor=col;
         }
+        // opts.heat(dk) -> { lvl:0-4, title } paints a frequency square; it replaces the dots
+        const heat = opts.heat ? opts.heat(dk) : null;
+        if (heat){
+          if (heat.lvl) cell.classList.add('heat','heat-'+heat.lvl);
+          cell.title=heat.title;
+        }
+        if (opts.anchor && opts.anchor===dk) cell.classList.add('anchor');
         // a dot per finished ticket, capped — the point is "was this a busy day", not a count
-        if (opts.dots!==false){
+        if (opts.dots!==false && !opts.heat){
           const n=completedOn(dk).length;
           const wrote=!entryIsEmpty(journal[dk]);
           if (n || wrote){
@@ -6123,6 +6172,79 @@
     }
     wrap.append(grid);
     return wrap;
+  }
+
+  // ── frequency heat + count graph ──────────────────────────────────────────────────────
+  // Heat level 0-4 for a count, scaled to the busiest day. e.g. max 8: 1-2 → 1, 7-8 → 4.
+  const heatLevel = (n, max) => n<=0 ? 0 : Math.max(1, Math.min(4, Math.ceil(4*n/Math.max(1,max))));
+  function heatLegend(){
+    const l=document.createElement('div'); l.className='heat-legend';
+    l.append('less');
+    for (const c of ['','h1','h2','h3','h4']){ const i=document.createElement('i'); if(c) i.className=c; l.append(i); }
+    l.append('more');
+    return l;
+  }
+  // Buckets of a span by unit. Returns [{ key, from, to }], `from`/`to` in ms, half-open.
+  function spanBuckets(unit, from, to){
+    const out=[];
+    let key=periodKeyOf(unit, from);
+    for (let i=0;i<2000;i++){
+      const [a,b]=periodRange(unit, key);
+      if (a>=to) break;
+      out.push({ key, from:a, to:b });
+      key=periodStep(unit, key, 1);
+    }
+    return out;
+  }
+  const bucketShort = (unit, key) => {
+    const d=new Date(periodKeyToMs(unit, key));
+    if (unit==='month') return MONTH_NAMES[d.getMonth()]+(d.getMonth()===0?" '"+String(d.getFullYear()).slice(2):'');
+    return (d.getMonth()+1)+'/'+d.getDate();
+  };
+  // A bar chart of counts per bucket. Each column (the full height, not just the bar) is a
+  // click target. opts: { title, width, unit, onUnit(unit), buckets:[{key,from,to,n}], selKey, onPick(bucket) }
+  function freqGraph(opts){
+    const box=document.createElement('div'); box.className='fgraph';
+    const head=document.createElement('div'); head.className='fgraph-head';
+    const ttl=document.createElement('span'); ttl.className='calp-title'; ttl.textContent=opts.title;
+    const seg=document.createElement('span'); seg.className='seg';
+    for (const [u,l] of [['day','Day'],['week','Week'],['month','Month']]){
+      const b=document.createElement('button'); b.textContent=l; if (u===opts.unit) b.className='on';
+      b.onclick=()=>opts.onUnit(u); seg.append(b);
+    }
+    head.append(ttl, seg); box.append(head);
+    const bs=opts.buckets;
+    if (!bs.length){
+      const e=document.createElement('div'); e.className='calp-empty'; e.textContent='Nothing to chart.';
+      box.append(e); return box;
+    }
+    const NS='http://www.w3.org/2000/svg';
+    // drawn at the host's real width so text is never stretched (pass opts.width)
+    const W=Math.max(260, Math.round(opts.width||600)), H=130, L=24, B=16, T=6, pw=W-L-4, ph=H-B-T;
+    const max=Math.max(1, ...bs.map(b=>b.n));
+    const svg=document.createElementNS(NS,'svg');
+    svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+    const el=(tag, at, txt)=>{ const e=document.createElementNS(NS,tag); for(const k in at) e.setAttribute(k,at[k]); if(txt!=null) e.textContent=txt; return e; };
+    for (const v of [0, Math.ceil(max/2), max]){
+      if (v===Math.ceil(max/2) && (v===max || v===0)) continue;
+      const y=T+ph-ph*v/max;
+      svg.append(el('line',{x1:L,x2:W-4,y1:y,y2:y,class:'grid'}), el('text',{x:L-4,y:y+3,'text-anchor':'end'},v));
+    }
+    const cw=pw/bs.length, gap=Math.min(2, cw*.2);
+    const labEvery=Math.max(1, Math.ceil(bs.length/8));
+    bs.forEach((b,i)=>{
+      const x=L+i*cw;
+      const g=el('g',{class:'col'+(b.key===opts.selKey?' on':'')});
+      g.append(el('rect',{class:'hit',x,y:T,width:cw,height:ph,fill:'transparent'}));
+      const bh=ph*b.n/max;
+      if (b.n) g.append(el('rect',{class:'bar',x:x+gap/2,y:T+ph-bh,width:Math.max(.5,cw-gap),height:bh,rx:Math.min(2,cw/4)}));
+      g.append(el('title',{}, periodLabel(opts.unit,b.key)+' — '+b.n));
+      g.onclick=()=>opts.onPick(b);
+      svg.append(g);
+      if (i%labEvery===0) svg.append(el('text',{x:x+cw/2,y:H-4,'text-anchor':'middle'}, bucketShort(opts.unit,b.key)));
+    });
+    box.append(svg);
+    return box;
   }
 
   // ── re-date popup ─────────────────────────────────────────────────────────────────────
@@ -16231,7 +16353,13 @@
   const DRAWER_TITLE={ backlog:'Backlog', fading:'About to forget', 'action-defined':'Action defined', 'action-undefined':'Action undefined', forgotten:'Forgotten', completed:'Completed', tier:'Tier', 'forgotten-projects':'Forgotten projects', 'completed-projects':'Completed projects' };
   let drawerTier=null;
   function openTierList(key){ drawerTier=key; openDrawer('tier'); }
-  function openDrawer(m){ drawerMode=m; drawerShuffleOrder=null; $('#drawer-title').textContent = m==='tier' ? (drawerTier==='BL'?'Backlog — list':'Tier '+drawerTier+' — list') : DRAWER_TITLE[m]; searchEl.value=''; renderDrawerActions(); drawer.hidden=false; renderList(); searchEl.focus(); }
+  function openDrawer(m){
+    // Completed always opens on this month's calendar, with no filters
+    if (m==='completed'){
+      doneRange=null; doneFrom=''; doneTo=''; doneAttr={ imp:'all', diff:'all', size:'all', hl:'all' }; doneProject='all';
+      doneFiltersOpen=false; doneMonth=monthKeyOf(now()); doneSel=null; doneAnchor=null;
+    }
+    drawerMode=m; drawerShuffleOrder=null; $('#drawer-title').textContent = m==='tier' ? (drawerTier==='BL'?'Backlog — list':'Tier '+drawerTier+' — list') : DRAWER_TITLE[m]; searchEl.value=''; renderDrawerActions(); drawer.hidden=false; renderList(); searchEl.focus(); }
 
   // ── Completed: date-range narrowing ──
   const DONE_RANGES = [
@@ -16240,8 +16368,16 @@
     { key:'6mo',   label:'Last 6 months',days:182 },
     { key:'year',  label:'Last year',   days:365 },
   ];
-  let doneRange='all';                 // 'all' | one of DONE_RANGES keys | 'custom'
+  // The calendar drives Completed: the list is the shown month, or the span picked on the
+  // calendar or the graph. Filters are an opt-in extra, so the range starts unset (null).
+  let doneRange=null;                  // null | 'all' | one of DONE_RANGES keys | 'custom'
   let doneFrom='', doneTo='';          // yyyy-mm-dd strings, used when doneRange==='custom'
+  let doneFiltersOpen=false;
+  let doneMonth=monthKeyOf(now());     // the month the calendar shows
+  let doneClick='day';                 // what a date click picks: 'day' | 'week' | '2wk' | 'month'
+  let doneAnchor=null;                 // the clicked day key, ringed on the calendar
+  let doneSel=null;                    // { from, to, label, gkey?, unit? } — null = whole month (or whole filter span)
+  let doneUnit='day';                  // graph x-axis: 'day' | 'week' | 'month'
   // Attribute narrowing on top of the date range. Each is 'all' or a concrete value; they
   // combine with AND, so the record can be sliced the same way the live board is read.
   const DONE_ATTRS = [
@@ -16256,7 +16392,7 @@
   ];
   let doneAttr={ imp:'all', diff:'all', size:'all', hl:'all' };
   let doneProject='all';               // 'all' | 'none' | a project name
-  const doneFiltersActive = () => doneProject!=='all' || DONE_ATTRS.some(a=>doneAttr[a.key]!=='all');
+  const doneFiltersActive = () => doneRange!==null || doneProject!=='all' || DONE_ATTRS.some(a=>doneAttr[a.key]!=='all');
   // Forgotten: narrow by the tier the ticket held when it was forgotten ('all' | 'BL' | a tier letter)
   let forgottenTier='all';
   function forgottenTiersUsed(){
@@ -16270,15 +16406,12 @@
     for (const x of completed) if (x.completedAt && x.project) s.add(x.project);
     return [...s].sort();
   }
-  function completedInRange(){
+  // Completed records passing the filters (range, attributes, project), before any calendar scope.
+  function completedFiltered(){
     let list=completed.filter(x=>x.completedAt);
-    if (doneRange==='custom'){
-      const from = doneFrom ? new Date(doneFrom+'T00:00:00').getTime() : -Infinity;
-      const to   = doneTo   ? new Date(doneTo  +'T23:59:59').getTime() :  Infinity;
-      list=list.filter(x=>x.completedAt>=from && x.completedAt<=to);
-    } else if (doneRange!=='all'){
-      const r=DONE_RANGES.find(r=>r.key===doneRange);
-      if (r){ const cutoff=now()-r.days*DAY; list=list.filter(x=>x.completedAt>=cutoff); }
+    if (doneRange!==null && doneRange!=='all'){
+      const [from,to]=doneFilterSpan();
+      list=list.filter(x=>x.completedAt>=from && x.completedAt<to);
     }
     for (const a of DONE_ATTRS){
       const want=doneAttr[a.key];
@@ -16287,6 +16420,115 @@
     if (doneProject==='none') list=list.filter(x=>!x.project);
     else if (doneProject!=='all') list=list.filter(x=>x.project===doneProject);
     return list;
+  }
+  // [from, to) of the range filter; 'all' (or no range) runs from the first completion to today.
+  function doneFilterSpan(){
+    const end=periodRange('day', todayKey())[1];
+    if (doneRange==='custom'){
+      const from = doneFrom ? new Date(doneFrom+'T00:00:00').getTime() : firstCompletionMs();
+      const to   = doneTo   ? periodRange('day', doneTo)[1] : end;
+      return [from, to];
+    }
+    const r=DONE_RANGES.find(r=>r.key===doneRange);
+    if (r) return [periodRange('day', dayKeyOf(now()-r.days*DAY))[0], end];
+    return [firstCompletionMs(), end];
+  }
+  const firstCompletionMs = () => periodRange('day', dayKeyOf(
+    completed.reduce((m,x)=>x.completedAt ? Math.min(m,x.completedAt) : m, now())))[0];
+  // What the list shows: the picked span, else the calendar's month (no filters) or everything filtered.
+  function doneScope(){
+    if (doneSel) return [doneSel.from, doneSel.to];
+    return doneFiltersActive() ? null : periodRange('month', doneMonth);
+  }
+  function completedInRange(){
+    const sc=doneScope();
+    const list=completedFiltered();
+    return sc ? list.filter(x=>x.completedAt>=sc[0] && x.completedAt<sc[1]) : list;
+  }
+  // The span a date click picks. '2wk' = Monday of the clicked week to Sunday of the next week.
+  function doneClickSpan(dk, mode){
+    const ms=dayKeyToMs(dk);
+    if (mode==='day'){ const [a,b]=periodRange('day',dk); return { from:a, to:b, label:dayLabel(dk) }; }
+    if (mode==='month'){ const mk=monthKeyOf(ms); const [a,b]=periodRange('month',mk); return { from:a, to:b, label:periodLabel('month',mk) }; }
+    const wk=weekKeyOf(ms);
+    if (mode==='week'){ const [a,b]=periodRange('week',wk); return { from:a, to:b, label:periodLabel('week',wk) }; }
+    const a=periodRange('week',wk)[0], b=periodRange('week',periodStep('week',wk,1))[1];
+    const s=new Date(a), e=new Date(b-DAY);
+    return { from:a, to:b, label:'2 weeks · '+MONTH_NAMES[s.getMonth()]+' '+s.getDate()+' – '+MONTH_NAMES[e.getMonth()]+' '+e.getDate()+', '+e.getFullYear() };
+  }
+  const DONE_CLICK_MODES=[['day','Day'],['week','Week'],['2wk','2 weeks'],['month','Month']];
+  // The rail: click-mode choice, the month calendar with completion heat, and a legend.
+  function renderDoneCal(host, list){
+    host.innerHTML='';
+    const head=document.createElement('div'); head.className='calp-head';
+    head.style.cssText='flex-direction:column;align-items:stretch;gap:5px;';
+    const ttl=document.createElement('span'); ttl.className='calp-title'; ttl.textContent='A date click picks';
+    const seg=document.createElement('span'); seg.className='seg'; seg.style.alignSelf='flex-start';
+    for (const [m,l] of DONE_CLICK_MODES){
+      const b=document.createElement('button'); b.textContent=l; if (m===doneClick) b.className='on';
+      b.onclick=()=>{
+        doneClick=m;
+        if (doneAnchor) doneSel=doneClickSpan(doneAnchor, m);
+        drawerShuffleOrder=null; renderList();
+      };
+      seg.append(b);
+    }
+    head.append(ttl, seg); host.append(head);
+    const perDay=new Map();
+    for (const x of list){ const k=dayKeyOf(x.completedAt); perDay.set(k,(perDay.get(k)||0)+1); }
+    const max=Math.max(0, ...perDay.values());
+    const inSel = dk => { if(!doneSel) return false; const ms=dayKeyToMs(dk); return ms>=doneSel.from && ms<doneSel.to; };
+    host.append(miniCal(doneMonth, {
+      dots:false,
+      anchor: doneAnchor,
+      highlight: dk => inSel(dk) ? 'range' : null,
+      heat: dk => { const n=perDay.get(dk)||0; return { lvl:heatLevel(n,max), title:dayLabel(dk)+' — '+(n?n+' completed':'nothing completed') }; },
+      onStep: n => {
+        doneMonth=periodStep('month', doneMonth, n);
+        if (!doneFiltersActive()){ doneSel=null; doneAnchor=null; }
+        drawerShuffleOrder=null; renderList();
+      },
+      onPick: dk => {
+        const sp=doneClickSpan(dk, doneClick);
+        if (doneAnchor===dk && doneSel && doneSel.from===sp.from && doneSel.to===sp.to){ doneSel=null; doneAnchor=null; }
+        else { doneAnchor=dk; doneSel=sp; }
+        drawerShuffleOrder=null; renderList();
+      },
+      weekClick: wk => {
+        const [a,b]=periodRange('week',wk);
+        doneAnchor=null; doneSel={ from:a, to:b, label:periodLabel('week',wk) };
+        drawerShuffleOrder=null; renderList();
+      },
+    }));
+    host.append(heatLegend());
+  }
+  // The graph spans the filter range (filters on), else the calendar's month by day, or the
+  // last 13 weeks / 12 months up to now.
+  function doneGraph(list){
+    let from, to;
+    if (doneFiltersActive()) [from,to]=doneFilterSpan();
+    else if (doneUnit==='day') [from,to]=periodRange('month', doneMonth);
+    else {
+      const cur=periodKeyOf(doneUnit, now()), n=doneUnit==='week' ? 12 : 11;
+      from=periodRange(doneUnit, periodStep(doneUnit, cur, -n))[0]; to=periodRange(doneUnit, cur)[1];
+    }
+    const buckets=spanBuckets(doneUnit, from, to);
+    const byKey=new Map(buckets.map(b=>(b.n=0, [b.key,b])));
+    for (const x of list){ const b=byKey.get(periodKeyOf(doneUnit, x.completedAt)); if (b) b.n++; }
+    return freqGraph({
+      title:'Completed per '+doneUnit, unit:doneUnit, buckets, width:listEl.clientWidth-20,
+      selKey: doneSel && doneSel.unit===doneUnit ? doneSel.gkey : null,
+      onUnit: u => { doneUnit=u; drawerShuffleOrder=null; renderList(); },
+      onPick: b => {
+        if (doneSel && doneSel.unit===doneUnit && doneSel.gkey===b.key){ doneSel=null; doneAnchor=null; }
+        else {
+          doneSel={ from:b.from, to:b.to, label:periodLabel(doneUnit,b.key), gkey:b.key, unit:doneUnit };
+          doneAnchor = doneUnit==='day' ? b.key : null;
+          doneMonth=monthKeyOf(b.from);
+        }
+        drawerShuffleOrder=null; renderList();
+      },
+    });
   }
 
   function renderDrawerActions(){
@@ -16358,12 +16600,26 @@
       mkShuffle();
     }
     else if (drawerMode==='completed'){
-      // no destructive actions here at all — Completed is a permanent record
+      // no destructive actions here at all — Completed is a permanent record.
+      // The calendar is the default; filters are a special-occasion panel behind one button.
+      const ft=mk(doneFiltersActive() ? 'Filters ● on' : 'Filters', doneFiltersActive()?'accent':null, ()=>{
+        doneFiltersOpen=!doneFiltersOpen; renderDrawerActions();
+      }, 'Narrow by date range, importance, difficulty, size, highlight or project');
+      ft.textContent+=doneFiltersOpen?' ▴':' ▾';
+      if (doneFiltersActive()) mk('Clear filters',null,()=>{
+        doneRange=null; doneFrom=''; doneTo=''; doneAttr={ imp:'all', diff:'all', size:'all', hl:'all' }; doneProject='all';
+        doneSel=null; doneAnchor=null; drawerShuffleOrder=null; renderDrawerActions(); renderList();
+      },'Back to the plain calendar view');
+      mkShuffle();
+      if (!doneFiltersOpen) return;
+      const rr=document.createElement('div');
+      rr.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;margin-top:6px;';
       const mkRange=(key,label)=>{
         const b=document.createElement('button'); b.textContent=label;
         if (doneRange===key){ b.style.background='var(--accent)'; b.style.color='var(--on-accent)'; b.style.borderColor='var(--accent)'; }
-        b.onclick=()=>{ doneRange=key; drawerShuffleOrder=null; renderDrawerActions(); renderList(); };
-        w.append(b);
+        // clicking the chosen range again drops it
+        b.onclick=()=>{ doneRange = doneRange===key ? null : key; doneSel=null; doneAnchor=null; drawerShuffleOrder=null; renderDrawerActions(); renderList(); };
+        rr.append(b);
       };
       mkRange('all','All time');
       for (const r of DONE_RANGES) mkRange(r.key, r.label);
@@ -16375,13 +16631,13 @@
           const l=document.createElement('label'); l.style.cssText='display:inline-flex;align-items:center;gap:4px;';
           const i=document.createElement('input'); i.type='date'; i.value=val;
           i.style.cssText='background:var(--surface-2);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 7px;font:inherit;text-transform:none;letter-spacing:0;';
-          i.onchange=()=>{ onChange(i.value); drawerShuffleOrder=null; renderList(); };
+          i.onchange=()=>{ onChange(i.value); doneSel=null; doneAnchor=null; drawerShuffleOrder=null; renderList(); };
           l.append(document.createTextNode(label), i); return l;
         };
         wrap.append(mkDate(doneFrom,v=>doneFrom=v,'from'), mkDate(doneTo,v=>doneTo=v,'to'));
-        w.append(wrap);
+        rr.append(wrap);
       }
-      mkShuffle();
+      w.append(rr);
       // ── attribute filters: one dropdown each, so the row stays one line however many there are
       const fr=document.createElement('div');
       fr.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;margin-top:6px;';
@@ -16396,7 +16652,7 @@
           s.append(o);
         }
         if (value!=='all'){ s.style.borderColor='var(--accent)'; s.style.color='var(--accent)'; }
-        s.onchange=()=>{ onChange(s.value); drawerShuffleOrder=null; renderDrawerActions(); renderList(); };
+        s.onchange=()=>{ onChange(s.value); doneSel=null; doneAnchor=null; drawerShuffleOrder=null; renderDrawerActions(); renderList(); };
         l.append(document.createTextNode(label), s); fr.append(l); return s;
       };
       for (const a of DONE_ATTRS){
@@ -16404,14 +16660,6 @@
       }
       const projOpts=[['all','Any'],['none','No project'],...doneProjectsUsed().map(p=>[p,p])];
       mkSel('Project', doneProject, projOpts, v=>{ doneProject=v; });
-      if (doneFiltersActive()){
-        const clr=document.createElement('button'); clr.textContent='Clear filters';
-        clr.onclick=()=>{
-          doneAttr={ imp:'all', diff:'all', size:'all', hl:'all' }; doneProject='all';
-          drawerShuffleOrder=null; renderDrawerActions(); renderList();
-        };
-        fr.append(clr);
-      }
       w.append(fr);
     }
   }
@@ -16583,13 +16831,26 @@
       const src=applyShuffle(completedInRange()
         .filter(x=>!q||(x.text||'').toLowerCase().includes(q)||(x.doneNote||'').toLowerCase().includes(q))
         .sort((a,b)=>(b.completedAt||0)-(a.completedAt||0)));
-      // the calendar rests on the newest completion currently listed, so it reflects the filters
-      const newest=src.reduce((m,x)=>Math.max(m, x.completedAt||0), 0);
-      calPanelInit(doneCal, newest||null, 'Completed');
+      // calendar (rail) and graph (top of the list) are both always on; they drive the list
+      calPanels.delete(doneCal);
+      const filtered=completedFiltered();
+      renderDoneCal(doneCal, filtered);
+      listEl.append(doneGraph(filtered));
+      const bar=document.createElement('div'); bar.className='scope-bar';
+      const lbl=document.createElement('span');
+      lbl.textContent = doneSel ? doneSel.label : doneFiltersActive() ? 'All matching the filters' : periodLabel('month', doneMonth);
+      const cnt=document.createElement('span'); cnt.className='n'; cnt.textContent=src.length+' completed';
+      bar.append(lbl, cnt);
+      if (doneSel){
+        const x=document.createElement('button'); x.textContent='× '+(doneFiltersActive()?'Show all matching':'Whole month');
+        x.onclick=()=>{ doneSel=null; doneAnchor=null; drawerShuffleOrder=null; renderList(); };
+        bar.append(x);
+      }
+      listEl.append(bar);
       if (!src.length){
-        listEl.innerHTML='<div class="list-empty">'+(doneFiltersActive()
-          ? 'Nothing completed matches these filters.'
-          : 'Nothing completed in this range.')+'</div>';
+        const e=document.createElement('div'); e.className='list-empty';
+        e.textContent = doneFiltersActive() ? 'Nothing completed matches these filters here.' : 'Nothing completed in this span.';
+        listEl.append(e);
         return;
       }
       for (const x of src){
@@ -16622,8 +16883,6 @@
         tpl.onclick=()=>{ templateFromCompleted(x); };
         const btns=document.createElement('div'); btns.className='item-btns'; btns.append(tpl);
         item.append(dot,it,btns);
-        // the whole row drives the calendar, not just the date inside it
-        attachCalHover(item, x.completedAt, doneCal, false, 'Completed');
         listEl.append(item);
       }
       return;
