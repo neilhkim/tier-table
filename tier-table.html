@@ -1967,14 +1967,14 @@
   #detail.kind-project #tier-lbl, #detail.kind-project #tier-row,
   #detail.kind-project #project-lbl, #detail.kind-project #project-row,
   #detail.kind-project #forget-lbl, #detail.kind-project #forget-row,
-  #detail.kind-project #detail-complete, #detail.kind-project #detail-complete-note,
+  #detail.kind-project #detail-complete, #detail.kind-project #detail-complete-note, #detail.kind-project #detail-complete-date,
   #detail.kind-project #detail-prev,
   #detail.kind-project #detail-next, #detail.kind-project #detail-toproject{ display:none !important; }
   #detail:not(.kind-project) #detail-fromproject{ display:none !important; }
   /* a completed ticket opened from the journal is a permanent record — same panel, nothing writable */
   #detail.ro > .sheet > *:not(.detail-head){ pointer-events:none; opacity:.75; }
   #detail.ro input, #detail.ro textarea{ cursor:default; }
-  #detail.ro #detail-complete, #detail.ro #detail-complete-note,
+  #detail.ro #detail-complete, #detail.ro #detail-complete-note, #detail.ro #detail-complete-date,
   #detail.ro #detail-del-top{ display:none !important; }
 
   .actions{ display:flex; gap:8px; margin-top:16px; }
@@ -2864,7 +2864,7 @@
 
   <div id="detail" class="overlay" hidden>
     <div class="sheet">
-      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><button class="hdr-btn task-only" id="detail-complete" title="Complete">Comp</button><button class="hdr-btn task-only" id="detail-complete-note" title="Complete, and write a closing comment that is kept on the record">Co+no</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
+      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><button class="hdr-btn task-only" id="detail-complete" title="Complete">Comp</button><button class="hdr-btn task-only" id="detail-complete-note" title="Complete, and write a closing comment that is kept on the record">Co+no</button><button class="hdr-btn task-only" id="detail-complete-date" title="Complete, and pick on a calendar the day it was actually done">Co+da</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
       <div class="meta" id="detail-meta"></div>
       <textarea id="detail-text" data-autogrow="full" placeholder="What's the task?"></textarea>
       <div id="detail-titlehist" class="titlehist" hidden></div>
@@ -6253,8 +6253,11 @@
   // ticket sits in, plus the month either side — and one click files it.
   const dpop=$('#datepop');
   let dpopRec=null, dpopMonth=null;
-  function openDatePop(rec, x, y){
-    dpopRec=rec;
+  // Set when the popup picks a completion date for a live ticket (Co+da) instead of
+  // re-dating a completed one. Gets the picked day key.
+  let dpopOnPick=null;
+  function openDatePop(rec, x, y, onPick){
+    dpopRec=rec; dpopOnPick=onPick||null;
     dpopMonth=monthKeyOf(rec.completedAt||now());
     renderDatePop();
     dpop.hidden=false;
@@ -6265,19 +6268,21 @@
     dpop.style.left=Math.max(6, Math.min((x??20) - r.width/2, innerWidth-r.width-8))+'px';
     dpop.style.top =Math.max(6, Math.min((y??20) + 8, innerHeight-r.height-8))+'px';
   }
-  function closeDatePop(){ dpop.hidden=true; dpopRec=null; }
+  function closeDatePop(){ dpop.hidden=true; dpopRec=null; dpopOnPick=null; }
+  const datePopPick = dk => { if (dpopOnPick) dpopOnPick(dk); else moveCompletedToDay(dpopRec.id, dk); closeDatePop(); };
   function renderDatePop(){
     if (!dpopRec) return;
     const cur=dayKeyOf(dpopRec.completedAt||now());
     const body=$('#datepop-body'); body.innerHTML='';
-    $('#datepop-title').textContent='Completed: '+(dpopRec.text||'(untitled)');
-    $('#datepop-sub').textContent='Currently '+dayLabel(cur)+' — click a day to move it';
+    $('#datepop-title').textContent=(dpopOnPick?'Done on which day? ':'Completed: ')+(dpopRec.text||'(untitled)');
+    $('#datepop-sub').textContent=dpopOnPick ? 'Click the day it was done' : 'Currently '+dayLabel(cur)+' — click a day to move it';
+    const tKey=todayKey();
     // the anchor month and its two neighbours, so "a few days either side" never needs a step
     for (const off of [-1,0,1]){
       const mk=periodStep('month', dpopMonth, off);
       body.append(miniCal(mk, {
         highlight: dk => dk===cur ? 'sel' : null,
-        onPick: dk => { moveCompletedToDay(dpopRec.id, dk); closeDatePop(); },
+        onPick: dk => { if (dpopOnPick && dk>tKey) return; datePopPick(dk); },   // no completing in the future
         onStep: off===0 ? (n=>{ dpopMonth=periodStep('month', dpopMonth, n); renderDatePop(); }) : null,
       }));
     }
@@ -6354,7 +6359,7 @@
     el.addEventListener('pointerleave', e=>{ if (e.pointerType!=='touch') calPanelShow(host, null); });
   }
   $('#datepop-x').onclick=closeDatePop;
-  $('#datepop-today').onclick=()=>{ if(dpopRec){ moveCompletedToDay(dpopRec.id, todayKey()); closeDatePop(); } };
+  $('#datepop-today').onclick=()=>{ if(dpopRec) datePopPick(todayKey()); };
   window.addEventListener('pointerdown', e=>{ if(!dpop.hidden && !dpop.contains(e.target)) closeDatePop(); }, true);
 
   // ── journal view ──────────────────────────────────────────────────────────────────────
@@ -16224,6 +16229,17 @@
     if (note===null) return;                       // backed out — the ticket stays open
     if (editing!==t) return;                       // the panel moved on while the popup was up
     completeFromDetail(note);
+  };
+  // Co+da: complete with a hand-picked date — for work finished earlier and logged late.
+  $('#detail-complete-date').onclick=e=>{
+    const t=editing; if(!t || draftKind!=='task') return;
+    const title=detailText.value.trim().split('\n')[0] || '(untitled ticket)';
+    const r=e.currentTarget.getBoundingClientRect();
+    openDatePop({ text:title, completedAt:now() }, r.left+r.width/2, r.bottom, dk=>{
+      if (editing!==t) return;                     // the panel moved on while the popup was up
+      completeFromDetail();
+      moveCompletedToDay(t.id, dk);
+    });
   };
   $('#detail-del-top').onclick=()=>{ if(editing) deleteTicket(editing); };
   $('#detail-copy').onclick=()=>{ if(!editing) return; const id=editing.id; commitDetail(); const orig=findTask(id); if(orig) duplicateTicket(orig, true); };
