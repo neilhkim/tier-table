@@ -1979,6 +1979,7 @@
   /* a completed ticket opened from the journal is a permanent record — same panel, nothing writable */
   #detail.ro > .sheet > *:not(.detail-head){ pointer-events:none; opacity:.75; }
   #detail.ro input, #detail.ro textarea{ cursor:default; }
+  #detail.ro .meta-done-pick{ pointer-events:auto; align-self:center; }
   #detail.ro #detail-complete, #detail.ro #detail-complete-note, #detail.ro #detail-complete-date,
   #detail.ro #detail-del-top{ display:none !important; }
 
@@ -12972,6 +12973,13 @@
     save();
     if (view==='journal') renderJournal();
     if (!drawer.hidden && drawerMode==='completed') renderList();
+    // the open read-only panel shows the new date and the new history line
+    if (!detail.hidden && editing===rec){
+      const d=$('#detail-meta .meta-done');
+      if (d){ d.firstChild.nodeValue='Completed '+dayStamp(rec.completedAt);
+        d.querySelector('.meta-done-ago').textContent=agoWords(rec.completedAt)+' · '+shortWhen(rec.completedAt).slice(11); }
+      renderHistory();
+    }
     // the day overlay may be showing one of the two days that just changed
     if (dayPopKey && !$('#daypop').hidden) renderDayPop();
     return true;
@@ -14302,6 +14310,13 @@
       const ago=document.createElement('span'); ago.className='meta-done-ago';
       ago.textContent=agoWords(t.completedAt)+' · '+shortWhen(t.completedAt).slice(11);
       done.append(ago);
+      // completed records are read-only, but the date may be moved; the move is logged in history
+      if (completed.includes(t)){
+        const pick=document.createElement('button'); pick.className='jr-datebtn meta-done-pick'; pick.textContent='⇄';
+        pick.title='Change the completion date — pick it off a calendar (logged in the history)';
+        pick.onclick=()=>{ const r=pick.getBoundingClientRect(); openDatePop(t, r.left, r.bottom); };
+        done.append(pick);
+      }
       metaEl.prepend(done);
       // the closing comment written at Complete… — why this one finished the way it did
       if ((t.doneNote||'').trim()){
