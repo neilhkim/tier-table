@@ -11299,6 +11299,17 @@
     e.stopPropagation();
     wrapSelectionAsLink(e.target);
   }, true);
+  // Ctrl/Cmd+Enter in any text field (journal fields especially) means "done typing": it leaves
+  // the field, and the field's own blur handling saves. Bubble phase, so a field with its own
+  // Ctrl+Enter meaning (the detail panel, the batch composers) handles it first and wins.
+  document.addEventListener('keydown', e=>{
+    if (e.key!=='Enter' || !(e.ctrlKey||e.metaKey) || e.altKey || e.shiftKey) return;
+    if (e.isComposing || e.defaultPrevented) return;
+    const el=e.target;
+    if (!el || !(el.tagName==='TEXTAREA' || el.tagName==='INPUT' || el.isContentEditable)) return;
+    e.preventDefault();
+    el.blur();
+  });
   document.addEventListener('input', e=>{
     if (!tagACHost(e.target)) return;
     // the chip row has its own tag UI and its own rules; two autocompletes on one box is noise
