@@ -6145,7 +6145,7 @@
           cell.style.background=col;
           cell.style.borderColor=col;
         }
-        // opts.heat(dk) -> { lvl:0-4, title } paints a frequency square; it replaces the dots
+        // opts.heat(dk) -> { lvl:0-4, title } paints a frequency square behind the day
         const heat = opts.heat ? opts.heat(dk) : null;
         if (heat){
           if (heat.lvl) cell.classList.add('heat','heat-'+heat.lvl);
@@ -6153,7 +6153,7 @@
         }
         if (opts.anchor && opts.anchor===dk) cell.classList.add('anchor');
         // a dot per finished ticket, capped — the point is "was this a busy day", not a count
-        if (opts.dots!==false && !opts.heat){
+        if (opts.dots!==false){
           const n=completedOn(dk).length;
           const wrote=!entryIsEmpty(journal[dk]);
           if (n || wrote){
@@ -7069,23 +7069,26 @@
     });
     return col;
   }
+  // Go to a day in the daily stack; a day the stack has not drawn yet is drawn first.
+  function openJournalDay(dk){
+    if (!journalDayKeys.includes(dk)){
+      const back=Math.ceil((dayKeyToMs(todayKey())-dayKeyToMs(dk))/DAY)+1;
+      if (back>journalDays){ journalDays=Math.max(journalDays, back); persist(); renderJournal(); }
+    }
+    if (!scrollJournalToDay(dk)) { journalCalMonth=monthKeyOf(dayKeyToMs(dk)); renderJournal(); }
+  }
   function journalDailyRail(){
     const rail=document.createElement('div'); rail.className='jr-rail';
     const month=journalCalMonth || monthKeyOf(dayKeyToMs(journalReadingDay||journalDayKeys[journalDayKeys.length-1]||todayKey()));
     rail.append(miniCal(month, {
       // the day being read is picked out, so the rail always says where you are
       highlight: dk => dk===journalReadingDay ? 'sel' : null,
-      onPick: dk => {
-        // a day the stack has not drawn yet: extend until it has, then go there
-        if (!journalDayKeys.includes(dk)){
-          const back=Math.ceil((dayKeyToMs(todayKey())-dayKeyToMs(dk))/DAY)+1;
-          if (back>journalDays){ journalDays=Math.max(journalDays, back); persist(); renderJournal(); }
-        }
-        if (!scrollJournalToDay(dk)) { journalCalMonth=monthKeyOf(dayKeyToMs(dk)); renderJournal(); }
-      },
+      onPick: openJournalDay,
       weekClick: wk => { journalScope='week'; journalAnchor=wk; persist(); renderJournal(); boardEl.scrollTop=0; },
       onStep: n => { journalCalMonth=periodStep('month', month, n); renderJournal(); },
+      heat: journalHeat(),
     }));
+    rail.append(heatLegend(), journalGraph(month));
     return rail;
   }
   // The day the rail points at — the one at the top of the viewport, kept between renders so
@@ -7169,6 +7172,54 @@
     }
   }
 
+  // ── journal frequency ──────────────────────────────────────────────────────────────────
+  // How many entries a day holds: each filled text field, letter and mantra counts as one.
+  // e.g. done + work written, one letter → 3.
+  function journalEntryCount(e){
+    if (!e) return 0;
+    let n=JOURNAL_TEXT_FIELDS.filter(f=>(e[f]||'').trim()).length;
+    n+=(e.letters||[]).filter(l=>(l?.to||'').trim() || (l?.text||'').trim()).length;
+    n+=(e.mantras||[]).filter(m=>(m?.text||'').trim()).length;
+    return n;
+  }
+  function journalCounts(){
+    const m=new Map();
+    for (const k of Object.keys(journal)){ const n=journalEntryCount(journal[k]); if (n) m.set(k,n); }
+    return m;
+  }
+  // miniCal's heat option for the journal, scaled to the fullest day on record
+  function journalHeat(){
+    const counts=journalCounts(), max=Math.max(0, ...counts.values());
+    return dk => { const n=counts.get(dk)||0; return { lvl:heatLevel(n,max), title:dayLabel(dk)+' — '+(n?n+' journal entr'+(n===1?'y':'ies'):'nothing written') }; };
+  }
+  let journalGraphUnit='day';
+  // Entries per day (the given month), per week (last 13) or per month (last 12). A click opens
+  // that day, week or month.
+  function journalGraph(month){
+    const u=journalGraphUnit;
+    let from, to;
+    if (u==='day') [from,to]=periodRange('month', month);
+    else {
+      const cur=periodKeyOf(u, now());
+      from=periodRange(u, periodStep(u, cur, u==='week' ? -12 : -11))[0]; to=periodRange(u, cur)[1];
+    }
+    const buckets=spanBuckets(u, from, to);
+    const byKey=new Map(buckets.map(b=>(b.n=0, [b.key,b])));
+    for (const [dk,n] of journalCounts()){ const b=byKey.get(periodKeyOf(u, dayKeyToMs(dk))); if (b) b.n+=n; }
+    const sel = journalScope==='day' ? (u==='day' ? journalReadingDay : null)
+              : (u===journalScope ? journalAnchorKey() : null);
+    return freqGraph({
+      title:'Entries per '+u, unit:u, buckets, width:240, selKey:sel,
+      onUnit: v => { journalGraphUnit=v; renderJournal(); },
+      onPick: b => {
+        if (u==='day'){
+          if (journalScope!=='day'){ journalScope='day'; journalAnchor=null; journalOnly=null; persist(); renderJournal(); }
+          openJournalDay(b.key);
+        } else { journalScope=u; journalAnchor=b.key; persist(); renderJournal(); boardEl.scrollTop=0; }
+      },
+    });
+  }
+
   // ── wide scopes: week / month / year ──────────────────────────────────────────────────
   // Three columns, left to right: where you are (calendar), what happened (the periods below
   // this one, collapsed to a card each), and what you make of it (the note). The reading order
@@ -7204,6 +7255,7 @@
         grid.append(b);
       }
       col.append(grid);
+      col.append(journalGraph(monthKeyOf(to-DAY)));
       return col;
     }
     const months = scope==='month' ? [key] : (()=>{
@@ -7218,8 +7270,10 @@
         onPick: dk => { journalScope='day'; journalAnchor=null; persist(); renderJournal(); scrollJournalToDay(dk); },
         weekClick: wk => { journalScope='week'; journalAnchor=wk; persist(); renderJournal(); boardEl.scrollTop=0; },
         onStep: (scope==='month' && mk===key) ? (n=>stepJournalPeriod(n)) : null,
+        heat: journalHeat(),
       }));
     }
+    col.append(heatLegend(), journalGraph(monthKeyOf(to-DAY)));
     return col;
   }
 
