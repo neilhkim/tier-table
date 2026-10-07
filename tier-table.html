@@ -2816,6 +2816,7 @@
     <button id="b-spotlight" class="tbtn bar-keep">Spotlight <span class="n" id="n-spotlight">0</span><span class="spotlight-sl" id="b-spotlight-sl" title="Send the spotlighted tickets to the short list" hidden>→ List</span><span class="spotlight-x" id="b-spotlight-x" title="Clear all spotlighted tickets">✕</span></button>
     <button id="b-find" class="tbtn bar-keep" title="Find a ticket by name in this view  ( / )">🔍 Find</button>
     <button id="b-scratch" class="tbtn bar-keep" title="Scratch pad — one rough note shared by every view. Local to this device, never synced, and cleared at the start of each day  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button>
+    <button id="b-nextup" class="tbtn bar-keep" title="Suggest the next thing to do  ( N )">➜ Next</button>
     <div id="viewswitch" class="vf bar-keep">
       <button data-v="board" class="on">Board</button>
       <!-- REMNANT: <button data-v="kanban">Kanban</button> -->
@@ -18878,7 +18879,7 @@
     }
   })();
   // ── next-up banner ──
-  // After the boot pull, one line names the most pressing thing to do, in this order:
+  // After the boot pull (or on the Next button), one line names the most pressing thing to do:
   // a ticket a day or less from being auto-forgotten, then an empty journal for today,
   // then the top ticket (highest tier, longest untouched). ✕ or the button closes it.
   function nextUp(){
@@ -18894,15 +18895,17 @@
     if (top) return { msg:`Next up (${top.tier||'Backlog'}): “${short(top)}”`, label:'Open', go:()=>openDetail(top) };
     return null;
   }
-  function showNextUp(){
+  // asked: the Next button, which says so when there is nothing to suggest
+  function showNextUp(asked){
     const n=nextUp(), box=$('#nextup');
-    if (!n) return;
-    $('#nextup-msg').textContent=n.msg;
-    $('#nextup-go').textContent=n.label;
-    $('#nextup-go').onclick=()=>{ box.hidden=true; n.go(); };
+    if (!n && !asked) return;
+    $('#nextup-msg').textContent=n ? n.msg : 'Nothing to suggest — no live tickets.';
+    $('#nextup-go').hidden=!n;
+    if (n){ $('#nextup-go').textContent=n.label; $('#nextup-go').onclick=()=>{ box.hidden=true; n.go(); }; }
     $('#nextup-x').onclick=()=>{ box.hidden=true; };
     box.hidden=false;
   }
+  $('#b-nextup').onclick=()=>showNextUp(true);
 
   // ── staying current ──
   // Pushing alone is not sync. A device that never pulls keeps an increasingly stale picture,
@@ -19038,6 +19041,7 @@
     ['App',[
       [[','],'Settings'],
       [['T'],'Theme: Auto → Light → Dark'],
+      [['N'],'Suggest the next thing to do'],
     ]],
     ['Journal',[
       [['d','w','m','y'],'Daily / weekly / monthly / yearly'],
@@ -19300,6 +19304,7 @@
       case ']': kbStepView(1); break;
       case ',': $('#b-settings').click(); break;
       case 'T': $('#b-theme').click(); break;
+      case 'N': showNextUp(true); break;
       default: return;
     }
     e.preventDefault();
