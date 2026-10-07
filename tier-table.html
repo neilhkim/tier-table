@@ -1796,6 +1796,21 @@
   .cloud-ind{ cursor:default; box-shadow:none; opacity:.65; }
   .cloud-ind:hover{ color:var(--ink-soft); background:var(--surface); opacity:1; }
   .cloud-ind.actionable{ cursor:pointer; }
+  /* XP chip: level plus a bar filling toward the next one; "+N" flashes beside it on a completion */
+  #xp{ cursor:default; box-shadow:none; display:inline-flex; align-items:center; gap:6px; position:relative; }
+  #xp .xp-bar{ width:44px; height:5px; border-radius:3px; background:var(--surface-2); overflow:hidden; }
+  #xp-fill{ display:block; height:100%; width:0; background:var(--accent); transition:width .5s; }
+  /* floats over the neighbouring chip so a flash never reflows the toolbar */
+  #xp-gain{ position:absolute; left:calc(100% + 4px); z-index:2; padding:2px 6px; border-radius:6px; white-space:nowrap;
+    background:var(--bg); color:var(--accent); font-weight:600; opacity:0; pointer-events:none; transition:opacity .4s; }
+  #xp-gain.on{ opacity:1; }
+  /* Next-up banner: one suggestion shown on open, pinned to the bottom so it covers no toolbar */
+  #nextup{ position:fixed; left:50%; bottom:16px; transform:translateX(-50%); z-index:300;
+    max-width:calc(100vw - 32px); display:flex; align-items:center; gap:8px; padding:8px 10px 8px 14px;
+    background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:10px;
+    box-shadow:0 6px 24px rgba(0,0,0,.35); }
+  #nextup[hidden]{ display:none; }
+  #nextup-msg{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   /* Unpushed work is the normal state of a table being written in, not a warning: a tinted
      border and nothing else. It used to be a filled amber gradient sitting in the corner of
      the eye for the whole time an entry was being typed. */
@@ -2840,9 +2855,11 @@
     <button id="b-done" class="tbtn key">Completed <span class="n" id="n-done">0</span></button>
     <!-- REMNANT: <button id="b-update" class="tbtn">Forget</button> — the sweep runs on its own every minute -->
     <!-- REMNANT: Save / Load / Clear all buttons — Save and Load now live in Settings ▸ Data; Clear all is gone -->
+    <span id="xp" class="tbtn bar-keep"><span id="xp-lv">Lv 1</span><span class="xp-bar"><span id="xp-fill"></span></span><span id="xp-gain"></span></span>
     <span id="cloud-status" class="tbtn cloud-ind" title="Cloud sync status">☁ <span id="cloud-status-txt">idle</span></span>
     <input id="load-file" type="file" accept="application/json,.json" hidden />
   </div></div>
+  <div id="nextup" hidden><span id="nextup-msg"></span><button id="nextup-go" class="tbtn"></button><button id="nextup-x" class="tbtn" title="Dismiss" aria-label="Dismiss">✕</button></div>
 
   <!-- detail modal -->
   <!-- image lightbox: one full-screen viewer shared by every pasted image in the table -->
@@ -4126,6 +4143,7 @@
     $('#n-fprojects').textContent=forgottenProjects.length;
     $('#n-cprojects').textContent=completedProjects.length;
     $('#n-done').textContent=completed.length;
+    renderXp();
     persist();
     if (suppressPush) suppressPush=false; else markPushPending();
   }
@@ -16240,6 +16258,29 @@
     tasks=tasks.filter(x=>x.id!==t.id);
     if (editing && editing.id===t.id){ detail.hidden=true; editing=null; }
     render();
+    if (t.text.trim()) flashXp(xpOf(t));
+  }
+  // ── XP ──
+  // Worked out from completed[] (never trimmed) rather than stored, so it syncs with no new state.
+  // A ticket is worth more the higher its tier: S=8, A=5, B=3, C=2, anything else 1.
+  const XP_BY_TIER={S:8, A:5, B:3, C:2};
+  const xpOf = c => XP_BY_TIER[c.tier] || 1;
+  const xpTotal = () => completed.reduce((s,c)=>s+xpOf(c),0);
+  // Level L takes 20·L XP to leave: 20 to reach Lv 2, then 40 more to Lv 3, 60 more to Lv 4…
+  function xpLevel(xp){ let lv=1; while (xp>=20*lv){ xp-=20*lv; lv++; } return {lv, into:xp, need:20*lv}; }
+  function renderXp(){
+    const xp=xpTotal(), {lv,into,need}=xpLevel(xp);
+    $('#xp-lv').textContent='Lv '+lv;
+    $('#xp-fill').style.width=(100*into/need)+'%';
+    $('#xp').title=`${xp} XP from ${completed.length} completed · ${need-into} XP to Lv ${lv+1}`;
+  }
+  let xpGainTimer=null;
+  function flashXp(gain){
+    const xp=xpTotal(), up=xpLevel(xp).lv>xpLevel(xp-gain).lv, el=$('#xp-gain');
+    el.textContent = up ? `+${gain} · Level up!` : '+'+gain;
+    el.classList.add('on');
+    clearTimeout(xpGainTimer);
+    xpGainTimer=setTimeout(()=>el.classList.remove('on'), up?3500:1800);
   }
   // Forget now, by hand: the same move the sweep makes when a ticket's clock runs out, minus
   // the wait. It lands in the Forgotten drawer, so it is recoverable — unlike Delete.
@@ -18785,11 +18826,37 @@
     if (runRecurring()) { save(); render(); }
 
     if (ghConfigured()){
-      cloudLoad({ silent:true });
+      cloudLoad({ silent:true }).then(ok=>{ if (ok) showNextUp(); });
     } else {
       setCloudStatus('off','local only','No cloud token on this device — Settings ▸ Cloud sync');
     }
   })();
+  // ── next-up banner ──
+  // After the boot pull, one line names the most pressing thing to do, in this order:
+  // a ticket a day or less from being auto-forgotten, then an empty journal for today,
+  // then the top ticket (highest tier, longest untouched). ✕ or the button closes it.
+  function nextUp(){
+    const live=tasks.filter(t=>!isNote(t) && !isProject(t) && t.text.trim());
+    const short=t=>{ const s=t.text.trim().split('\n')[0]; return s.length>60 ? s.slice(0,59)+'…' : s; };
+    const fading=live.filter(t=>!t.forgetExempt).sort((a,b)=>daysLeft(a)-daysLeft(b))[0];
+    if (fading && daysLeft(fading)<=1)
+      return { msg:`“${short(fading)}” is about to be auto-forgotten.`, label:'Open', go:()=>openDetail(fading) };
+    if (!journalEntryCount(journal[todayKey()]))
+      return { msg:'Today’s journal is empty.', label:'Write', go:()=>setView('journal') };
+    const rank=t=>{ const i=TIER_UNIVERSE.indexOf(t.tier); return i<0 ? 99 : i; };
+    const top=live.sort((a,b)=>rank(a)-rank(b) || a.lastTouched-b.lastTouched)[0];
+    if (top) return { msg:`Next up (${top.tier||'Backlog'}): “${short(top)}”`, label:'Open', go:()=>openDetail(top) };
+    return null;
+  }
+  function showNextUp(){
+    const n=nextUp(), box=$('#nextup');
+    if (!n) return;
+    $('#nextup-msg').textContent=n.msg;
+    $('#nextup-go').textContent=n.label;
+    $('#nextup-go').onclick=()=>{ box.hidden=true; n.go(); };
+    $('#nextup-x').onclick=()=>{ box.hidden=true; };
+    box.hidden=false;
+  }
 
   // ── staying current ──
   // Pushing alone is not sync. A device that never pulls keeps an increasingly stale picture,
