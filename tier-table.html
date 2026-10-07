@@ -2724,6 +2724,40 @@
   #kb-help .kb-keys{ flex:0 0 128px; display:flex; flex-wrap:wrap; gap:3px; align-content:flex-start; }
   #kb-help .kb-what{ flex:1; color:var(--ink-soft); }
   #kb-help .kb-none{ padding:16px 0; color:var(--muted); }
+  /* ── celebrations (see celebrate()): all motion, so Muted and reduce-motion drop it ── */
+  #streak{ cursor:default; box-shadow:none; display:inline-flex; align-items:center; gap:4px; font-weight:700; }
+  #streak-ico{ display:inline-block; transform-origin:50% 90%; }
+  #streak.cold #streak-ico{ filter:grayscale(1); opacity:.45; }
+  #streak.risk{ color:var(--muted); }
+  #streak.risk #streak-ico{ opacity:.6; }
+  #streak.hot #streak-ico{ animation:fx-flicker 1.4s ease-in-out infinite; }
+  #streak.blaze{ color:var(--tier-A); text-shadow:0 0 10px rgba(255,140,40,.55); }
+  #streak.blaze #streak-ico{ font-size:1.2em; filter:drop-shadow(0 0 5px rgba(255,120,30,.8)); animation-duration:.9s; }
+  #streak.bump{ animation:fx-pop .6s ease-out; }
+  #xp.pop{ animation:fx-pop .5s ease-out; }
+  #xp.pop #xp-fill{ animation:fx-shine .9s ease-out; }
+  @keyframes fx-flicker{ 0%,100%{ transform:scale(1) rotate(-3deg); } 50%{ transform:scale(1.14) rotate(3deg); } }
+  @keyframes fx-pop{ 0%{ transform:scale(1); } 35%{ transform:scale(1.25); } 100%{ transform:scale(1); } }
+  @keyframes fx-shine{ from{ filter:brightness(1.8); } }
+  #fx-confetti{ position:fixed; inset:0; z-index:2147482000; pointer-events:none; }
+  .fx-float{ position:fixed; z-index:2147482001; transform:translate(-50%,-50%); pointer-events:none; white-space:nowrap;
+    font:800 16px/1 system-ui,sans-serif; color:var(--accent); text-shadow:0 1px 0 rgba(0,0,0,.35), 0 0 12px rgba(0,0,0,.25);
+    animation:fx-rise 1.3s ease-out forwards; }
+  .fx-float.combo{ color:var(--tier-S); font-size:18px; }
+  .fx-float.streak{ color:var(--tier-A); }
+  @keyframes fx-rise{ 0%{ opacity:0; transform:translate(-50%,-30%) scale(.7); } 15%{ opacity:1; transform:translate(-50%,-60%) scale(1.1); }
+    100%{ opacity:0; transform:translate(-50%,-260%) scale(1); } }
+  #fx-lvup{ position:fixed; left:50%; top:38%; z-index:2147482002; pointer-events:none; text-align:center;
+    padding:18px 34px; border-radius:16px; background:var(--surface); color:var(--ink); border:2px solid var(--accent);
+    box-shadow:0 0 0 6px rgba(232,180,95,.18), 0 18px 50px rgba(0,0,0,.45); animation:fx-lvup 2.2s ease-out forwards; }
+  .fx-lvup-k{ font:700 12px system-ui,sans-serif; letter-spacing:.2em; text-transform:uppercase; color:var(--accent); }
+  .fx-lvup-n{ font:900 44px/1.1 system-ui,sans-serif; }
+  @keyframes fx-lvup{ 0%{ opacity:0; transform:translate(-50%,-50%) scale(.5); } 12%{ opacity:1; transform:translate(-50%,-50%) scale(1.08); }
+    20%{ transform:translate(-50%,-50%) scale(1); } 80%{ opacity:1; } 100%{ opacity:0; transform:translate(-50%,-60%) scale(1); } }
+  html[data-gray] #streak *, html[data-gray] #streak, html[data-gray] #xp, html[data-gray] #xp *{ animation:none !important; }
+  html[data-gray] #streak.blaze{ text-shadow:none; }
+  html[data-gray] #streak.blaze #streak-ico{ filter:none; }
+  @media (prefers-reduced-motion: reduce){ #streak *, #streak, #xp, #xp *{ animation:none !important; } }
 </style>
 </head>
 <body>
@@ -2893,6 +2927,7 @@
     <button id="b-done" class="tbtn key">Completed <span class="n" id="n-done">0</span></button>
     <!-- REMNANT: <button id="b-update" class="tbtn">Forget</button> — the sweep runs on its own every minute -->
     <!-- REMNANT: Save / Load / Clear all buttons — Save and Load now live in Settings ▸ Data; Clear all is gone -->
+    <span id="streak" class="tbtn bar-keep cold"><span id="streak-ico" aria-hidden="true">🔥</span><span id="streak-n">0</span></span>
     <span id="xp" class="tbtn bar-keep"><span id="xp-lv">Lv 1</span><span class="xp-bar"><span id="xp-fill"></span></span><span id="xp-gain"></span></span>
     <span id="cloud-status" class="tbtn cloud-ind" title="Cloud sync status">☁ <span id="cloud-status-txt">idle</span></span>
     <input id="load-file" type="file" accept="application/json,.json" hidden />
@@ -16293,13 +16328,14 @@
   function completeTicket(t, note){
     if (isNote(t)) return;   // a Note isn't work, so there's nothing to complete
     const done=(note||'').trim();
+    const at=fxOriginFor(t);   // before render() takes the card away
     if (t.text.trim()) completed.unshift(snapOf(t,{completedAt:now(), doneNote:done||null}));
     detachChildrenOf(t.id);
     tombstone(t.id, t.text.trim() ? 'completed' : 'gone');
     tasks=tasks.filter(x=>x.id!==t.id);
     if (editing && editing.id===t.id){ detail.hidden=true; editing=null; }
     render();
-    if (t.text.trim()) flashXp(xpOf(t));
+    if (t.text.trim()){ flashXp(xpOf(t)); celebrate(t, at); }
   }
   // ── XP ──
   // Worked out from completed[] (never trimmed) rather than stored, so it syncs with no new state.
@@ -16314,6 +16350,7 @@
     $('#xp-lv').textContent='Lv '+lv;
     $('#xp-fill').style.width=(100*into/need)+'%';
     $('#xp').title=`${xp} XP from ${completed.length} completed · ${need-into} XP to Lv ${lv+1}`;
+    renderStreak();
   }
   let xpGainTimer=null;
   function flashXp(gain){
@@ -16323,6 +16360,119 @@
     clearTimeout(xpGainTimer);
     xpGainTimer=setTimeout(()=>el.classList.remove('on'), up?3500:1800);
   }
+  // ── celebrations ──
+  // Confetti, a floating "+XP", a combo count, a level-up splash and the streak flame. All of it
+  // is decoration: Muted mode (and the OS "reduce motion" setting) switches it off, while the
+  // numbers themselves (XP, level, streak count) stay.
+  const fxOff = () => grayMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Days in a row with a completion, counted back from today, or from yesterday while today has
+  // none yet, so a streak is not lost before the day's first completion. E.g. done Mon–Wed and
+  // nothing yet on Thu: streak 3, at risk.
+  function streakInfo(){
+    const days=new Set(completed.filter(c=>c.completedAt).map(c=>dayKeyOf(c.completedAt)));
+    const d=new Date(now()); d.setHours(12,0,0,0);
+    const today=days.has(dayKeyOf(d.getTime()));
+    if (!today) d.setDate(d.getDate()-1);
+    let n=0;
+    while (days.has(dayKeyOf(d.getTime()))){ n++; d.setDate(d.getDate()-1); }
+    return { n, today };
+  }
+  function renderStreak(){
+    const el=$('#streak'); if (!el) return;
+    const {n,today}=streakInfo();
+    $('#streak-n').textContent=n;
+    el.classList.toggle('cold', n===0);
+    el.classList.toggle('risk', n>0 && !today);
+    el.classList.toggle('hot', n>=3);
+    el.classList.toggle('blaze', n>=7);
+    el.title = n===0 ? 'No streak — complete a ticket today to start one'
+      : today ? `${n}-day streak · today is done`
+      : `${n}-day streak · complete a ticket today to keep it`;
+  }
+  // Where a completion happened, read before render() removes the ticket: its card, the panel's
+  // Complete button, or the last click.
+  let fxLastPt=null;
+  window.addEventListener('pointerdown', e=>{ if (e.isTrusted) fxLastPt={ x:e.clientX, y:e.clientY }; }, true);
+  function fxOriginFor(t){
+    const el=document.querySelector(`.card[data-id="${t.id}"]`)
+      || (!detail.hidden && $('#detail-complete'));
+    const r=el && el.getBoundingClientRect();
+    if (r && r.width) return { x:r.left+r.width/2, y:r.top+r.height/2 };
+    return fxLastPt || { x:innerWidth/2, y:innerHeight/2 };
+  }
+  // confetti: one shared canvas, alive only while pieces are falling
+  let fxCanvas=null, fxPieces=[], fxRaf=0;
+  function confetti(x, y, count, spread){
+    if (!fxCanvas){
+      fxCanvas=document.createElement('canvas'); fxCanvas.id='fx-confetti';
+      document.body.appendChild(fxCanvas);
+    }
+    fxCanvas.width=innerWidth; fxCanvas.height=innerHeight;
+    const cs=getComputedStyle(document.documentElement);
+    const colors=['--tier-S','--tier-A','--tier-B','--tier-D','--accent','--v-proj','--v-graph'].map(v=>cs.getPropertyValue(v).trim()).filter(Boolean);
+    for (let i=0;i<count;i++){
+      const a=-Math.PI/2 + (Math.random()-.5)*spread, v=6+Math.random()*9;
+      fxPieces.push({ x, y, vx:Math.cos(a)*v, vy:Math.sin(a)*v, r:Math.random()*Math.PI, vr:(Math.random()-.5)*.4,
+        w:5+Math.random()*5, h:8+Math.random()*6, c:colors[i%colors.length], life:0, max:70+Math.random()*50 });
+    }
+    if (!fxRaf) fxRaf=requestAnimationFrame(fxTick);
+  }
+  function fxTick(){
+    const g=fxCanvas.getContext('2d');
+    g.clearRect(0,0,fxCanvas.width,fxCanvas.height);
+    fxPieces=fxPieces.filter(p=>p.life<p.max && p.y<fxCanvas.height+20);
+    for (const p of fxPieces){
+      p.life++; p.vy+=.28; p.vx*=.985; p.vy*=.985; p.x+=p.vx; p.y+=p.vy; p.r+=p.vr;
+      g.save(); g.globalAlpha=Math.min(1, (p.max-p.life)/25);
+      g.translate(p.x,p.y); g.rotate(p.r); g.fillStyle=p.c;
+      g.fillRect(-p.w/2, -p.h/2*Math.abs(Math.cos(p.life/6)), p.w, p.h*Math.abs(Math.cos(p.life/6)));   // the flip as it tumbles
+      g.restore();
+    }
+    if (fxPieces.length) fxRaf=requestAnimationFrame(fxTick);
+    else { fxRaf=0; g.clearRect(0,0,fxCanvas.width,fxCanvas.height); }
+  }
+  // a short line that rises from a point and fades: "+8 XP", "Combo ×3", "🔥 4-day streak"
+  function fxFloat(x, y, text, cls){
+    const el=document.createElement('div'); el.className='fx-float'+(cls?' '+cls:''); el.textContent=text;
+    el.style.left=x+'px'; el.style.top=y+'px';
+    document.body.appendChild(el);
+    el.addEventListener('animationend', ()=>el.remove());
+  }
+  function fxLevelUp(lv){
+    const el=document.createElement('div'); el.id='fx-lvup';
+    el.innerHTML='<div class="fx-lvup-k">Level up</div><div class="fx-lvup-n">Lv '+lv+'</div>';
+    document.body.appendChild(el);
+    el.addEventListener('animationend', ()=>el.remove());
+    confetti(innerWidth*.2, innerHeight*.75, 90, 1.4);
+    confetti(innerWidth*.8, innerHeight*.75, 90, 1.4);
+  }
+  // completions less than 5 minutes apart build a combo
+  const COMBO_MS=5*60*1000;
+  let comboN=0, comboAt=0;
+  function celebrate(t, at){
+    const gain=xpOf(t), xp=xpTotal();
+    const lv=xpLevel(xp).lv, up=lv>xpLevel(xp-gain).lv;
+    comboN = now()-comboAt<COMBO_MS ? comboN+1 : 1; comboAt=now();
+    const s=streakInfo(), firstToday=completed.filter(c=>c.completedAt && dayKeyOf(c.completedAt)===todayKey()).length===1;
+    if (fxOff()) return;
+    const big = t.tier==='S' || t.tier==='A';
+    confetti(at.x, at.y, big ? 120 : 60, big ? 1.6 : 1.1);
+    fxFloat(at.x, at.y-10, '+'+gain+' XP');
+    if (comboN>1) setTimeout(()=>fxFloat(at.x, at.y+22, 'Combo ×'+comboN, 'combo'), 250);
+    if (firstToday && s.n>0){
+      const st=$('#streak'), r=st.getBoundingClientRect();
+      st.classList.remove('bump'); void st.offsetWidth; st.classList.add('bump');
+      setTimeout(()=>fxFloat(r.left+r.width/2, r.bottom+6, s.n>1 ? `🔥 ${s.n}-day streak!` : '🔥 Streak started', 'streak'), 400);
+    }
+    const xpEl=$('#xp'); xpEl.classList.remove('pop'); void xpEl.offsetWidth; xpEl.classList.add('pop');
+    if (up) setTimeout(()=>fxLevelUp(lv), 350);
+  }
+  // turning Muted on mid-celebration clears what is still on screen
+  $('#b-gray').addEventListener('click', ()=>{
+    if (!grayMode) return;
+    fxPieces=[];
+    document.querySelectorAll('.fx-float, #fx-lvup').forEach(n=>n.remove());
+  });
   // Forget now, by hand: the same move the sweep makes when a ticket's clock runs out, minus
   // the wait. It lands in the Forgotten drawer, so it is recoverable — unlike Delete.
   function forgetTicket(t){
