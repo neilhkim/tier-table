@@ -2692,6 +2692,36 @@
   .brain-preview a:hover{ color:var(--ink); }
 
   :focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+
+  /* ── keyboard layer: hint labels (f / tap Alt) and the shortcut list (?) ── */
+  #kb-hints{ position:fixed; inset:0; z-index:2147483000; pointer-events:none; }
+  .kb-hint{ position:fixed; padding:1px 4px; border-radius:4px; font:700 11px/1.25 ui-monospace,Menlo,Consolas,monospace;
+    text-transform:uppercase; letter-spacing:.04em; background:var(--accent); color:var(--on-accent);
+    box-shadow:0 1px 3px rgba(0,0,0,.45); white-space:nowrap; transform:translate(-6px,-7px); }   /* sit on the corner, off the text */
+  .kb-hint b{ opacity:.35; }
+  #kb-hintbar{ position:fixed; left:50%; bottom:14px; transform:translateX(-50%); max-width:calc(100vw - 32px);
+    padding:6px 12px; border-radius:8px; background:var(--surface-2); color:var(--ink-soft); border:1px solid var(--line);
+    font-size:12px; box-shadow:0 4px 16px rgba(0,0,0,.35); text-align:center; }
+  #kb-hintbar kbd, #kb-help kbd{ font:600 11px ui-monospace,Menlo,Consolas,monospace; padding:1px 5px; border-radius:4px;
+    border:1px solid var(--line); background:var(--surface); color:var(--ink); }
+  #kb-gpend{ position:fixed; right:14px; bottom:14px; z-index:2147483001; padding:4px 10px; border-radius:6px; pointer-events:none;
+    background:var(--surface-2); color:var(--ink); border:1px solid var(--line); font:600 12px ui-monospace,Menlo,Consolas,monospace; }
+  #kb-help{ position:fixed; inset:0; z-index:2147482990; background:rgba(0,0,0,.5); display:flex; align-items:flex-start;
+    justify-content:center; padding:6vh 16px 16px; }
+  #kb-help[hidden]{ display:none; }
+  #kb-help .kb-sheet{ width:min(900px,100%); max-height:88vh; display:flex; flex-direction:column; background:var(--surface);
+    color:var(--ink); border:1px solid var(--line); border-radius:12px; box-shadow:0 12px 40px rgba(0,0,0,.45); overflow:hidden; }
+  #kb-help .kb-top{ display:flex; gap:10px; align-items:center; padding:12px 14px; border-bottom:1px solid var(--line); }
+  #kb-help .kb-top b{ font-size:15px; white-space:nowrap; }
+  #kb-help input{ flex:1; min-width:0; padding:7px 10px; border-radius:7px; border:1px solid var(--line);
+    background:var(--surface-2); color:var(--ink); font-size:14px; }
+  #kb-help .kb-body{ overflow:auto; padding:4px 14px 14px; columns:2 320px; column-gap:28px; }
+  #kb-help .kb-grp{ break-inside:avoid; padding-top:12px; }
+  #kb-help .kb-grp h4{ margin:0 0 4px; font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  #kb-help .kb-row{ display:flex; gap:10px; padding:4px 0; font-size:13px; border-bottom:1px solid var(--line-2); }
+  #kb-help .kb-keys{ flex:0 0 128px; display:flex; flex-wrap:wrap; gap:3px; align-content:flex-start; }
+  #kb-help .kb-what{ flex:1; color:var(--ink-soft); }
+  #kb-help .kb-none{ padding:16px 0; color:var(--muted); }
 </style>
 </head>
 <body>
@@ -2771,6 +2801,11 @@
     <textarea id="scratch-ta" placeholder="Anything in passing — a number to hold, a line to move somewhere later, what you were in the middle of…&#10;&#10;Not saved with the table, not synced to your other devices, and cleared when the day turns."></textarea>
     <div id="scratch-foot">Local to this device · never synced · clears at the start of each day</div>
   </div>
+  <!-- shortcut list (?): filled by renderKbHelp() from KB_HELP -->
+  <div id="kb-help" hidden><div class="kb-sheet">
+    <div class="kb-top"><b>Keyboard shortcuts</b><input id="kb-help-q" placeholder="Filter…  (Esc closes)" autocomplete="off"></div>
+    <div class="kb-body" id="kb-help-body"></div>
+  </div></div>
   <div class="vrail left" id="vrail-l" aria-hidden="true"><span class="grip"></span></div>
   <div class="vrail right" id="vrail-r" aria-hidden="true"><span class="grip"></span></div>
 
@@ -3202,6 +3237,9 @@
 <script>
 (() => {
   "use strict";
+  // The keyboard layer's hints own the keys while they are up; registered first, so this runs
+  // before the context menu's and the confirm popup's own capture handlers (see kbCapture).
+  window.addEventListener('keydown', e=>kbCapture(e), true);
 
   const TIER_UNIVERSE = ['S','A','B','C','D','E'];   // full set, highest → lowest
   let activeTiers = ['S','A','B','D'];               // which rows are shown
@@ -18964,6 +19002,307 @@
     if (!autoPushInFlight){ clearAutoPushTimer(); cloudSave({auto:true}); }
     e.preventDefault();
     e.returnValue='Push changes to cloud before leaving?';
+  });
+
+  // ── keyboard layer (vim / Surfingkeys style) ──
+  // Sits on top of the app's own keys, which run first and win:
+  //  - hints (f, or tap Alt alone): a label on everything clickable; type it to click,
+  //    Shift on the last letter to right-click (a ticket's menu). i = text fields only.
+  //  - g+letter jumps to a view, [ ] step views, j k h l d u gg G scroll.
+  //  - ? lists every shortcut, the app's own included.
+  const KB_VIEWS=[['b','board'],['c','tboard'],['x','em'],['l','sl'],['r','race'],['p','proj'],['w','graph'],
+    ['n','notes'],['j','journal'],['k','books'],['s','sorts'],['u','recur'],['t','tags']];
+  const KB_VIEW_ORDER=[...document.querySelectorAll('#viewswitch button')].map(b=>b.dataset.v);
+  const kbViewName = v => ($('#viewswitch button[data-v="'+v+'"]')?.textContent||v).trim();
+  KB_VIEWS.forEach(([k,v])=>{ const b=$('#viewswitch button[data-v="'+v+'"]'); if(b) b.title=(b.title?b.title+'  ':'')+'( g '+k+' )'; });
+
+  const KB_HELP=[
+    ['Anywhere',[
+      [['?'],'This list'],
+      [['f'],'Hints: a label on everything clickable — type it to click'],
+      [['Alt'],'Tap Alt alone: hints, even from inside a text field'],
+      [['Shift','+ label'],'Right-click instead (a ticket opens its menu)'],
+      [['i'],'Hints for text fields only — jumps straight in when there is one'],
+      [['/'],'Find a ticket'],
+      [['\\'],'Scratch pad'],
+      [['Esc'],'Close the top sheet, or leave hints'],
+    ]],
+    ['Views',[...KB_VIEWS.map(([k,v])=>[['g',k],kbViewName(v)]), [['[',']'],'Previous / next view']]],
+    ['Move',[
+      [['j','k'],'Scroll down / up'],
+      [['h','l'],'Scroll left / right'],
+      [['d','u'],'Half a page down / up (not in Journal)'],
+      [['g','g'],'Top'],
+      [['G'],'Bottom'],
+    ]],
+    ['App',[
+      [[','],'Settings'],
+      [['T'],'Theme: Auto → Light → Dark'],
+    ]],
+    ['Journal',[
+      [['d','w','m','y'],'Daily / weekly / monthly / yearly'],
+      [['j','k'],'Next / previous day'],
+      [['←','→'],'Back / forward a day or period'],
+      [['t'],'Today'],
+      [['o'],'One-field view ↔ full day'],
+    ]],
+    ['Text fields',[
+      [['Esc'],'Leave the field (again closes the sheet it is in)'],
+      [['Ctrl','Enter'],'Done typing: leave the field'],
+      [['Ctrl','K'],'Wrap the selection as a link'],
+      [['#'],'Tag autocomplete: ↑ ↓ to pick, Enter or Tab to take'],
+      [['Alt','↑','↓'],'Move a draft line up / down (batch composers)'],
+    ]],
+    ['Ticket panel',[
+      [['Ctrl','Enter'],'Save and close'],
+      [['Ctrl','Alt','Shift','Enter'],'Complete the ticket'],
+    ]],
+    ['Menus & popups',[
+      [['letter'],'Right-click menu: run the item with that key'],
+      [['1','–','9'],'Right-click menu: numbered items'],
+      [['Y','N'],'Confirm popup: yes / no'],
+    ]],
+    ['Image viewer',[
+      [['+','−'],'Zoom in / out'],
+      [['0'],'Fit'],
+      [['1'],'Actual size'],
+    ]],
+  ];
+  const kbEsc = s => String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const kbHelp=$('#kb-help'), kbHelpQ=$('#kb-help-q'), kbHelpBody=$('#kb-help-body');
+  function renderKbHelp(){
+    const q=kbHelpQ.value.trim().toLowerCase();
+    let html='';
+    for (const [grp,rows] of KB_HELP){
+      const hit=rows.filter(([keys,what])=>!q || (grp+' '+what+' '+keys.join(' ')).toLowerCase().includes(q));
+      if (!hit.length) continue;
+      html+='<div class="kb-grp"><h4>'+kbEsc(grp)+'</h4>'+hit.map(([keys,what])=>
+        '<div class="kb-row"><span class="kb-keys">'+keys.map(k=>'<kbd>'+kbEsc(k)+'</kbd>').join('')+'</span><span class="kb-what">'+kbEsc(what)+'</span></div>').join('')+'</div>';
+    }
+    kbHelpBody.innerHTML = html || '<div class="kb-none">No shortcut matches.</div>';
+  }
+  function openKbHelp(){ kbHelpQ.value=''; renderKbHelp(); kbHelp.hidden=false; kbHelpQ.focus(); }
+  function closeKbHelp(){ kbHelp.hidden=true; kbHelpQ.blur(); }
+  kbHelpQ.addEventListener('input', renderKbHelp);
+  kbHelp.addEventListener('pointerdown', e=>{ if (e.target===kbHelp) closeKbHelp(); });
+
+  // A short note in the corner: the pending 'g', or why nothing happened.
+  function kbNote(txt){
+    let n=$('#kb-gpend');
+    clearTimeout(kbNote.t);
+    if (!txt){ n?.remove(); return; }
+    if (!n){ n=document.createElement('div'); n.id='kb-gpend'; document.body.appendChild(n); }
+    n.textContent=txt;
+    kbNote.t=setTimeout(()=>n.remove(), KB_G_MS);
+  }
+
+  // ── hints ──
+  const KB_HINT_CHARS='asdfjklghqweruiopzxcvbnmty';
+  const KB_CLICKABLE='a[href],button,input:not([type=hidden]),textarea,select,label,summary,[role=button],[role=tab],[role=menuitem],[contenteditable=""],[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
+  const KB_FIELD='input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]):not([type=range]):not([type=color]),textarea,select,[contenteditable=""],[contenteditable="true"]';
+  let kbHints=null;   // { ts:[{el,x,y,r,label,node}], typed }
+  // A point in el where a real click would land on el, or null when something covers it
+  // (a sheet over the board, say).
+  function kbHitPoint(el, r){
+    const L=Math.max(r.left,0), T=Math.max(r.top,0), R=Math.min(r.right,innerWidth), B=Math.min(r.bottom,innerHeight);
+    if (R-L<3 || B-T<3) return null;
+    for (const [x,y] of [[(L+R)/2,(T+B)/2],[L+3,T+3],[R-3,T+3],[L+3,B-3],[R-3,B-3]]){
+      const h=document.elementFromPoint(x,y);
+      if (h && (h===el || el.contains(h) || (h.tagName==='LABEL' && h.control===el))) return {x,y};
+    }
+    return null;
+  }
+  function kbTargets(fieldsOnly){
+    const out=[], big=innerWidth*innerHeight/2;
+    const pointer = el => /^(pointer|grab)$/.test(getComputedStyle(el).cursor);   // cards show grab
+    for (const el of document.body.getElementsByTagName('*')){
+      const r=el.getBoundingClientRect();
+      if (r.width<2 || r.height<2 || r.bottom<=0 || r.right<=0 || r.top>=innerHeight || r.left>=innerWidth) continue;
+      let ok;
+      if (fieldsOnly) ok=el.matches(KB_FIELD);
+      else if (el.matches(KB_FIELD)) ok=true;
+      else if (r.width*r.height>big) ok=false;   // a whole pane is not a target
+      else if (el.matches(KB_CLICKABLE)){
+        // a checkbox inside its label gets one hint, on the label
+        ok = !(el.matches('input[type=checkbox],input[type=radio]') && el.closest('label'))
+          && !(el.tagName==='LABEL' && !el.control);
+      }
+      // cursor is inherited, so only the outermost element showing the hand gets a hint
+      else ok = pointer(el) && !(el.parentElement && pointer(el.parentElement));
+      if (!ok || el.disabled) continue;
+      const pt=kbHitPoint(el,r);
+      if (pt) out.push({ el, r, x:pt.x, y:pt.y });
+    }
+    return out;
+  }
+  // Same-length labels, so none is the start of another: 26 targets → a…, more → aa, as, …
+  function kbLabels(n){
+    const C=KB_HINT_CHARS; let len=1; while (C.length**len < n) len++;
+    return Array.from({length:n}, (_,i)=>{ let s=''; for (let j=0;j<len;j++){ s=C[i%C.length]+s; i=Math.floor(i/C.length); } return s; });
+  }
+  function kbHintsOpen(fieldsOnly){
+    kbHintsClose();
+    const ts=kbTargets(fieldsOnly);
+    if (!ts.length){ kbNote(fieldsOnly ? 'No text field on screen' : 'Nothing clickable on screen'); return; }
+    if (fieldsOnly && ts.length===1){ kbActivate(ts[0], false); return; }
+    ts.sort((a,b)=> (Math.round(a.r.top/10)-Math.round(b.r.top/10)) || (a.r.left-b.r.left));
+    const labels=kbLabels(ts.length);
+    const layer=document.createElement('div'); layer.id='kb-hints';
+    ts.forEach((t,i)=>{
+      t.label=labels[i];
+      t.node=document.createElement('span'); t.node.className='kb-hint'; t.node.textContent=t.label;
+      t.node.style.left=Math.max(0, Math.min(t.r.left, innerWidth-24))+'px';
+      t.node.style.top=Math.max(0, Math.min(t.r.top, innerHeight-16))+'px';
+      layer.appendChild(t.node);
+    });
+    const bar=document.createElement('div'); bar.id='kb-hintbar';
+    bar.innerHTML = fieldsOnly ? 'Type a label to jump into that field · <kbd>Esc</kbd> cancels'
+      : 'Type a label to click · <kbd>Shift</kbd> on the last letter right-clicks · <kbd>Esc</kbd> cancels';
+    layer.appendChild(bar);
+    document.body.appendChild(layer);
+    kbHints={ ts, typed:'' };
+  }
+  function kbHintsClose(){ $('#kb-hints')?.remove(); kbHints=null; }
+  function kbHintsPaint(){
+    for (const t of kbHints.ts){
+      const on=t.label.startsWith(kbHints.typed);
+      t.node.hidden=!on;
+      if (on) t.node.innerHTML='<b>'+kbHints.typed+'</b>'+t.label.slice(kbHints.typed.length);
+    }
+  }
+  function kbActivate(t, right){
+    const el=t.el;
+    if (!el.isConnected){ kbNote('That moved — try again'); return; }
+    if (!right && el.matches(KB_FIELD)){
+      el.focus();
+      if (el.tagName==='SELECT'){ try{ el.showPicker(); }catch(_){} }
+      else { try{ const n=el.value.length; el.setSelectionRange(n,n); }catch(_){} }
+      return;
+    }
+    // Replay a whole mouse press: much of the app (the board's cards, for one) acts on
+    // pointerdown / pointerup, not on click.
+    const o={ bubbles:true, cancelable:true, composed:true, view:window, clientX:t.x, clientY:t.y,
+              button:right?2:0, buttons:right?2:1, pointerId:1, pointerType:'mouse', isPrimary:true };
+    const up={ ...o, buttons:0 };
+    // a scripted press has no live pointer, and capturing one that isn't live throws
+    const spc=Element.prototype.setPointerCapture;
+    Element.prototype.setPointerCapture=function(id){ try{ spc.call(this,id); }catch(_){} };
+    try{
+      el.dispatchEvent(new PointerEvent('pointerdown',o));
+      el.dispatchEvent(new MouseEvent('mousedown',o));
+      el.dispatchEvent(new PointerEvent('pointerup',up));
+      el.dispatchEvent(new MouseEvent('mouseup',up));
+      el.dispatchEvent(new MouseEvent(right?'contextmenu':'click',up));
+    } finally { Element.prototype.setPointerCapture=spc; }
+  }
+  // labels are drawn where things were, so anything that moves them retires the hints
+  window.addEventListener('scroll', ()=>{ if (kbHints) kbHintsClose(); }, true);
+  window.addEventListener('resize', ()=>{ if (kbHints) kbHintsClose(); });
+  window.addEventListener('pointerdown', e=>{ kbAltAlone=false; if (kbHints && e.isTrusted) kbHintsClose(); }, true);
+  window.addEventListener('blur', ()=>{ kbAltAlone=false; });   // Alt+Tab away is not a tap
+
+  // Registered first of all (top of the script), so while hints are up no other handler
+  // sees the keys; also tracks whether Alt was pressed on its own.
+  let kbAltAlone=false;
+  function kbCapture(e){
+    if (e.key==='Alt'){
+      if (!e.repeat) kbAltAlone = !e.ctrlKey && !e.metaKey && !e.shiftKey;
+      if (kbAltAlone) e.preventDefault();   // keeps the browser from focusing its own menu
+      return;
+    }
+    kbAltAlone=false;
+    if (kbHints){
+      if (['Shift','Control','Meta','CapsLock'].includes(e.key)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.key==='Escape'){ kbHintsClose(); return; }
+      if (e.key==='Backspace'){ kbHints.typed=kbHints.typed.slice(0,-1); kbHintsPaint(); return; }
+      const m=/^Key([A-Z])$/.exec(e.code); if (!m) return;   // by key position, so Alt/Option can stay held
+      const typed=kbHints.typed+m[1].toLowerCase();
+      const left=kbHints.ts.filter(t=>t.label.startsWith(typed));
+      if (!left.length) return;   // a typo: keep the hints rather than lose them
+      if (left.length===1 && left[0].label===typed){ kbHintsClose(); kbActivate(left[0], e.shiftKey); return; }
+      kbHints.typed=typed; kbHintsPaint();
+      return;
+    }
+    if (!kbHelp.hidden && e.key==='Escape'){ e.preventDefault(); e.stopImmediatePropagation(); closeKbHelp(); }
+  }
+  window.addEventListener('keyup', e=>{
+    if (e.key!=='Alt' || !kbAltAlone) return;
+    kbAltAlone=false;
+    e.preventDefault();
+    if (kbHints) kbHintsClose(); else kbHintsOpen(false);
+  });
+
+  // Esc leaves a text field; a second Esc then closes the sheet it sits in. Bubble phase on the
+  // document, so a field with its own Esc (Find, quick add, the tag list) has already taken it.
+  document.addEventListener('keydown', e=>{
+    if (e.key!=='Escape' || e.defaultPrevented || e.isComposing || !kbTyping(e.target)) return;
+    e.preventDefault(); e.stopPropagation();
+    e.target.blur();
+  });
+
+  // ── bare keys ──
+  // Bubble phase and registered last, so every key the app already uses (the journal's
+  // letters, '/', '\') has been taken — and preventDefault-ed — before this sees it.
+  const KB_G_MS=1200;
+  let kbG=0;   // when 'g' was pressed, for gg and g+view
+  const kbTyping = el => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  function kbSheetOpen(){
+    return [detail, settings, drawer, quick, qnote, ctx, ctxSub, picker, dpop, findEl, kbHelp,
+      $('#daypop'), $('#preview'), $('#scratch'), $('#askc'), $('#askt'), $('#padd'), $('#nhist'),
+      $('#lightbox'), $('#ta-read')].some(n=>n && !n.hidden);
+  }
+  // the scroller under the middle of the screen — each view scrolls a different element
+  function kbScroller(axis){
+    for (let el=document.elementFromPoint(innerWidth/2, innerHeight*0.6); el && el!==document.body; el=el.parentElement){
+      const cs=getComputedStyle(el), ov=axis==='x'?cs.overflowX:cs.overflowY;
+      const more = axis==='x' ? el.scrollWidth>el.clientWidth+1 : el.scrollHeight>el.clientHeight+1;
+      if (/auto|scroll/.test(ov) && more) return el;
+    }
+    return boardEl;
+  }
+  function kbScroll(axis, by, smooth){
+    const el=kbScroller(axis);
+    if (Math.abs(by)===Infinity){ if (axis==='y') el.scrollTop = by>0 ? el.scrollHeight : 0; else el.scrollLeft = by>0 ? el.scrollWidth : 0; return; }
+    el.scrollBy({ [axis==='y'?'top':'left']:by, behavior:smooth?'smooth':'auto' });
+  }
+  function kbStepView(d){
+    const n=KB_VIEW_ORDER.length, i=KB_VIEW_ORDER.indexOf(view);
+    setView(KB_VIEW_ORDER[(i+d+n)%n]);
+  }
+  window.addEventListener('keydown', e=>{
+    if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (kbTyping(document.activeElement) || focusJustLost()) return;
+    const k=e.key;
+    if (k==='?'){ e.preventDefault(); kbHelp.hidden ? openKbHelp() : closeKbHelp(); return; }
+    if (k==='f'){ e.preventDefault(); kbHintsOpen(false); return; }
+    if (k==='i'){ e.preventDefault(); kbHintsOpen(true); return; }
+    // the rest move the page or switch it, which an open sheet should not have happen under it
+    if (kbSheetOpen()){ kbG=0; return; }
+    if (kbG && Date.now()-kbG<KB_G_MS){
+      kbG=0; kbNote(null);
+      const hit=KB_VIEWS.find(([key])=>key===k);
+      if (k==='g'){ e.preventDefault(); kbScroll('y', -Infinity); }
+      else if (hit){ e.preventDefault(); setView(hit[1]); }
+      return;
+    }
+    const half=()=>kbScroller('y').clientHeight/2;
+    switch (k){
+      case 'g': kbG=Date.now(); kbNote('g …  ( ? lists the views )'); break;
+      case 'j': kbScroll('y', 60); break;
+      case 'k': kbScroll('y', -60); break;
+      case 'h': kbScroll('x', -60); break;
+      case 'l': kbScroll('x', 60); break;
+      case 'd': kbScroll('y', half(), true); break;
+      case 'u': kbScroll('y', -half(), true); break;
+      case 'G': kbScroll('y', Infinity); break;
+      case '[': kbStepView(-1); break;
+      case ']': kbStepView(1); break;
+      case ',': $('#b-settings').click(); break;
+      case 'T': $('#b-theme').click(); break;
+      default: return;
+    }
+    e.preventDefault();
   });
 })();
 </script>
