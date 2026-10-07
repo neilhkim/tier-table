@@ -1810,6 +1810,8 @@
     background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:10px;
     box-shadow:0 6px 24px rgba(0,0,0,.35); }
   #nextup[hidden]{ display:none; }
+  #nextup.pulse{ animation:nextup-pulse .7s ease-out; }
+  @keyframes nextup-pulse{ from{ box-shadow:0 0 0 3px var(--accent), 0 6px 24px rgba(0,0,0,.35); } }
   #nextup-msg{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   /* Unpushed work is the normal state of a table being written in, not a warning: a tinted
      border and nothing else. It used to be a filled amber gradient sitting in the corner of
@@ -2816,7 +2818,7 @@
     <button id="b-spotlight" class="tbtn bar-keep">Spotlight <span class="n" id="n-spotlight">0</span><span class="spotlight-sl" id="b-spotlight-sl" title="Send the spotlighted tickets to the short list" hidden>→ List</span><span class="spotlight-x" id="b-spotlight-x" title="Clear all spotlighted tickets">✕</span></button>
     <button id="b-find" class="tbtn bar-keep" title="Find a ticket by name in this view  ( / )">🔍 Find</button>
     <button id="b-scratch" class="tbtn bar-keep" title="Scratch pad — one rough note shared by every view. Local to this device, never synced, and cleared at the start of each day  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button>
-    <button id="b-nextup" class="tbtn bar-keep" title="Suggest the next thing to do  ( N )">➜ Next</button>
+    <button id="b-nextup" class="tbtn bar-keep" title="Suggest the next thing to do — press again for the one after  ( N )">➜ Next</button>
     <div id="viewswitch" class="vf bar-keep">
       <button data-v="board" class="on">Board</button>
       <!-- REMNANT: <button data-v="kanban">Kanban</button> -->
@@ -18879,31 +18881,45 @@
     }
   })();
   // ── next-up banner ──
-  // After the boot pull (or on the Next button), one line names the most pressing thing to do:
-  // a ticket a day or less from being auto-forgotten, then an empty journal for today,
-  // then the top ticket (highest tier, longest untouched). ✕ or the button closes it.
-  function nextUp(){
-    const live=tasks.filter(t=>!isNote(t) && !isProject(t) && t.text.trim());
-    const short=t=>{ const s=t.text.trim().split('\n')[0]; return s.length>60 ? s.slice(0,59)+'…' : s; };
-    const fading=live.filter(t=>!t.forgetExempt).sort((a,b)=>daysLeft(a)-daysLeft(b))[0];
-    if (fading && daysLeft(fading)<=1)
-      return { msg:`“${short(fading)}” is about to be auto-forgotten.`, label:'Open', go:()=>openDetail(fading) };
+  // After the boot pull, one line names the most pressing thing to do. Suggestions, in order:
+  // tickets a day or less from being auto-forgotten, an empty journal for today, the top 5
+  // tickets (highest tier, longest untouched), then one random ticket to review. Each press of
+  // Next (or N) while the banner is up moves to the following one.
+  function nextUps(){
+    const out=[];
+    const short=t=>{ const s=(t.text||'').trim().split('\n')[0]; return s.length>60 ? s.slice(0,59)+'…' : s; };
+    const open=t=>()=>openDetail(t);
+    const live=tasks.filter(t=>!isNote(t) && !isProject(t) && (t.text||'').trim());
+    for (const t of live.filter(t=>!t.forgetExempt && daysLeft(t)<=1).sort((a,b)=>daysLeft(a)-daysLeft(b)))
+      out.push({ t, msg:`“${short(t)}” is about to be auto-forgotten.`, label:'Open', go:open(t) });
     if (!journalEntryCount(journal[todayKey()]))
-      return { msg:'Today’s journal is empty.', label:'Write', go:()=>setView('journal') };
+      out.push({ msg:'Today’s journal is empty.', label:'Write', go:()=>setView('journal') });
     const rank=t=>{ const i=TIER_UNIVERSE.indexOf(t.tier); return i<0 ? 99 : i; };
-    const top=live.sort((a,b)=>rank(a)-rank(b) || a.lastTouched-b.lastTouched)[0];
-    if (top) return { msg:`Next up (${top.tier||'Backlog'}): “${short(top)}”`, label:'Open', go:()=>openDetail(top) };
-    return null;
+    for (const t of [...live].sort((a,b)=>rank(a)-rank(b) || a.lastTouched-b.lastTouched).slice(0,5))
+      if (!out.some(o=>o.t===t)) out.push({ t, msg:`Next up (${t.tier||'Backlog'}): “${short(t)}”`, label:'Open', go:open(t) });
+    // always end on a random ticket (notes too), so Next has something whenever the table does
+    const pool=tasks.filter(t=>!isProject(t) && (t.text||'').trim());
+    if (pool.length){ const t=pool[Math.floor(Math.random()*pool.length)]; out.push({ t, msg:`Review: “${short(t)}”`, label:'Open', go:open(t) }); }
+    return out;
   }
-  // asked: the Next button, which says so when there is nothing to suggest
+  let nextUpAt=0;
+  // asked: from the Next button or N — shows even when there is nothing, and steps on if open
   function showNextUp(asked){
-    const n=nextUp(), box=$('#nextup');
-    if (!n && !asked) return;
-    $('#nextup-msg').textContent=n ? n.msg : 'Nothing to suggest — no live tickets.';
-    $('#nextup-go').hidden=!n;
-    if (n){ $('#nextup-go').textContent=n.label; $('#nextup-go').onclick=()=>{ box.hidden=true; n.go(); }; }
+    const box=$('#nextup'), msg=$('#nextup-msg'), go=$('#nextup-go');
     $('#nextup-x').onclick=()=>{ box.hidden=true; };
+    let list;
+    try{ list=nextUps(); }
+    catch(err){ console.error(err); list=null; }
+    if (!list){ msg.textContent='Could not pick a suggestion (see console).'; go.hidden=true; box.hidden=false; return; }
+    if (!list.length && !asked) return;
+    nextUpAt = (asked && !box.hidden) ? (nextUpAt+1) % Math.max(1, list.length) : 0;
+    const n=list[nextUpAt];
+    msg.textContent = n ? n.msg+(list.length>1 ? `  (${nextUpAt+1}/${list.length})` : '') : 'Nothing to suggest — the table is empty.';
+    go.hidden=!n;
+    if (n){ go.textContent=n.label; go.onclick=()=>{ box.hidden=true; n.go(); }; }
     box.hidden=false;
+    // a pulse, so a press that only changes the text is still seen to have done something
+    box.classList.remove('pulse'); void box.offsetWidth; box.classList.add('pulse');
   }
   $('#b-nextup').onclick=()=>showNextUp(true);
 
