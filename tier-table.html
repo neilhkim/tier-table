@@ -17648,6 +17648,8 @@
   let pushPending = false;
   let autoPushTimer = null;
   let autoPushInFlight = false;
+  // Set when a close was blocked to push: the push closes the tab if it ends by this time.
+  let closeAfterPushBy = 0;
   const AUTO_PUSH_DEBOUNCE_MS = 30000;
 
   // A debounce alone would never fire while someone keeps typing: every edit pushes the
@@ -18505,7 +18507,13 @@
       cloudSha = data?.content?.sha || cloudSha;
       clearPushPending();
       setCloudStatus('ok','synced','Pushed '+shortWhen(now()));
+      if (Date.now() < closeAfterPushBy){
+        closeAfterPushBy = 0;
+        window.close();   // only works if the tab has no back history; else the status stays
+        setCloudStatus('ok','synced — safe to close','Pushed '+shortWhen(now())+'. This tab can be closed now.');
+      }
     }catch(err){
+      closeAfterPushBy = 0;
       // Leave pending state on, but don't auto-retry in a tight loop — the next
       // real edit will trigger another attempt.
       pushPending = true;
@@ -18946,12 +18954,13 @@
   window.addEventListener('online', ()=>syncPull('online'));
   if (ghConfigured()) startPoll();
 
-  // Closing with unpushed work warns and starts the push at once. A page can't hold the close
-  // until the push ends (and sendBeacon can't send auth), so "Stay" lets it finish; the next
-  // close then goes through with no warning.
+  // Closing with unpushed work warns and starts the push at once. The page is paused while the
+  // warning shows (and sendBeacon can't send auth), so "Stay" lets the push run, and the tab
+  // then closes itself when it succeeds within 60s.
   window.addEventListener('beforeunload', e=>{
     persistNow();
     if (!ghConfigured() || !pushPending) return;
+    closeAfterPushBy = Date.now() + 60000;
     if (!autoPushInFlight){ clearAutoPushTimer(); cloudSave({auto:true}); }
     e.preventDefault();
     e.returnValue='Push changes to cloud before leaving?';
