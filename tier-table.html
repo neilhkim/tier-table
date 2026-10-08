@@ -2733,6 +2733,9 @@
   #streak.hot #streak-ico{ animation:fx-flicker 1.4s ease-in-out infinite; }
   #streak.blaze{ color:var(--tier-A); text-shadow:0 0 10px rgba(255,140,40,.55); }
   #streak.blaze #streak-ico{ font-size:1.2em; filter:drop-shadow(0 0 5px rgba(255,120,30,.8)); animation-duration:.9s; }
+  #streak-left{ font-weight:400; font-size:.85em; color:var(--muted); }
+  #streak-left:empty{ display:none; }
+  #streak.risk #streak-left{ color:var(--tier-A); font-weight:700; }
   #streak.bump{ animation:fx-pop .6s ease-out; }
   #xp.pop{ animation:fx-pop .5s ease-out; }
   #xp.pop #xp-fill{ animation:fx-shine .9s ease-out; }
@@ -2927,7 +2930,7 @@
     <button id="b-done" class="tbtn key">Completed <span class="n" id="n-done">0</span></button>
     <!-- REMNANT: <button id="b-update" class="tbtn">Forget</button> — the sweep runs on its own every minute -->
     <!-- REMNANT: Save / Load / Clear all buttons — Save and Load now live in Settings ▸ Data; Clear all is gone -->
-    <span id="streak" class="tbtn bar-keep cold"><span id="streak-ico" aria-hidden="true">🔥</span><span id="streak-n">0</span></span>
+    <span id="streak" class="tbtn bar-keep cold"><span id="streak-ico" aria-hidden="true">🔥</span><span id="streak-n">0</span><span id="streak-left"></span></span>
     <span id="xp" class="tbtn bar-keep"><span id="xp-lv">Lv 1</span><span class="xp-bar"><span id="xp-fill"></span></span><span id="xp-gain"></span></span>
     <span id="cloud-status" class="tbtn cloud-ind" title="Cloud sync status">☁ <span id="cloud-status-txt">idle</span></span>
     <input id="load-file" type="file" accept="application/json,.json" hidden />
@@ -16365,29 +16368,29 @@
   // is decoration: Muted mode (and the OS "reduce motion" setting) switches it off, while the
   // numbers themselves (XP, level, streak count) stay.
   const fxOff = () => grayMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // Days in a row with a completion, counted back from today, or from yesterday while today has
-  // none yet, so a streak is not lost before the day's first completion. E.g. done Mon–Wed and
-  // nothing yet on Thu: streak 3, at risk.
+  // Completions in a chain where each came within 24h of the one before. The chain stays alive
+  // until 24h after the last one. E.g. done at Mon 9:00, Mon 20:00, Tue 18:00: streak 3, alive
+  // until Wed 18:00. hoursLeft is rounded up.
+  const STREAK_MS=24*3600*1000;
   function streakInfo(){
-    const days=new Set(completed.filter(c=>c.completedAt).map(c=>dayKeyOf(c.completedAt)));
-    const d=new Date(now()); d.setHours(12,0,0,0);
-    const today=days.has(dayKeyOf(d.getTime()));
-    if (!today) d.setDate(d.getDate()-1);
-    let n=0;
-    while (days.has(dayKeyOf(d.getTime()))){ n++; d.setDate(d.getDate()-1); }
-    return { n, today };
+    const ts=completed.map(c=>c.completedAt).filter(Boolean).sort((a,b)=>b-a);
+    const left = ts.length ? ts[0]+STREAK_MS-now() : 0;
+    if (left<=0) return { n:0, hoursLeft:0 };
+    let n=1;
+    while (n<ts.length && ts[n-1]-ts[n]<=STREAK_MS) n++;
+    return { n, hoursLeft:Math.ceil(left/3600000) };
   }
   function renderStreak(){
     const el=$('#streak'); if (!el) return;
-    const {n,today}=streakInfo();
+    const {n,hoursLeft}=streakInfo();
     $('#streak-n').textContent=n;
+    $('#streak-left').textContent = n ? hoursLeft+'h' : '';
     el.classList.toggle('cold', n===0);
-    el.classList.toggle('risk', n>0 && !today);
-    el.classList.toggle('hot', n>=3);
-    el.classList.toggle('blaze', n>=7);
-    el.title = n===0 ? 'No streak — complete a ticket today to start one'
-      : today ? `${n}-day streak · today is done`
-      : `${n}-day streak · complete a ticket today to keep it`;
+    el.classList.toggle('risk', n>0 && hoursLeft<=6);
+    el.classList.toggle('hot', n>=5);
+    el.classList.toggle('blaze', n>=15);
+    el.title = n===0 ? 'No streak — complete a ticket to start one'
+      : `${n} streak · complete a ticket within ${hoursLeft}h to keep it`;
   }
   // Where a completion happened, read before render() removes the ticket: its card, the panel's
   // Complete button, or the last click.
@@ -16453,16 +16456,17 @@
     const gain=xpOf(t), xp=xpTotal();
     const lv=xpLevel(xp).lv, up=lv>xpLevel(xp-gain).lv;
     comboN = now()-comboAt<COMBO_MS ? comboN+1 : 1; comboAt=now();
-    const s=streakInfo(), firstToday=completed.filter(c=>c.completedAt && dayKeyOf(c.completedAt)===todayKey()).length===1;
+    const s=streakInfo();
     if (fxOff()) return;
     const big = t.tier==='S' || t.tier==='A';
     confetti(at.x, at.y, big ? 120 : 60, big ? 1.6 : 1.1);
     fxFloat(at.x, at.y-10, '+'+gain+' XP');
     if (comboN>1) setTimeout(()=>fxFloat(at.x, at.y+22, 'Combo ×'+comboN, 'combo'), 250);
-    if (firstToday && s.n>0){
+    // every completion grows the streak; the float shows only outside a combo, to keep it quiet
+    if (s.n>0){
       const st=$('#streak'), r=st.getBoundingClientRect();
       st.classList.remove('bump'); void st.offsetWidth; st.classList.add('bump');
-      setTimeout(()=>fxFloat(r.left+r.width/2, r.bottom+6, s.n>1 ? `🔥 ${s.n}-day streak!` : '🔥 Streak started', 'streak'), 400);
+      if (comboN===1) setTimeout(()=>fxFloat(r.left+r.width/2, r.bottom+6, s.n>1 ? `🔥 ${s.n} streak!` : '🔥 Streak started', 'streak'), 400);
     }
     const xpEl=$('#xp'); xpEl.classList.remove('pop'); void xpEl.offsetWidth; xpEl.classList.add('pop');
     if (up) setTimeout(()=>fxLevelUp(lv), 350);
