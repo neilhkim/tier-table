@@ -3092,8 +3092,8 @@
   <!-- find: search this view's tickets by name, then scroll to and flash the one you pick -->
   <div id="find" class="overlay" hidden>
     <div class="sheet">
-      <h3><span id="find-title">Find in this view</span><span class="x" id="find-x">×</span></h3>
-      <input id="find-search" placeholder="Ticket name…" autocomplete="off" />
+      <h3><span id="find-title">Search everything</span><span class="x" id="find-x">×</span></h3>
+      <input id="find-search" placeholder="Name, note, journal text…" autocomplete="off" />
       <div id="find-scope" class="find-scope"></div>
       <div id="find-list"></div>
     </div>
@@ -11818,49 +11818,92 @@
     if (i===0) return 0;
     return /[\s\-_/([]/.test(s[i-1]) ? 1 : 2;
   }
+  // Fuzzy fallback: the query's letters in order, not too spread out. "rpt" finds "Report".
+  // Returns the number of skipped letters (lower is better), or -1.
+  function findFuzzy(text, q){
+    const s=(text||'').toLowerCase(), qs=q.replace(/\s+/g,'');
+    if (qs.length<2) return -1;
+    let j=0, start=-1, gaps=0;
+    for (let i=0; i<s.length && j<qs.length; i++){
+      if (s[i]===qs[j]){ if(start<0) start=i; j++; }
+      else if (start>=0) gaps++;
+    }
+    return (j===qs.length && gaps<=qs.length*2) ? gaps : -1;
+  }
+  // A short piece of text around the hit, for results matched in their body rather than name.
+  function findSnippet(text, q){
+    const s=String(text||''), i=s.toLowerCase().indexOf(q);
+    const a=Math.max(0, i-30);
+    return (a>0?'…':'')+s.slice(a, i+q.length+50).replace(/\s+/g,' ').trim()+(i+q.length+50<s.length?'…':'');
+  }
+  // Searches everything the table holds, whatever view or scope is showing: live, completed
+  // and forgotten tickets (name, notes, brain, mark), project notes, journal days and period
+  // notes. Deleted tickets are gone for good, so there is nothing to search there.
+  // Rank: name substring (0–2), body substring (3), fuzzy name (4+gaps).
   function findMatches(q){
     const seen=new Set(), scored=[];
-    const consider=(t, own)=>{
-      const id=String(t.id);
-      if (seen.has(id)) return;
-      const r=findRank(t.text, q);
+    const consider=(key, item, name, texts)=>{
+      if (seen.has(key)) return;
+      let r=findRank(name, q), snip='';
+      if (r<0){
+        const hit=texts.find(x=>x && String(x).toLowerCase().includes(q));
+        if (hit){ r=3; snip=findSnippet(hit, q); }
+      }
+      if (r<0){ const g=findFuzzy(name, q); if (g>=0) r=4+g; }
       if (r<0) return;
-      seen.add(id);
-      scored.push({ t, r, own, len:(t.text||'').length });
+      seen.add(key);
+      scored.push({ ...item, r, snip, len:(name||'').length });
     };
-    for (const t of findPool(view)) consider(t, true);
-    // then everything else the table holds, so the search never dead-ends at "no matches"
-    // while the ticket plainly exists — those rows are labelled with the view they jump to
-    for (const t of tasks) consider(t, false);
-    for (const rec of completed) consider(rec, false);
-    scored.sort((a,b)=> (a.own===b.own ? 0 : a.own ? -1 : 1) || a.r-b.r || a.len-b.len);
+    const ticket=(t, kind)=>consider('t:'+t.id, { kind, t }, t.text, ticketTexts(t).slice(1));
+    for (const t of tasks) ticket(t, 'live');
+    for (const t of completed) ticket(t, 'completed');
+    for (const t of forgotten) ticket(t, 'forgotten');
+    for (const pr of projects){
+      const t=findTask(pr.ticketId);
+      if (t) consider('t:'+t.id, { kind:'live', t }, pr.name, projectTexts(pr));
+    }
+    for (const k of Object.keys(journal)){
+      const e=journal[k]; if (e) consider('j:'+k, { kind:'journal', id:k, name:dayLabel(k) }, dayLabel(k), journalTexts(e));
+    }
+    for (const sc of ['week','month','year']){
+      for (const k of Object.keys(periods[sc]||{})){
+        const pe=periods[sc][k]; if (!pe) continue;
+        const name=(pe.title||'').trim()||k;
+        consider('p:'+sc+':'+k, { kind:'period', id:sc+':'+k, name, sc }, name, [pe.note]);
+      }
+    }
+    scored.sort((a,b)=> a.r-b.r || a.len-b.len);
     return scored.slice(0, 60);
   }
 
   function renderFindList(){
     const q=findSearch.value.trim().toLowerCase();
     findList.innerHTML='';
-    $('#find-scope').textContent = 'SEARCHING ' + (VIEW_LABEL[view]||'BOARD').toUpperCase()
-      + ' · ' + findPool(view).length + ' TICKETS · ↑↓ TO MOVE, ENTER TO GO';
-    if (!q){ findResults=[]; findCur=0; findList.innerHTML='<div class="list-empty">Type part of a ticket name.</div>'; return; }
+    $('#find-scope').textContent = 'SEARCHING EVERYTHING · TICKETS, COMPLETED, FORGOTTEN, NOTES, JOURNAL · ↑↓ TO MOVE, ENTER TO GO';
+    if (!q){ findResults=[]; findCur=0; findList.innerHTML='<div class="list-empty">Type a name or any text.</div>'; return; }
     findResults=findMatches(q);
-    if (!findResults.length){ findCur=0; findList.innerHTML='<div class="list-empty">No ticket name matches that.</div>'; return; }
+    if (!findResults.length){ findCur=0; findList.innerHTML='<div class="list-empty">Nothing matches that.</div>'; return; }
     if (findCur>=findResults.length) findCur=0;
     findResults.forEach((m,i)=>{
       const t=m.t;
       const b=document.createElement('button'); b.type='button';
       b.className='pick-item'+(i===findCur?' cur':'');
-      b.style.borderLeftColor = tierVar(t.tier);
-      const t1=document.createElement('span'); t1.className='t1'; t1.textContent=t.text||'(untitled)';
+      if (t) b.style.borderLeftColor = tierVar(t.tier);
+      const t1=document.createElement('span'); t1.className='t1'; t1.textContent=(t ? t.text : m.name)||'(untitled)';
       const t2=document.createElement('span'); t2.className='t2';
-      const bits=[ isPerm(t)?'RN' : isNote(t)?'TN' : isProject(t)?'PROJECT' : (t.tier?'TIER '+t.tier:'BACKLOG') ];
-      if (t.project) bits.push(t.project);
-      if (t.category) bits.push(t.category);
+      let bits;
+      if (m.kind==='journal') bits=['JOURNAL', relDayLabel(m.id)];
+      else if (m.kind==='period') bits=[m.sc.toUpperCase()+' NOTE'];
+      else {
+        bits=[ m.kind==='completed'?'COMPLETED' : m.kind==='forgotten'?'FORGOTTEN'
+             : isPerm(t)?'RN' : isNote(t)?'TN' : isProject(t)?'PROJECT' : (t.tier?'TIER '+t.tier:'BACKLOG') ];
+        if (t.project) bits.push(t.project);
+        if (t.category) bits.push(t.category);
+      }
+      if (m.snip) bits.push(m.snip);
       t2.textContent=bits.join(' · ');
-      // Only say where a result lives when picking it would actually take you there. A ticket
-      // this view can show once a filter is dropped resolves to the view you are already in,
-      // so tagging it "IN BOARD" while you stand on the board is just noise.
-      if (!m.own){
+      // Say where a ticket lives when picking it would switch views.
+      if (t && m.kind==='live'){
         const v=findViewFor(t);
         if (v!==view){
           const tag=document.createElement('span'); tag.className='elsewhere';
@@ -11870,9 +11913,31 @@
       }
       b.append(t1,t2);
       b.onmouseenter=()=>{ findCur=i; findList.querySelectorAll('.pick-item').forEach((e,j)=>e.classList.toggle('cur', j===i)); };
-      b.onclick=()=>findGo(t);
+      b.onclick=()=>findGoMatch(m);
       findList.append(b);
     });
+  }
+  // Journal days and period notes open in the Journal; forgotten tickets have no view, so
+  // they open read-only in the detail sheet; everything else goes through findGo().
+  function findGoMatch(m){
+    if (m.kind==='journal'){
+      closeFind();
+      if (view!=='journal') clearFoundMarker();
+      view='journal'; journalScope='day'; journalOnly=null; journalAnchor=null;
+      persist(); render();
+      requestAnimationFrame(()=>scrollJournalToDay(m.id, { noFocus:true }));
+      return;
+    }
+    if (m.kind==='period'){
+      closeFind();
+      if (view!=='journal') clearFoundMarker();
+      const [sc,key]=m.id.split(':');
+      view='journal'; journalScope=sc; journalAnchor=key; journalOnly=null;
+      persist(); render();
+      return;
+    }
+    if (m.kind==='forgotten'){ closeFind(); openDetail(m.t, { readonly:true }); return; }
+    findGo(m.t);
   }
 
   function openFind(){
@@ -12027,7 +12092,7 @@
   findSearch.addEventListener('keydown', e=>{
     if (e.key==='ArrowDown'){ e.preventDefault(); if(findResults.length){ findCur=(findCur+1)%findResults.length; renderFindList(); } }
     else if (e.key==='ArrowUp'){ e.preventDefault(); if(findResults.length){ findCur=(findCur-1+findResults.length)%findResults.length; renderFindList(); } }
-    else if (e.key==='Enter'){ e.preventDefault(); const m=findResults[findCur]; if(m) findGo(m.t); }
+    else if (e.key==='Enter'){ e.preventDefault(); const m=findResults[findCur]; if(m) findGoMatch(m); }
     else if (e.key==='Escape'){ e.preventDefault(); closeFind(); }
   });
 
