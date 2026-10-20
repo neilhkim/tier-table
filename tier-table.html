@@ -1072,7 +1072,7 @@
   .jr-ok-btn.ok4.on{ background:#d4763f; }
   .jr-ok-btn.ok5.on{ background:#c9504a; }
   /* single-field view: one field, every day, densely */
-  .jr-only{ display:flex; flex-direction:column; gap:2px; padding:4px 2px 40px;
+  .jr-only{ position:relative; display:flex; flex-direction:column; gap:2px; padding:4px 2px 40px;
     max-width:var(--jr-only-w, 520px); }
   .jr-only-row{ display:grid; grid-template-columns:104px 1fr; gap:10px; align-items:baseline;
     padding:6px 8px; border-radius:7px; border:1px solid transparent; }
@@ -1089,7 +1089,12 @@
   .jr-only-bar{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:2px 2px 8px;
     position:sticky; top:var(--jr-head-h,0px); z-index:3; background:var(--bg); }
   .jr-only-bar .jr-only-lbl{ font-weight:600; font-size:10px; line-height:1; letter-spacing:.08em;
-    text-transform:uppercase; color:var(--muted); margin-right:2px; }
+    text-transform:uppercase; color:var(--muted); margin-right:2px; cursor:pointer;
+    border:0; background:none; padding:6px 4px; }
+  .jr-only-bar.collapsed > :not(.jr-only-lbl):not(.jr-only-count):not(.jr-only-full){ display:none; }
+  /* the way out: outlined in the accent, and it stays when the bar is collapsed */
+  .jr-only-pick.jr-only-full{ color:var(--accent); border:1.5px solid var(--accent); background:transparent; font-weight:700; }
+  .jr-only-pick.jr-only-full:hover{ background:var(--accent); color:#fff; }
   .jr-only-pick{ cursor:pointer; font-weight:500; font-size:11.5px; line-height:1; color:var(--muted);
     border:1px solid var(--line); background:var(--surface-2); border-radius:999px; padding:5px 10px; }
   .jr-only-pick:hover{ color:var(--ink); border-color:var(--accent); }
@@ -1100,9 +1105,8 @@
     display:inline-flex; align-items:center; justify-content:center; }
   .jr-only-fs button:hover{ color:var(--ink); border-color:var(--accent); }
   .jr-only-fs .jr-only-fs-val{ font-size:10.5px; color:var(--muted); min-width:32px; text-align:center; }
-  .jr-only-width{ display:flex; align-items:center; gap:5px; margin-left:6px; }
-  .jr-only-width input[type="range"]{ width:80px; }
-  .jr-only-width .jr-only-width-val{ font-size:10.5px; color:var(--muted); min-width:34px; text-align:right; }
+  .jr-only-grip{ position:absolute; top:0; bottom:0; right:-5px; width:10px; cursor:col-resize; touch-action:none; z-index:4; }
+  .jr-only-grip:hover, .jr-only-grip:active{ background:linear-gradient(90deg,transparent 4px,var(--accent) 4px,var(--accent) 6px,transparent 6px); }
   .jr-only-count{ margin-left:auto; font-size:11px; color:var(--muted); }
   /* all-filled: a day is a block of label/value lines, one per field that has something. The
      label column matches the date column of the single-field rows, so switching between the
@@ -6498,12 +6502,13 @@
     showViewContainer('journal');
     const root=$('#journal'); root.innerHTML='';
     root.classList.toggle('wide', journalScope!=='day');
+    // the one-field view has its own bar (which sticks to the top), so the header is left out
     const headEl=journalHeader();
-    root.append(headEl);
+    if (!(journalScope==='day' && journalOnly)) root.append(headEl);
     // The calendar rail and week column stick too (so they stay put while a long day is being
     // read), but they must rest *below* the day header rather than under it — the header wraps
     // to two or three rows on a narrow window, so this is measured, not a fixed guess.
-    root.style.setProperty('--jr-head-h', headEl.getBoundingClientRect().height+'px');
+    root.style.setProperty('--jr-head-h', headEl.isConnected ? headEl.getBoundingClientRect().height+'px' : '0px');
     if (journalScope==='day' && journalOnly===ONLY_ALL) root.append(journalAllBody());
     else if (journalScope==='day' && journalOnly) root.append(journalOnlyBody(journalOnly));
     else if (journalScope==='day') root.append(journalDailyBody());
@@ -6816,9 +6821,17 @@
   const ONLY_LABEL = { donework:"Done at work", done:"Done elsewhere", people:'People', all:'All filled' };
   const onlyLabel = k => ONLY_LABEL[k] || onlySpec(k).label;
 
+  let jrOnlyBarCollapsed=false;
   function journalOnlyBar(){
     const bar=document.createElement('div'); bar.className='jr-only-bar';
-    const lbl=document.createElement('span'); lbl.className='jr-only-lbl'; lbl.textContent='One field';
+    // the label is the collapse toggle; collapsed, the bar shrinks to it plus the current pick
+    const lbl=document.createElement('button'); lbl.className='jr-only-lbl';
+    const setLbl=()=>{ lbl.textContent=(jrOnlyBarCollapsed?'▸ ':'▾ ')+'One field'
+      +(jrOnlyBarCollapsed ? ' · '+onlyLabel(journalOnly) : ''); };
+    setLbl();
+    lbl.title='Collapse or expand this bar';
+    lbl.onclick=()=>{ jrOnlyBarCollapsed=!jrOnlyBarCollapsed; bar.classList.toggle('collapsed',jrOnlyBarCollapsed); setLbl(); };
+    bar.classList.toggle('collapsed',jrOnlyBarCollapsed);
     bar.append(lbl);
     // leads the row: it is the reading that needs no choice made first, and the one the other
     // buttons are a narrowing of
@@ -6842,8 +6855,8 @@
       bar.append(b);
     }
     const back=document.createElement('button');
-    back.className='jr-only-pick'+(journalOnly?'':' on');
-    back.textContent='Full day';
+    back.className='jr-only-pick jr-only-full';
+    back.textContent='⤴ Full day';
     back.title='Back to the whole day';
     back.onclick=()=>{ journalOnly=null; journalOnlyPerson=null; persist(); renderJournal(); };
     bar.append(back);
@@ -6856,16 +6869,8 @@
     const fsPlus=document.createElement('button'); fsPlus.textContent='A+'; fsPlus.title='Bigger text'; fsPlus.onclick=()=>setFs(jrOnlyFontPct+10);
     fs.append(fsMinus,fsVal,fsPlus);
     bar.append(fs);
-    // column width: a slider, since this is a measure you drag to taste rather than step through
-    const wd=document.createElement('div'); wd.className='jr-only-width';
-    const wdVal=document.createElement('span'); wdVal.className='jr-only-width-val'; wdVal.textContent=jrOnlyWidthPx+'px';
-    const wdInput=document.createElement('input'); wdInput.type='range'; wdInput.min='280'; wdInput.max='1000'; wdInput.step='20'; wdInput.value=jrOnlyWidthPx;
-    wdInput.title='Column width';
-    wdInput.oninput=()=>{ jrOnlyWidthPx=+wdInput.value; document.documentElement.style.setProperty('--jr-only-w', jrOnlyWidthPx+'px'); wdVal.textContent=jrOnlyWidthPx+'px'; };
-    wdInput.onchange=()=>persist();
-    wd.append(wdInput,wdVal);
-    bar.append(wd);
-    const wrap=document.createElement('div'); wrap.append(bar);
+    // display:contents so the sticky bar is positioned against the whole column, not this wrapper
+    const wrap=document.createElement('div'); wrap.style.display='contents'; wrap.append(bar);
     if (journalOnly==='people') wrap.append(journalOnlyPersonBar());
     return wrap;
   }
@@ -7005,10 +7010,26 @@
     }
   }
 
+  // A strip on the column's right edge: drag it to set the column width.
+  function addWidthGrip(wrap){
+    const g=document.createElement('div'); g.className='jr-only-grip'; g.title='Drag to resize';
+    g.onpointerdown=e=>{
+      e.preventDefault(); g.setPointerCapture(e.pointerId);
+      const x0=e.clientX, w0=wrap.getBoundingClientRect().width;
+      g.onpointermove=ev=>{
+        jrOnlyWidthPx=clamp(Math.round(w0+ev.clientX-x0),280,1400);
+        document.documentElement.style.setProperty('--jr-only-w', jrOnlyWidthPx+'px');
+      };
+      g.onpointerup=()=>{ g.onpointermove=g.onpointerup=null; persist(); };
+    };
+    wrap.append(g);
+  }
+
   function journalOnlyBody(field){
     const outer=document.createElement('div'); outer.className='jr-only-wrap';
     const wrap=document.createElement('div'); wrap.className='jr-only';
     wrap.append(journalOnlyBar());
+    addWidthGrip(wrap);
 
     const has = e => onlyFieldFilled(e, field);
     const keys=Object.keys(journal).filter(k=>journal[k] && has(journal[k])).sort();
@@ -7076,6 +7097,7 @@
     const outer=document.createElement('div'); outer.className='jr-only-wrap';
     const wrap=document.createElement('div'); wrap.className='jr-only jr-all';
     wrap.append(journalOnlyBar());
+    addWidthGrip(wrap);
 
     const filledOf = k => ONLY_FIELDS.filter(f=>onlyFieldFilled(journal[k], f));
     // a day counts only if something in it survives the filter — with a person picked, most days do not
