@@ -2886,7 +2886,7 @@
       <button data-v="books" title="Books — what you are reading and what you have read, on one timeline">Books</button>
       <button data-v="sorts" title="Sorts — every live ticket as one flat list, ordered by whichever single field you ask for">Sorts</button>
       <button data-v="recur" title="Recurring — standing orders for chores that come back: each one creates its own numbered ticket on its own schedule">Recurring</button>
-      <button data-v="tags" title="Tags — every hashtag in use and everything carrying it: tickets, projects, notes and journal days in one list">Tags</button>
+      <button data-v="tags" title="Tags — every hashtag in use and everything carrying it: tickets, projects, notes and journal days in one list">#Tags</button>
     </div>
     <!-- REMNANT: <button id="b-kdone" class="tbtn" hidden>Show Stage 5</button> — kanban-only toggle -->
     <button id="b-settings" class="tbtn bar-keep"><span class="gear" aria-hidden="true">⚙</span>Settings</button>
@@ -4992,11 +4992,13 @@
     find.oninput=()=>{ tagsQuery=find.value; renderTagsView();
       const f=$('#tags-view .tags-find'); if(f){ f.focus(); f.setSelectionRange(f.value.length,f.value.length); } };
     left.append(find);
-    const q=tagsQuery.trim().toLowerCase();
+    const q=tagsQuery.trim().toLowerCase().replace(/^#/,'');
     const lbody=document.createElement('div'); lbody.className='tags-listbody';
     let shown=0;
-    for (const { tag, recs } of tags){
-      if (q && !tag.includes(q)) continue;
+    // Substring hits first, then fuzzy hits (fewest gaps first); no query keeps the list order.
+    const rank=t=>t.tag.includes(q) ? 0 : 1+findFuzzy(t.tag,q);
+    const vis=q ? tags.filter(t=>t.tag.includes(q) || findFuzzy(t.tag,q)>=0).sort((a,b)=>rank(a)-rank(b)) : tags;
+    for (const { tag, recs } of vis){
       shown++;
       const row=document.createElement('button');
       row.className='tags-row'+(tag===tagsSelected?' on':'');
