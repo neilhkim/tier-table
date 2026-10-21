@@ -4020,6 +4020,8 @@
       if (showTime){ const s=document.createElement('span'); s.className='cr'; s.textContent=t.timec==='business'?'BH':'WK'; s.title=t.timec==='business'?'business hours':'weekend'; s.style.color=`var(--time-${t.timec})`; m.append(s); }
       if (noteCount){ const s=document.createElement('span'); s.className='cr note'; s.textContent='📝'+noteCount; s.title=noteCount+' note'+(noteCount>1?'s':''); m.append(s); }
       if (hasBrain){ const s=document.createElement('span'); s.className='cr brain'; s.textContent='🧠'; s.title='Has brainstorm'; m.append(s); }
+      // hovering the card shows its brainstorm, so it can be read without opening the ticket
+      if (hasBrain){ const b=t.brain.trim(); el.title='🧠 '+(b.length>800?b.slice(0,800)+'…':b); }
       if (!isNote(t) && t.forgetExempt){ const s=document.createElement('span'); s.className='cr'; s.textContent='∞'; s.title='forget-exempt'; m.append(s); }
       if (hasParent){ const s=document.createElement('span'); s.className='cr'; s.textContent='↳'; s.title='subtask of another ticket'; m.append(s); }
       if (kids){ const s=document.createElement('span'); s.className='cr'; s.textContent='⊃'+kids; s.title=kids+' subtask'+(kids>1?'s':''); m.append(s); }
@@ -17798,10 +17800,10 @@
   document.querySelectorAll('#relfilter button').forEach(b=>{
     b.onclick=()=>{
       const key=b.dataset.r, wasOn=relFilter[key];
-      if (key==='related'){ relFilter.related=!wasOn; afterFilterChange(); if (editing) renderRelations(); return; }   // independent toggle
-      relFilter.highest=false; relFilter.lowest=false;   // clear both
+      relFilter.highest=false; relFilter.lowest=false; relFilter.related=false;   // only one at a time
       if (!wasOn) relFilter[key]=true;                    // toggle on only if it was off
       afterFilterChange();
+      if (editing) renderRelations();
     };
   });
   function syncMarkShow(){ document.querySelectorAll('#markshow input').forEach(c=>{ c.checked=!!markShow[c.dataset.m]; }); }
@@ -18179,7 +18181,7 @@
         };
         syncMarkShow();
       }
-      if (s.relFilter && typeof s.relFilter==='object'){ relFilter={ highest:!!s.relFilter.highest, lowest:!!s.relFilter.lowest, related:s.relFilter.related!==false }; }
+      if (s.relFilter && typeof s.relFilter==='object'){ relFilter={ highest:!!s.relFilter.highest, lowest:!!s.relFilter.lowest, related:s.relFilter.related!==false && !s.relFilter.highest && !s.relFilter.lowest }; }
       if (typeof s.raceHide0==='boolean') raceHide0=s.raceHide0;
       if (typeof s.raceHide100==='boolean') raceHide100=s.raceHide100;
       if (s.graphOpts && typeof s.graphOpts==='object'){
