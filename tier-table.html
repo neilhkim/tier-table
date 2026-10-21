@@ -2783,7 +2783,9 @@
   .gm-stats{ display:flex; gap:10px; }
   .gm-stats div{ flex:1; background:var(--surface-2); border-radius:9px; padding:8px 10px; display:flex; flex-direction:column; }
   .gm-stats b{ font-size:22px; } .gm-stats span{ font-size:11px; color:var(--muted); }
-  .gm-graph{ width:100%; height:190px; background:var(--surface-2); border-radius:9px; }
+  .gm-graph{ width:100%; height:auto; background:var(--surface-2); border-radius:9px; }
+  .gm-grid{ stroke:var(--line); stroke-width:1; } .gm-base{ stroke:var(--muted); stroke-width:1; opacity:.5; }
+  .gm-axc{ fill:var(--tier-C); } .gm-axs{ fill:var(--tier-A); }
   .gm-ax{ font-size:10px; fill:var(--muted); }
   .gm-legend{ display:flex; gap:14px; font-size:11.5px; color:var(--ink-soft); }
   .gm-legend i{ display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
@@ -2791,7 +2793,7 @@
   .av-cv{ image-rendering:pixelated; border-radius:8px; display:block; }
   .av-top{ display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
   .av-stage{ flex:0 0 auto; }
-  .av-stage .av-cv{ width:256px; height:256px; max-width:100%; }
+  .av-stage .av-cv{ width:128px; height:128px; }
   .av-info{ flex:1; min-width:180px; display:flex; flex-direction:column; gap:6px; }
   .av-lv{ font-weight:800; font-size:18px; }
   .av-sub{ font-size:11.5px; color:var(--muted); }
@@ -2807,9 +2809,9 @@
   .av-sl{ width:84px; font-size:11.5px; color:var(--muted); }
   .av-it{ flex:1; font-weight:700; font-size:13px; }
   .av-got{ font-size:11px; color:var(--muted); }
-  .av-tl{ display:grid; grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:10px; }
+  .av-tl{ display:grid; grid-template-columns:repeat(auto-fill,minmax(84px,1fr)); gap:10px; }
   .av-tl-card{ background:var(--surface-2); border-radius:9px; padding:6px; display:flex; flex-direction:column; align-items:center; gap:4px; }
-  .av-tl-card .av-cv{ width:96px; height:96px; }
+  .av-tl-card .av-cv{ width:64px; height:64px; }
   .av-tl-card.locked .av-cv{ filter:grayscale(1) brightness(.5); }
   .av-tl-cap{ display:flex; flex-direction:column; align-items:center; font-size:11px; color:var(--muted); }
   .av-tl-cap b{ color:var(--ink); font-size:12.5px; }
@@ -16677,21 +16679,29 @@
       stats.innerHTML=`<div><b>${cur}</b><span>now</span></div><div><b>${best}</b><span>best ever</span></div>`
         +`<div><b>${days.reduce((s,d)=>s+d.cnt,0)}</b><span>done in ${DAYS} days</span></div>`;
       body.append(stats);
-      // bars = completions per day, line = the streak count at the end of that day
-      const W=600, H=180, pad=22, bw=(W-pad*2)/DAYS;
+      // bars = completions per day (left axis), line = the streak count at the end of that day
+      // (right axis). Dates are marked every 10 days, ending today.
+      const W=600, H=210, L=30, R=30, T=14, B=28, iw=W-L-R, ih=H-T-B, bw=iw/DAYS;
       const maxC=Math.max(1,...days.map(d=>d.cnt)), maxS=Math.max(1,...days.map(d=>d.streak));
-      let svg=`<svg class="gm-graph" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`;
+      const ticks = m => [...new Set([0, Math.round(m/2), m])];
+      const yC = v => T+ih-ih*v/maxC, yS = v => T+ih-ih*v/maxS;
+      let svg=`<svg class="gm-graph" viewBox="0 0 ${W} ${H}">`;
+      for (const v of ticks(maxC)) svg+=`<line x1="${L}" x2="${W-R}" y1="${yC(v)}" y2="${yC(v)}" class="gm-grid"/><text x="${L-5}" y="${yC(v)+3}" text-anchor="end" class="gm-ax gm-axc">${v}</text>`;
+      for (const v of ticks(maxS)) svg+=`<text x="${W-R+5}" y="${yS(v)+3}" class="gm-ax gm-axs">${v}</text>`;
       days.forEach((d,i)=>{
-        const h=(H-pad*2)*d.cnt/maxC;
-        svg+=`<rect x="${pad+i*bw+1}" y="${H-pad-h}" width="${bw-2}" height="${h}" rx="1.5" fill="var(--tier-C)" opacity=".55"><title>${dayLabel(dayKeyOf(d.a))}: ${d.cnt} done, streak ${d.streak}</title></rect>`;
+        const h=ih*d.cnt/maxC;
+        svg+=`<rect x="${L+i*bw+1}" y="${T+ih-h}" width="${bw-2}" height="${h}" rx="1.5" fill="var(--tier-C)" opacity=".6"><title>${dayLabel(dayKeyOf(d.a))}: ${d.cnt} done, streak ${d.streak}</title></rect>`;
+        if ((DAYS-1-i)%10===0){
+          const dt=new Date(d.a), x=L+i*bw+bw/2;
+          svg+=`<line x1="${x}" x2="${x}" y1="${T+ih}" y2="${T+ih+4}" class="gm-grid"/><text x="${x}" y="${H-8}" text-anchor="middle" class="gm-ax">${i===DAYS-1?'today':(dt.getMonth()+1)+'/'+dt.getDate()}</text>`;
+        }
       });
-      const pts=days.map((d,i)=>`${pad+i*bw+bw/2},${H-pad-(H-pad*2)*d.streak/maxS}`).join(' ');
-      svg+=`<polyline points="${pts}" fill="none" stroke="var(--tier-A)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
-      svg+=`<text x="${pad}" y="14" class="gm-ax">streak (max ${maxS})</text><text x="${W-pad}" y="${H-6}" text-anchor="end" class="gm-ax">today</text>`;
-      svg+=`<text x="${pad}" y="${H-6}" class="gm-ax">${DAYS} days ago</text></svg>`;
+      const pts=days.map((d,i)=>`${L+i*bw+bw/2},${yS(d.streak)}`).join(' ');
+      svg+=`<polyline points="${pts}" fill="none" stroke="var(--tier-A)" stroke-width="2"/>`;
+      svg+=`<line x1="${L}" x2="${W-R}" y1="${T+ih}" y2="${T+ih}" class="gm-base"/></svg>`;
       body.insertAdjacentHTML('beforeend', svg);
       const lg=document.createElement('div'); lg.className='gm-legend';
-      lg.innerHTML='<span><i style="background:var(--tier-C)"></i>completed per day</span><span><i style="background:var(--tier-A)"></i>streak</span>';
+      lg.innerHTML='<span><i style="background:var(--tier-C)"></i>completed per day (left)</span><span><i style="background:var(--tier-A)"></i>streak (right)</span>';
       body.append(lg);
     });
   }
@@ -16702,6 +16712,8 @@
   // what is worn and what was ever won are stored.
   const RARITY = { common:{w:60,c:'#9aa0a6'}, rare:{w:27,c:'#4a90e2'}, epic:{w:10,c:'#a259e6'}, legendary:{w:3,c:'#f0a020'} };
   const AV_ITEMS = {
+    hair:[ ['short','Side part','common'], ['spiky','Spiky','common'], ['messy','Messy','common'], ['undercut','Undercut','rare'],
+           ['long','Long','rare'], ['topknot','Top knot','epic'], ['mohawk','Mohawk','epic'], ['anime','Hero spikes','legendary'] ],
     hat:[ ['none','No hat','common'], ['cap','Red cap','common'], ['beanie','Beanie','common'], ['band','Headband','rare'],
           ['flower','Flower','rare'], ['wizard','Wizard hat','epic'], ['crown','Crown','legendary'] ],
     shirt:[ ['tee_blue','Blue tee','common'], ['tee_white','White tee','common'], ['tee_green','Green tee','common'],
@@ -16715,8 +16727,8 @@
     pet:[ ['none','No pet','common'], ['cat','Cat','common'], ['dog','Dog','common'], ['slime','Slime','rare'],
           ['owl','Owl','epic'], ['dragon','Dragon','legendary'] ],
   };
-  const AV_SLOTS = [['hat','Hat'],['shirt','Shirt'],['pants','Pants'],['acc','Accessory'],['bg','Background'],['pet','Pet']];
-  const AV_DEFAULT = { hat:'none', shirt:'tee_blue', pants:'jeans', acc:'none', bg:'meadow', pet:'none' };
+  const AV_SLOTS = [['hair','Hair'],['hat','Hat'],['shirt','Shirt'],['pants','Pants'],['acc','Accessory'],['bg','Background'],['pet','Pet']];
+  const AV_DEFAULT = { hair:'short', hat:'none', shirt:'tee_blue', pants:'jeans', acc:'none', bg:'meadow', pet:'none' };
   const avItem = (slot,id) => AV_ITEMS[slot].find(i=>i[0]===id) || AV_ITEMS[slot][0];
   let avatar = { spent:0, outfit:{...AV_DEFAULT}, owned:[], log:[] };
   function cleanAvatar(a){
@@ -16744,80 +16756,148 @@
     return out;
   }
 
-  // Draws the avatar onto a 32×32 grid, `s` screen pixels per cell.
-  function drawAvatar(cv, stage, o, s){
-    cv.width=32*s; cv.height=32*s;
+  // Draws the avatar on a 32×32 canvas; CSS scales it up with crisp pixels. The figure is drawn
+  // on its own layer first so it can get a 1px dark outline, which is what makes pixel art read.
+  // Black hair in three tones (base, strands, shine), one shape per style. Every style covers
+  // the scalp and brow line; what differs is the top, the fringe and the sides.
+  function drawHair(F, style, hx, ht, hw, stage){
+    const H='#1b1a22', M='#2c2c3a', S='#4a4a64', cx=hx+hw/2;
+    const cap=()=>{ F(hx,ht-1,hw,3,H); F(hx+1,ht-2,hw-2,1,H); F(hx-1,ht,1,4,H); F(hx+hw,ht,1,4,H); };
+    if (style==='spiky'){ cap();
+      for (let x=hx; x<hx+hw; x+=2){ F(x,ht-3,1,1,H); F(x+1,ht-4,1,2,H); }
+      F(hx,ht+2,1,1,H); F(hx+2,ht+2,2,1,H); F(hx+5,ht+2,1,1,H); F(hx+7,ht+2,2,1,H);
+      F(hx+3,ht-3,1,2,M); F(hx+7,ht-3,1,2,M); F(hx+2,ht-1,3,1,S); }
+    else if (style==='messy'){ cap();
+      F(hx-2,ht+1,1,2,H); F(hx+hw+1,ht,1,2,H); F(hx+2,ht-3,2,1,H); F(hx+6,ht-3,1,1,H);
+      F(hx,ht+2,3,1,H); F(hx+4,ht+2,1,2,H); F(hx+6,ht+2,3,1,H);
+      F(hx+1,ht,2,1,M); F(hx+6,ht-1,2,1,M); F(hx+3,ht-1,2,1,S); }
+    else if (style==='undercut'){
+      F(hx-1,ht-3,hw+1,4,H); F(hx,ht-4,hw-1,1,H); F(hx+hw-2,ht+1,3,2,H);
+      F(hx-1,ht+1,1,3,M); F(hx+hw,ht+3,1,1,M);
+      F(hx+1,ht-3,4,1,S); F(hx+5,ht-2,3,1,M); }
+    else if (style==='long'){ cap();
+      F(hx-1,ht+4,2,4,H); F(hx+hw-1,ht+4,2,4,H); F(hx-2,ht+2,1,5,H); F(hx+hw+1,ht+2,1,5,H);
+      F(hx,ht+2,2,1,H); F(hx+3,ht+2,4,1,H); F(hx+8,ht+2,2,1,H);
+      F(hx-1,ht+1,1,4,M); F(hx+2,ht-1,4,1,S); }
+    else if (style==='topknot'){ cap();
+      F(cx-2,ht-5,4,3,H); F(cx-1,ht-6,2,1,H); F(cx-2,ht-3,4,1,'#c43848');
+      F(hx,ht+2,2,1,H); F(hx+3,ht+2,4,1,H); F(hx+8,ht+2,2,1,H);
+      F(cx-1,ht-5,1,1,S); F(hx+2,ht-1,3,1,M); }
+    else if (style==='mohawk'){
+      F(hx,ht,hw,2,M); F(hx-1,ht+1,1,3,M); F(hx+hw,ht+1,1,3,M);
+      F(cx-1,ht-5,2,6,H); F(cx-2,ht-3,4,3,H); F(cx-1,ht-6,1,1,H);
+      F(cx-1,ht-5,1,3,S); }
+    else if (style==='anime'){ cap();
+      // big swept spikes with a blue sheen
+      F(hx-2,ht-4,3,3,H); F(hx-3,ht-5,2,2,H); F(hx+2,ht-5,3,4,H); F(hx+3,ht-7,2,2,H);
+      F(hx+6,ht-5,3,4,H); F(hx+8,ht-6,2,2,H); F(hx+hw,ht-3,2,3,H); F(hx+hw+1,ht-4,2,1,H);
+      F(hx,ht+2,2,2,H); F(hx+3,ht+2,1,2,H); F(hx+5,ht+2,2,1,H); F(hx+8,ht+2,2,2,H);
+      F(hx+3,ht-5,1,3,'#4a5a9a'); F(hx+7,ht-4,1,3,'#4a5a9a'); F(hx,ht-1,3,1,'#5a6ab0'); }
+    else {  // 'short': the side part
+      cap();
+      F(hx,ht+2,3,1,H); F(hx+3,ht+2,2,1,H); F(hx+6,ht+2,4,1,H); F(hx+hw-1,ht+3,1,1,H);
+      F(hx+2,ht-1,4,1,S); F(hx+1,ht,2,1,M); F(hx+5,ht-1,1,2,'#0e0e14');
+      if (stage>=3){ F(hx+1,ht-3,6,1,H); F(hx+2,ht-3,2,1,M); }
+    }
+  }
+  const shade = (hex, f) => '#'+[1,3,5].map(i=>Math.max(0,Math.min(255,Math.round(parseInt(hex.slice(i,i+2),16)*f))).toString(16).padStart(2,'0')).join('');
+  function drawAvatar(cv, stage, o){
+    cv.width=32; cv.height=32;
     const g=cv.getContext('2d');
-    const P=(x,y,w,h,c)=>{ g.fillStyle=c; g.fillRect(x*s,y*s,w*s,h*s); };
-    // background
-    const BG={ meadow:['#9fd8f5','#6cbf5a'], room:['#e9dcc6','#a7825a'], beach:['#8fd3f0','#f0d79a'], night:['#1d2547','#2e4a2e'],
-               city:['#f4b07a','#555a66'], castle:['#b5c9e8','#8b8f99'], space:['#0b0b22','#2a1d4a'] }[o.bg];
-    P(0,0,32,24,BG[0]); P(0,24,32,8,BG[1]);
-    if (o.bg==='meadow'){ P(3,4,5,2,'#fff'); P(22,6,6,2,'#fff'); P(4,26,1,1,'#f5e050'); P(27,28,1,1,'#f070a0'); }
-    if (o.bg==='room'){ P(3,5,8,6,'#7fb6d9'); P(3,5,8,1,'#fff'); P(6,5,1,6,'#fff'); P(22,8,6,9,'#8a5a3a'); }
-    if (o.bg==='beach'){ P(0,20,32,4,'#3a9ad0'); P(25,2,4,4,'#ffd84a'); P(3,26,2,1,'#e8b0a0'); }
-    if (o.bg==='night'){ for (const [x,y] of [[3,3],[9,6],[15,2],[24,5],[29,9],[19,8]]) P(x,y,1,1,'#fff'); P(25,3,4,4,'#f5f0c0'); P(26,3,3,3,'#1d2547'); }
-    if (o.bg==='city'){ P(1,10,5,14,'#3d4250'); P(7,6,4,18,'#474c5c'); P(22,8,5,16,'#3d4250'); P(27,12,4,12,'#474c5c');
-      for (const [x,y] of [[2,12],[8,9],[9,14],[23,10],[24,15],[28,14]]) P(x,y,1,1,'#ffe080'); }
-    if (o.bg==='castle'){ P(20,8,10,16,'#9aa0ad'); for (let x=20;x<30;x+=2) P(x,6,1,2,'#9aa0ad'); P(24,17,3,7,'#4a3a2a'); P(26,2,1,4,'#555'); P(27,2,3,2,'#d04040'); }
-    if (o.bg==='space'){ for (const [x,y,c] of [[2,4,'#fff'],[8,12,'#aaf'],[14,3,'#fff'],[27,6,'#ffa'],[22,15,'#fff'],[5,18,'#faf']]) P(x,y,1,1,c);
-      P(23,2,6,6,'#d0704a'); P(22,4,8,1,'#f0b090'); }
-    // body proportions per stage: head height, torso, legs, torso width
-    const [hh,th,lh,tw] = [[9,5,2,8],[9,6,4,8],[9,7,6,8],[9,8,7,10],[9,8,7,10],[9,8,7,10]][stage];
-    const ground=29, legTop=ground-lh, torsoTop=legTop-th, headTop=torsoTop-hh, cx=16;
-    const SK='#f1c7a0', SKd='#d9a87e', HAIR='#17171c';
-    const SH={ tee_blue:'#4a7fd0', tee_white:'#eeeeee', tee_green:'#4caf6a', hoodie:'#8a8f98', suit:'#2c3445', armor:'#a8b0bc', robe:'#e0b030' }[o.shirt];
-    const PA={ jeans:'#3a5a8c', black:'#24242a', khaki:'#b8a070', shorts:'#4a6a9c', plate:'#8a929e', star:'#3a2a7a' }[o.pants];
-    const tx=cx-tw/2;
+    const P=(x,y,w,h,c)=>{ g.fillStyle=c; g.fillRect(x,y,w,h); };
+    // ── background ──
+    const BG={ meadow:['#a8dcf5','#78c25e'], room:['#efe2cc','#b08a62'], beach:['#9ad8f2','#f0d9a0'], night:['#232b52','#2f4a34'],
+               city:['#f6b884','#5a5f6b'], castle:['#bdd0ec','#8f949e'], space:['#0d0d26','#2c2050'] }[o.bg];
+    P(0,0,32,25,BG[0]); P(0,25,32,7,BG[1]); P(0,25,32,1,shade(BG[1],1.12));
+    if (o.bg==='meadow'){ P(3,5,6,2,'#fff'); P(4,4,3,1,'#fff'); P(22,7,6,2,'#fff'); P(23,6,3,1,'#fff'); P(4,28,1,1,'#f5e050'); P(28,27,1,1,'#f070a0'); P(10,29,1,1,'#f5e050'); }
+    if (o.bg==='room'){ P(3,5,8,7,'#8fc3e3'); P(3,5,8,1,'#fff'); P(6,5,1,7,'#fff'); P(3,8,8,1,'#fff'); P(23,9,6,12,'#8a5a3a'); P(24,10,4,4,'#6a4028'); P(24,15,4,4,'#6a4028'); }
+    if (o.bg==='beach'){ P(0,21,32,4,'#3a9ad0'); P(0,21,32,1,'#8fd0f0'); P(25,3,4,4,'#ffd84a'); P(24,4,6,2,'#ffd84a'); }
+    if (o.bg==='night'){ for (const [x,y] of [[3,3],[9,7],[15,2],[19,9],[29,11],[6,14]]) P(x,y,1,1,'#fff'); P(24,3,5,5,'#f5f0c0'); P(26,2,4,4,'#232b52'); }
+    if (o.bg==='city'){ P(0,11,6,14,'#434856'); P(7,7,5,18,'#4d5262'); P(21,9,5,16,'#434856'); P(27,13,5,12,'#4d5262');
+      for (const [x,y] of [[2,13],[3,17],[8,9],[10,13],[8,18],[22,11],[24,15],[28,15],[29,19]]) P(x,y,1,1,'#ffe080'); }
+    if (o.bg==='castle'){ P(21,9,10,16,'#a3a9b6'); for (let x=21;x<31;x+=2) P(x,7,1,2,'#a3a9b6'); P(21,9,10,1,'#c0c6d2'); P(25,18,3,7,'#4a3a2a'); P(27,2,1,5,'#555'); P(28,2,3,2,'#d04040'); }
+    if (o.bg==='space'){ for (const [x,y,c] of [[2,4,'#fff'],[8,12,'#aaf'],[14,3,'#fff'],[29,14,'#ffa'],[19,17,'#fff'],[5,20,'#faf'],[11,7,'#fff']]) P(x,y,1,1,c);
+      P(23,3,6,6,'#d0704a'); P(24,2,4,8,'#d0704a'); P(24,4,2,2,'#e89070'); P(21,6,10,1,'#f0c0a0'); }
+
+    // ── figure layer ──
+    const lay=document.createElement('canvas'); lay.width=32; lay.height=32;
+    const c=lay.getContext('2d');
+    const F=(x,y,w,h,col)=>{ c.fillStyle=col; c.fillRect(x,y,w,h); };
+    // chibi proportions: a big head on a body that lengthens with each stage
+    const [th,lh,tw] = [[4,2,8],[5,3,8],[6,4,8],[6,5,10],[6,5,10],[6,5,10]][stage];
+    const hh=8, hw=10, ground=29, legTop=ground-lh, torsoTop=legTop-th, headTop=torsoTop-hh+1, cx=16;
+    const hx=cx-hw/2, tx=cx-tw/2;
+    const SK='#f6d0ac', SKs='#e3ae86';
+    const SH={ tee_blue:'#4f86d9', tee_white:'#f2f2f2', tee_green:'#52b56f', hoodie:'#8d939d', suit:'#2f374a', armor:'#aeb6c2', robe:'#e6b632' }[o.shirt];
+    const PA={ jeans:'#3d5f94', black:'#2a2a32', khaki:'#bba374', shorts:'#4d6fa3', plate:'#8d95a2', star:'#3d2d80' }[o.pants];
     // behind the body
-    if (o.acc==='wings'){ P(tx-5,torsoTop-2,5,7,'#fff'); P(tx+tw,torsoTop-2,5,7,'#fff'); P(tx-4,torsoTop-1,3,5,'#dde8f5'); P(tx+tw+1,torsoTop-1,3,5,'#dde8f5'); }
-    if (o.acc==='cape') P(tx,torsoTop+1,tw,th+lh-2,'#c03040');
-    if (stage>=5){ g.globalAlpha=.35; P(tx-3,headTop-2,tw+6,ground-headTop+3,'#ffd84a'); g.globalAlpha=1; }
-    // legs and shoes
-    const shortLegs = o.pants==='shorts';
-    P(cx-4,legTop,3,lh,PA); P(cx+1,legTop,3,lh,PA);
-    if (shortLegs && lh>3){ P(cx-4,legTop+2,3,lh-2,SK); P(cx+1,legTop+2,3,lh-2,SK); }
-    if (o.pants==='star') { P(cx-3,legTop+1,1,1,'#ffe080'); P(cx+2,legTop+3,1,1,'#ffe080'); }
-    P(cx-4,ground,3,1,'#2a2020'); P(cx+1,ground,3,1,'#2a2020');
-    // torso and arms
-    P(tx,torsoTop,tw,th,SH);
-    P(tx-2,torsoTop+1,2,th-2,SH); P(tx+tw,torsoTop+1,2,th-2,SH);
-    P(tx-2,torsoTop+th-1,2,1,SK); P(tx+tw,torsoTop+th-1,2,1,SK);
-    if (o.shirt==='suit'){ P(cx-1,torsoTop,2,th,'#fff'); P(cx-0.5,torsoTop+1,1,th-2,'#c03040'); }
-    if (o.shirt==='hoodie') P(cx-1,torsoTop+1,1,3,'#ddd');
-    if (o.shirt==='armor'){ P(tx,torsoTop,tw,1,'#d0d6de'); P(cx-1,torsoTop+2,2,2,'#e0c050'); }
-    if (o.shirt==='robe'){ P(cx-1,torsoTop,2,th,'#fff3c0'); P(tx,torsoTop+th-2,tw,1,'#a07010'); }
-    // head: face, black hair with bangs, eyes
-    const hw=10, hx=cx-hw/2;
-    P(hx,headTop,hw,hh,SK); P(hx,headTop+hh-1,hw,1,SKd);
-    P(hx-1,headTop-1,hw+2,3,HAIR); P(hx-1,headTop+2,1,4,HAIR); P(hx+hw,headTop+2,1,4,HAIR);
-    P(hx+1,headTop+2,3,1,HAIR); P(hx+6,headTop+2,2,1,HAIR);
-    if (stage>=3){ P(hx+3,headTop-2,4,1,HAIR); }   // grown-up hair has a bit of volume on top
-    P(hx+2,headTop+5,2,1,'#222'); P(hx+6,headTop+5,2,1,'#222');
-    P(hx+1,headTop+6,1,1,'#f0a0a0'); P(hx+8,headTop+6,1,1,'#f0a0a0');
-    P(hx+4,headTop+7,2,1,stage===0?'#d05050':'#a05040');
+    if (o.acc==='wings'){ F(tx-5,torsoTop-3,4,6,'#ffffff'); F(tx-6,torsoTop-2,1,4,'#ffffff'); F(tx+tw+1,torsoTop-3,4,6,'#ffffff'); F(tx+tw+5,torsoTop-2,1,4,'#ffffff');
+      F(tx-4,torsoTop,3,2,'#d6e2f2'); F(tx+tw+1,torsoTop,3,2,'#d6e2f2'); }
+    if (o.acc==='cape'){ F(tx-1,torsoTop,tw+2,th+lh-1,'#c43848'); F(tx-1,torsoTop,1,th+lh-1,'#962838'); }
+    // legs and shoes, under the outer edges of the torso so a gap shows between them
+    const lw=tw/2-2, lx=tx+1, rx=tx+tw-lw-1;   // 2px apart: a dark seam, not a hole
+    F(lx,legTop,lw,lh,PA); F(rx,legTop,lw,lh,shade(PA,.85));
+    if (o.pants==='shorts' && lh>2){ F(lx,legTop+2,lw,lh-2,SK); F(rx,legTop+2,lw,lh-2,SKs); }
+    if (o.pants==='star'){ F(lx,legTop+1,1,1,'#ffe080'); F(rx+1,legTop+2,1,1,'#ffe080'); }
+    F(lx-1,ground-1,lw+1,2,'#3b2a26'); F(rx,ground-1,lw+1,2,'#3b2a26'); F(lx-1,ground-1,1,1,'#5a4440');
+    if (lh>2) F(lx+lw,legTop,rx-lx-lw,1,PA);   // the crotch, so the legs hang from one piece
+    // torso, arms, hands
+    F(tx,torsoTop,tw,th,SH); F(tx+tw-2,torsoTop,2,th,shade(SH,.85)); F(tx,torsoTop+th-1,tw,1,shade(SH,.8));
+    F(tx-2,torsoTop+1,2,th-2,shade(SH,.92)); F(tx+tw,torsoTop+1,2,th-2,shade(SH,.8));
+    F(tx-2,torsoTop+th-1,2,1,SK); F(tx+tw,torsoTop+th-1,2,1,SKs);
+    F(cx-1,torsoTop,2,1,SKs);   // neck
+    if (o.shirt==='suit'){ F(cx-1,torsoTop,2,th-1,'#f4f4f4'); F(cx-1,torsoTop+1,1,th-2,'#c43848'); }
+    if (o.shirt==='hoodie'){ F(cx-1,torsoTop+1,1,2,'#e8e8e8'); F(cx+1,torsoTop+1,1,2,'#e8e8e8'); }
+    if (o.shirt==='armor'){ F(tx,torsoTop,tw,1,'#dfe4ea'); F(cx-1,torsoTop+2,2,2,'#e6c552'); }
+    if (o.shirt==='robe'){ F(cx-1,torsoTop,2,th,'#fff1bf'); F(tx,torsoTop+th-2,tw,1,'#a87a14'); }
+    if (o.shirt.startsWith('tee')) F(tx+1,torsoTop+1,1,1,shade(SH,1.12));
+    // head: rounded corners, shaded right side and jaw, ears
+    F(hx+1,headTop,hw-2,hh,SK); F(hx,headTop+1,hw,hh-2,SK);
+    F(hx+hw-2,headTop+2,2,hh-4,SKs); F(hx+2,headTop+hh-1,hw-4,1,SKs);
+    F(hx-1,headTop+4,1,2,SK); F(hx+hw,headTop+4,1,2,SKs);
+    // face: brows, eyes with a highlight, blush, mouth
+    const ey=headTop+4;
+    F(hx+1,ey-1,3,1,'#2a2228'); F(hx+6,ey-1,3,1,'#2a2228');
+    F(hx+2,ey,2,2,'#241e26'); F(hx+6,ey,2,2,'#241e26');
+    F(hx+2,ey,1,1,'#ffffff'); F(hx+6,ey,1,1,'#ffffff');
+    F(hx+1,ey+2,1,1,'#f2a6a0'); F(hx+8,ey+2,1,1,'#f2a6a0');
+    F(hx+4,ey+2,2,1,stage===0?'#d0605a':'#a8584a');
+    drawHair(F, o.hair, hx, headTop, hw, stage);
     // accessories over the body
-    if (o.acc==='glasses'){ P(hx+1,headTop+4,3,3,'#333'); P(hx+6,headTop+4,3,3,'#333'); P(hx+2,headTop+5,1,1,'#bde'); P(hx+7,headTop+5,1,1,'#bde'); P(hx+4,headTop+5,2,1,'#333'); }
-    if (o.acc==='scarf'){ P(tx,torsoTop,tw,2,'#d04848'); P(tx+tw-3,torsoTop+2,2,3,'#d04848'); }
-    if (o.acc==='phones'){ P(hx-2,headTop+3,2,3,'#d04848'); P(hx+hw,headTop+3,2,3,'#d04848'); P(hx-1,headTop-2,hw+2,1,'#333'); }
-    if (o.acc==='sword'){ P(tx+tw+1,torsoTop-6,1,th+4,'#d8dde5'); P(tx+tw,torsoTop+th-2,3,1,'#8a6a2a'); }
+    if (o.acc==='glasses'){ F(hx+1,ey-1,4,3,'#2a2a30'); F(hx+5,ey-1,4,3,'#2a2a30'); F(hx+2,ey,2,1,'#bfe0f2'); F(hx+6,ey,2,1,'#bfe0f2'); F(hx+2,ey+1,2,1,'#241e26'); F(hx+6,ey+1,2,1,'#241e26'); }
+    if (o.acc==='scarf'){ F(tx,torsoTop,tw,2,'#d44c4c'); F(tx,torsoTop+1,tw,1,'#b03a3a'); F(tx+tw-3,torsoTop+2,2,3,'#d44c4c'); }
+    if (o.acc==='phones'){ F(hx-2,ey-1,2,4,'#d44c4c'); F(hx+hw,ey-1,2,4,'#d44c4c'); F(hx,headTop-3,hw,1,'#34343c'); F(hx-1,headTop-2,1,4,'#34343c'); F(hx+hw,headTop-2,1,4,'#34343c'); }
+    if (o.acc==='sword'){ F(tx+tw+2,torsoTop-6,1,th+5,'#dfe4ec'); F(tx+tw+3,torsoTop-6,1,th+5,'#b0b8c4'); F(tx+tw+1,torsoTop+th-2,4,1,'#9a7a32'); }
     // hats
-    if (o.hat==='cap'){ P(hx-1,headTop-2,hw+2,3,'#d03838'); P(hx+hw-1,headTop+1,4,1,'#a02828'); }
-    if (o.hat==='beanie'){ P(hx-1,headTop-3,hw+2,4,'#3a8a7a'); P(hx-1,headTop,hw+2,1,'#2a6a5a'); P(cx-1,headTop-4,2,1,'#e0e0e0'); }
-    if (o.hat==='band') P(hx-1,headTop+1,hw+2,1,'#e04848');
-    if (o.hat==='flower'){ P(hx+hw-3,headTop-2,3,3,'#f070a0'); P(hx+hw-2,headTop-1,1,1,'#ffe050'); }
-    if (o.hat==='wizard'){ P(hx-2,headTop-1,hw+4,2,'#4a3a9a'); P(hx+1,headTop-4,hw-2,3,'#4a3a9a'); P(hx+3,headTop-7,hw-6,3,'#4a3a9a'); P(cx,headTop-9,1,2,'#4a3a9a'); P(cx-1,headTop-3,1,1,'#ffe080'); }
-    if (o.hat==='crown'){ P(hx,headTop-3,hw,2,'#f0c030'); for (let x=hx;x<hx+hw;x+=3) P(x,headTop-5,1,2,'#f0c030'); P(cx,headTop-3,1,1,'#d03050'); }
+    if (o.hat==='cap'){ F(hx,headTop-2,hw,3,'#d43c3c'); F(hx+1,headTop-3,hw-2,1,'#d43c3c'); F(hx+hw-2,headTop+1,4,1,'#a42c2c'); F(hx+2,headTop-2,3,1,'#e86060'); }
+    if (o.hat==='beanie'){ F(hx-1,headTop-3,hw+2,4,'#3c8e7e'); F(hx-1,headTop,hw+2,1,'#2c6c5e'); F(cx-1,headTop-5,2,2,'#e8e8e8'); }
+    if (o.hat==='band'){ F(hx-1,headTop+1,hw+2,1,'#e44c4c'); F(hx-2,headTop+2,1,2,'#e44c4c'); }
+    if (o.hat==='flower'){ F(hx+hw-4,headTop-2,3,3,'#f27aa6'); F(hx+hw-3,headTop-1,1,1,'#ffe050'); F(hx+hw-1,headTop,1,1,'#5aaa5a'); }
+    if (o.hat==='wizard'){ F(hx-2,headTop-1,hw+4,2,'#4c3c9e'); F(hx+1,headTop-4,hw-2,3,'#4c3c9e'); F(hx+3,headTop-7,hw-6,3,'#4c3c9e'); F(cx,headTop-9,2,2,'#4c3c9e'); F(hx+3,headTop-3,1,1,'#ffe080'); F(cx+1,headTop-6,1,1,'#ffe080'); }
+    if (o.hat==='crown'){ F(hx+1,headTop-3,hw-2,2,'#f2c232'); for (let x=hx+1;x<hx+hw-1;x+=3) F(x,headTop-5,1,2,'#f2c232'); F(cx-1,headTop-3,2,1,'#d43454'); F(hx+1,headTop-2,hw-2,1,'#c89a20'); }
     // pet, beside the feet
-    const px=24, py=ground;
-    if (o.pet==='cat'){ P(px,py-3,5,3,'#f0a050'); P(px+3,py-5,3,3,'#f0a050'); P(px+3,py-6,1,1,'#f0a050'); P(px+5,py-6,1,1,'#f0a050'); P(px+4,py-4,1,1,'#222'); P(px-1,py-4,1,2,'#f0a050'); }
-    if (o.pet==='dog'){ P(px,py-3,5,3,'#a87a50'); P(px+3,py-6,4,3,'#a87a50'); P(px+3,py-6,1,3,'#6a4a30'); P(px+5,py-5,1,1,'#222'); P(px+6,py-4,1,1,'#222'); }
-    if (o.pet==='slime'){ P(px,py-3,6,3,'#5ad06a'); P(px+1,py-4,4,1,'#5ad06a'); P(px+1,py-2,1,1,'#222'); P(px+4,py-2,1,1,'#222'); P(px+1,py-4,1,1,'#b0f0b8'); }
-    if (o.pet==='owl'){ P(px,py-5,5,5,'#8a6a4a'); P(px+1,py-4,1,1,'#ffe050'); P(px+3,py-4,1,1,'#ffe050'); P(px+2,py-3,1,1,'#e09030'); P(px,py-6,1,1,'#8a6a4a'); P(px+4,py-6,1,1,'#8a6a4a'); }
-    if (o.pet==='dragon'){ P(px,py-4,5,3,'#c03838'); P(px+4,py-6,3,3,'#c03838'); P(px+6,py-5,1,1,'#ffe050'); P(px+1,py-6,2,2,'#e07040'); P(px-2,py-3,2,1,'#c03838'); P(px+1,py-1,1,1,'#c03838'); P(px+3,py-1,1,1,'#c03838'); }
+    const px=24, py=ground+1;
+    if (o.pet==='cat'){ F(px,py-3,5,3,'#f2a656'); F(px+3,py-6,4,3,'#f2a656'); F(px+3,py-7,1,1,'#f2a656'); F(px+6,py-7,1,1,'#f2a656'); F(px+4,py-5,1,1,'#222'); F(px+6,py-5,1,1,'#222'); F(px-1,py-5,1,3,'#f2a656'); F(px+1,py-3,2,1,'#d88a3e'); }
+    if (o.pet==='dog'){ F(px,py-3,5,3,'#b08458'); F(px+3,py-6,4,3,'#b08458'); F(px+3,py-6,1,3,'#7a5434'); F(px+5,py-5,1,1,'#222'); F(px+7,py-4,1,1,'#222'); F(px-1,py-4,1,1,'#b08458'); }
+    if (o.pet==='slime'){ F(px,py-3,6,3,'#5cd46e'); F(px+1,py-4,4,1,'#5cd46e'); F(px+1,py-2,1,1,'#222'); F(px+4,py-2,1,1,'#222'); F(px+1,py-4,1,1,'#bff5c5'); F(px+5,py-2,1,2,'#44b056'); }
+    if (o.pet==='owl'){ F(px,py-5,5,5,'#8e6e4e'); F(px+1,py-4,1,1,'#ffe050'); F(px+3,py-4,1,1,'#ffe050'); F(px+2,py-3,1,1,'#e09030'); F(px,py-6,1,1,'#8e6e4e'); F(px+4,py-6,1,1,'#8e6e4e'); F(px+1,py-2,3,2,'#c8aa84'); }
+    if (o.pet==='dragon'){ F(px,py-4,5,3,'#c83c3c'); F(px+4,py-7,3,3,'#c83c3c'); F(px+6,py-6,1,1,'#ffe050'); F(px+1,py-6,2,2,'#e87848'); F(px-2,py-3,2,1,'#c83c3c'); F(px+1,py-1,1,1,'#c83c3c'); F(px+3,py-1,1,1,'#c83c3c'); }
+
+    // ── outline: every empty pixel that touches the figure turns dark ──
+    const d=c.getImageData(0,0,32,32).data, out=c.createImageData(32,32), od=out.data;
+    const filled=(x,y)=>x>=0&&y>=0&&x<32&&y<32&&d[(y*32+x)*4+3]>0;
+    for (let y=0;y<32;y++) for (let x=0;x<32;x++){
+      if (filled(x,y) || !(filled(x-1,y)||filled(x+1,y)||filled(x,y-1)||filled(x,y+1))) continue;
+      const i=(y*32+x)*4; od[i]=34; od[i+1]=24; od[i+2]=30; od[i+3]=255;
+    }
+    // a soft shadow under the feet, the glow for Legend, then outline and figure
+    g.globalAlpha=.22; P(cx-5,ground+1,10,1,'#000'); g.globalAlpha=1;
+    if (stage>=5){ g.globalAlpha=.3; P(tx-3,headTop-3,tw+6,ground-headTop+3,'#ffd84a'); g.globalAlpha=1; }
+    const ol=document.createElement('canvas'); ol.width=32; ol.height=32; ol.getContext('2d').putImageData(out,0,0);
+    g.drawImage(ol,0,0); g.drawImage(lay,0,0);
   }
 
-  function avatarCanvas(stage, outfit, s){ const cv=document.createElement('canvas'); cv.className='av-cv'; drawAvatar(cv, stage, outfit, s); return cv; }
+  function avatarCanvas(stage, outfit){ const cv=document.createElement('canvas'); cv.className='av-cv'; drawAvatar(cv, stage, outfit); return cv; }
   function rollItem(slot){
     const pool=AV_ITEMS[slot].filter(i=>i[0]!==avatar.outfit[slot]);
     let r=Math.random()*pool.reduce((s,i)=>s+RARITY[i[2]].w,0);
@@ -16849,7 +16929,7 @@
 
       const top=document.createElement('div'); top.className='av-top';
       const stageBox=document.createElement('div'); stageBox.className='av-stage';
-      stageBox.append(avatarCanvas(st, avatar.outfit, 8));
+      stageBox.append(avatarCanvas(st, avatar.outfit));
       const next=AV_STAGES[st+1];
       const info=document.createElement('div'); info.className='av-info';
       info.innerHTML=`<div class="av-lv">Lv ${lv} · ${AV_STAGES[st][1]}</div>`
@@ -16874,7 +16954,7 @@
         const spin=setInterval(()=>{
           const fake={...avatar.outfit};
           for (const [s] of AV_SLOTS) if (Math.random()<.5) fake[s]=AV_ITEMS[s][Math.floor(Math.random()*AV_ITEMS[s].length)][0];
-          drawAvatar(cv, st, fake, 8);
+          drawAvatar(cv, st, fake);
           if (++k>=10){ clearInterval(spin); const r=doRoll(); if (r) showWin(r); }
         }, fxOff()?0:70);
       };
@@ -16905,16 +16985,16 @@
     AV_STAGES.forEach(([at,name],i)=>{
       const reached=lv>=at;
       const card=document.createElement('div'); card.className='av-tl-card'+(reached?'':' locked');
-      card.append(avatarCanvas(i, reached?avatar.outfit:AV_DEFAULT, 3));
+      card.append(avatarCanvas(i, reached?avatar.outfit:AV_DEFAULT));
       const d=dates[at];
       const cap=document.createElement('div'); cap.className='av-tl-cap';
       cap.innerHTML=`<b>${name}</b><span>Lv ${at}</span><span>${reached ? (d ? dayLabel(dayKeyOf(d)) : 'start') : 'locked'}</span>`;
       card.append(cap); wrap.append(card);
     });
     pane.append(wrap);
-    // levels reached, newest first
+    // levels reached, oldest first like the stage cards above
     const lvls=document.createElement('div'); lvls.className='av-lvls';
-    for (let l=lv; l>=2; l--) if (dates[l]){
+    for (let l=2; l<=lv; l++) if (dates[l]){
       const c=document.createElement('span'); c.className='av-lvchip'; c.textContent=`Lv ${l} · ${dayLabel(dayKeyOf(dates[l]))}`; lvls.append(c);
     }
     if (lvls.childNodes.length){ const h=document.createElement('div'); h.className='av-h'; h.textContent='Level-ups'; pane.append(h, lvls); }
