@@ -1064,6 +1064,12 @@
     background:var(--surface-2); color:var(--ink); font-family:inherit; font-size:12.5px; line-height:1.45;
     border-radius:8px; padding:7px 9px; }
   .jr-input:focus{ border-color:var(--accent); }
+  .camo-wrap{ position:relative; }
+  .camo-btn{ position:absolute; top:4px; right:6px; border:0; background:none; padding:0 2px; cursor:pointer;
+    color:var(--muted); font-size:11px; line-height:1; opacity:.12; }
+  .camo-wrap:hover .camo-btn{ opacity:.45; }
+  .camo-btn:hover{ opacity:.9 !important; }
+  .camo-wrap.on .camo-btn{ color:var(--accent); opacity:.35; }
   /* Ok scale: green at 1 through red at 5, so a column of days reads as a temperature strip. */
   .jr-ok{ display:flex; gap:5px; }
   .jr-ok-btn{ flex:1 1 0; min-width:0; cursor:pointer; font-weight:600; font-size:12.5px; line-height:1;
@@ -6989,7 +6995,7 @@
       }
       // the number is the shape of the run; the words are why it had that shape, and
       // reading the scale as a thread is exactly when they are wanted
-      const why=[e.okFeeling, e.okWhy].map(x=>(x||'').trim()).filter(Boolean);
+      const why=[camoText(e,'okFeeling',e.okFeeling), camoText(e,'okWhy',e.okWhy)].map(x=>(x||'').trim()).filter(Boolean);
       if (why.length){
         const w=document.createElement('span'); w.className='jr-only-okwhy';
         appendLinkedText(w, (n!=null?' — ':'')+why.join(' · '));
@@ -7005,7 +7011,7 @@
         // into its own child: appendLinkedText clears its host, which was quietly deleting
         // the name that had just been put there
         const ptext=document.createElement('span');
-        appendLinkedText(ptext, p.text);
+        appendLinkedText(ptext, camoText(e, 'people:'+p.pid, p.text));
         note.append(ptext);
         v.append(note);
       }
@@ -7022,7 +7028,7 @@
         // its own child: appendLinkedText clears whatever it is given, which would take
         // the salutation with it
         const body=document.createElement('span');
-        appendLinkedText(body, l.text||'');
+        appendLinkedText(body, camoText(e, 'letters:'+l.lid, l.text||''));
         one.append(body);
         v.append(one);
       }
@@ -7030,11 +7036,11 @@
       // a day can hold several, and they are separate lines rather than one paragraph
       for (const m of mantrasOf(e)){
         const one=document.createElement('div'); one.className='jr-only-person-note';
-        appendLinkedText(one, m.text);
+        appendLinkedText(one, camoText(e, 'mantras:'+m.mid, m.text));
         v.append(one);
       }
     } else {
-      appendLinkedText(v, e[field]);
+      appendLinkedText(v, camoText(e, field, e[field]));
     }
   }
 
@@ -7663,7 +7669,7 @@
     ta.onblur=()=>{ prunePeriods(); save(); };
     ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
     queueGrow(ta);
-    col.append(ta);
+    col.append(camouflage(ta, c=>periodEntry(scope,key,c), 'note', ()=>periodEntry(scope,key,false).note));
 
     col.append(journalDigest(scope,key));
     return col;
@@ -7691,16 +7697,16 @@
         for (const rec of completedOn(dk)) doneTickets.push({ dk, rec });
         const e=journal[dk]; if(!e) continue;
         const stamp=DAY_NAMES[new Date(dayKeyToMs(dk)).getDay()].slice(0,3);
-        if ((e.donework||'').trim()) bag.donework.push([stamp, e.donework.trim()]);
-        if ((e.done||'').trim())    bag.done.push([stamp, e.done.trim()]);
-        if ((e.work||'').trim())    bag.work.push([stamp, e.work.trim()]);
-        if ((e.elsewhere||'').trim()) bag.elsewhere.push([stamp, e.elsewhere.trim()]);
-        if ((e.etc||'').trim())     bag.etc.push([stamp, e.etc.trim()]);
-        { const w=[e.okFeeling, e.okWhy].map(x=>(x||'').trim()).filter(Boolean);
+        if ((e.donework||'').trim()) bag.donework.push([stamp, camoText(e,'donework',e.donework).trim()]);
+        if ((e.done||'').trim())    bag.done.push([stamp, camoText(e,'done',e.done).trim()]);
+        if ((e.work||'').trim())    bag.work.push([stamp, camoText(e,'work',e.work).trim()]);
+        if ((e.elsewhere||'').trim()) bag.elsewhere.push([stamp, camoText(e,'elsewhere',e.elsewhere).trim()]);
+        if ((e.etc||'').trim())     bag.etc.push([stamp, camoText(e,'etc',e.etc).trim()]);
+        { const w=[camoText(e,'okFeeling',e.okFeeling), camoText(e,'okWhy',e.okWhy)].map(x=>(x||'').trim()).filter(Boolean);
           if (w.length) bag.okwhy.push([stamp, (e.ok!=null?OK_LABELS[e.ok]+' \u2014 ':'')+w.join(' \u00b7 ')]); }
-        if ((e.others||'').trim())  bag.others.push([stamp, e.others.trim()]);
+        if ((e.others||'').trim())  bag.others.push([stamp, camoText(e,'others',e.others).trim()]);
         for (const l of (e.letters||[])) if ((l.text||'').trim())
-          bag.letters.push([stamp, ((l.to||'').trim()?'Dear '+l.to.trim()+' — ':'')+l.text.trim()]);
+          bag.letters.push([stamp, ((l.to||'').trim()?'Dear '+l.to.trim()+' — ':'')+camoText(e,'letters:'+l.lid,l.text).trim()]);
         // both references and plain lines read the same in a digest — it is the thought that
         // is being gathered, not the record it happens to live in
         // both references and plain lines read the same in a digest — it is the thought that is
@@ -7716,7 +7722,7 @@
           const cat = refIsText(it) ? (it.cat==='work'?'💼 ':it.cat==='life'?'🏠 ':'') : '';
           if(s) bag.remember.push([stamp, cat+s]); }
         for (const it of (e.lookout ||[])){ const s=refText(it,'(untitled)');      if(s) bag.lookout .push([stamp, s]); }
-        for (const p of (e.people||[])){ const nm=(p?.name||'').trim(); if(nm||((p?.text||'').trim())) bag.people.push([stamp, nm+((p?.text||'').trim()?' — '+p.text.trim():'')]); }
+        for (const p of (e.people||[])){ const nm=(p?.name||'').trim(); if(nm||((p?.text||'').trim())) bag.people.push([stamp, nm+((p?.text||'').trim()?' — '+camoText(e,'people:'+p.pid,p.text).trim():'')]); }
       }
       if (doneTickets.length){
         wrote=true;
@@ -7736,7 +7742,7 @@
                                      : MONTH_NAMES[new Date(periodKeyToMs('month',ck)).getMonth()];
         const bits=[];
         if ((pe.title||'').trim()) bits.push(pe.title.trim());
-        if ((pe.note ||'').trim()) bits.push(pe.note.trim());
+        if ((pe.note ||'').trim()) bits.push(camoText(pe,'note',pe.note).trim());
         if (bits.length) rows.push([stamp, bits.join(' — ')]);
       }
       if (rows.length){ wrote=true; wrap.append(digestGroup(child==='week'?'Weekly notes':'Monthly notes', rows)); }
@@ -8252,7 +8258,50 @@
     // Pasted pictures are kept per field — a photo that belongs to 育兒 is not a photo that
     // belongs to Essay — under `imgs.<field>` on the day's entry.
     bindImagePaste(ta, ()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); });
-    return ta;
+    return camouflage(ta, c=>journalEntry(key,c), field, ()=>journalEntry(key,false)[field]);
+  }
+  // Camouflage: a faint button in the box's top-right corner swaps the real text for a decoy,
+  // so a sensitive line is not on screen for anyone glancing over. The real text stays saved;
+  // the box is read-only until the button is pressed again. Kept in the owning entry's `camo`
+  // under a key per box: 'work', or 'letters:<lid>' for one row of a list.
+  const CAMO_FILLER = [
+    'The quick brown fox jumps over the lazy dog.',
+    'Pick up milk, eggs and bread on the way home.',
+    'Remember to water the plants on Thursday.',
+    'Meeting moved to 3pm, bring the slides.',
+    'Nothing much happened today. Quiet and fine.',
+  ];
+  // ticket titles plus the filler lines — never journal text, which may itself be camouflaged
+  function camoDecoy(){
+    const pool=[...CAMO_FILLER];
+    for (const t of tasks) if ((t.text||'').trim()) pool.push(t.text.trim());
+    return pool[Math.floor(Math.random()*pool.length)];
+  }
+  const isCamo = (owner, ck) => !!(owner && owner.camo && owner.camo[ck]);
+  // read-back views: the decoy in place of camouflaged text
+  const camoText = (owner, ck, text) => isCamo(owner, ck) && (text||'').trim() ? camoDecoy() : text;
+  // own(create) returns the entry that holds `camo`; real() returns the true text
+  function camouflage(ta, own, ck, real){
+    const wrap=document.createElement('div'); wrap.className='camo-wrap';
+    const btn=document.createElement('button'); btn.type='button'; btn.className='camo-btn';
+    const apply=()=>{
+      const on=isCamo(own(false), ck);
+      wrap.classList.toggle('on', on);
+      ta.readOnly=on;
+      ta.value = on ? camoDecoy() : (real()||'');
+      btn.textContent = on ? '◑' : '◐';
+      btn.title = on ? 'Show the real text' : 'Camouflage — show a decoy instead';
+      queueGrow(ta);
+    };
+    btn.onclick=()=>{
+      const e=own(true); e.camo=e.camo||{};
+      if (e.camo[ck]) delete e.camo[ck]; else e.camo[ck]=true;
+      save(); apply();
+    };
+    btn.addEventListener('pointerdown', e=>e.stopPropagation());
+    wrap.append(ta, btn);
+    apply();
+    return wrap;
   }
   // The bag is created lazily so a day that was never given a picture stays a clean entry and
   // keeps being pruned away when everything else in it is blank.
@@ -8294,7 +8343,7 @@
       ta.addEventListener('pointerdown', e=>e.stopPropagation());
       queueGrow(ta);
       bindImagePaste(ta, ()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); });
-      return ta;
+      return camouflage(ta, c=>journalEntry(key,c), field, ()=>journalEntry(key,false)[field]);
     };
     box.append(mk('okFeeling', 'Describe'));
     renderImageStrip(box, journalFieldImgsRO(key, 'okFeeling'), true, ()=>{ pruneJournal(); save(); renderJournal(); });
@@ -8381,7 +8430,7 @@
         e.mantras=(e.mantras||[]).filter(m=>m.mid!==mid);
         pruneJournal(); save(); renderJournal();
       };
-      w.append(ta,rm);
+      w.append(camouflage(ta, c=>journalEntry(key,c), 'mantras:'+mid, ()=>find()?.text), rm);
       return w;
     };
     for (const m of own) box.append(rowFor(m.mid, m.text));
@@ -8455,7 +8504,7 @@
       ta.onblur=()=>{ pruneJournal(); save(); };
       ta.addEventListener('pointerdown', e=>e.stopPropagation());
       queueGrow(ta);
-      w.append(ta);
+      w.append(camouflage(ta, c=>journalEntry(key,c), 'letters:'+lid, ()=>find()?.text));
       return w;
     };
     for (const l of list) box.append(rowFor(l.lid, l.to, l.text));
@@ -8530,7 +8579,7 @@
       ta.onblur=()=>{ pruneJournal(); save(); };
       ta.addEventListener('pointerdown', e=>e.stopPropagation());
       queueGrow(ta);
-      card.append(ta);
+      card.append(camouflage(ta, c=>journalEntry(key,c), 'book:'+b.id, ()=>bookNoteFor(key, b.id, false)?.text));
       box.append(card);
     }
     box.append(journalBookAdd());
@@ -8832,7 +8881,7 @@
       ta.onblur=()=>{ pruneJournal(); save(); };
       ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
       queueGrow(ta);
-      card.append(ph,ta);
+      card.append(ph, camouflage(ta, c=>journalEntry(key,c), 'people:'+pid, ()=>rowOf()?.text));
       box.append(card);
     });
     // The waiting pad at the foot of the section: same shape as a nameless note, but not in the
@@ -12806,7 +12855,7 @@
     const out=[];
     for (const k of Object.keys(journal).sort()){
       for (const n of ((journal[k]||{}).books||[])){
-        if (String(n.id)===String(id) && (n.text||'').trim()) out.push({ day:k, text:n.text.trim(), chapter:n.chapter||'' });
+        if (String(n.id)===String(id) && (n.text||'').trim()) out.push({ day:k, text:camoText(journal[k],'book:'+n.id,n.text).trim(), chapter:n.chapter||'' });
       }
     }
     return out;
@@ -18248,6 +18297,7 @@
             ok:    OK_SCALE.includes(e.ok)?e.ok:null,
             okFeeling: typeof e.okFeeling==='string'?e.okFeeling:'',
             okWhy: typeof e.okWhy==='string'?e.okWhy:'',
+            camo: (e.camo&&typeof e.camo==='object') ? Object.fromEntries(Object.keys(e.camo).filter(f=>e.camo[f]===true).map(f=>[f,true])) : {},
             // several mantras per day; the original single string is folded in below
             mantras: Array.isArray(e.mantras)
               ? e.mantras.filter(m=>m&&typeof m==='object')
@@ -18319,7 +18369,8 @@
           for (const k of Object.keys(bag)){
             if (!KEY_SHAPE[sc].test(k)) continue;
             const e=bag[k]; if(!e || typeof e!=='object') continue;
-            const clean={ title:typeof e.title==='string'?e.title:'', note:typeof e.note==='string'?e.note:'' };
+            const clean={ title:typeof e.title==='string'?e.title:'', note:typeof e.note==='string'?e.note:'',
+                          camo: e.camo&&typeof e.camo==='object'&&e.camo.note===true ? {note:true} : {} };
             if (!periodIsEmpty(clean)) periods[sc][k]=clean;
           }
         }
@@ -18738,6 +18789,8 @@
           out[f]=merged;
         }
         if (out.ok==null && rEntry.ok!=null){ out.ok=rEntry.ok; changed=true; }
+        // camouflage set on either device stays set
+        for (const f of Object.keys(rEntry.camo||{})) if (!(out.camo||{})[f]){ out.camo={...out.camo, [f]:true}; changed=true; }
         for (const f of ['remember','lookout','people','books','letters','mantras']){
           // mergeList fills empty fields on our own row objects in place, so by the time it
           // returns, `lEntry[f]` already reads as the merged value and comparing against it
@@ -18768,7 +18821,8 @@
           const lEntry=periods[sc][k];
           if (!lEntry || periodIsEmpty(lEntry)){ periods[sc][k]={...rEntry}; periodsMerged++; continue; }
           const title=mergeStr(lEntry.title, rEntry.title), note=mergeStr(lEntry.note, rEntry.note);
-          if (title!==lEntry.title || note!==lEntry.note){ periods[sc][k]={title,note}; periodsMerged++; }
+          const camo=(lEntry.camo?.note||rEntry.camo?.note) ? {note:true} : {};
+          if (title!==lEntry.title || note!==lEntry.note || !!camo.note!==!!lEntry.camo?.note){ periods[sc][k]={title,note,camo}; periodsMerged++; }
         }
       }
     }
