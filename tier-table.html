@@ -2972,6 +2972,7 @@
       <button data-f="doing" title="Only tickets flagged Doing">Doing</button>
       <button data-f="waiting" title="Only tickets flagged Waiting">Waiting</button>
       <button data-f="researching" title="Only tickets flagged Researching">Researching</button>
+      <button data-f="done" title="Only tickets flagged Done">Done</button>
     </div>
     <div id="attrfilter" class="vf" title="Attribute — one at a time, or none to show everything">
       <button data-a="small" title="Only small tickets">Small</button>
@@ -3382,7 +3383,11 @@
   const STATUS_ORDER = [0,1,2,3,4,5];
   // `name` is the bare flag as a button says it, `label` the full sentence used as a tooltip,
   // `abbr` the short form stamped on a card.
-  const SPECIALS = { doing:{name:'Doing',label:'Doing — actively working on it',abbr:'Doing'}, waiting:{name:'Waiting',label:'Waiting — blocked on someone/something',abbr:'WAIT'}, researching:{name:'Researching',label:'Researching — still scoping it out',abbr:'RSCH'} };
+  const SPECIALS = { doing:{name:'Doing',label:'Doing — actively working on it',abbr:'Doing'}, waiting:{name:'Waiting',label:'Waiting — blocked on someone/something',abbr:'WAIT'}, researching:{name:'Researching',label:'Researching — still scoping it out',abbr:'RSCH'}, done:{name:'Done',label:'Done — finished, but kept on the board',abbr:'DONE'} };
+  // Done flag stamps t.doneAt when switched on and clears it when switched off.
+  function syncDoneAt(t){ if ((t.special||[]).includes('done')){ if(!t.doneAt) t.doneAt=now(); } else delete t.doneAt; }
+  // flag chip text: Done carries its date, e.g. "DONE 10/21"
+  function flagAbbr(t,k){ if (k==='done' && t && t.doneAt){ const d=new Date(t.doneAt); return 'DONE '+(d.getMonth()+1)+'/'+d.getDate(); } return SPECIALS[k].abbr; }
   // Eisenhower matrix: a ticket is "categorized" once both emImportance and emUrgency are set.
   // Uncategorized = has a tier (is on the board) but lacks one/both em fields.
   // Backlog (in this view) = untiered, same population as the board's Backlog row — kept distinct from Uncategorized.
@@ -3568,7 +3573,7 @@
   // Anything that is not one of the two answers is unset — that includes a file written before
   // the field existed, so old saves load with every ticket unjudged rather than mislabelled.
   const sanAction = v => (v==='defined'||v==='undefined') ? v : null;
-  let flagFilter = { doing:false, waiting:false, researching:false };  // multi-select, OR
+  let flagFilter = { doing:false, waiting:false, researching:false, done:false };  // multi-select, OR
   let attrFilter = null;   // null | 'small' | 'easy' | 'urgent' | 'important' — one at a time
   let markShow = { flag:true, category:true, time:true, diff:true, size:true, willing:true, urgent:true, important:true, project:true, action:true };
   let relFilter = { highest:false, lowest:false, related:true };
@@ -4014,7 +4019,7 @@
       if (showSize){ const s=document.createElement('span'); s.className='rtag'; s.textContent=t.size==='small'?'SM':'BG'; s.style.background=SIZE_COLORS[t.size]; s.title='Size: '+t.size; rc.append(s); }
       if (showUrgent){ const s=document.createElement('span'); s.className='rtag'; s.textContent='URG'; s.style.background='var(--tier-S)'; s.title='Urgency: high'; rc.append(s); }
       if (showImportant){ const s=document.createElement('span'); s.className='rtag'; s.textContent='IMP'; s.style.background='var(--tier-A)'; s.title='Importance: high'; rc.append(s); }
-      if (showFlags) for (const sp of special){ if(SPECIALS[sp]){ const s=document.createElement('span'); s.className='rtag flag'; s.textContent=SPECIALS[sp].abbr; s.title=SPECIALS[sp].label; rc.append(s); } }
+      if (showFlags) for (const sp of special){ if(SPECIALS[sp]){ const s=document.createElement('span'); s.className='rtag flag'; s.textContent=flagAbbr(t,sp); s.title=SPECIALS[sp].label+(sp==='done'&&t.doneAt?' · '+new Date(t.doneAt).toLocaleString():''); rc.append(s); } }
       el.append(rc);
     }
     // ── thumbnail of whatever picture this ticket carries ──
@@ -8181,7 +8186,7 @@
         const it=document.createElement('div'); it.className='jr-it';
         const t1=document.createElement('div'); t1.className='t1'; t1.textContent=t.text||'(untitled)'; t1.title=t.text||'';
         const pct=snapPct(t.progress);
-        const flags=(t.special||[]).filter(s=>SPECIALS[s]).map(s=>SPECIALS[s].abbr);
+        const flags=(t.special||[]).filter(s=>SPECIALS[s]).map(s=>flagAbbr(t,s));
         const t2=document.createElement('div'); t2.className='t2';
         t2.textContent = pct+'%' + (flags.length?' · '+flags.join(' · '):'')
           + ' · ' + (t.tier?'Tier '+t.tier:'Backlog') + (t.project?' · '+t.project:'');
@@ -9104,7 +9109,7 @@
         bar.append(fill);
         const flags=document.createElement('span'); flags.className='rl-flags';
         for (const sp of ((t&&t.special)||[])) if (SPECIALS[sp]){
-          const s=document.createElement('span'); s.className='rtag flag'; s.textContent=SPECIALS[sp].abbr; s.title=SPECIALS[sp].label; flags.append(s);
+          const s=document.createElement('span'); s.className='rtag flag'; s.textContent=flagAbbr(t,sp); s.title=SPECIALS[sp].label; flags.append(s);
         }
         const pct=document.createElement('span'); pct.className='rl-pct'; pct.textContent=p+'%';
         // when this lane last moved — the fact the calendar rail is here to place
@@ -11970,7 +11975,7 @@
   // behind one — an explicit search beats a filter you set earlier and forgot.
   function clearFindFilters(){
     catFilter=null; timeFilter=null; attrFilter=null; actionFilter=null;
-    flagFilter={ doing:false, waiting:false, researching:false };
+    flagFilter={ doing:false, waiting:false, researching:false, done:false };
     relFilter={ highest:false, lowest:false, related:relFilter.related };
     afterFilterChange();
   }
@@ -12756,7 +12761,7 @@
   }
   // Set flag: the Doing / Waiting / Researching flags, toggled straight from the board.
   function openFlagMenu(t,x,y,onAfter){
-    const KEY={ doing:'d', waiting:'w', researching:'r' };
+    const KEY={ doing:'d', waiting:'w', researching:'r', done:'x' };
     openCtxMenu(x,y, Object.keys(SPECIALS).map(k=>({
       label:SPECIALS[k].label,
       key:KEY[k]||null,
@@ -12764,6 +12769,7 @@
       fn:()=>{
         const sp=t.special||[];
         t.special = sp.includes(k) ? sp.filter(s=>s!==k) : [...sp,k];
+        syncDoneAt(t);
         // the sheet may be open on this very ticket — keep its draft in step, or commitDetail()
         // would write the pre-toggle flags back over what just changed
         if (editing && editing.id===t.id) draftSpecial=[...t.special];
@@ -14770,7 +14776,7 @@
     t.willing=draftWilling;
     t.size=draftSize;
     t.brain=newBrain;
-    t.special=[...draftSpecial];
+    t.special=[...draftSpecial]; syncDoneAt(t);
     if (draftTier!==t.tier){ t.tier=draftTier; t.order=orderForInsert(displayKeyFor(draftTier),null); moveFamilyToTier(t, draftTier); } // logged by logPropChanges
     t.category=draftCat||null;
     t.timec=draftTime||null;
@@ -17111,7 +17117,7 @@
   // Complete and Complete… differ only in whether a closing comment is asked for first.
   function completeFromDetail(note){
     const t=editing; if(!t || draftKind!=='task') return;
-    t.text=detailText.value.replace(/\s+$/,''); t.tier=draftTier; t.mark=$('#mark-input').value.trim(); t.special=[...draftSpecial];
+    t.text=detailText.value.replace(/\s+$/,''); t.tier=draftTier; t.mark=$('#mark-input').value.trim(); t.special=[...draftSpecial]; syncDoneAt(t);
     completeTicket(t, note);
   }
   $('#detail-complete').onclick=()=>completeFromDetail();
@@ -18637,7 +18643,7 @@
       if (typeof s.imgQuality==='number' && s.imgQuality>=0.5 && s.imgQuality<=1) imgQuality=s.imgQuality;
       timeFilter = (s.timeFilter==='business'||s.timeFilter==='weekend') ? s.timeFilter : null;
       actionFilter = (s.actionFilter==='defined'||s.actionFilter==='undefined') ? s.actionFilter : null;
-      flagFilter = { doing:!!(s.flagFilter&&s.flagFilter.doing), waiting:!!(s.flagFilter&&s.flagFilter.waiting), researching:!!(s.flagFilter&&s.flagFilter.researching) };
+      flagFilter = { doing:!!(s.flagFilter&&s.flagFilter.doing), waiting:!!(s.flagFilter&&s.flagFilter.waiting), researching:!!(s.flagFilter&&s.flagFilter.researching), done:!!(s.flagFilter&&s.flagFilter.done) };
       attrFilter = (s.attrFilter && ATTR_TEST[s.attrFilter]) ? s.attrFilter : null;
       if (s.markShow && typeof s.markShow==='object'){
         markShow={
