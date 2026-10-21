@@ -231,6 +231,15 @@
   /* mother ticket: grayed fill and muted text — a container, not a thing to act on */
   .card.rel-kids{ background:color-mix(in srgb, var(--card-bg) 84%, var(--muted)); }
   .card.rel-kids .txt{ color:var(--ink-soft); }
+  /* a completed relative shown beside its live family — grayed, struck through, not draggable */
+  .done-rel{ flex:0 0 auto; width:calc(120px * var(--scale)); height:calc(86px * var(--scale) * var(--row-h,1));
+    background:var(--card-bg); border:1px dashed var(--line-2); border-left:calc(4px * var(--scale)) solid var(--tier,var(--tier-BL));
+    border-radius:calc(7px * var(--scale)); padding:calc(9px * var(--scale)) calc(10px * var(--scale));
+    overflow:hidden; cursor:pointer; opacity:.45; filter:grayscale(1); font-size:calc(12px * var(--scale));
+    color:var(--ink-soft); text-decoration:line-through; }
+  .done-rel:hover{ opacity:.7; }
+  #rows.transposed .done-rel{ width:auto; height:auto; }
+  .rel-chip.done{ opacity:.5; filter:grayscale(1); text-decoration:line-through; }
   /* random focus flash */
   .card.focused{ box-shadow:0 0 0 3px var(--accent), 0 0 22px 3px rgba(240,198,116,.55), 0 4px 16px rgba(0,0,0,.4) !important; }
 
@@ -2921,6 +2930,7 @@
     <div id="relfilter" class="vf">
       <button data-r="highest" title="Only tickets with no parent">Highest</button>
       <button data-r="lowest" title="Only tickets with no subtasks">Lowest</button>
+      <button data-r="related" title="Show completed parents, sisters and subtasks (grayed) beside their live family">Related</button>
     </div>
     <div id="markshow" class="mshow">
       <span class="mshow-lbl">Show</span>
@@ -3509,7 +3519,7 @@
   let flagFilter = { doing:false, waiting:false, researching:false };  // multi-select, OR
   let attrFilter = null;   // null | 'small' | 'easy' | 'urgent' | 'important' — one at a time
   let markShow = { flag:true, category:true, time:true, diff:true, size:true, willing:true, urgent:true, important:true, project:true, action:true };
-  let relFilter = { highest:false, lowest:false };
+  let relFilter = { highest:false, lowest:false, related:true };
   const ATTR_TEST = {
     small:     t => t.size==='small',
     easy:      t => t.difficulty==='easy',
@@ -4309,7 +4319,12 @@
       }
       const track=trackOf[k];
       track.classList.toggle('empty', list.length===0);
+      const ghosted=new Set();   // completed relatives already drawn in this track
+      const ghost=rec=>{ if (relFilter.related && !ghosted.has(rec.id)){ ghosted.add(rec.id); track.append(doneRelEl(rec)); } };
       for (const t of list){
+        // a completed mother goes before her first live daughter here, with her completed daughters
+        const dm = t.parentId!=null && !findTask(t.parentId) ? findDone(t.parentId) : null;
+        if (dm && !ghosted.has(dm.id)){ ghost(dm); for (const s of doneChildrenOf(dm.id)) ghost(s); }
         const c=cardEl(t);
         // width grip: upright board only, where a card's own width comes off --card-w / --sub-w.
         // Transposed, a card is as wide as its column, so there is nothing to grab.
@@ -4321,6 +4336,7 @@
           c.append(g, gh);
         }
         track.append(c);
+        for (const k of doneChildrenOf(t.id)) ghost(k);
       }
       if (list.length){ const h=document.createElement('div'); h.className='addhint'; h.textContent='+'; h.title='Add a ticket here';
         h.onclick=e=>{ e.stopPropagation(); createTicketAt(k); }; track.append(h); }
@@ -4339,6 +4355,16 @@
     rowsEl.querySelectorAll(':scope > .sl-rail').forEach(el=>el.remove());
     rowsEl.append(buildShortlistRail({ cls: transposed ? 'sl-rail-col' : 'sl-rail-wide',
                                        rerender:()=>renderBoard() }));
+  }
+  // A completed relative on the board: opens read-only, and is not a .card so drag/gap code skips it
+  function doneRelEl(rec){
+    const el=document.createElement('div'); el.className='done-rel';
+    el.style.setProperty('--tier', tierVar(rec.tier));
+    el.textContent='✓ '+(rec.text||'(untitled)');
+    el.title='Completed '+shortWhen(rec.completedAt)+' — a related ticket, read-only';
+    el.addEventListener('pointerdown', e=>e.stopPropagation());
+    el.onclick=e=>{ e.stopPropagation(); openDetail(rec, { readonly:true }); };
+    return el;
   }
   // ── random focus ──
   function clearRandomFocus(){
@@ -11147,6 +11173,8 @@
   }
   const findTask = id => tasks.find(t=>t.id==id);
   const childrenOf = id => tasks.filter(t=>t.parentId===id);
+  const findDone = id => completed.find(c=>c.id==id);
+  const doneChildrenOf = id => completed.filter(c=>c.parentId===id);
   function isAncestor(ancId, nodeId){          // is ancId reachable by walking up from nodeId?
     let cur=findTask(nodeId), guard=0;
     while (cur && cur.parentId!=null && guard++<2000){ if (cur.parentId===ancId) return true; cur=findTask(cur.parentId); }
@@ -11846,7 +11874,7 @@
   function clearFindFilters(){
     catFilter=null; timeFilter=null; attrFilter=null; actionFilter=null;
     flagFilter={ doing:false, waiting:false, researching:false };
-    relFilter={ highest:false, lowest:false };
+    relFilter={ highest:false, lowest:false, related:relFilter.related };
     afterFilterChange();
   }
 
@@ -14925,18 +14953,25 @@
   function relChip(t){
     const b=document.createElement('button'); b.className='rel-chip'; b.style.borderLeftColor=tierVar(t.tier);
     b.textContent=(t.text||'(untitled)'); b.title='Open this ticket';
-    b.onclick=()=>{ const id=t.id; commitDetail(); const tt=findTask(id); if (tt) openDetail(tt); };
+    b.onclick=()=>{ const id=t.id; commitDetail(); const tt=findTask(id), dn=findDone(id); if (tt) openDetail(tt); else if (dn) openDetail(dn, { readonly:true }); };
+    if (findDone(t.id) && !findTask(t.id)){ b.classList.add('done'); b.textContent='✓ '+b.textContent; b.title='Completed — open read-only'; }
     return b;
   }
   function relAdd(label,fn,cls){ const b=document.createElement('button'); b.className='rel-add'+(cls?' '+cls:''); b.textContent=label; b.onclick=fn; return b; }
   function renderRelations(){
     const pb=$('#parent-box'); pb.innerHTML='';
     const parent = editing.parentId!=null ? findTask(editing.parentId) : null;
+    const doneParent = !parent && editing.parentId!=null ? findDone(editing.parentId) : null;
+    if (doneParent && relFilter.related){
+      pb.append(relChip(doneParent));
+      for (const s of doneChildrenOf(doneParent.id)) if (s.id!==editing.id) pb.append(relChip(s));   // completed sisters
+    }
     if (parent){
       const wrap=document.createElement('span'); wrap.className='rel-chip-wrap';
       const x=document.createElement('button'); x.className='rel-x'; x.textContent='×'; x.title='Remove parent';
       x.onclick=()=>{ editing.parentId=null; renderRelations(); render(); };
       wrap.append(relChip(parent), x); pb.append(wrap);
+      if (relFilter.related) for (const s of doneChildrenOf(parent.id)) if (s.id!==editing.id) pb.append(relChip(s));   // completed sisters
       pb.append(relAdd('Change parent', pickParent, 'rel-link'));
     } else {
       pb.append(relAdd('Set existing ticket as parent', pickParent, 'rel-link'));
@@ -14955,6 +14990,7 @@
       if (freshChildIds.has(k.id)){ chip.classList.add('fresh'); wrap.classList.add('fresh'); }
       wrap.append(chip, x); cb.append(wrap);
     }
+    if (relFilter.related) for (const k of doneChildrenOf(editing.id)) cb.append(relChip(k));
     cb.append(relAdd('Set existing ticket as subtask', pickChild, 'rel-link'));
     // drafting in place is the default; the separate window is still there for rapid entry
     cb.append(relAdd('✚ New subtasks (collectively)', dcStart));
@@ -16441,7 +16477,7 @@
     const done=(note||'').trim();
     const at=fxOriginFor(t);   // before render() takes the card away
     if (t.text.trim()) completed.unshift(snapOf(t,{completedAt:now(), doneNote:done||null}));
-    detachChildrenOf(t.id);
+    else detachChildrenOf(t.id);   // a completed mother stays linked, so her family still shows her
     tombstone(t.id, t.text.trim() ? 'completed' : 'gone');
     tasks=tasks.filter(x=>x.id!==t.id);
     if (editing && editing.id===t.id){ detail.hidden=true; editing=null; }
@@ -17762,6 +17798,7 @@
   document.querySelectorAll('#relfilter button').forEach(b=>{
     b.onclick=()=>{
       const key=b.dataset.r, wasOn=relFilter[key];
+      if (key==='related'){ relFilter.related=!wasOn; afterFilterChange(); if (editing) renderRelations(); return; }   // independent toggle
       relFilter.highest=false; relFilter.lowest=false;   // clear both
       if (!wasOn) relFilter[key]=true;                    // toggle on only if it was off
       afterFilterChange();
@@ -18142,7 +18179,7 @@
         };
         syncMarkShow();
       }
-      if (s.relFilter && typeof s.relFilter==='object'){ relFilter={ highest:!!s.relFilter.highest, lowest:!!s.relFilter.lowest }; }
+      if (s.relFilter && typeof s.relFilter==='object'){ relFilter={ highest:!!s.relFilter.highest, lowest:!!s.relFilter.lowest, related:s.relFilter.related!==false }; }
       if (typeof s.raceHide0==='boolean') raceHide0=s.raceHide0;
       if (typeof s.raceHide100==='boolean') raceHide100=s.raceHide100;
       if (s.graphOpts && typeof s.graphOpts==='object'){
