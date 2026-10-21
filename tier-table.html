@@ -4742,7 +4742,7 @@
       bar.title=(b.title||'(untitled)')+(b.author?' — '+b.author:'')
         +'\n'+read+'% read'
         +((b.note||'').trim()?'\n\n'+b.note.trim():'')
-        +(b.dropped?'\n\nFell off this one':'')+'\n\nClick for its notes';
+        +(b.finished?'\n\nFinished '+b.finished:'')+(b.dropped?'\n\nFell off '+endK:'')+'\n\nClick for its notes';
       bar.onclick=()=>{ booksSelected=(booksSelected===b.id?null:b.id); renderBooksView(); };
       for (const note of bookNotes(b.id)){
         const at=pctOf(note.day);
@@ -4931,6 +4931,9 @@
       field('Chapter', b.chapter, v=>b.chapter=v, 'where you are'),
       field('Started', b.started, v=>{ if(/^\d{4}-\d{2}-\d{2}$/.test(v)) b.started=v; }, 'yyyy-mm-dd')
     );
+    // the bar's right edge, once the book is closed off either way
+    if (b.finished) grid.append(field('Finished', b.finished, v=>{ if(/^\d{4}-\d{2}-\d{2}$/.test(v)) b.finished=v; }, 'yyyy-mm-dd'));
+    if (b.dropped)  grid.append(field('Fell off', b.droppedOn||bookEndKey(b), v=>{ if(/^\d{4}-\d{2}-\d{2}$/.test(v)) b.droppedOn=v; }, 'yyyy-mm-dd'));
     p.append(grid);
 
     // How far in. Separate from Chapter, which is a label ("ch. 7", "part II") rather than a
@@ -4968,11 +4971,11 @@
       x.className='rl-btn'+(cls?' '+cls:''); x.textContent=text; x.title=title; x.onclick=fn; return x; };
     acts.append(mk(b.finished?'Finished ✓':'Mark finished',
       b.finished?('Finished '+b.finished+' — click to reopen it'):'Close it off as read, today',
-      ()=>{ b.finished = b.finished ? null : todayKey(); if (b.finished) b.dropped=false;
+      ()=>{ b.finished = b.finished ? null : todayKey(); if (b.finished){ b.dropped=false; b.droppedOn=null; }
             save(); renderBooksView(); }));
     acts.append(mk(b.dropped?'Fell off ✓':'Fell off it',
       'Stopped reading it — bored, lost interest, moved on. The bar goes grey.',
-      ()=>{ b.dropped=!b.dropped; if (b.dropped) b.finished=null; save(); renderBooksView(); }));
+      ()=>{ b.dropped=!b.dropped; b.droppedOn = b.dropped ? todayKey() : null; if (b.dropped) b.finished=null; save(); renderBooksView(); }));
     acts.append(mk('Colour…','Pick the colour of its bar', ev=>{
       openCtxMenu(ev.clientX, ev.clientY, BOOK_COLORS.map(c=>({
         label:'■■■', swatch:c, active:b.color===c,
@@ -12807,7 +12810,8 @@
   //   started  'yyyy-mm-dd'  the day reading began — the left edge of its bar
   //   finished 'yyyy-mm-dd' | null   set when it is done; the right edge
   //   dropped  bool          fell off it (bored, lost interest). The bar goes grey and stops
-  //                          at the last day anything was written about it.
+  //                          at droppedOn, or (older saves) the last day anything was written.
+  //   droppedOn 'yyyy-mm-dd' | null   the day it was dropped; editable like finished
   // A book with neither finished nor dropped is being read *now*, and its bar runs to today.
   let books = [];
   const BOOK_COLORS = ['#b8358f','#f0a020','#12aab0','#d81552','#6f9e3f','#5566d6','#c2632a','#7a4fb0'];
@@ -12865,6 +12869,7 @@
   function bookEndKey(b){
     if (b.finished) return b.finished;
     if (b.dropped){
+      if (b.droppedOn) return b.droppedOn;
       const ns=bookNotes(b.id);
       return ns.length ? ns[ns.length-1].day : (b.started||todayKey());
     }
@@ -18338,6 +18343,7 @@
         started: DAYK.test(b.started||'') ? b.started : todayKey(),
         finished: DAYK.test(b.finished||'') ? b.finished : null,
         dropped: !!b.dropped,
+        droppedOn: (b.dropped && DAYK.test(b.droppedOn||'')) ? b.droppedOn : null,
         note: typeof b.note==='string'?b.note:'',
         // absent in books saved before there was a percentage: a finished one reads as read
         // through, anything else starts at nothing
@@ -18838,7 +18844,7 @@
         const lb=books.find(x=>String(x.id)===String(rb.id));
         if (!lb){ books.push(rb); bookMerged++; continue; }
         if (!lb.finished && rb.finished){ lb.finished=rb.finished; bookMerged++; }
-        if (!lb.dropped && rb.dropped){ lb.dropped=true; bookMerged++; }
+        if (!lb.dropped && rb.dropped){ lb.dropped=true; lb.droppedOn=rb.droppedOn||null; bookMerged++; }
         for (const f of ['title','author','year','chapter','note'])
           if (!(lb[f]||'').trim() && (rb[f]||'').trim()){ lb[f]=rb[f]; bookMerged++; }
       }
