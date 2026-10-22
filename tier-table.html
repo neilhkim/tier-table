@@ -2271,7 +2271,7 @@
   #ctx button:hover .ctx-key, #ctx-sub button:hover .ctx-key{ color:var(--ink-soft); }
 
   /* Y/N confirm popup — native confirm() cannot take a "Y" keypress, so this is custom */
-  #askc{ position:fixed; inset:0; z-index:400; display:flex; align-items:center; justify-content:center;
+  #askc{ position:fixed; inset:0; z-index:950; display:flex; align-items:center; justify-content:center;
     background:rgba(0,0,0,.5); }
   #askc[hidden]{ display:none; }
   #askc .box{ width:min(360px,calc(100vw - 32px)); background:var(--surface); color:var(--ink);
@@ -16597,7 +16597,8 @@
   // A ticket is worth more the higher its tier: S=8, A=5, B=3, C=2, anything else 1.
   const XP_BY_TIER={S:8, A:5, B:3, C:2};
   const xpOf = c => XP_BY_TIER[c.tier] || 1;
-  const xpTotal = () => completed.reduce((s,c)=>s+xpOf(c),0);
+  // XP since the avatar last started anew (avatar is a var, so this is safe before it is set)
+  const xpTotal = () => completed.reduce((s,c)=>s+xpOf(c),0) - (avatar?.xpBase||0);
   // Level L takes 20·L XP to leave: 20 to reach Lv 2, then 40 more to Lv 3, 60 more to Lv 4…
   function xpLevel(xp){ let lv=1; while (xp>=20*lv){ xp-=20*lv; lv++; } return {lv, into:xp, need:20*lv}; }
   function renderXp(){
@@ -16739,11 +16740,37 @@
   const AV_SLOTS = [['hair','Hair'],['hat','Hat'],['shirt','Shirt'],['pants','Pants'],['acc','Accessory'],['bg','Background'],['pet','Pet']];
   const AV_DEFAULT = { hair:'short', hat:'none', shirt:'tee_blue', pants:'jeans', acc:'none', bg:'meadow', pet:'none' };
   const avItem = (slot,id) => AV_ITEMS[slot].find(i=>i[0]===id) || AV_ITEMS[slot][0];
-  let avatar = { spent:0, outfit:{...AV_DEFAULT}, owned:[], log:[] };
+  // How the figure is drawn. line: outline colour ('sel' = a darker shade of the pixel it wraps,
+  // 'black', or 'none'); flat: no shading; eyes: the face; big: a 14×12 chibi head with
+  // hand-drawn hair (AV_HAIR_MAPS) instead of the small 10×8 one.
+  const AV_STYLES = {
+    rpg:   { name:'Classic RPG', line:'sel',   flat:false, flatHair:false, eyes:'shine', big:true },
+    flat:  { name:'Flat 8-bit',  line:'none',  flat:true,  flatHair:true,  eyes:'dot' },
+    story: { name:'Storybook',   line:'black', flat:true,  flatHair:false, eyes:'tall',  big:true },
+    arcade:{ name:'Bold arcade', line:'black', flat:false, flatHair:false, eyes:'big',   big:true },
+  };
+  const AV_SKINS = ['#f6d0ac','#ffe0c8','#f1c08f','#d9a066','#a86b45','#7a4a2e'];
+  const AV_HAIRS = ['#1b1a22','#5a3420','#8a4a26','#c8452c','#e8c060','#e870a8','#4a7ad0','#3c9a5a','#e8e8f0','#8a5ad0'];
+  const AV_EYES  = ['#241e26','#3a6ab0','#3c8a5a','#7a4a2a','#8a3ab0'];
+  const AV_LOOK0 = { style:'rpg', skin:AV_SKINS[0], hair:AV_HAIRS[0], eye:AV_EYES[0], at:0 };   // the original look
+  const pick = a => a[Math.floor(Math.random()*a.length)];
+  // a random look in a style other than the current one
+  function randomLook(){
+    const styles=Object.keys(AV_STYLES).filter(k=>k!==avatar.look.style);
+    return { style:pick(styles), skin:pick(AV_SKINS), hair:pick(AV_HAIRS), eye:pick(AV_EYES), at:now() };
+  }
+  // xpBase: total XP at the last Start anew, so the level counts from there
+  var avatar = { spent:0, xpBase:0, outfit:{...AV_DEFAULT}, owned:[], log:[], look:{...AV_LOOK0} };
+  const AV_LOOKS = Object.keys(AV_STYLES).length*AV_SKINS.length*AV_HAIRS.length*AV_EYES.length;
   function cleanAvatar(a){
     const o={...AV_DEFAULT};
     for (const [s] of AV_SLOTS) if (a.outfit && AV_ITEMS[s].some(i=>i[0]===a.outfit[s])) o[s]=a.outfit[s];
-    return { spent: Number.isFinite(a.spent)&&a.spent>0 ? a.spent : 0, outfit:o,
+    const l=a.look||{}, look={...AV_LOOK0};
+    if (AV_STYLES[l.style]) look.style=l.style;
+    for (const k of ['skin','hair','eye']) if (/^#[0-9a-f]{6}$/i.test(l[k]||'')) look[k]=l[k];
+    if (Number.isFinite(l.at)) look.at=l.at;
+    return { spent: Number.isFinite(a.spent)&&a.spent>0 ? a.spent : 0, outfit:o, look,
+             xpBase: Number.isFinite(a.xpBase)&&a.xpBase>0 ? a.xpBase : 0,
              owned: Array.isArray(a.owned) ? a.owned.filter(x=>typeof x==='string') : [],
              log: Array.isArray(a.log) ? a.log.filter(l=>l&&typeof l.at==='number').slice(0,50) : [] };
   }
@@ -16760,17 +16787,17 @@
   // When each level was reached, from completions in order. E.g. {2: <ms>, 3: <ms>}
   function levelDates(){
     const cs=completed.filter(c=>c.completedAt).sort((a,b)=>a.completedAt-b.completedAt);
-    const out={1: cs[0]?.completedAt || null}; let xp=0, lv=1;
+    const out={1: avatar.look.at || cs[0]?.completedAt || null}; let xp=-avatar.xpBase, lv=1;
     for (const c of cs){ xp+=xpOf(c); const l=xpLevel(xp).lv; while (lv<l){ lv++; out[lv]=c.completedAt; } }
     return out;
   }
 
   // Draws the avatar on a 32×32 canvas; CSS scales it up with crisp pixels. The figure is drawn
   // on its own layer first so it can get a 1px dark outline, which is what makes pixel art read.
-  // Black hair in three tones (base, strands, shine), one shape per style. Every style covers
+  // Hair in three tones (base, strands, shine), one shape per style. Every style covers
   // the scalp and brow line; what differs is the top, the fringe and the sides.
-  function drawHair(F, style, hx, ht, hw, stage){
-    const H='#1b1a22', M='#2c2c3a', S='#4a4a64', cx=hx+hw/2;
+  function drawHair(F, style, hx, ht, hw, stage, [H,M,S]){
+    const cx=hx+hw/2;
     const cap=()=>{ F(hx,ht-1,hw,3,H); F(hx+1,ht-2,hw-2,1,H); F(hx-1,ht,1,4,H); F(hx+hw,ht,1,4,H); };
     if (style==='spiky'){ cap();
       for (let x=hx; x<hx+hw; x+=2){ F(x,ht-3,1,1,H); F(x+1,ht-4,1,2,H); }
@@ -16797,20 +16824,123 @@
       F(cx-1,ht-5,2,6,H); F(cx-2,ht-3,4,3,H); F(cx-1,ht-6,1,1,H);
       F(cx-1,ht-5,1,3,S); }
     else if (style==='anime'){ cap();
-      // big swept spikes with a blue sheen
+      // big swept spikes
       F(hx-2,ht-4,3,3,H); F(hx-3,ht-5,2,2,H); F(hx+2,ht-5,3,4,H); F(hx+3,ht-7,2,2,H);
       F(hx+6,ht-5,3,4,H); F(hx+8,ht-6,2,2,H); F(hx+hw,ht-3,2,3,H); F(hx+hw+1,ht-4,2,1,H);
       F(hx,ht+2,2,2,H); F(hx+3,ht+2,1,2,H); F(hx+5,ht+2,2,1,H); F(hx+8,ht+2,2,2,H);
-      F(hx+3,ht-5,1,3,'#4a5a9a'); F(hx+7,ht-4,1,3,'#4a5a9a'); F(hx,ht-1,3,1,'#5a6ab0'); }
+      F(hx+3,ht-5,1,3,S); F(hx+7,ht-4,1,3,S); F(hx,ht-1,3,1,M); }
     else {  // 'short': the side part
       cap();
       F(hx,ht+2,3,1,H); F(hx+3,ht+2,2,1,H); F(hx+6,ht+2,4,1,H); F(hx+hw-1,ht+3,1,1,H);
-      F(hx+2,ht-1,4,1,S); F(hx+1,ht,2,1,M); F(hx+5,ht-1,1,2,'#0e0e14');
+      F(hx+2,ht-1,4,1,S); F(hx+1,ht,2,1,M); F(hx+5,ht-1,1,2,shade(H,.6));
       if (stage>=3){ F(hx+1,ht-3,6,1,H); F(hx+2,ht-3,2,1,M); }
     }
   }
+  // Hair for the big head, one pixel map per style. Columns run from 1px left of the head to 1px
+  // right of it (16 wide); `k` is the head row the first line sits on (negative = above the head).
+  // H base · L shine · h shadow · r hair tie · '.' nothing (the skin shows through on the head).
+  const AV_HAIR_MAPS = {
+    short:{ k:-2, rows:[
+      '.....HHHHHH.....',
+      '...HHHHHHHHHH...',
+      '..HHHLLLHHHHHH..',
+      '.HHHLLHHHHHHHHH.',
+      '.HHHHHHHHHHHHHh.',
+      '.HHHHHHHHhHHHHh.',
+      '.HHHH.HHHH.HHHh.',
+      '.Hh....HH...HHh.',
+      '.h...........hh.'] },
+    spiky:{ k:-4, rows:[
+      '..H....H....H...',
+      '..HH..HHH..HH.H.',
+      '..HHHHHHHHHHHHH.',
+      '.HHHLLLHHHHHHHH.',
+      'HHHLLHHHHHHHHHHh',
+      '.HHHHHHHHHHHHHh.',
+      'HHHHHHHHHHHHHHHh',
+      '.HHH.HHH.HHH.Hh.',
+      '.Hh...H...H..hh.',
+      '.h............h.'] },
+    messy:{ k:-3, rows:[
+      '....HH..HHH.....',
+      '..HHHHHHHHHHHH..',
+      '.HHHLLLHHHHHHHH.',
+      'HHHLLHHHHHHHHHHH',
+      '.HHHHHHHHHHHHHHh',
+      'HHHHHHHHHHHHHHHh',
+      '.HH.HHH.HH.HHHh.',
+      '.H...H....H..Hh.',
+      'Hh...........hh.',
+      '.............h..'] },
+    undercut:{ k:-2, rows:[
+      '...HHHHHHHHH....',
+      '..HHLLLLHHHHHH..',
+      '.HHLLHHHHHHHHHH.',
+      '.HHHHHHHHHHHHHHH',
+      '.hHHHHHHHHHHHHHH',
+      '.hh.HHHHHHHHHHH.',
+      '.h.....HHHHHHh..',
+      '.h.........Hh...'] },
+    long:{ k:-2, rows:[
+      '.....HHHHHH.....',
+      '...HHHHHHHHHH...',
+      '..HHHLLLHHHHHH..',
+      '.HHHLLHHHHHHHHH.',
+      '.HHHHHHHHHHHHHh.',
+      '.HHHHHHHHHHHHHh.',
+      'HHHHH.HHHH.HHHHh',
+      'HHh..........hHh',
+      'HHh..........hHh',
+      'HH............Hh',
+      'HH............Hh',
+      'HHh..........hHh',
+      '.Hh..........hh.',
+      '..h..........h..'] },
+    topknot:{ k:-5, rows:[
+      '.....HHHH.......',
+      '....HLLHHH......',
+      '.....rrrr.......',
+      '...HHHHHHHHHH...',
+      '..HHHLLLHHHHHH..',
+      '.HHHLLHHHHHHHHH.',
+      '.HHHHHHHHHHHHHh.',
+      '.HHHHHHHHHHHHHh.',
+      '.HH.HHHHHH.HHHh.',
+      '.h...........hh.'] },
+    mohawk:{ k:-6, rows:[
+      '......HH........',
+      '.....HHHH.......',
+      '.....HLHH.......',
+      '.....HLHH.......',
+      '.....HHHH.......',
+      '....HHHHHH......',
+      '..hhHHHHHHhh....',
+      '.hhhHHHHHHhhhh..',
+      '.hhhhhHHhhhhhhh.',
+      '.hhhhhhhhhhhhhh.',
+      '.hh..........hh.'] },
+    anime:{ k:-5, rows:[
+      '..H........H....',
+      '..HH...H...HH...',
+      '...HH.HHH.HHH..H',
+      'H..HHHHHHHHHH.HH',
+      'HHHHHLLHHHHHHHH.',
+      '.HHHLLHHHHHHHHHH',
+      'HHHLHHHHHHHHHHH.',
+      '.HHHHHHHHHHHHHHH',
+      'HHHHHHHHHHHHHHHh',
+      '.HHH.HHHH.HHHHh.',
+      '.HH...HH...H.hh.',
+      '.H...........h..'] },
+  };
+  function drawHairMap(F, style, hx, ht, [H,L,D]){
+    const m=AV_HAIR_MAPS[style]||AV_HAIR_MAPS.short, col={ H, L, h:D, r:'#c43848' };
+    m.rows.forEach((row,r)=>{ for (let i=0;i<row.length;i++) if (col[row[i]]) F(hx-1+i, ht+m.k+r, 1, 1, col[row[i]]); });
+  }
   const shade = (hex, f) => '#'+[1,3,5].map(i=>Math.max(0,Math.min(255,Math.round(parseInt(hex.slice(i,i+2),16)*f))).toString(16).padStart(2,'0')).join('');
-  function drawAvatar(cv, stage, o){
+  const mix = (a, b, f) => '#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-f)+parseInt(b.slice(i,i+2),16)*f).toString(16).padStart(2,'0')).join('');
+  function drawAvatar(cv, stage, o, look=avatar.look){
+    const ST=AV_STYLES[look.style]||AV_STYLES.rpg, sh=(c,f)=>ST.flat?c:shade(c,f);
     cv.width=32; cv.height=32;
     const g=cv.getContext('2d');
     const P=(x,y,w,h,c)=>{ g.fillStyle=c; g.fillRect(x,y,w,h); };
@@ -16834,9 +16964,9 @@
     const F=(x,y,w,h,col)=>{ c.fillStyle=col; c.fillRect(x,y,w,h); };
     // chibi proportions: a big head on a body that lengthens with each stage
     const [th,lh,tw] = [[4,2,8],[5,3,8],[6,4,8],[6,5,10],[6,5,10],[6,5,10]][stage];
-    const hh=8, hw=10, ground=29, legTop=ground-lh, torsoTop=legTop-th, headTop=torsoTop-hh+1, cx=16;
+    const hh=ST.big?12:8, hw=ST.big?14:10, ground=29, legTop=ground-lh, torsoTop=legTop-th, headTop=torsoTop-hh+1, cx=16;
     const hx=cx-hw/2, tx=cx-tw/2;
-    const SK='#f6d0ac', SKs='#e3ae86';
+    const SK=look.skin, SKs=sh(SK,.88);
     const SH={ tee_blue:'#4f86d9', tee_white:'#f2f2f2', tee_green:'#52b56f', hoodie:'#8d939d', suit:'#2f374a', armor:'#aeb6c2', robe:'#e6b632' }[o.shirt];
     const PA={ jeans:'#3d5f94', black:'#2a2a32', khaki:'#bba374', shorts:'#4d6fa3', plate:'#8d95a2', star:'#3d2d80' }[o.pants];
     // behind the body
@@ -16845,35 +16975,53 @@
     if (o.acc==='cape'){ F(tx-1,torsoTop,tw+2,th+lh-1,'#c43848'); F(tx-1,torsoTop,1,th+lh-1,'#962838'); }
     // legs and shoes, under the outer edges of the torso so a gap shows between them
     const lw=tw/2-2, lx=tx+1, rx=tx+tw-lw-1;   // 2px apart: a dark seam, not a hole
-    F(lx,legTop,lw,lh,PA); F(rx,legTop,lw,lh,shade(PA,.85));
+    F(lx,legTop,lw,lh,PA); F(rx,legTop,lw,lh,sh(PA,.85));
     if (o.pants==='shorts' && lh>2){ F(lx,legTop+2,lw,lh-2,SK); F(rx,legTop+2,lw,lh-2,SKs); }
     if (o.pants==='star'){ F(lx,legTop+1,1,1,'#ffe080'); F(rx+1,legTop+2,1,1,'#ffe080'); }
     F(lx-1,ground-1,lw+1,2,'#3b2a26'); F(rx,ground-1,lw+1,2,'#3b2a26'); F(lx-1,ground-1,1,1,'#5a4440');
     if (lh>2) F(lx+lw,legTop,rx-lx-lw,1,PA);   // the crotch, so the legs hang from one piece
     // torso, arms, hands
-    F(tx,torsoTop,tw,th,SH); F(tx+tw-2,torsoTop,2,th,shade(SH,.85)); F(tx,torsoTop+th-1,tw,1,shade(SH,.8));
-    F(tx-2,torsoTop+1,2,th-2,shade(SH,.92)); F(tx+tw,torsoTop+1,2,th-2,shade(SH,.8));
+    F(tx,torsoTop,tw,th,SH); F(tx+tw-2,torsoTop,2,th,sh(SH,.85)); F(tx,torsoTop+th-1,tw,1,sh(SH,.8));
+    F(tx-2,torsoTop+1,2,th-2,sh(SH,.92)); F(tx+tw,torsoTop+1,2,th-2,sh(SH,.8));
     F(tx-2,torsoTop+th-1,2,1,SK); F(tx+tw,torsoTop+th-1,2,1,SKs);
     F(cx-1,torsoTop,2,1,SKs);   // neck
     if (o.shirt==='suit'){ F(cx-1,torsoTop,2,th-1,'#f4f4f4'); F(cx-1,torsoTop+1,1,th-2,'#c43848'); }
     if (o.shirt==='hoodie'){ F(cx-1,torsoTop+1,1,2,'#e8e8e8'); F(cx+1,torsoTop+1,1,2,'#e8e8e8'); }
     if (o.shirt==='armor'){ F(tx,torsoTop,tw,1,'#dfe4ea'); F(cx-1,torsoTop+2,2,2,'#e6c552'); }
     if (o.shirt==='robe'){ F(cx-1,torsoTop,2,th,'#fff1bf'); F(tx,torsoTop+th-2,tw,1,'#a87a14'); }
-    if (o.shirt.startsWith('tee')) F(tx+1,torsoTop+1,1,1,shade(SH,1.12));
-    // head: rounded corners, shaded right side and jaw, ears
-    F(hx+1,headTop,hw-2,hh,SK); F(hx,headTop+1,hw,hh-2,SK);
-    F(hx+hw-2,headTop+2,2,hh-4,SKs); F(hx+2,headTop+hh-1,hw-4,1,SKs);
-    F(hx-1,headTop+4,1,2,SK); F(hx+hw,headTop+4,1,2,SKs);
-    // face: brows, eyes with a highlight, blush, mouth
-    const ey=headTop+4;
-    F(hx+1,ey-1,3,1,'#2a2228'); F(hx+6,ey-1,3,1,'#2a2228');
-    F(hx+2,ey,2,2,'#241e26'); F(hx+6,ey,2,2,'#241e26');
-    F(hx+2,ey,1,1,'#ffffff'); F(hx+6,ey,1,1,'#ffffff');
-    F(hx+1,ey+2,1,1,'#f2a6a0'); F(hx+8,ey+2,1,1,'#f2a6a0');
-    F(hx+4,ey+2,2,1,stage===0?'#d0605a':'#a8584a');
-    drawHair(F, o.hair, hx, headTop, hw, stage);
+    if (o.shirt.startsWith('tee')) F(tx+1,torsoTop+1,1,1,sh(SH,1.12));
+    const HC=look.hair, EC=look.eye, blush=mix(SK,'#ff6070',.3);
+    let ey, eyeX;   // eye row and the left x of each eye, for glasses
+    if (ST.big){
+      // a round 14×12 head; light from the top left, so the right edge and jaw are shaded
+      F(hx+2,headTop,10,1,SK); F(hx+1,headTop+1,12,1,SK); F(hx,headTop+2,14,8,SK);
+      F(hx+1,headTop+10,12,1,SK); F(hx+2,headTop+11,10,1,SK);
+      F(hx+13,headTop+3,1,6,SKs); F(hx+12,headTop+9,1,2,SKs); F(hx+3,headTop+11,9,1,SKs);
+      ey=headTop+7; eyeX=[hx+3, hx+9];
+      if (ST.eyes==='tall'){       // tall dark eyes and a wide blush, no mouth
+        F(hx+4,ey-1,1,3,mix(EC,'#000000',.4)); F(hx+9,ey-1,1,3,mix(EC,'#000000',.4));
+        F(hx+2,ey+2,2,1,blush); F(hx+10,ey+2,2,1,blush); }
+      else if (ST.eyes==='big'){   // 2×3 black eyes with a white glint, small mouth
+        F(hx+3,ey-1,2,3,'#16121c'); F(hx+9,ey-1,2,3,'#16121c');
+        F(hx+3,ey-1,1,1,'#ffffff'); F(hx+9,ey-1,1,1,'#ffffff');
+        F(hx+6,ey+3,2,1,shade(SK,.62)); }
+      else {                       // 2×2 eyes, dark over iris colour, blush, mouth
+        F(hx+3,ey,2,1,'#2a1e2a'); F(hx+9,ey,2,1,'#2a1e2a'); F(hx+3,ey+1,2,1,EC); F(hx+9,ey+1,2,1,EC);
+        F(hx+2,ey+2,2,1,blush); F(hx+10,ey+2,2,1,blush);
+        F(hx+6,ey+3,2,1,shade(SK,.68)); }
+      drawHairMap(F, o.hair, hx, headTop, ST.flatHair ? [HC,HC,HC] : [HC, mix(HC,'#ffffff',.3), shade(HC,.72)]);
+    } else {
+      // head: rounded corners, shaded right side and jaw, ears
+      F(hx+1,headTop,hw-2,hh,SK); F(hx,headTop+1,hw,hh-2,SK);
+      F(hx+hw-2,headTop+2,2,hh-4,SKs); F(hx+2,headTop+hh-1,hw-4,1,SKs);
+      F(hx-1,headTop+4,1,2,SK); F(hx+hw,headTop+4,1,2,SKs);
+      // plain 1×2 eyes and a nose
+      ey=headTop+hh-4; eyeX=[hx+1, hx+6];
+      F(hx+2,ey,1,2,'#1a1a1a'); F(hx+7,ey,1,2,'#1a1a1a'); F(hx+4,ey+2,2,1,shade(SK,.8));
+      drawHair(F, o.hair, hx, headTop, hw, stage, ST.flatHair ? [HC,HC,HC] : [HC, mix(HC,'#ffffff',.12), mix(HC,'#ffffff',.28)]);
+    }
     // accessories over the body
-    if (o.acc==='glasses'){ F(hx+1,ey-1,4,3,'#2a2a30'); F(hx+5,ey-1,4,3,'#2a2a30'); F(hx+2,ey,2,1,'#bfe0f2'); F(hx+6,ey,2,1,'#bfe0f2'); F(hx+2,ey+1,2,1,'#241e26'); F(hx+6,ey+1,2,1,'#241e26'); }
+    if (o.acc==='glasses') for (const x of eyeX){ F(x-1,ey-1,4,3,'#2a2a30'); F(x,ey,2,1,'#bfe0f2'); F(x,ey+1,2,1,'#241e26'); }
     if (o.acc==='scarf'){ F(tx,torsoTop,tw,2,'#d44c4c'); F(tx,torsoTop+1,tw,1,'#b03a3a'); F(tx+tw-3,torsoTop+2,2,3,'#d44c4c'); }
     if (o.acc==='phones'){ F(hx-2,ey-1,2,4,'#d44c4c'); F(hx+hw,ey-1,2,4,'#d44c4c'); F(hx,headTop-3,hw,1,'#34343c'); F(hx-1,headTop-2,1,4,'#34343c'); F(hx+hw,headTop-2,1,4,'#34343c'); }
     if (o.acc==='sword'){ F(tx+tw+2,torsoTop-6,1,th+5,'#dfe4ec'); F(tx+tw+3,torsoTop-6,1,th+5,'#b0b8c4'); F(tx+tw+1,torsoTop+th-2,4,1,'#9a7a32'); }
@@ -16894,14 +17042,21 @@
 
     // ── outline: every empty pixel that touches the figure turns dark ──
     const d=c.getImageData(0,0,32,32).data, out=c.createImageData(32,32), od=out.data;
+    // 'sel' darkens the colour it wraps (soft, coloured lines); 'black' is one ink colour.
     const filled=(x,y)=>x>=0&&y>=0&&x<32&&y<32&&d[(y*32+x)*4+3]>0;
-    for (let y=0;y<32;y++) for (let x=0;x<32;x++){
-      if (filled(x,y) || !(filled(x-1,y)||filled(x+1,y)||filled(x,y-1)||filled(x,y+1))) continue;
-      const i=(y*32+x)*4; od[i]=34; od[i+1]=24; od[i+2]=30; od[i+3]=255;
+    if (ST.line!=='none') for (let y=0;y<32;y++) for (let x=0;x<32;x++){
+      if (filled(x,y)) continue;
+      const nb=[[x-1,y],[x+1,y],[x,y-1],[x,y+1]].find(([a,b])=>filled(a,b));
+      if (!nb) continue;
+      const i=(y*32+x)*4, j=(nb[1]*32+nb[0])*4;
+      if (ST.line==='sel'){ od[i]=d[j]*.35; od[i+1]=d[j+1]*.3; od[i+2]=d[j+2]*.35; }
+      else { od[i]=18; od[i+1]=14; od[i+2]=20; }
+      od[i+3]=255;
     }
     // a soft shadow under the feet, the glow for Legend, then outline and figure
     g.globalAlpha=.22; P(cx-5,ground+1,10,1,'#000'); g.globalAlpha=1;
-    if (stage>=5){ g.globalAlpha=.3; P(tx-3,headTop-3,tw+6,ground-headTop+3,'#ffd84a'); g.globalAlpha=1; }
+    if (stage>=5) for (const [x,y] of [[tx-5,headTop+3],[tx+tw+4,headTop+1],[tx-4,torsoTop+3],[tx+tw+5,torsoTop+4]]){   // sparkles
+      P(x,y-1,1,3,'#ffe27a'); P(x-1,y,3,1,'#ffe27a'); P(x,y,1,1,'#ffffff'); }
     const ol=document.createElement('canvas'); ol.width=32; ol.height=32; ol.getContext('2d').putImageData(out,0,0);
     g.drawImage(ol,0,0); g.drawImage(lay,0,0);
   }
@@ -16942,7 +17097,7 @@
       const next=AV_STAGES[st+1];
       const info=document.createElement('div'); info.className='av-info';
       info.innerHTML=`<div class="av-lv">Lv ${lv} · ${AV_STAGES[st][1]}</div>`
-        +`<div class="av-sub">${next ? 'Grows into '+next[1]+' at Lv '+next[0] : 'Fully grown'}</div>`
+        +`<div class="av-sub">${AV_STYLES[avatar.look.style].name} style · ${next ? 'grows into '+next[1]+' at Lv '+next[0] : 'fully grown'}</div>`
         +`<div class="av-coins">🪙 <b>${coins()}</b></div>`
         +`<div class="av-sub">Earned: 1 per completion · +5 at every 5-streak · +10 per level</div>`;
       const roll=document.createElement('button'); roll.className='rl-btn accent av-roll';
@@ -16967,7 +17122,18 @@
           if (++k>=10){ clearInterval(spin); const r=doRoll(); if (r) showWin(r); }
         }, fxOff()?0:70);
       };
-      info.append(roll);
+      // a fresh look: random style and colours, basic outfit. Coins and the collection stay.
+      const anew=document.createElement('button'); anew.className='rl-btn av-roll';
+      anew.textContent='✨ Start anew'; anew.title='A new avatar in a random style. Costs your level and all your coins.';
+      anew.onclick=async ()=>{
+        if (!await askConfirm('Start a new avatar?', `It gets a random new style and colours (one of ${AV_LOOKS} looks) and a basic outfit. Your level goes back to Lv 1 and all ${coins()} coins are spent. Your collection stays.`)) return;
+        avatar.xpBase+=xpTotal(); avatar.look=randomLook(); avatar.outfit={...AV_DEFAULT};
+        avatar.spent=coinsEarned();   // after the level drop, so the balance lands on exactly 0
+        save(); renderXp(); openAvatar('me');
+      };
+      const looks=document.createElement('div'); looks.className='av-sub';
+      looks.textContent=`Start anew picks from ${Object.keys(AV_STYLES).length} styles × ${AV_SKINS.length} skins × ${AV_HAIRS.length} hair × ${AV_EYES.length} eye colours = ${AV_LOOKS} looks`;
+      info.append(roll, anew, looks);
       top.append(stageBox, info);
       pane.append(top, reveal);
 
@@ -19270,8 +19436,9 @@
     // Books are unioned by id: a book added on another device must arrive, and one edited on
     // both sides keeps whichever copy has actually been finished or dropped, since those are
     // the states you set deliberately.
-    // the avatar is one record: whichever side has spent more has rolled more recently
-    if (remote.avatar && typeof remote.avatar==='object' && (remote.avatar.spent||0)>avatar.spent) avatar=cleanAvatar(remote.avatar);
+    // the avatar is one record: the newer Start anew wins; within one, whoever spent more rolled last
+    if (remote.avatar && typeof remote.avatar==='object' && (remote.avatar.look?.at||0)>=avatar.look.at
+        && ((remote.avatar.look?.at||0)>avatar.look.at || (remote.avatar.spent||0)>avatar.spent)) avatar=cleanAvatar(remote.avatar);
     if (Array.isArray(remote.books)){
       let bookMerged=0;
       for (const rb of remote.books){
