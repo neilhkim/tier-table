@@ -16577,8 +16577,10 @@
   detail.addEventListener('pointerdown',e=>{ if(e.target===detail) commitDetail(); });
   // `note` is the optional closing comment from Complete… — a line about how it went, kept on
   // the completed record. E.g. "shipped, but the migration still needs a second pass."
-  function completeTicket(t, note){
+  // Completing a mother completes all her daughters (and theirs) with the same note.
+  function completeTicket(t, note, quiet){
     if (isNote(t)) return;   // a Note isn't work, so there's nothing to complete
+    for (const c of childrenOf(t.id)) completeTicket(c, note, true);
     const done=(note||'').trim();
     const at=fxOriginFor(t);   // before render() takes the card away
     if (t.text.trim()) completed.unshift(snapOf(t,{completedAt:now(), doneNote:done||null}));
@@ -16587,8 +16589,9 @@
     tasks=tasks.filter(x=>x.id!==t.id);
     if (editing && editing.id===t.id){ detail.hidden=true; editing=null; }
     render();
-    if (t.text.trim()){ flashXp(xpOf(t)); celebrate(t, at); }
+    if (t.text.trim() && !quiet){ flashXp(xpOf(t)); celebrate(t, at); }
   }
+  const descendantIds = id => childrenOf(id).flatMap(c=>[c.id, ...descendantIds(c.id)]);
   // ── XP ──
   // Worked out from completed[] (never trimmed) rather than stored, so it syncs with no new state.
   // A ticket is worth more the higher its tier: S=8, A=5, B=3, C=2, anything else 1.
@@ -17138,8 +17141,9 @@
     const r=e.currentTarget.getBoundingClientRect();
     openDatePop({ text:title, completedAt:now() }, r.left+r.width/2, r.bottom, dk=>{
       if (editing!==t) return;                     // the panel moved on while the popup was up
+      const kids=descendantIds(t.id);
       completeFromDetail();
-      moveCompletedToDay(t.id, dk);
+      for (const id of [t.id, ...kids]) moveCompletedToDay(id, dk);
     });
   };
   $('#detail-del-top').onclick=()=>{ if(editing) deleteTicket(editing); };
