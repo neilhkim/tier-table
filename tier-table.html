@@ -2161,6 +2161,8 @@
   .item .t-donenote{ margin-top:4px; padding-left:7px; border-left:2px solid var(--line);
     font:500 11px/1.45 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); white-space:pre-wrap; }
 
+  #someday{ align-items:flex-start; }
+  #someday .sheet{ margin-top:8vh; }
   #quick{ align-items:flex-start; }
   #quick .sheet{ margin-top:8vh; }
   #quick-text{ min-height:52px; }
@@ -3011,6 +3013,7 @@
     <button id="b-fprojects" class="tbtn">Forgotten projects <span class="n" id="n-fprojects">0</span></button>
     <button id="b-cprojects" class="tbtn">Completed projects <span class="n" id="n-cprojects">0</span></button>
     <button id="b-done" class="tbtn key">Completed <span class="n" id="n-done">0</span></button>
+    <button id="b-someday" class="tbtn" title="Someday / Distant — kept forever, never shown or counted elsewhere">Someday</button>
     <!-- REMNANT: <button id="b-update" class="tbtn">Forget</button> — the sweep runs on its own every minute -->
     <!-- REMNANT: Save / Load / Clear all buttons — Save and Load now live in Settings ▸ Data; Clear all is gone -->
     <span id="streak" class="tbtn bar-keep cold"><span id="streak-ico" aria-hidden="true">🔥</span><span id="streak-n">0</span><span id="streak-left"></span></span>
@@ -3311,6 +3314,13 @@
     </div>
   </div>
 
+  <!-- Someday / Distant: its own sheet, so it never shares a list with live tickets -->
+  <div id="someday" class="overlay" hidden>
+    <div class="sheet">
+      <h3><span>Someday / Distant</span><span class="hdr-right"><button class="btn primary" id="sd-add-top">+ Add</button><span class="x" id="sd-x">×</span></span></h3>
+      <div id="sd-list"></div>
+    </div>
+  </div>
   <!-- backlog / forgotten / done drawer -->
   <div id="drawer" class="overlay" hidden>
     <div class="sheet">
@@ -3502,6 +3512,8 @@
   // `deleted` is retained as an always-empty list purely so old saves still parse; deletion is
   // permanent now, so nothing is ever pushed into it and there is no Deleted drawer.
   let tasks = [], forgotten = [], completed = [], deleted = [];
+  // Someday/Distant: kept apart from tasks so no board, count, filter or forget sweep ever sees it.
+  let someday = [];
   // Tombstones. Deletion is permanent locally, but a delete that leaves no trace cannot
   // propagate: another device still holding the ticket would merge it straight back in.
   // Each entry is {id, at, list}; `list` is where the ticket went ('gone' for a real delete,
@@ -11273,7 +11285,7 @@
     if (i<=0) return sib[0].order-1000;
     return (sib[i-1].order+sib[i].order)/2;
   }
-  const findTask = id => tasks.find(t=>t.id==id);
+  const findTask = id => tasks.find(t=>t.id==id) || someday.find(t=>t.id==id);
   const childrenOf = id => tasks.filter(t=>t.parentId===id);
   const findDone = id => completed.find(c=>c.id==id);
   const doneChildrenOf = id => completed.filter(c=>c.parentId===id);
@@ -14622,7 +14634,7 @@
     // a project's category and progress live on its record, and the column may have changed
     // them since this ticket was last open
     if (isProject(t)) pullProjectFields(t);
-    detailText.value=t.text; draftTier=t.tier; draftKind=t.kind||'task'; draftSpecial=[...(t.special||[])]; draftMark=t.mark||''; draftDiff=t.difficulty||null; draftSize=t.size||null; draftWilling=t.willing||null; draftCat=t.category||null; draftTime=t.timec||null; draftTags=[...(t.tags||[])]; draftExempt=!!t.forgetExempt; draftHl=t.highlight||0; draftNoteColor=normNoteColor(t.noteColor); draftEmImportance=t.emImportance||null; draftEmUrgency=t.emUrgency||null; draftProgress=t.progress||0; draftProject=t.project||null; draftAction=t.action||null;
+    detailText.value=t.text; draftTier=inSomeday(t)?'SD':t.tier; draftKind=t.kind||'task'; draftSpecial=[...(t.special||[])]; draftMark=t.mark||''; draftDiff=t.difficulty||null; draftSize=t.size||null; draftWilling=t.willing||null; draftCat=t.category||null; draftTime=t.timec||null; draftTags=[...(t.tags||[])]; draftExempt=!!t.forgetExempt; draftHl=t.highlight||0; draftNoteColor=normNoteColor(t.noteColor); draftEmImportance=t.emImportance||null; draftEmUrgency=t.emUrgency||null; draftProgress=t.progress||0; draftProject=t.project||null; draftAction=t.action||null;
     updateDetailTitle(t.text);
     detailIsNew = !!(opts&&opts.isNew);
     detailReadonly = !!(opts&&opts.readonly);
@@ -14688,7 +14700,7 @@
     const onOff = v => v?'on':'off';
     const hlName = v => (+v||0)===2?'double starred':(+v||0)===1?'starred':none;
 
-    if (draftTier!==t.tier) add('Tier: '+tierName(t.tier)+' → '+tierName(draftTier));
+    if (draftTier!==(inSomeday(t)?'SD':t.tier)) add('Tier: '+(inSomeday(t)?'Someday':tierName(t.tier))+' → '+(draftTier==='SD'?'Someday':tierName(draftTier)));
     val('Marker', t.mark, newMark);
     val('Difficulty', t.difficulty, draftDiff);
     val('Size', t.size, draftSize);
@@ -14753,7 +14765,7 @@
     // REMNANT: draftKanbanStage / draftPerm were part of this comparison and written below.
     const changed = newText!==t.text || draftKind!==(t.kind||'task') || newMark!==t.mark
       || draftDiff!==t.difficulty || draftSize!==t.size || draftWilling!==(t.willing||null) || newBrain!==t.brain
-      || !sameArr(draftSpecial,t.special) || draftTier!==t.tier
+      || !sameArr(draftSpecial,t.special) || draftTier!==(inSomeday(t)?'SD':t.tier)
       || (draftCat||null)!==(t.category||null) || (draftTime||null)!==(t.timec||null)
       || (draftAction||null)!==(t.action||null)
       || !sameArr(draftTags,t.tags) || !!draftExempt!==!!t.forgetExempt
@@ -14777,7 +14789,11 @@
     t.size=draftSize;
     t.brain=newBrain;
     t.special=[...draftSpecial]; syncDoneAt(t);
-    if (draftTier!==t.tier){ t.tier=draftTier; t.order=orderForInsert(displayKeyFor(draftTier),null); moveFamilyToTier(t, draftTier); } // logged by logPropChanges
+    const toSD = draftTier==='SD', newTier = toSD ? null : draftTier;
+    if (newTier!==t.tier){ t.tier=newTier; t.order=orderForInsert(displayKeyFor(newTier),null); moveFamilyToTier(t, newTier); }
+    // Someday is a separate list: move the ticket across when its tier button says so
+    if (toSD && !inSomeday(t)){ tasks=tasks.filter(x=>x!==t); someday.push(t); }
+    else if (!toSD && inSomeday(t)){ someday=someday.filter(x=>x!==t); tasks.push(t); } // logged by logPropChanges
     t.category=draftCat||null;
     t.timec=draftTime||null;
     t.action=draftAction||null;
@@ -14806,7 +14822,7 @@
     if (!t.text.trim()){
       detachChildrenOf(t.id);
       if (isProject(t)) projects=projects.filter(p=>p.ticketId!==t.id);
-      tasks=tasks.filter(x=>x.id!==t.id);
+      tasks=tasks.filter(x=>x.id!==t.id); someday=someday.filter(x=>x.id!==t.id);
     }
     detail.hidden=true; editing=null;
     clearFreshChildren();   // leaving the mother ends the "just added these" story
@@ -14814,6 +14830,7 @@
     scReset();               // unsaved draft sisters go with her too
     if (changed) render(); else renderNoPush();
     if (drawerReturnPending){ drawerReturnPending=false; drawer.hidden=false; renderList(); }
+    if (sdReturnPending){ sdReturnPending=false; $('#someday').hidden=false; renderSomeday(); }
     // leaving this one blank reads as "I'm done", not "give me another" — stop the chain rather
     // than open an endless run of empty tickets
     if (wantContinue && t.text.trim()){ const c=detailContinuous; createTicketContinuous(c.key, c.toShortlist); }
@@ -14829,6 +14846,11 @@
       b.onclick=()=>{ draftTier=t==='BL'?null:t; renderTierBtns(); };
       w.append(b);
     }
+    const sd=document.createElement('button'); sd.className='tier-btn'+(draftTier==='SD'?' on':''); sd.textContent='Someday'; sd.style.width='auto'; sd.style.padding='0 10px';
+    sd.title='Someday / Distant — kept forever, off the board and out of the Backlog';
+    if (draftTier==='SD') sd.style.background='var(--muted)';
+    sd.onclick=()=>{ draftTier='SD'; renderTierBtns(); };
+    w.append(sd);
   }
   // Type: Task or Note. Switching to Note hides (never deletes) every task-shaped field, so
   // flipping back within the same edit session restores what was on screen before.
@@ -17278,7 +17300,7 @@
     if (t.text.trim()) forgotten.unshift(snapOf(t,{forgottenAt:now()}));
     detachChildrenOf(t.id);
     tombstone(t.id, t.text.trim() ? 'forgotten' : 'gone');
-    tasks=tasks.filter(x=>x.id!==t.id);
+    tasks=tasks.filter(x=>x.id!==t.id); someday=someday.filter(x=>x.id!==t.id);
     if (editing && editing.id===t.id){ detail.hidden=true; editing=null; }
     render();
     if (!drawer.hidden && drawerMode==='forgotten') renderList();
@@ -17286,7 +17308,8 @@
   // Complete and Complete… differ only in whether a closing comment is asked for first.
   function completeFromDetail(note){
     const t=editing; if(!t || draftKind!=='task') return;
-    t.text=detailText.value.replace(/\s+$/,''); t.tier=draftTier; t.mark=$('#mark-input').value.trim(); t.special=[...draftSpecial]; syncDoneAt(t);
+    if (inSomeday(t)){ someday=someday.filter(x=>x!==t); tasks.push(t); }   // finishing a Someday ticket brings it onto the books
+    t.text=detailText.value.replace(/\s+$/,''); t.tier=draftTier==='SD'?null:draftTier; t.mark=$('#mark-input').value.trim(); t.special=[...draftSpecial]; syncDoneAt(t);
     completeTicket(t, note);
   }
   $('#detail-complete').onclick=()=>completeFromDetail();
@@ -18723,7 +18746,7 @@
     notesMarkRead, notesMemorize, notesStarredOnly, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, avatar,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts, recurring,
-    cardW:widthPct, rowH:rowhPct, colW:colWPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist });
+    cardW:widthPct, rowH:rowhPct, colW:colWPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist, someday });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
   // save(): persists AND marks a real ticket-data change, which triggers the auto-push.
   //
@@ -18759,17 +18782,17 @@
   // stutter to avoid — and it keeps the push looking at current bytes.
   function save(){ persistNow(); markPushPending(); }
   function applyState(s, mode){
-    if (mode==='new'){ tasks=[]; forgotten=[]; completed=[]; deleted=[]; graveyard=[]; nextId=1; }
+    if (mode==='new'){ tasks=[]; forgotten=[]; completed=[]; deleted=[]; graveyard=[]; someday=[]; nextId=1; }
     const shift= mode==='add'?nextId:0;
     // Only shift legacy numeric ids to dodge collisions with this table's own numeric ids;
     // UUID ids (from newId()) are already globally unique and pass through untouched.
     const bump=arr=>(arr||[]).map(o=>({...o,id: typeof o.id==='number' ? o.id+shift : o.id}));
     if (mode==='add'){
-      tasks=tasks.concat(bump(s.tasks)); forgotten=forgotten.concat(bump(s.forgotten)); completed=completed.concat(bump(s.completed||[])); deleted=deleted.concat(bump(s.deleted));
+      tasks=tasks.concat(bump(s.tasks)); forgotten=forgotten.concat(bump(s.forgotten)); completed=completed.concat(bump(s.completed||[])); deleted=deleted.concat(bump(s.deleted)); someday=someday.concat(bump(s.someday));
       for (const arr of [tasks, forgotten, completed]) for (const t of arr) if (t) t.action=sanAction(t.action);
       nextId=Math.max(nextId,(s.nextId||1)+shift);
     } else {
-      tasks=s.tasks||[]; forgotten=s.forgotten||[]; completed=s.completed||[]; deleted=s.deleted||[];
+      tasks=s.tasks||[]; forgotten=s.forgotten||[]; completed=s.completed||[]; deleted=s.deleted||[]; someday=Array.isArray(s.someday)?s.someday:[];
       // Tombstones outlive the tickets they describe, so they are restored even on a full replace.
       graveyard = Array.isArray(s.graveyard)
         ? s.graveyard.filter(g=>g && g.id!=null && typeof g.at==='number')
@@ -18778,7 +18801,7 @@
       // Ticket fields otherwise load as written, but `action` drives two lists and a filter,
       // and a value that is neither answer would sit in none of them without ever showing why.
       // So it is narrowed to the three states here, on every path a file can arrive by.
-      for (const arr of [tasks, forgotten, completed]) for (const t of (arr||[])) if (t) t.action=sanAction(t.action);
+      for (const arr of [tasks, forgotten, completed, someday]) for (const t of (arr||[])) if (t) t.action=sanAction(t.action);
       nextId=s.nextId||(Math.max(0,...[...tasks,...forgotten,...completed,...deleted].map(o=>typeof o.id==='number'?o.id:0))+1);
       if (typeof s.forgetDays==='number'){ forgetDays=s.forgetDays; forgetS.value=forgetDays; $('#forget-val').textContent=forgetDays+(forgetDays===1?' day':' days'); }
       if (typeof s.forgetDaysBL==='number'){ forgetDaysBL=s.forgetDaysBL; forgetBlS.value=forgetDaysBL; $('#forget-bl-val').textContent=forgetDaysBL+(forgetDaysBL===1?' day':' days'); }
@@ -19823,6 +19846,30 @@
     // let focus land first: tabbing between two inputs is still typing
     setTimeout(()=>{ if (!isTyping()) runDeferredPull(); }, 0);
   }, true);
+
+  // ── Someday / Distant ──
+  // Full tickets, edited in the ordinary detail panel, where "Someday" is one more tier button.
+  const inSomeday = t => someday.includes(t);
+  let sdReturnPending=false;
+  function openSomedayTicket(t, opts){ sdReturnPending=true; $('#someday').hidden=true; openDetail(t, opts); }
+  function renderSomeday(){
+    const box=$('#sd-list'); box.innerHTML='';
+    if (!someday.length){ box.innerHTML='<div class="list-empty">Nothing here.</div>'; return; }
+    for (const x of someday.slice().reverse()){
+      const item=document.createElement('div'); item.className='item'; item.style.cursor='pointer';
+      const it=document.createElement('div'); it.className='it';
+      const t1=document.createElement('div'); t1.className='t1'; t1.textContent=x.text||'(empty)';
+      const t2=document.createElement('div'); t2.className='t2'; t2.textContent='added '+shortWhen(x.createdAt)+(x.category?' · '+x.category:'')+((x.tags&&x.tags.length)?' · '+x.tags.map(g=>'#'+g).join(' '):'');
+      it.append(t1,t2);
+      const del=document.createElement('button'); del.className='btn'; del.textContent='Delete';
+      del.onclick=e=>{ e.stopPropagation(); someday=someday.filter(y=>y!==x); save(); renderSomeday(); };
+      item.onclick=()=>openSomedayTicket(x);
+      item.append(it,del); box.append(item);
+    }
+  }
+  $('#b-someday').onclick=()=>{ $('#someday').hidden=false; renderSomeday(); };
+  $('#sd-x').onclick=()=>{ $('#someday').hidden=true; };
+  $('#sd-add-top').onclick=()=>{ const t=newTask('',null); someday.push(t); openSomedayTicket(t,{isNew:true}); requestAnimationFrame(()=>detailText.focus()); };
 
   // ── boot ──
   (function boot(){
