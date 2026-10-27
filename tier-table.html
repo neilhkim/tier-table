@@ -1070,22 +1070,18 @@
   .camo-wrap:hover .camo-btn{ opacity:.45; }
   .camo-btn:hover{ opacity:.9 !important; }
   .camo-wrap.on .camo-btn{ color:var(--accent); opacity:.35; }
-  /* Ok scale: green at 1 through red at 5, so a column of days reads as a temperature strip. */
+  /* Mood scale: −2..+2 around a neutral 0 — indigo for low, gray for neutral, gold for good. */
   .jr-ok{ display:flex; gap:5px; }
   .jr-ok-btn{ flex:1 1 0; min-width:0; cursor:pointer; font-weight:600; font-size:12.5px; line-height:1;
     border:1px solid var(--line); background:var(--surface-2); color:var(--muted);
     border-radius:8px; padding:8px 0; transition:background .12s, color .12s, border-color .12s; }
   .jr-ok-btn:hover{ border-color:var(--accent); color:var(--ink); }
   .jr-ok-btn.on{ color:#fff; border-color:transparent; }
-  /* An even ramp, not five unrelated swatches. The old middle was the trouble: an olive 2 and
-     a mustard 3 that muddied against each other and sat close enough to the amber accent to
-     read as a third state of the card. These hold a steady saturation and lightness and only
-     turn hue, green through amber to red, so a column of them reads as one temperature strip. */
-  .jr-ok-btn.ok1.on{ background:#3d9a63; }
-  .jr-ok-btn.ok2.on{ background:#8aa93f; }
-  .jr-ok-btn.ok3.on{ background:#c79a3a; }
-  .jr-ok-btn.ok4.on{ background:#d4763f; }
-  .jr-ok-btn.ok5.on{ background:#c9504a; }
+  .jr-ok-btn.m-2.on{ background:#33318f; }
+  .jr-ok-btn.m-1.on{ background:#5f6fc4; }
+  .jr-ok-btn.m0.on{ background:#a3a6ad; }
+  .jr-ok-btn.m1.on{ background:#f0cf5a; color:#4a3800; }
+  .jr-ok-btn.m2.on{ background:#f2a900; color:#3d2800; }
   /* single-field view: one field, every day, densely */
   .jr-only{ position:relative; display:flex; flex-direction:column; gap:2px; padding:4px 2px 40px;
     max-width:var(--jr-only-w, 520px); }
@@ -7004,16 +7000,16 @@
   // ── the one-field palette ──
   // Ten colours, warm-to-cool, walked in date order so consecutive entries never repeat and a
   // long thread reads as a gradient rather than noise. The Ok scale is excluded — it already
-  // owns a meaning-bearing colour (green good → red bad), and that mapping wins over decoration.
+  // owns a meaning-bearing colour (indigo low → gray neutral → gold good), and that mapping wins.
   const ONLY_PALETTE = ['#F94144','#F3722C','#F8961E','#F9844A','#F9C74F',
                         '#90BE6D','#43AA8B','#4D908E','#577590','#277DA1'];
-  const OK_COLORS = ['#2e9e5b','#7cab34','#d3a41d','#dd7b2f','#cf4436'];
+  const MOOD_COLORS = {'-2':'#33318f','-1':'#5f6fc4','0':'#a3a6ad','1':'#f0cf5a','2':'#f2a900'};
   // dayKey → colour for the field being read. Built once per render and shared by the rows and
   // the calendar, so a day is the same colour in both places.
   function onlyColorMap(field, keys){
     const map={};
     if (field==='ok'){
-      for (const k of keys) map[k]=OK_COLORS[(journal[k].ok||3)-1];
+      for (const k of keys) map[k]=MOOD_COLORS[journal[k].mood??0];
       return map;
     }
     // walk oldest → newest so the palette advances with time, not with scroll position
@@ -7039,7 +7035,7 @@
   const onlyLettersOf = e => (e.letters||[]).filter(l=>(l.text||'').trim() || (l.to||'').trim());
   function onlyFieldFilled(e, field){
     if (!e) return false;
-    return field==='ok' ? (e.ok!=null || (e.okFeeling||'').trim() || (e.okWhy||'').trim())
+    return field==='ok' ? (e.mood!=null || (e.okFeeling||'').trim() || (e.okWhy||'').trim())
          : field==='people' ? onlyPeopleOf(e).length>0
          : field==='letters' ? onlyLettersOf(e).length>0
          : field==='mantra' ? mantrasOf(e).length>0
@@ -7050,13 +7046,13 @@
   function onlyFieldValue(v, k, field, swatch){
     const e=journal[k]; if (!e) return;
     if (field==='ok'){
-      const n=e.ok;
+      const n=e.mood;
       if (n!=null){
         const pill=document.createElement('span');
-        pill.className='pill'; pill.textContent=n;
-        pill.style.background=swatch||OK_COLORS[n-1];
+        pill.className='pill'; pill.textContent=moodText(n);
+        pill.style.background=swatch||MOOD_COLORS[n];
         v.append(pill);
-        const t=document.createElement('span'); t.textContent=' '+OK_LABELS[n];
+        const t=document.createElement('span'); t.textContent=' '+MOOD_LABELS[n];
         v.append(t);
       }
       // the number is the shape of the run; the words are why it had that shape, and
@@ -7282,7 +7278,7 @@
     }));
     const legend=document.createElement('div'); legend.className='jr-only-legend';
     legend.textContent = field==='ok'
-      ? 'Each day is coloured by how the day was: green good through red bad.'
+      ? 'Each day is coloured by how the day was: indigo low, gray neutral, gold good.'
       : field===ONLY_ALL
       ? 'Each day that was written in at all carries its own colour, matching the swatch beside its date.'
       : 'Each day with a '+onlyLabel(field).toLowerCase()+' entry carries its own colour, matching the swatch beside the entry.';
@@ -7769,7 +7765,7 @@
         if ((e.elsewhere||'').trim()) bag.elsewhere.push([stamp, camoText(e,'elsewhere',e.elsewhere).trim()]);
         if ((e.etc||'').trim())     bag.etc.push([stamp, camoText(e,'etc',e.etc).trim()]);
         { const w=[camoText(e,'okFeeling',e.okFeeling), camoText(e,'okWhy',e.okWhy)].map(x=>(x||'').trim()).filter(Boolean);
-          if (w.length) bag.okwhy.push([stamp, (e.ok!=null?OK_LABELS[e.ok]+' \u2014 ':'')+w.join(' \u00b7 ')]); }
+          if (w.length) bag.okwhy.push([stamp, (e.mood!=null?MOOD_LABELS[e.mood]+' \u2014 ':'')+w.join(' \u00b7 ')]); }
         if ((e.others||'').trim())  bag.others.push([stamp, camoText(e,'others',e.others).trim()]);
         for (const l of (e.letters||[])) if ((l.text||'').trim())
           bag.letters.push([stamp, ((l.to||'').trim()?'Dear '+l.to.trim()+' — ':'')+camoText(e,'letters:'+l.lid,l.text).trim()]);
@@ -8394,7 +8390,7 @@
   };
   // Clicking the number already set clears it back to unrated — otherwise a mis-click on a
   // day you did not mean to rate can never be taken back.
-  // The number alone says a day was a 4 and nothing about why, which is exactly what is
+  // The number alone says a day was a −1 and nothing about why, which is exactly what is
   // wanted back when reading a run of them months later, so one field under the scale says it.
   function journalOkBlock(key){
     const box=document.createElement('div'); box.className='jr-okblock';
@@ -8411,23 +8407,23 @@
       bindImagePaste(ta, ()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); });
       return camouflage(ta, c=>journalEntry(key,c), field, ()=>journalEntry(key,false)[field]);
     };
-    box.append(mk('okFeeling', 'Describe'));
+    box.append(mk('okFeeling', 'What happened, and how did it feel? e.g. “Demo slipped again — tense, then relieved when Sam took it”'));
     renderImageStrip(box, journalFieldImgsRO(key, 'okFeeling'), true, ()=>{ pruneJournal(); save(); renderJournal(); });
     return box;
   }
 
   function journalOkScale(key){
     const wrap=document.createElement('div'); wrap.className='jr-ok';
-    const cur=journalEntry(key,false).ok ?? null;
-    for (const n of OK_SCALE){
+    const cur=journalEntry(key,false).mood ?? null;
+    for (const n of MOOD_SCALE){
       const b=document.createElement('button');
       b.type='button';
-      b.className='jr-ok-btn ok'+n+(cur===n?' on':'');
-      b.textContent=n;
-      b.title=OK_LABELS[n]+(cur===n?' — click again to clear':'');
+      b.className='jr-ok-btn m'+n+(cur===n?' on':'');
+      b.textContent=moodText(n);
+      b.title=MOOD_LABELS[n]+(cur===n?' — click again to clear':'');
       b.onclick=()=>{
         const e=journalEntry(key,true);
-        e.ok = (e.ok===n) ? null : n;
+        e.mood = (e.mood===n) ? null : n;
         pruneJournal(); save(); renderJournal();
       };
       b.addEventListener('pointerdown', ev=>ev.stopPropagation());
@@ -12984,7 +12980,7 @@
     { key:'mantra',   label:'My mantra',               hint:'The one line to hold today to' },
     { key:'etc',      label:'Letter to myself',        hint:'To the one reading this later' },
     { key:'letters',  label:'Letters to someone else', hint:'Never sent — one per person, as many as the day needs' },
-    { key:'ok',       label:'Things Ok?',                hint:'1 good · 5 bad' },
+    { key:'ok',       label:'Things Ok?',                hint:'−2 low · 0 neutral · +2 good' },
     { key:'essay',    label:'Essay',                    hint:'Prose — just writing' },
     // Planning before it is a plan. Deliberately the crudest box on the page: no lines, no
     // order, no sentences owed — the place to think out loud about what to do, so that the
@@ -13003,10 +12999,12 @@
   // must be added here too or its hashtags go unseen.
   const JOURNAL_TEXT_FIELDS = ['done','donework','work','elsewhere','etc',
                                'essay','ramble','parenting','faith','others','okFeeling','okWhy'];
-  // The Ok scale is deliberately 1-good..5-bad: it is read at a glance down a column of days,
-  // and a low number reading as a good day matches how the rest of the table ranks things.
-  const OK_SCALE=[1,2,3,4,5];
-  const OK_LABELS={1:'Good',2:'Fine',3:'Mixed',4:'Rough',5:'Bad'};
+  // Mood: 0 is neutral, below is a low day, above a good one.
+  const MOOD_SCALE=[-2,-1,0,1,2];
+  const MOOD_LABELS={'-2':'Awful','-1':'Low','0':'Neutral','1':'Good','2':'Great'};
+  const moodText = n => n>0 ? '+'+n : n<0 ? '−'+(-n) : '0';
+  // Days saved before the mood scale hold `ok`, 1 good..5 bad: 1 → +2, 3 → 0, 5 → −2.
+  const moodOf = e => MOOD_SCALE.includes(e.mood) ? e.mood : [1,2,3,4,5].includes(e.ok) ? 3-e.ok : null;
   const p2 = n => String(n).padStart(2,'0');
   const dayKeyOf = ms => { const d=new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`; };
   const todayKey = () => dayKeyOf(now());
@@ -13253,7 +13251,7 @@
     ? !!it.text.trim() : it!=null;
   const entryHasImgs = e => !!(e && e.imgs && Object.values(e.imgs).some(b=>b && (b.imgs||[]).length));
   const entryIsEmpty = e => !e || (!entryHasImgs(e) && !(e.done||'').trim() && !(e.donework||'').trim() && !(e.work||'').trim() && !(e.elsewhere||'').trim() && !(e.etc||'').trim()
-    && !(e.parenting||'').trim() && !(e.faith||'').trim() && e.ok==null && !(e.essay||'').trim() && !(e.ramble||'').trim()
+    && !(e.parenting||'').trim() && !(e.faith||'').trim() && e.mood==null && !(e.essay||'').trim() && !(e.ramble||'').trim()
     && !(e.okFeeling||'').trim() && !(e.okWhy||'').trim()
     && !(e.letters||[]).some(l=>(l?.to||'').trim() || (l?.text||'').trim()) && !(e.others||'').trim()
     && !(e.mantras||[]).some(m=>(m?.text||'').trim())
@@ -18920,7 +18918,7 @@
             feeling:typeof e.feeling==='string'?e.feeling:'',   // folded into essay below, then dropped
             parenting:typeof e.parenting==='string'?e.parenting:'',
             faith: typeof e.faith==='string'?e.faith:'',
-            ok:    OK_SCALE.includes(e.ok)?e.ok:null,
+            mood:  moodOf(e),
             okFeeling: typeof e.okFeeling==='string'?e.okFeeling:'',
             okWhy: typeof e.okWhy==='string'?e.okWhy:'',
             camo: (e.camo&&typeof e.camo==='object') ? Object.fromEntries(Object.keys(e.camo).filter(f=>e.camo[f]===true).map(f=>[f,true])) : {},
@@ -19392,6 +19390,7 @@
         // a device still on the old shape can push `feeling`; fold it before merging so the
         // text lands in essay rather than in a field nothing reads any more
         const rEntry=foldSingleLetter(foldFeelingIntoEssay(remote.journal[k]));
+        if (rEntry && typeof rEntry==='object'){ rEntry.mood=moodOf(rEntry); delete rEntry.ok; }
         if (entryIsEmpty(rEntry)) continue;
         const lEntry=journal[k];
         // A day with nothing written in it holds no words to lose, so the remote's copy is
@@ -19416,7 +19415,7 @@
           if (merged!==lEntry[f]) changed=true;
           out[f]=merged;
         }
-        if (out.ok==null && rEntry.ok!=null){ out.ok=rEntry.ok; changed=true; }
+        if (out.mood==null && rEntry.mood!=null){ out.mood=rEntry.mood; changed=true; }
         // camouflage set on either device stays set
         for (const f of Object.keys(rEntry.camo||{})) if (!(out.camo||{})[f]){ out.camo={...out.camo, [f]:true}; changed=true; }
         for (const f of ['remember','lookout','people','books','letters','mantras']){
