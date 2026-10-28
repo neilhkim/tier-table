@@ -3069,7 +3069,7 @@
         <input type="range" id="progress-input" min="0" max="100" step="5" value="0" />
       </div>
       <div class="field-label">Marker</div>
-      <input id="mark-input" class="mark-input" placeholder="short label shown on the ticket" maxlength="40" autocomplete="off" />
+      <input id="mark-input" class="mark-input" placeholder="short label shown on the ticket — empty shows the first #tag" maxlength="40" autocomplete="off" />
       <div class="field-label">Category</div>
       <div class="seg" id="cat-row"></div>
       <div class="field-label task-only">Importance</div>
@@ -4056,7 +4056,7 @@
     const kids=childrenOf(t.id).length, hasParent=t.parentId!=null && !!findTask(t.parentId);
     if (hasParent) el.classList.add('rel-child');
     if (kids) el.classList.add('rel-kids');
-    const mark=(t.mark||'').trim();
+    const mark=markOf(t);
     const noteCount=isNote(t)?0:(t.notes||[]).filter(n=>(n?.text||'').trim()).length;
     const hasBrain=!isNote(t) && !!(t.brain||'').trim();
     const showCat = t.category && markShow.category, showTime = t.timec && markShow.time;
@@ -6097,7 +6097,7 @@
       const bits=[ displayKeyFor(t.tier)==='BL' ? 'Backlog' : 'Tier '+displayKeyFor(t.tier) ];
       if (t.project) bits.push(t.project);
       if (t.category) bits.push(t.category);
-      if (t.mark) bits.push(t.mark);
+      const mk=markOf(t); if (mk) bits.push(mk);
       t2.textContent=bits.join(' · ');
       it.append(t1,t2);
 
@@ -11374,6 +11374,11 @@
     const out=[...(t.tags||[])];
     for (const x of textsTags(ticketTexts(t))) if (!out.includes(x)) out.push(x);
     return out;
+  }
+  // The marker a ticket shows: its own, else its first hashtag (e.g. '#home').
+  function markOf(t){
+    const m=(t.mark||'').trim(); if (m) return m;
+    const tag=ticketTags(t)[0]; return tag ? '#'+tag : '';
   }
   const projectTags = p => textsTags(projectTexts(p));
   const journalTags = e => textsTags(journalTexts(e));
