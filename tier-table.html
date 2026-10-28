@@ -702,6 +702,26 @@
   .tr-text{ margin:0; font:15px/1.62 ui-sans-serif,system-ui,sans-serif; color:var(--ink);
     white-space:pre-wrap; overflow-wrap:anywhere; }
   .tr-empty{ color:var(--muted); font-style:italic; }
+  /* ── title focus ── the ticket's title alone, large, on a dark blurred screen. Editable. */
+  #title-focus{ z-index:95; padding:24px;
+    background:radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--accent) 6%, rgba(12,12,16,.86)) 0%, rgba(8,8,12,.92) 72%);
+    backdrop-filter:blur(10px) saturate(.7); -webkit-backdrop-filter:blur(10px) saturate(.7);
+    animation:tf-fade .22s ease-out; }
+  .tf-box{ width:min(920px,100%); display:flex; flex-direction:column; align-items:center; gap:18px;
+    animation:tf-rise .32s cubic-bezier(.2,.8,.2,1); }
+  .tf-kicker{ font:700 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.28em; text-transform:uppercase;
+    color:rgba(255,255,255,.38); }
+  #tf-text{ width:100%; max-height:68vh; resize:none; border:0; outline:none; background:transparent;
+    color:#e6e3ec; caret-color:var(--accent); text-align:center; text-wrap:balance; padding:4px 0;
+    font:600 clamp(22px,3.4vw,38px)/1.25 ui-sans-serif,system-ui,sans-serif; letter-spacing:-.008em; }
+  #tf-text::placeholder{ color:rgba(255,255,255,.22); }
+  .tf-line{ width:110px; height:1px; opacity:.45;
+    background:linear-gradient(90deg, transparent, var(--accent), transparent); }
+  .tf-hint{ font-size:11.5px; color:rgba(255,255,255,.32); }
+  .tf-hint kbd{ font:600 10.5px/1 ui-monospace,monospace; color:rgba(255,255,255,.5);
+    border:1px solid rgba(255,255,255,.14); border-radius:5px; padding:2px 5px; margin:0 2px; }
+  @keyframes tf-fade{ from{ opacity:0; } }
+  @keyframes tf-rise{ from{ opacity:0; transform:translateY(8px); } }
   /* a box held at a fixed height by the toggle: its own resize grip would only put a third
      writer on the same property, so it goes away while the toggle owns the height */
   textarea.pinned, textarea.held-short{ resize:none; }
@@ -3045,9 +3065,19 @@
     </div>
   </div>
 
+  <!-- title focus: the ticket's title alone, big; edits write through to #detail-text -->
+  <div id="title-focus" class="overlay" hidden>
+    <div class="tf-box">
+      <span class="tf-kicker">Title</span>
+      <textarea id="tf-text" class="fx-off" rows="1" placeholder="What's the task?"></textarea>
+      <span class="tf-line"></span>
+      <span class="tf-hint"><kbd>Enter</kbd> or <kbd>Esc</kbd> to return · <kbd>Shift+Enter</kbd> new line</span>
+    </div>
+  </div>
+
   <div id="detail" class="overlay" hidden>
     <div class="sheet">
-      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><button class="hdr-btn task-only" id="detail-complete" title="Complete">Comp</button><button class="hdr-btn task-only" id="detail-complete-note" title="Complete, and write a closing comment that is kept on the record">Co+no</button><button class="hdr-btn task-only" id="detail-complete-date" title="Complete, and pick on a calendar the day it was actually done">Co+da</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
+      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><button class="hdr-btn task-only" id="detail-complete" title="Complete">Comp</button><button class="hdr-btn task-only" id="detail-complete-note" title="Complete, and write a closing comment that is kept on the record">Co+no</button><button class="hdr-btn task-only" id="detail-complete-date" title="Complete, and pick on a calendar the day it was actually done">Co+da</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
       <div class="meta" id="detail-meta"></div>
       <textarea id="detail-text" data-autogrow="full" placeholder="What's the task?"></textarea>
       <div id="detail-titlehist" class="titlehist" hidden></div>
@@ -11595,7 +11625,7 @@
   document.addEventListener('input', e=>{
     if (!tagACHost(e.target)) return;
     // the chip row has its own tag UI and its own rules; two autocompletes on one box is noise
-    if (e.target.id==='tag-input') return;
+    if (e.target.id==='tag-input' || e.target.id==='tf-text') return;   // title focus: just the words
     openTagAC(e.target);
   }, true);
   document.addEventListener('keydown', e=>{
@@ -14592,6 +14622,7 @@
     const h=window.innerHeight||800;
     for (const ta of document.querySelectorAll('textarea')){
       if (!ta.offsetParent && ta.style.position!=='fixed') continue;   // in a hidden view
+      if (ta.id==='tf-text') continue;   // title focus sizes itself
       const r=ta.getBoundingClientRect();
       if (r.bottom < -PIN_VIEWPORT_MARGIN || r.top > h+PIN_VIEWPORT_MARGIN) continue;
       out.push(ta);
@@ -16597,6 +16628,30 @@
     autoGrow(detailText);
   }, {passive:false});
   $('#detail-x').onclick=commitDetail;
+  // ── title focus ── edits write straight through to the title box, so Done saves them as usual
+  const tfEl=$('#title-focus'), tfText=$('#tf-text');
+  const tfFit=()=>{ tfText.style.height='auto'; tfText.style.height=tfText.scrollHeight+'px'; };
+  function openTitleFocus(){
+    tfText.value=detailText.value; tfEl.hidden=false; tfFit();
+    tfText.focus(); tfText.setSelectionRange(tfText.value.length, tfText.value.length);
+  }
+  function closeTitleFocus(){
+    if (tfEl.hidden) return;
+    tfEl.hidden=true; detailText.focus({ preventScroll:true }); autoGrow(detailText);
+  }
+  tfText.addEventListener('input', ()=>{
+    // what detailText's own input listener does, without waking the tag autocomplete on it
+    detailText.value=tfText.value;
+    updateDetailTitle(); dcSyncMotherField(); scSyncSelfField();
+    tfFit();
+  });
+  tfText.addEventListener('keydown', e=>{
+    if (e.isComposing) return;
+    if (e.key==='Escape' || (e.key==='Enter' && !e.shiftKey)){ e.preventDefault(); e.stopPropagation(); closeTitleFocus(); }
+  });
+  // clicking the dark surround returns, like the read view
+  tfEl.addEventListener('pointerdown', e=>{ if (!e.target.closest('.tf-box')) closeTitleFocus(); });
+  $('#detail-focus').onclick=openTitleFocus;
   $('#detail-prev').onclick=()=>gotoAdjacent(-1);
   $('#detail-next').onclick=()=>gotoAdjacent(1);
   detail.addEventListener('pointerdown',e=>{ if(e.target===detail) commitDetail(); });
@@ -19677,6 +19732,7 @@
     if (e.key==='Escape'){
       // the read view sits above everything, including the lightbox, so it takes Esc first
       if (!$('#ta-read').hidden){ e.preventDefault(); closeReadView(); return; }
+      if (!$('#title-focus').hidden){ e.preventDefault(); closeTitleFocus(); return; }
       // the lightbox sits above every sheet, so it takes Esc before any of them
       if (!$('#lightbox').hidden){ e.preventDefault(); closeLightbox(); return; }
       // Esc leaves the single-field view, but only when no sheet is open — a sheet owns Esc first.
@@ -20294,7 +20350,7 @@
   function kbSheetOpen(){
     return [detail, settings, drawer, quick, qnote, ctx, ctxSub, picker, dpop, findEl, kbHelp,
       $('#daypop'), $('#preview'), $('#scratch'), $('#askc'), $('#askt'), $('#padd'), $('#nhist'),
-      $('#lightbox'), $('#ta-read')].some(n=>n && !n.hidden);
+      $('#lightbox'), $('#ta-read'), $('#title-focus')].some(n=>n && !n.hidden);
   }
   // the scroller under the middle of the screen — each view scrolls a different element
   function kbScroller(axis){
