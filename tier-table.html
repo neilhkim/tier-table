@@ -2098,6 +2098,7 @@
   #search{ width:100%; margin-bottom:10px; padding:10px 12px; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; color:var(--ink); font-size:14px; line-height:1; outline:none; }
   #search:focus{ border-color:var(--accent); }
   #list{ display:flex; flex-direction:column; gap:7px; }
+  .item[hidden]{ display:none; }
   .item{ display:flex; align-items:center; gap:8px; background:var(--surface-2); border:1px solid var(--line-2); border-radius:10px; padding:8px 10px; }
   .item .dot{ width:8px; height:8px; border-radius:50%; flex:0 0 auto; }
   .item .it{ flex:1; min-width:0; }
@@ -6418,7 +6419,11 @@
           } else cell.title=dayLabel(dk);
         }
         if (opts.onPick) cell.onclick=e=>{ e.stopPropagation(); opts.onPick(dk); };
-        else cell.disabled=true;
+        else if (!opts.onHover) cell.disabled=true;
+        if (opts.onHover){
+          cell.addEventListener('pointerenter', e=>{ if (e.pointerType!=='touch') opts.onHover(dk); });
+          cell.addEventListener('pointerleave', e=>{ if (e.pointerType!=='touch') opts.onHover(null); });
+        }
         grid.append(cell);
         cur=new Date(cur); cur.setDate(cur.getDate()+1); cur.setHours(12,0,0,0);
       }
@@ -6554,8 +6559,9 @@
   // one holding `restMs`, so it opens somewhere useful — but marks no day on it: a ring sitting
   // on a date nobody asked about reads as a claim, and the only date worth asserting when
   // nothing is hovered is today, which miniCal draws on its own.
-  function calPanelInit(host, restMs, label){
-    calPanels.set(host, { ms:restMs, restMs, note:'', label:label||'', hovered:false });
+  // `extra` ({ onHover(dayKey|null), heat(dayKey) }) makes the calendar's own days hoverable.
+  function calPanelInit(host, restMs, label, extra){
+    calPanels.set(host, { ms:restMs, restMs, note:'', label:label||'', hovered:false, extra:extra||null });
     calPanelRender(host);
   }
   function calPanelRender(host){
@@ -6581,7 +6587,12 @@
     const dk = st.hovered ? dayKeyOf(st.ms) : null;
     // read-only: no onPick and no onStep, so miniCal renders every cell disabled.
     // At rest highlight() returns null for every day, leaving only miniCal's own `today` ring.
-    host.append(miniCal(monthKeyOf(st.ms), { highlight: d => (dk && d===dk) ? 'sel' : null }));
+    // `browse` is a month stepped to with the ‹ › arrows; a hovered row still shows its own month
+    const mk = st.hovered ? monthKeyOf(st.ms) : (st.browse || monthKeyOf(st.ms));
+    host.append(miniCal(mk, {
+      highlight: d => (dk && d===dk) ? 'sel' : null,
+      ...(st.extra && { onStep: n=>{ st.browse=periodStep('month', mk, n); calPanelRender(host); } }),
+      ...st.extra }));
     const foot=document.createElement('div'); foot.className='calp-foot';
     foot.textContent = st.hovered
       ? agoWords(st.ms)+' · '+shortWhen(st.ms)
@@ -18179,10 +18190,26 @@
     let src=applyShuffle(L.filter(x=>!q||(x.text||'').toLowerCase().includes(q)));
     if (drawerMode==='forgotten' && forgottenTier!=='all') src=src.filter(x=>(x.tier?displayKeyFor(x.tier):'BL')===forgottenTier);
     const newestF=src.reduce((m,x)=>Math.max(m, x.forgottenAt||0), 0);
-    calPanelInit(doneCal, newestF||null, 'Forgotten');
+    // hovering a day on the calendar shows only the tickets forgotten that day. The rows are
+    // hidden in place, not re-rendered, so the calendar under the pointer is not rebuilt.
+    const perDay=new Map();
+    for (const x of src){ const k=dayKeyOf(x.forgottenAt); perDay.set(k,(perDay.get(k)||0)+1); }
+    const maxDay=Math.max(0, ...perDay.values());
+    const noneOnDay=document.createElement('div'); noneOnDay.className='list-empty'; noneOnDay.hidden=true;
+    const showDay=dk=>{
+      let n=0;
+      for (const el of listEl.querySelectorAll('.item')){ const hit=!dk || el.dataset.fday===dk; el.hidden=!hit; if (hit) n++; }
+      noneOnDay.textContent='Nothing forgotten on '+(dk?dayLabel(dk):'')+'.';
+      noneOnDay.hidden=!(dk && !n);
+    };
+    calPanelInit(doneCal, newestF||null, 'Forgotten', drawerMode==='forgotten' ? {
+      onHover: showDay,
+      heat: dk=>{ const n=perDay.get(dk)||0; return { lvl:heatLevel(n,maxDay), title:dayLabel(dk)+' — '+(n?n+' forgotten':'nothing forgotten') }; },
+    } : null);
     if (!src.length){ listEl.innerHTML=`<div class="list-empty">Nothing ${drawerMode} yet.</div>`; return; }
+    listEl.append(noneOnDay);
     for (const x of src){
-      const item=document.createElement('div'); item.className='item';
+      const item=document.createElement('div'); item.className='item'; item.dataset.fday=dayKeyOf(x.forgottenAt);
       const dot=document.createElement('div'); dot.className='dot'; dot.style.background=tierVar(x.tier);
       const it=document.createElement('div'); it.className='it';
       const t1=document.createElement('div'); t1.className='t1'; t1.textContent=x.text||'(empty)';
