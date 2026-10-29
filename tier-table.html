@@ -4036,7 +4036,12 @@
   // placement filter should ask. Returns null for a ticket the board is not showing.
   const boardKeyFor = tier => tierOnBoard(tier) ? displayKeyFor(tier) : null;
 
-  const touch = t => t.lastTouched = now();
+  // Touching a ticket that was about to be forgotten rescues it, which counts as a streak action
+  // (streakKeepAt, see streakInfo) just as a completion does.
+  const touch = t => {
+    if (!t.forgetExempt && !isNote(t) && !isProject(t) && daysLeft(t)<=WARN_DAYS) streakKeepAt=now();
+    t.lastTouched = now();
+  };
   // Progress carries its own timestamp, separate from lastTouched: the Race view asks "when did
   // this lane last move", and a rename or a tag edit touches a ticket without moving it an inch.
   // Set only when the snapped value actually changes, so re-saving the same number is not a move.
@@ -16806,10 +16811,13 @@
   // Completions in a chain where each came within 24h of the one before. The chain stays alive
   // until 24h after the last one. E.g. done at Mon 9:00, Mon 20:00, Tue 18:00: streak 3, alive
   // until Wed 18:00. timeLeft is "5h 07m" (rounded down to the minute; "<1m" at the end).
+  // Rescuing a ticket that was about to be forgotten also restarts the 24h (streakKeepAt); it
+  // keeps the streak alive but does not add to the count.
   const STREAK_MS=24*3600*1000;
+  var streakKeepAt=0;
   function streakInfo(){
     const ts=completed.map(c=>c.completedAt).filter(Boolean).sort((a,b)=>b-a);
-    const left = ts.length ? ts[0]+STREAK_MS-now() : 0;
+    const left = ts.length ? Math.max(ts[0], streakKeepAt)+STREAK_MS-now() : 0;
     if (left<=0) return { n:0, msLeft:0, timeLeft:'' };
     let n=1;
     while (n<ts.length && ts[n-1]-ts[n]<=STREAK_MS) n++;
@@ -18922,7 +18930,7 @@
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, tierOverflow, noteCols,
     catFilter, timeFilter, actionFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesStarredOnly, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
-    journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, avatar,
+    journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, avatar, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts, recurring,
     cardW:widthPct, rowH:rowhPct, colW:colWPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist, someday });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
@@ -19157,6 +19165,7 @@
                      && s.booksWindow.from <= s.booksWindow.to)
         ? { from:s.booksWindow.from, to:s.booksWindow.to } : null;
       if (s.avatar && typeof s.avatar==='object') avatar=cleanAvatar(s.avatar);
+      if (typeof s.streakKeepAt==='number' && isFinite(s.streakKeepAt)) streakKeepAt=s.streakKeepAt;
       if (typeof s.journalDays==='number' && isFinite(s.journalDays)) journalDays=clamp(Math.round(s.journalDays),1,3650);
       journalOpen = (s.journalOpen && typeof s.journalOpen==='object') ? {...s.journalOpen} : {};
       journalOnly = (s.journalOnly===ONLY_ALL || ONLY_FIELDS.includes(s.journalOnly)) ? s.journalOnly : null;
@@ -19641,6 +19650,7 @@
     // the avatar is one record: the newer Start anew wins; within one, whoever spent more rolled last
     if (remote.avatar && typeof remote.avatar==='object' && (remote.avatar.look?.at||0)>=avatar.look.at
         && ((remote.avatar.look?.at||0)>avatar.look.at || (remote.avatar.spent||0)>avatar.spent)) avatar=cleanAvatar(remote.avatar);
+    if (typeof remote.streakKeepAt==='number' && remote.streakKeepAt>streakKeepAt) streakKeepAt=remote.streakKeepAt;
     if (Array.isArray(remote.books)){
       let bookMerged=0;
       for (const rb of remote.books){
