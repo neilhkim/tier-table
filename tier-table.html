@@ -16706,28 +16706,30 @@
   const fxOff = () => grayMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Completions in a chain where each came within 24h of the one before. The chain stays alive
   // until 24h after the last one. E.g. done at Mon 9:00, Mon 20:00, Tue 18:00: streak 3, alive
-  // until Wed 18:00. hoursLeft is rounded up.
+  // until Wed 18:00. timeLeft is "5h 07m" (rounded down to the minute; "<1m" at the end).
   const STREAK_MS=24*3600*1000;
   function streakInfo(){
     const ts=completed.map(c=>c.completedAt).filter(Boolean).sort((a,b)=>b-a);
     const left = ts.length ? ts[0]+STREAK_MS-now() : 0;
-    if (left<=0) return { n:0, hoursLeft:0 };
+    if (left<=0) return { n:0, msLeft:0, timeLeft:'' };
     let n=1;
     while (n<ts.length && ts[n-1]-ts[n]<=STREAK_MS) n++;
-    return { n, hoursLeft:Math.ceil(left/3600000) };
+    const m=Math.floor(left/60000), h=Math.floor(m/60);
+    return { n, msLeft:left, timeLeft: m<1 ? '<1m' : h+'h '+String(m%60).padStart(2,'0')+'m' };
   }
   function renderStreak(){
     const el=$('#streak'); if (!el) return;
-    const {n,hoursLeft}=streakInfo();
+    const {n,msLeft,timeLeft}=streakInfo();
     $('#streak-n').textContent=n;
-    $('#streak-left').textContent = n ? hoursLeft+'h' : '';
+    $('#streak-left').textContent = timeLeft;
     el.classList.toggle('cold', n===0);
-    el.classList.toggle('risk', n>0 && hoursLeft<=6);
+    el.classList.toggle('risk', n>0 && msLeft<=6*3600000);
     el.classList.toggle('hot', n>=5);
     el.classList.toggle('blaze', n>=15);
     el.title = n===0 ? 'No streak — complete a ticket to start one'
-      : `${n} streak · complete a ticket within ${hoursLeft}h to keep it · click for the graph`;
+      : `${n} streak · complete a ticket within ${timeLeft} to keep it · click for the graph`;
   }
+  setInterval(renderStreak, 1000);   // the countdown is live; the render is a few text writes
 
   // ── game popups: streak graph, avatar, coins ──
   // One overlay for both. Closes on the backdrop, the × or Esc.
