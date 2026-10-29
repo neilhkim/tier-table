@@ -6422,13 +6422,14 @@
         else if (!opts.onHover) cell.disabled=true;
         if (opts.onHover){
           cell.addEventListener('pointerenter', e=>{ if (e.pointerType!=='touch') opts.onHover(dk); });
-          cell.addEventListener('pointerleave', e=>{ if (e.pointerType!=='touch') opts.onHover(null); });
         }
         grid.append(cell);
         cur=new Date(cur); cur.setDate(cur.getDate()+1); cur.setHours(12,0,0,0);
       }
     }
     wrap.append(grid);
+    // cleared only on leaving the whole calendar, so the gaps between days keep the last day
+    if (opts.onHover) wrap.addEventListener('pointerleave', e=>{ if (e.pointerType!=='touch') opts.onHover(null); });
     return wrap;
   }
 
@@ -6591,7 +6592,7 @@
     const mk = st.hovered ? monthKeyOf(st.ms) : (st.browse || monthKeyOf(st.ms));
     host.append(miniCal(mk, {
       highlight: d => (dk && d===dk) ? 'sel' : null,
-      ...(st.extra && { onStep: n=>{ st.browse=periodStep('month', mk, n); calPanelRender(host); } }),
+      ...(st.extra && { onStep: n=>{ st.browse=periodStep('month', mk, n); st.extra.onHover(null); calPanelRender(host); } }),
       ...st.extra }));
     const foot=document.createElement('div'); foot.className='calp-foot';
     foot.textContent = st.hovered
