@@ -719,6 +719,21 @@
   .tf-hint{ font-size:11.5px; color:rgba(255,255,255,.32); }
   .tf-hint kbd{ font:600 10.5px/1 ui-monospace,monospace; color:rgba(255,255,255,.5);
     border:1px solid rgba(255,255,255,.14); border-radius:5px; padding:2px 5px; margin:0 2px; }
+  /* ── journal field focus ── same screen as the title focus, text left-aligned for reading and writing */
+  #field-focus{ z-index:95; padding:24px;
+    background:radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--accent) 6%, rgba(12,12,16,.86)) 0%, rgba(8,8,12,.92) 72%);
+    backdrop-filter:blur(10px) saturate(.7); -webkit-backdrop-filter:blur(10px) saturate(.7);
+    animation:tf-fade .22s ease-out; }
+  #ff-edit, #ff-read{ width:100%; height:68vh; max-height:68vh; overflow:auto; outline:none; resize:none;
+    background:transparent; border:0; color:#e6e3ec; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere;
+    padding:4px 2px; font:400 clamp(16px,1.9vw,21px)/1.6 ui-sans-serif,system-ui,sans-serif; }
+  #ff-read{ height:auto; }
+  #ff-edit[hidden], #ff-read[hidden]{ display:none; }
+  #jr-fbtn{ position:fixed; z-index:50; width:22px; height:22px; padding:0; line-height:1; font-size:13px;
+    border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--muted);
+    cursor:pointer; opacity:.85; }
+  #jr-fbtn:hover{ color:var(--accent); border-color:var(--accent); opacity:1; }
+  #jr-fbtn[hidden]{ display:none; }
   @keyframes tf-fade{ from{ opacity:0; } }
   @keyframes tf-rise{ from{ opacity:0; transform:translateY(8px); } }
   /* a box held at a fixed height by the toggle: its own resize grip would only put a third
@@ -1323,7 +1338,7 @@
      and is wanted in all of them, so it sits above the lot and keeps its place and size while
      you switch underneath it. Bottom-right, out of the way of the toolbar and of the reading
      column the journal and RE Notes both centre. */
-  #scratch{ position:fixed; right:16px; bottom:16px; z-index:53; width:min(340px, 92vw);
+  #scratch{ position:fixed; right:16px; bottom:64px; z-index:53; width:min(620px, 92vw);
     display:flex; flex-direction:column; gap:7px;
     background:var(--surface); border:1px solid var(--line); border-radius:13px;
     box-shadow:0 18px 44px rgba(0,0,0,.45); padding:10px 11px 11px; }
@@ -1335,17 +1350,22 @@
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   /* Reset is a real delete, so it says so on hover rather than sitting there pre-alarmed */
   #scratch-reset:hover{ background:var(--danger); border-color:transparent; color:#fff; }
-  #scratch-ta{ width:100%; height:190px; resize:vertical; min-height:90px;
+  #scratch-ta{ width:100%; height:min(380px, 55vh); resize:vertical; min-height:90px;
     border:1px solid var(--line); outline:none; border-radius:9px; padding:8px 9px;
     background:var(--surface-2); color:var(--ink);
-    font-family:inherit; font-size:12.5px; line-height:1.5; }
+    font-family:inherit; font-size:15px; line-height:1.5; }
   #scratch-ta:focus{ border-color:var(--accent); }
   #scratch-ta::placeholder{ color:var(--muted); font-style:italic; }
   #scratch-foot{ font-size:9.5px; line-height:1.3; color:var(--muted); opacity:.75; }
-  /* the dot on the toolbar button when the pad has something in it but is closed */
+  /* the dot on the floating button when the pad has something in it but is closed */
   #b-scratch .n{ margin-left:4px; color:var(--accent); font-weight:800; }
+  /* Focus: everything else fades behind a veil; the bottom-centre buttons fade too */
+  #scratch-dim{ position:fixed; inset:0; z-index:52; background:var(--bg); opacity:.94; }
+  #scratch-dim[hidden]{ display:none; }
+  body.scratch-focus #nextup{ opacity:0; pointer-events:none; }
+  #scratch-focus.on{ background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
   @media (max-width:700px), (hover:none) and (pointer:coarse){
-    #scratch{ right:2vw; left:2vw; width:auto; bottom:10px; }
+    #scratch{ right:2vw; left:2vw; width:auto; bottom:64px; }
     #scratch-ta{ height:140px; }
   }
 
@@ -2929,14 +2949,16 @@
   <!-- The scratch pad: one rough note, the same one in every view, floating above all of them.
        Deliberately not part of the saved table — see scratchSave() for why it lives in its own
        localStorage key rather than in serialize(). -->
+  <div id="scratch-dim" hidden></div>
   <div id="scratch" hidden>
     <div id="scratch-head">
       <span id="scratch-title">Scratch</span>
       <span id="scratch-age" title="When this note was started"></span>
+      <button class="hdr-btn" id="scratch-focus" title="Fade everything else so only the pad shows (Esc to come back)">◎ Focus</button>
       <button class="hdr-btn" id="scratch-reset" title="Clear the pad now">Reset</button>
       <button class="hdr-btn hdr-done" id="scratch-x" title="Close (Esc) — what is written stays">Done</button>
     </div>
-    <textarea id="scratch-ta" placeholder="Anything in passing — a number to hold, a line to move somewhere later, what you were in the middle of…&#10;&#10;Not saved with the table, not synced to your other devices, and cleared when the day turns."></textarea>
+    <textarea id="scratch-ta" class="fx-off" data-user-sized="1" placeholder="Anything in passing — a number to hold, a line to move somewhere later, what you were in the middle of…&#10;&#10;Not saved with the table, not synced to your other devices, and cleared when the day turns."></textarea>
     <div id="scratch-foot">Local to this device · never synced · clears at the start of each day</div>
   </div>
   <!-- shortcut list (?): filled by renderKbHelp() from KB_HELP -->
@@ -2953,7 +2975,6 @@
     <button id="b-gray" class="tbtn bar-keep">Muted</button>
     <button id="b-spotlight" class="tbtn bar-keep">Spotlight <span class="n" id="n-spotlight">0</span><span class="spotlight-sl" id="b-spotlight-sl" title="Send the spotlighted tickets to the short list" hidden>→ List</span><span class="spotlight-x" id="b-spotlight-x" title="Clear all spotlighted tickets">✕</span></button>
     <button id="b-find" class="tbtn bar-keep" title="Find a ticket by name in this view  ( / )">🔍 Find</button>
-    <button id="b-scratch" class="tbtn bar-keep" title="Scratch pad — one rough note shared by every view. Local to this device, never synced, and cleared at the start of each day  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button>
     <button id="b-nextup" class="tbtn bar-keep" title="Go somewhere worth going — press again for another  ( N )">🎲</button>
     <div id="viewswitch" class="vf bar-keep">
       <button data-v="board" class="on">Board</button>
@@ -3037,7 +3058,7 @@
     <span id="cloud-status" class="tbtn cloud-ind" title="Cloud sync status">☁ <span id="cloud-status-txt">idle</span></span>
     <input id="load-file" type="file" accept="application/json,.json" hidden />
   </div></div>
-  <div id="nextup"><button id="nextup-go" class="tbtn" title="Feeling lucky  ( N )" aria-label="Feeling lucky">🎲</button><span id="nextup-said" hidden></span><button id="nextup-said-x" class="tbtn" title="Dismiss" aria-label="Dismiss" hidden>✕</button></div>
+  <div id="nextup"><button id="b-scratch" class="tbtn" title="Scratch pad — one rough note shared by every view. Local to this device, never synced, and cleared at the start of each day  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button><button id="nextup-go" class="tbtn" title="Feeling lucky  ( N )" aria-label="Feeling lucky">🎲</button><span id="nextup-said" hidden></span><button id="nextup-said-x" class="tbtn" title="Dismiss" aria-label="Dismiss" hidden>✕</button></div>
 
   <!-- detail modal -->
   <!-- image lightbox: one full-screen viewer shared by every pasted image in the table -->
@@ -3072,6 +3093,18 @@
       <div id="tf-text" tabindex="-1"></div>
       <span class="tf-line"></span>
       <span class="tf-hint"><kbd>Enter</kbd> or <kbd>Esc</kbd> to return</span>
+    </div>
+  </div>
+  <!-- journal field focus: one field alone on the dimmed screen. Editable for a daily box,
+       read-only for a row of the one-field views. -->
+  <button id="jr-fbtn" type="button" title="Focus on this field" aria-label="Focus on this field" hidden>◎</button>
+  <div id="field-focus" class="overlay" hidden>
+    <div class="tf-box">
+      <span class="tf-kicker" id="ff-kicker"></span>
+      <textarea id="ff-edit" class="fx-off" data-user-sized="1" hidden></textarea>
+      <div id="ff-read" tabindex="-1" hidden></div>
+      <span class="tf-line"></span>
+      <span class="tf-hint" id="ff-hint"></span>
     </div>
   </div>
 
@@ -14230,7 +14263,14 @@
     // the caret goes to the end, where writing continues, not to the top of what is there
     try{ ta.setSelectionRange(ta.value.length, ta.value.length); }catch(_){}
   }
-  function closeScratch(){ $('#scratch').hidden=true; scratchSyncBtn(); }
+  function setScratchFocus(on){
+    $('#scratch-dim').hidden=!on;
+    document.body.classList.toggle('scratch-focus', on);
+    $('#scratch-focus').classList.toggle('on', on);
+  }
+  function closeScratch(){ setScratchFocus(false); $('#scratch').hidden=true; scratchSyncBtn(); }
+  $('#scratch-focus').onclick=()=>setScratchFocus($('#scratch-dim').hidden);
+  $('#scratch-dim').onclick=()=>setScratchFocus(false);
   function toggleScratch(){ if ($('#scratch').hidden) openScratch(); else closeScratch(); }
   function resetScratch(){
     scratchText=''; scratchDay=todayKey(); scratchSave();
@@ -16655,6 +16695,65 @@
   // clicking the dark surround returns, like the read view
   tfEl.addEventListener('pointerdown', e=>{ if (!e.target.closest('.tf-box')) closeTitleFocus(); });
   $('#detail-focus').onclick=openTitleFocus;
+  // ── journal field focus ── a ◎ button shows over whichever journal field the pointer is on.
+  // A daily box (textarea) opens editable and writes through to the real box; a row of the
+  // one-field views (.jr-only-v) opens read-only.
+  const ffEl=$('#field-focus'), ffEdit=$('#ff-edit'), ffRead=$('#ff-read'), ffBtn=$('#jr-fbtn');
+  const FF_TARGET='#journal textarea[data-jr-field], #journal .jr-only-v';
+  let ffSrc=null;   // the field being focused, and the one the button is over
+  let ffOver=null;
+  function ffLabel(t){
+    if (t.tagName==='TEXTAREA'){
+      const l=t.closest('.jr-sec')?.querySelector(':scope > .jr-lbl');
+      return l ? l.firstChild.textContent : '';
+    }
+    const day=t.closest('.jr-only-row, .jr-all-day')?.querySelector('.jr-only-d')?.textContent || '';
+    const lbl=t.parentElement.querySelector('.jr-all-lbl')?.textContent || (journalOnly && journalOnly!==ONLY_ALL ? onlyLabel(journalOnly) : '');
+    return [lbl, day].filter(Boolean).join(' · ');
+  }
+  function ffHide(){ ffBtn.hidden=true; ffOver=null; }
+  document.addEventListener('pointerover', e=>{
+    if (e.pointerType==='touch' || !ffEl.hidden) return;
+    const t=e.target.closest?.(FF_TARGET);
+    if (t){
+      ffOver=t;
+      const r=t.getBoundingClientRect();
+      ffBtn.style.left=(r.right-52)+'px'; ffBtn.style.top=(r.top+4)+'px';   // left of the camouflage ◐
+      ffBtn.hidden=false;
+    } else if (!e.target.closest('#jr-fbtn')) ffHide();
+  });
+  window.addEventListener('scroll', ffHide, true);
+  function openFieldFocus(t){
+    ffSrc=t;
+    $('#ff-kicker').textContent=ffLabel(t) || 'Field';
+    const editable = t.tagName==='TEXTAREA' && !t.readOnly && !t.disabled;
+    ffEdit.hidden=!editable; ffRead.hidden=editable;
+    if (editable){ ffEdit.value=t.value; }
+    else ffRead.textContent = (t.tagName==='TEXTAREA' ? t.value : t.innerText).trim() || '(empty)';
+    $('#ff-hint').innerHTML = editable ? '<kbd>Esc</kbd> to return — what you write is saved' : '<kbd>Enter</kbd> or <kbd>Esc</kbd> to return';
+    ffHide(); ffEl.hidden=false;
+    const f=editable ? ffEdit : ffRead;
+    f.focus();
+    if (editable) ffEdit.setSelectionRange(ffEdit.value.length, ffEdit.value.length);
+  }
+  function closeFieldFocus(){
+    if (ffEl.hidden) return;
+    ffEl.hidden=true;
+    if (ffSrc && ffSrc.isConnected && !ffEdit.hidden) ffSrc.dispatchEvent(new Event('blur'));   // the box's own save-on-blur
+    ffSrc=null;
+  }
+  // typing goes through the real box's own input handler, so it saves and resizes as usual
+  ffEdit.addEventListener('input', ()=>{
+    if (!ffSrc || !ffSrc.isConnected) return;
+    ffSrc.value=ffEdit.value;
+    ffSrc.dispatchEvent(new Event('input', { bubbles:true }));
+  });
+  ffEl.addEventListener('keydown', e=>{
+    if (e.key==='Escape' || (e.key==='Enter' && ffEdit.hidden)){ e.preventDefault(); e.stopPropagation(); closeFieldFocus(); }
+  });
+  ffEl.addEventListener('pointerdown', e=>{ if (!e.target.closest('.tf-box')) closeFieldFocus(); });
+  ffBtn.addEventListener('pointerdown', e=>e.stopPropagation());
+  ffBtn.onclick=()=>{ if (ffOver) openFieldFocus(ffOver); };
   $('#detail-prev').onclick=()=>gotoAdjacent(-1);
   $('#detail-next').onclick=()=>gotoAdjacent(1);
   detail.addEventListener('pointerdown',e=>{ if(e.target===detail) commitDetail(); });
@@ -19754,6 +19853,7 @@
       // the read view sits above everything, including the lightbox, so it takes Esc first
       if (!$('#ta-read').hidden){ e.preventDefault(); closeReadView(); return; }
       if (!$('#title-focus').hidden){ e.preventDefault(); closeTitleFocus(); return; }
+      if (!$('#field-focus').hidden){ e.preventDefault(); closeFieldFocus(); return; }
       // the lightbox sits above every sheet, so it takes Esc before any of them
       if (!$('#lightbox').hidden){ e.preventDefault(); closeLightbox(); return; }
       // Esc leaves the single-field view, but only when no sheet is open — a sheet owns Esc first.
@@ -19766,6 +19866,7 @@
       if (graphLinking && ctx.hidden && ctxSub.hidden && findEl.hidden && detail.hidden
           && settings.hidden && picker.hidden && quick.hidden){ e.preventDefault(); cancelGraphLink(); return; }
       if (!findEl.hidden) closeFind();
+      else if (!$('#scratch-dim').hidden) setScratchFocus(false);
       else if (!$('#scratch').hidden) closeScratch();
       else if (!qnote.hidden) closeQuickNote();
       else if (!$('#nhist').hidden) $('#nhist').hidden=true;
@@ -20371,7 +20472,7 @@
   function kbSheetOpen(){
     return [detail, settings, drawer, quick, qnote, ctx, ctxSub, picker, dpop, findEl, kbHelp,
       $('#daypop'), $('#preview'), $('#scratch'), $('#askc'), $('#askt'), $('#padd'), $('#nhist'),
-      $('#lightbox'), $('#ta-read'), $('#title-focus')].some(n=>n && !n.hidden);
+      $('#lightbox'), $('#ta-read'), $('#title-focus'), $('#field-focus')].some(n=>n && !n.hidden);
   }
   // the scroller under the middle of the screen — each view scrolls a different element
   function kbScroller(axis){
