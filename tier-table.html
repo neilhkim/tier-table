@@ -728,6 +728,7 @@
     background:transparent; border:0; color:#e6e3ec; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere;
     padding:4px 2px; font:400 clamp(16px,1.9vw,21px)/1.6 ui-sans-serif,system-ui,sans-serif; }
   #ff-read{ height:auto; }
+  #ff-read.tall{ height:68vh; }   /* same height as the box it swaps with, so the button stays put */
   #ff-read a{ color:var(--accent); text-decoration:underline; text-underline-offset:2px; }
   #ff-render{ align-self:flex-end; font:600 11px/1 ui-sans-serif,system-ui,sans-serif; color:rgba(255,255,255,.55);
     background:transparent; border:1px solid rgba(255,255,255,.18); border-radius:6px; padding:5px 9px; cursor:pointer; }
@@ -3153,7 +3154,7 @@
   <div id="field-focus" class="overlay" hidden>
     <div class="tf-box">
       <span class="tf-kicker" id="ff-kicker"></span>
-      <button id="ff-render" type="button" title="Show this field rendered (tags, links, emphasis)" hidden>Render</button>
+      <button id="ff-render" type="button" title="Show this field rendered (tags, links, emphasis)" hidden>Render (Alt+R)</button>
       <textarea id="ff-edit" class="fx-off" data-user-sized="1" hidden></textarea>
       <div id="ff-read" tabindex="-1" hidden></div>
       <span class="tf-line"></span>
@@ -16927,13 +16928,22 @@
   function ffSetRendered(on){
     if (on){ ffShowRich(ffEdit.value.trim() || '(empty)'); }
     ffEdit.hidden=on; ffRead.hidden=!on;
-    ffRender.textContent = on ? 'Edit' : 'Render';
+    ffRender.textContent = on ? 'Edit (R)' : 'Render (Alt+R)';
     ffRender.title = on ? 'Back to editing' : 'Show this field rendered (tags, links, emphasis)';
-    $('#ff-hint').innerHTML = on ? '<kbd>Enter</kbd> or <kbd>Esc</kbd> to return' : '<kbd>Esc</kbd> to return — what you write is saved';
+    $('#ff-hint').innerHTML = on ? '<kbd>R</kbd> to edit · <kbd>Esc</kbd> to return' : '<kbd>Alt+R</kbd> to render · <kbd>Esc</kbd> to return — what you write is saved';
     (on ? ffRead : ffEdit).focus();
     if (!on) ffEdit.setSelectionRange(ffEdit.value.length, ffEdit.value.length);
   }
   ffRender.onclick=()=>ffSetRendered(!ffEdit.hidden);
+  // Alt+R while typing in a journal box: open it focused, already rendered
+  document.addEventListener('keydown', e=>{
+    if (e.code!=='KeyR' || !e.altKey || e.ctrlKey || e.metaKey || !ffEl.hidden) return;
+    const t=e.target.closest?.('#journal textarea[data-jr-field]');
+    if (!t) return;
+    e.preventDefault(); e.stopPropagation();
+    openFieldFocus(t);
+    if (ffEditable) ffSetRendered(true);
+  }, true);
   function ffLabel(t){
     if (t.tagName==='TEXTAREA'){
       const l=t.closest('.jr-sec')?.querySelector(':scope > .jr-lbl');
@@ -16960,10 +16970,10 @@
     $('#ff-kicker').textContent=ffLabel(t) || 'Field';
     const editable = t.tagName==='TEXTAREA' && !t.readOnly && !t.disabled;
     ffEditable=editable;
-    ffEdit.hidden=!editable; ffRead.hidden=editable; ffRender.hidden=!editable; ffRender.textContent='Render';
+    ffEdit.hidden=!editable; ffRead.hidden=editable; ffRender.hidden=!editable; ffRead.classList.toggle('tall',editable); ffRender.textContent='Render (Alt+R)';
     if (editable){ ffEdit.value=t.value; }
     else ffShowRich((t.tagName==='TEXTAREA' ? t.value : t.innerText).trim() || '(empty)');
-    $('#ff-hint').innerHTML = editable ? '<kbd>Esc</kbd> to return — what you write is saved' : '<kbd>Enter</kbd> or <kbd>Esc</kbd> to return';
+    $('#ff-hint').innerHTML = editable ? '<kbd>Alt+R</kbd> to render · <kbd>Esc</kbd> to return — what you write is saved' : '<kbd>Enter</kbd> or <kbd>Esc</kbd> to return';
     ffHide(); ffEl.hidden=false;
     const f=editable ? ffEdit : ffRead;
     f.focus();
@@ -16982,6 +16992,10 @@
     ffSrc.dispatchEvent(new Event('input', { bubbles:true }));
   });
   ffEl.addEventListener('keydown', e=>{
+    // Alt+R toggles from anywhere; plain R too once the text is rendered (nothing is typed there)
+    if (ffEditable && e.code==='KeyR' && !e.ctrlKey && !e.metaKey && (e.altKey || ffEdit.hidden)){
+      e.preventDefault(); e.stopPropagation(); ffSetRendered(!ffEdit.hidden); return;
+    }
     if (e.key==='Escape' || (e.key==='Enter' && ffEdit.hidden && !e.target.closest('#ff-render'))){ e.preventDefault(); e.stopPropagation(); closeFieldFocus(); }
   });
   ffEl.addEventListener('pointerdown', e=>{ if (!e.target.closest('.tf-box')) closeFieldFocus(); });
