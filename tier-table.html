@@ -2407,9 +2407,16 @@
   .tags-rec{ cursor:pointer; background:var(--surface-2); border:1px solid var(--line-2);
     border-radius:8px; padding:7px 9px; }
   .tags-rec:hover{ background:var(--surface); border-color:var(--accent); }
-  .tags-rec .t1{ font-size:12.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tags-rec .t1{ font-size:12px; font-weight:700; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tags-rec .t2{ font:700 9.5px/1.3 ui-monospace,monospace; color:var(--muted); margin-top:3px;
     letter-spacing:.03em; }
+  .tags-snip{ margin-top:7px; }
+  .tags-snip-l{ display:inline-block; font:700 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.06em;
+    color:var(--ink-soft); background:var(--surface); border:1px solid var(--line); border-radius:5px; padding:3px 6px; margin-bottom:4px; }
+  .tags-snip-t{ position:relative; font-size:13.5px; line-height:1.55; color:var(--ink); white-space:pre-wrap; overflow-wrap:break-word;
+    max-height:min(60vh, 32em); overflow:auto; background:var(--surface); border:1px solid var(--line-2); border-radius:8px; padding:8px 10px; cursor:default; }
+  .tags-snip-t a{ color:var(--accent); text-decoration:underline; text-underline-offset:2px; }
+  .tags-snip-t a:hover{ color:var(--ink); }
   .tags-empty{ color:var(--muted); font-size:12px; font-style:italic; padding:10px 4px; }
 
   /* ── "here it is" — the field that actually carries the tag you came from ──
@@ -5172,6 +5179,21 @@
     }
     return p;
   }
+  // A field that carries the tag: a small label for which field it is, then the field's text
+  // as the app renders it everywhere else (emphasis, links, tag chips), with this tag lit.
+  function tagSnipEl(sn, tag){
+    const box=document.createElement('div'); box.className='tags-snip';
+    const lb=document.createElement('span'); lb.className='tags-snip-l'; lb.textContent=sn.label;
+    const tx=document.createElement('div'); tx.className='tags-snip-t';
+    appendLinkedText(tx, sn.text.trim());
+    linkifyHashtags(tx);
+    let first=null;
+    tx.querySelectorAll('.hashtag').forEach(h=>{ if (h.dataset.tag===tag){ h.classList.add('tag-hit-word'); first=first||h; } });
+    box.append(lb,tx);
+    // a long field scrolls inside its box; start it at the tag rather than at the top
+    if (first) requestAnimationFrame(()=>{ if (tx.scrollHeight>tx.clientHeight) tx.scrollTop=Math.max(0, first.offsetTop-24); });
+    return box;
+  }
   function renderTagsView(){
     showViewContainer('tags');
     const root=$('#tags-view'); root.innerHTML='';
@@ -5249,6 +5271,7 @@
         const t1=document.createElement('div'); t1.className='t1'; t1.textContent=r.title;
         const t2=document.createElement('div'); t2.className='t2'; t2.textContent=r.sub||'';
         row.append(t1,t2);
+        for (const sn of (r.snips||[]).slice(0,4)) row.append(tagSnipEl(sn, r.tag));
         row.title='Open it';
         row.onclick=()=>openTaggedRecord(r);
         g.append(row);
@@ -11501,6 +11524,28 @@
   }
   const projectTags = p => textsTags(projectTexts(p));
   const journalTags = e => textsTags(journalTexts(e));
+  // The same prose as the *Texts lists above, but named, so the Tags view can say which field a
+  // tag sits in. [label, text] pairs.
+  const ticketLabeled = t => [['Title',t.text], ['Brain',t.brain], ['Mark',t.mark],
+    ...(t.notes||[]).map((n,i)=>['Note '+(i+1), n && n.text])];
+  const secLabelOf = key => { const f=[...JOURNAL_DONE_FIELDS,...JOURNAL_LEFT_SECTIONS,...JOURNAL_SECTIONS].find(x=>x.key===key); return f ? f.label : key; };
+  function journalLabeled(e){
+    const out=[];
+    for (const f of JOURNAL_TEXT_FIELDS) out.push([secLabelOf(f), e[f]]);
+    for (const pr of (e.people||[])) if (pr) out.push([secLabelOf('people'), (pr.name||'')+' '+(pr.text||'')]);
+    for (const l of (e.letters||[])) if (l) out.push([secLabelOf('letters'), (l.to||'')+' '+(l.text||'')]);
+    for (const m of (e.mantras||[])) if (m) out.push([secLabelOf('mantra'), m.text]);
+    for (const n of (e.books||[])) if (n) out.push([secLabelOf('books'), n.text]);
+    for (const f of ['remember','lookout'])
+      for (const it of (e[f]||[])) if (it && typeof it==='object') out.push([secLabelOf(f), it.text]);
+    return out;
+  }
+  // The fields among `pairs` that carry the tag, as [{label, text}] — one entry per field.
+  function tagSnips(pairs, tag){
+    const out=[];
+    for (const [label,text] of pairs) if (textHasTag(text, tag)) out.push({ label, text:String(text) });
+    return out;
+  }
   // Every tag in use, with what uses it. Built on demand rather than maintained incrementally:
   // an index kept in step with every keystroke is a bug farm, and the whole corpus is small
   // enough that walking it costs less than the bookkeeping would.
@@ -11520,7 +11565,8 @@
       for (const t of arr){
         for (const tag of ticketTags(t)){
           add(tag, { kind, id:t.id, title:(t.text||'(untitled)'),
-                     sub:(t.tier?'Tier '+t.tier:'Backlog')+(t.project?' · '+t.project:'') });
+                     sub:(t.tier?'Tier '+t.tier:'Backlog')+(t.project?' · '+t.project:''),
+                     snips:tagSnips(ticketLabeled(t), tag) });
         }
       }
     };
@@ -11529,17 +11575,20 @@
     listOf(forgotten, 'forgotten');
     listOf(completed, 'completed');
     for (const pr of projects){
-      for (const tag of projectTags(pr)) add(tag, { kind:'project', id:pr.ticketId, title:pr.name, sub:'Project note' });
+      for (const tag of projectTags(pr)) add(tag, { kind:'project', id:pr.ticketId, title:pr.name, sub:'Project note',
+        snips:tagSnips([['Note',pr.note],['Definition of done',pr.dod]], tag) });
     }
     for (const k of Object.keys(journal)){
       const e=journal[k]; if(!e) continue;
-      for (const tag of journalTags(e)) add(tag, { kind:'journal', id:k, title:dayLabel(k), sub:relDayLabel(k) });
+      for (const tag of journalTags(e)) add(tag, { kind:'journal', id:k, title:dayLabel(k), sub:relDayLabel(k),
+        snips:tagSnips(journalLabeled(e), tag) });
     }
     for (const sc of ['week','month','year']){
       for (const k of Object.keys(periods[sc]||{})){
         const pe=periods[sc][k]; if(!pe) continue;
         for (const tag of textsTags([pe.title, pe.note]))
-          add(tag, { kind:'period', id:sc+':'+k, title:(pe.title||'').trim()||k, sub:sc[0].toUpperCase()+sc.slice(1) });
+          add(tag, { kind:'period', id:sc+':'+k, title:(pe.title||'').trim()||k, sub:sc[0].toUpperCase()+sc.slice(1),
+                     snips:tagSnips([['Title',pe.title],['Note',pe.note]], tag) });
       }
     }
     return map;
