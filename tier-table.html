@@ -1378,7 +1378,13 @@
   #scratch-jw .jw-bar{ display:flex; gap:6px; align-items:center; }
   #scratch-jw .jw-msg{ flex:1; font-size:11px; color:var(--muted); }
   #scratch-acts{ display:flex; flex-wrap:wrap; gap:5px; }
+  #scratch-acts .hdr-btn{ position:relative; }
+  #scratch-acts .hdr-btn.has::after{ content:''; position:absolute; top:3px; right:3px; width:6px; height:6px; border-radius:50%; background:var(--accent); }
+  #scratch-acts .hdr-btn.has.on::after{ background:var(--on-accent); }
   #scratch-acts .hdr-btn.on{ background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+  /* a ticket list sits above the note, so both are seen at once */
+  #scratch.with-act #scratch-res{ height:min(170px, 26vh); margin-bottom:6px; }
+  #scratch.with-act #scratch-ta{ height:min(190px, 28vh); }
   #scratch-res .sr b.k{ color:var(--muted); font-weight:600; }
   #scratch-ta[hidden]{ display:none; }
   #scratch-res .sr{ display:flex; gap:9px; text-align:left; border:0; background:none; color:var(--ink);
@@ -14338,6 +14344,8 @@
     $('#scratch-prev').disabled = !ks.some(k=>k<scratchView);
     $('#scratch-next').disabled = !ks.some(k=>k>scratchView);
     $('#scratch-today').disabled = scratchView===todayKey();
+    // a dot on each action button whose list has something for this day
+    for (const b of $('#scratch-acts').children) b.classList.toggle('has', scratchDayRows(b.dataset.act).length>0);
   }
   function scratchShowDay(day){
     scratchView=day; $('#scratch-jw').hidden=true;
@@ -14402,9 +14410,9 @@
   function scratchAct(act, keepBox){
     const cur=$('#scratch-acts .on'); const was=cur && cur.dataset.act;
     for (const b of $('#scratch-acts').children) b.classList.toggle('on', b.dataset.act===act && was!==act);
-    if (!act || was===act){ if (!keepBox){ $('#scratch-res').hidden=true; $('#scratch-ta').hidden=false; } return; }
+    if (!act || was===act){ $('#scratch').classList.remove('with-act'); if (!keepBox){ $('#scratch-res').hidden=true; $('#scratch-ta').hidden=false; } return; }
     $('#scratch-q').value=''; $('#scratch-jw').hidden=true;
-    const box=$('#scratch-res'); box.replaceChildren(); box.hidden=false; $('#scratch-ta').hidden=true;
+    const box=$('#scratch-res'); box.replaceChildren(); box.hidden=false; $('#scratch-ta').hidden=false; $('#scratch').classList.add('with-act');
     const rows=scratchDayRows(act);
     if (!rows.length){ const d=document.createElement('div'); d.className='sr-none'; d.textContent='Nothing '+SCRATCH_ACT_NAMES[act]+' on this day'; box.append(d); return; }
     for (const [lead,text,t,at] of rows){
@@ -14427,7 +14435,7 @@
   }
   function scratchJournal(field){
     const box=$('#scratch-jw'); box.replaceChildren(); box.hidden=false;
-    $('#scratch-res').hidden=true; $('#scratch-ta').hidden=true; $('#scratch-q').value='';
+    $('#scratch-res').hidden=true; $('#scratch-ta').hidden=true; $('#scratch-q').value=''; $('#scratch').classList.remove('with-act');
     for (const b of $('#scratch-acts').children) b.classList.remove('on');
     $('#scratch-jr').classList.add('on');
     const back=()=>{ box.hidden=true; $('#scratch-jr').classList.remove('on'); $('#scratch-ta').hidden=false; $('#scratch-ta').focus(); };
