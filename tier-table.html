@@ -134,7 +134,21 @@
   .row.backlog::before{ content:""; position:absolute; top:-5px; left:52px; right:4px; height:1px; background:var(--line); }
   /* Stacked board: Backlog is an ordinary row, but sized by its own knobs (dragged from its
      own cards' grips), so it can be wider or shorter than the tiers above. */
-  #rows:not(.transposed) .row.backlog{ --card-w:var(--bl-card-w,1); --row-h:var(--bl-row-h,1); }
+  #rows:not(.transposed) .row.backlog{ --card-w:var(--bl-card-w,1); height:auto; }
+  /* --bl-cols wide (Settings ▸ Backlog columns): 1st ticket row 1 col 1, 2nd col 2, …, then
+     the next row; the row grows downward to fit */
+  #rows:not(.transposed) .row.backlog .track{ display:grid; align-content:start; gap:5px;
+    grid-template-columns:repeat(var(--bl-cols,3), calc(148px * var(--scale) * var(--card-w,1)));
+    overflow:visible; padding-top:6px; padding-bottom:6px; }
+  #rows:not(.transposed) .row.backlog .track > .card{ width:auto !important; display:flex; align-items:center; gap:calc(6px * var(--scale)); }
+  #rows:not(.transposed) .row.backlog .track > .card .txt{ order:2; flex:1 1 auto; min-width:0; height:auto !important; padding-top:0 !important;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; -webkit-mask-image:none !important; mask-image:none !important; }
+  #rows:not(.transposed) .row.backlog .track > .card .cmeta{ order:1; position:static; flex:0 0 auto; max-width:45%; }
+  #rows:not(.transposed) .row.backlog .track > .card .cmeta-r{ order:3; position:static; flex:0 0 auto; }
+  #rows:not(.transposed) .row.backlog .track > .card .warn{ order:4; position:static; flex:0 0 auto; }
+  #rows:not(.transposed) .row.backlog .track > .card .card-prog{ position:absolute; left:0; right:0; bottom:0; }
+  #rows:not(.transposed) .row.backlog .track > .card .hgrip{ display:none; }
+  #rows:not(.transposed) .row.backlog .track > .addhint{ align-self:center; justify-self:start; padding:0 8px; }
 
   .row-label{
     flex:0 0 auto; width:calc(38px * var(--scale)); min-width:32px; max-width:54px;
@@ -237,8 +251,8 @@
   /* --col-w is the Columns view's own width knob. It used to ride on --card-w, which is the
      board's ticket width: there was no way to widen a column without also widening every card
      on the board, and the two views want different things from the same screen. */
-  #rows.transposed .row{ flex:1 0 calc(150px * var(--scale) * var(--col-w,1));
-    min-width:0; max-width:calc(360px * var(--scale) * var(--col-w,1));
+  #rows.transposed .row{ flex:1 0 calc(240px * var(--scale) * var(--col-w,1));
+    min-width:0; max-width:calc(400px * var(--scale) * var(--col-w,1));
     flex-direction:column; align-items:stretch; min-height:0;
     /* transposed tiers are columns sized to the viewport, not to a card's height — the pinned
        height above the board rules is board-only and must not carry over here */
@@ -259,7 +273,7 @@
     order:2; margin:4px 5px 0; }
   /* the column body takes whatever height is left under the header and scrolls; the height
      comes down the flex chain from #board (fixed, inset:0), not from a magic viewport sum */
-  #rows.transposed .track{ order:3; flex:1 1 auto; flex-direction:column; align-items:stretch;
+  #rows.transposed .track{ order:3; flex:1 1 auto; flex-direction:column; align-items:stretch; gap:5px;
     overflow-x:hidden; overflow-y:auto; min-height:0; min-width:0;
     clip-path:inset(-2px -14px); }
   #rows.transposed .track.empty::after{ padding:2px 0 0 4px; }
@@ -287,7 +301,7 @@
   #rows.transposed .addhint{ align-self:stretch; text-align:center; padding:6px 0; }
   /* mobile: one tier column at a time, scrolled horizontally */
   @media (max-width:700px), (hover:none) and (pointer:coarse){
-    #rows.transposed .row{ min-width:min(78vw, calc(150px * var(--scale) * var(--col-w,1))); }
+    #rows.transposed .row{ min-width:min(78vw, calc(240px * var(--scale) * var(--col-w,1))); }
   }
   #rows.has-focus .card:not(.focused){ opacity:.25; transition:opacity .2s ease; }
   #rows.has-focus .card.focused{ transition:opacity .2s ease; }
@@ -1773,11 +1787,11 @@
   /* The two side lists are holding pens, not the thing being ranked — Uncategorized and
      Backlog only need to say which tickets are waiting, so they shrink to the short-list
      rail's own line height and gap and fit several times as many in the same column. The
-     four quadrants keep the taller strip: those are the ones being read. */
-  .em-side .em-body{ gap:5px; }
-  .em-side .em-body .card{ height:auto !important; min-height:0;
+     four quadrants use the same compact strip, as do the Columns view and the board's Backlog. */
+  .em-body{ gap:5px; }
+  .em-body .card, #rows.transposed .card, #rows:not(.transposed) .row.backlog .track .card{ height:auto !important; min-height:0;
     padding-top:6px !important; padding-bottom:6px !important; }
-  .em-side .em-body .card .txt{ font-size:12px !important; line-height:1.15 !important; }
+  .em-body .card .txt, #rows.transposed .card .txt, #rows:not(.transposed) .row.backlog .track .card .txt{ font-size:12px !important; line-height:1.15 !important; }
   /* Uncategorized and Backlog are the same kind of thing as a quadrant — a box of tickets —
      so they are laid out on the same two-row rhythm as the grid beside them rather than each
      sizing itself to its own contents. Same row template, same gap, same 200px floor, so the
@@ -3333,6 +3347,8 @@
         <input id="width" type="range" min="60" max="220" step="5" value="100" /></div>
       <div class="setting"><label>Tier row height</label><span class="val" id="rowh-val">100%</span>
         <input id="rowh" type="range" min="25" max="220" step="5" value="100" /></div>
+      <div class="setting"><label>Backlog columns (Board view)</label><span class="val" id="blcols-val">3</span>
+        <input id="blcols" type="range" min="1" max="8" step="1" value="3" /></div>
       <div class="setting"><label>Column width (Columns view)</label><span class="val" id="colw-val">100%</span>
         <input id="colw" type="range" min="60" max="220" step="5" value="100" /></div>
       <div class="setting"><label>Subtask width</label><span class="val" id="subw-val">85%</span>
@@ -13716,8 +13732,7 @@
       // Row height slider offers, reachable from the card itself.
       e.preventDefault(); hgrip.classList.add('active'); document.body.classList.add('hresizing');
       hgrip.setPointerCapture?.(e.pointerId);
-      const bl=!!hgrip.closest('.row.backlog');
-      wresize={ grip:hgrip, axis:'y', cls:'hresizing', bl, startY:e.clientY, startPct:bl?blHPct:rowhPct,
+      wresize={ grip:hgrip, axis:'y', cls:'hresizing', startY:e.clientY, startPct:rowhPct,
                 per100:(86 * (zoomPct/100)) };
       return;
     }
@@ -13818,7 +13833,7 @@
     if (wresize){
       if (wresize.axis==='y'){
         const dpct = (e.clientY - wresize.startY) / wresize.per100 * 100;
-        (wresize.bl ? setBlH : setRowH)(Math.round(wresize.startPct + dpct));
+        setRowH(Math.round(wresize.startPct + dpct));
         return;
       }
       const dpct = (e.clientX - wresize.startX) / wresize.per100 * 100;
@@ -14133,10 +14148,9 @@
   }, { passive:false });
 
   // ── zoom / font / forget ──
-  let zoomPct=100, fontPct=100, widthPct=100, rowhPct=100, subWPct=85, colWPct=100, blWPct=100, blHPct=100;
-  // Backlog's own card width and row height, dragged from its cards' grips
+  let zoomPct=100, fontPct=100, widthPct=100, rowhPct=100, subWPct=85, colWPct=100, blWPct=100;
+  // Backlog's own card width, dragged from its cards' grips
   function setBlW(p){ blWPct=clamp(p,60,220); document.documentElement.style.setProperty('--bl-card-w',blWPct/100); }
-  function setBlH(p){ blHPct=clamp(p,25,220); document.documentElement.style.setProperty('--bl-row-h',blHPct/100); }
   const zoomS=$('#zoom'), fontS=$('#font'), forgetS=$('#forget'), widthS=$('#width'), rowhS=$('#rowh'), colwS=$('#colw');
   function setZoom(p){ zoomPct=clamp(p,55,150); document.documentElement.style.setProperty('--scale',zoomPct/100); zoomS.value=zoomPct; $('#zoom-val').textContent=zoomPct+'%'; }
   function setFont(p){ fontPct=clamp(p,55,180); document.documentElement.style.setProperty('--font-scale',fontPct/100); fontS.value=fontPct; $('#font-val').textContent=fontPct+'%'; }
@@ -14158,6 +14172,9 @@
   fontS.oninput=()=>setFont(+fontS.value);
   widthS.oninput=()=>{ setWidth(+widthS.value); persist(); };
   colwS.oninput=()=>{ setColW(+colwS.value); persist(); };
+  let blCols=3;
+  function setBlCols(n){ blCols=clamp(n,1,8); document.documentElement.style.setProperty('--bl-cols',blCols); $('#blcols').value=blCols; $('#blcols-val').textContent=blCols; }
+  $('#blcols').oninput=()=>{ setBlCols(+$('#blcols').value); persist(); };
   rowhS.oninput=()=>{ setRowH(+rowhS.value); persist(); };
   forgetS.oninput=()=>{ forgetDays=+forgetS.value; $('#forget-val').textContent=forgetDays+(forgetDays===1?' day':' days'); render(); };
   const forgetBlS=$('#forget-bl');
@@ -19242,7 +19259,7 @@
     notesMarkRead, notesMemorize, notesStarredOnly, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, avatar, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts, recurring,
-    cardW:widthPct, rowH:rowhPct, blW:blWPct, blH:blHPct, colW:colWPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist, someday });
+    cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, colW:colWPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist, someday });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
   // save(): persists AND marks a real ticket-data change, which triggers the auto-push.
   //
@@ -19312,7 +19329,7 @@
       if (typeof s.cardW==='number') setWidth(s.cardW);
       if (typeof s.rowH==='number') setRowH(s.rowH);
       if (typeof s.blW==='number') setBlW(s.blW);
-      if (typeof s.blH==='number') setBlH(s.blH);
+      if (typeof s.blCols==='number') setBlCols(s.blCols);
       if (typeof s.colW==='number') setColW(s.colW);
       if (typeof s.subW==='number') setSubW(s.subW);
       // older saves may hold ids as strings (a drag-and-drop artefact) — resolve loosely
