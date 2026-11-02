@@ -2815,6 +2815,9 @@
   .lb-stage{ overflow:auto; display:grid; place-items:center; cursor:grab; touch-action:none; }
   .lb-stage.panning{ cursor:grabbing; }
   .lb-stage img{ display:block; transform-origin:center center; image-orientation:from-image; }
+  .speak-btn{ cursor:pointer; border:0; background:none; padding:0 2px; font-size:11px; line-height:1; opacity:.6; vertical-align:middle; }
+  .speak-btn:hover{ opacity:1; }
+  .note-speak{ float:right; margin:-2px -2px 0 4px; }
   .note-tools{ display:flex; gap:6px; align-items:center; margin-top:8px; flex-wrap:wrap; }
   .note-sw{ width:18px; height:18px; border-radius:5px; border:1px solid var(--line); cursor:pointer; }
   .note-sw.on{ box-shadow:0 0 0 2px var(--ink) inset; }
@@ -3183,11 +3186,11 @@
 
   <div id="detail" class="overlay" hidden>
     <div class="sheet">
-      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><button class="hdr-btn task-only" id="detail-complete" title="Complete">Comp</button><button class="hdr-btn task-only" id="detail-complete-note" title="Complete, and write a closing comment that is kept on the record">C+nt</button><button class="hdr-btn task-only" id="detail-complete-date" title="Complete, and pick on a calendar the day it was actually done">C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">Stop</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
+      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-speak" title="Read the title aloud (press again to stop)">🔊</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><button class="hdr-btn task-only" id="detail-complete" title="Complete">Comp</button><button class="hdr-btn task-only" id="detail-complete-note" title="Complete, and write a closing comment that is kept on the record">C+nt</button><button class="hdr-btn task-only" id="detail-complete-date" title="Complete, and pick on a calendar the day it was actually done">C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">Stop</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
       <div class="meta" id="detail-meta"></div>
       <textarea id="detail-text" data-autogrow="full" placeholder="What's the task?"></textarea>
       <div id="detail-titlehist" class="titlehist" hidden></div>
-      <div class="field-label task-only brain-field">Brainstorm</div>
+      <div class="field-label task-only brain-field">Brainstorm <button class="speak-btn" id="brain-speak" title="Read the brainstorm aloud (press again to stop)">🔊</button></div>
       <textarea id="brain-input" class="brain-input task-only brain-field" rows="3" placeholder="Steps, ideas, sub-thoughts… — can't list the steps? probably split it"></textarea>
       <div id="brain-preview" class="brain-preview task-only brain-field" hidden></div>
       <div id="detail-imgs"></div>
@@ -16094,7 +16097,8 @@
         const ok=document.createElement('button'); ok.className='note-btn ok'; ok.textContent='OK'; ok.onclick=()=>okNote(task,grid,n);
         const cancel=document.createElement('button'); cancel.className='note-btn'; cancel.textContent='Cancel'; cancel.onclick=()=>cancelNote(task,grid,n);
         const del=document.createElement('button'); del.className='note-btn del'; del.textContent='Delete'; del.onclick=()=>{ task.notes=task.notes.filter(x=>x!==n); renderNotesInto(grid,task); save(); };
-        tools.append(ok,cancel,del);
+        const say=document.createElement('button'); say.className='note-btn'; say.textContent='🔊'; say.title='Read this note aloud'; say.onclick=()=>speakText(ta.value);
+        tools.append(ok,cancel,del,say);
         el.append(ta);
         renderNoteImages(el, task, grid, n, true);
         el.append(tools);
@@ -16106,6 +16110,7 @@
         else if (!hasImgs){ txt.textContent='(empty note)'; el.append(txt); }
         // an image-only note is not an empty note, so it gets no placeholder
         renderNoteImages(el, task, grid, n, false);
+        if (isView && n.text.trim()){ const say=document.createElement('button'); say.className='speak-btn note-speak'; say.textContent='🔊'; say.title='Read this note aloud'; say.onclick=ev=>{ ev.stopPropagation(); speakText(n.text); }; el.prepend(say); }
         if (isView) el.addEventListener('click',ev=>{ if (ev.target.closest('a')) return; setNoteExpanded(task,grid,n,false); });   // click collapses; drag N/A for view
       }
       grid.append(el);
@@ -16932,6 +16937,26 @@
   // clicking the dark surround returns, like the read view
   tfEl.addEventListener('pointerdown', e=>{ if (!e.target.closest('.tf-box')) closeTitleFocus(); });
   $('#detail-focus').onclick=openTitleFocus;
+  // read the title aloud; a second press while it is talking stops it
+  $('#detail-speak').onclick=()=>speakText(detailText.value);
+  $('#brain-speak').onclick=()=>speakText($('#brain-input').value);
+  // read text aloud; a second press while it is talking stops it
+  function speakText(text){
+    const ss=window.speechSynthesis; if (!ss) return;
+    if (ss.speaking){ ss.cancel(); return; }
+    // one voice reads one language, so mixed text goes out in runs: "회의 prep 하기" →
+    // "회의" (ko), "prep" (en), "하기" (ko). Digits and punctuation stay with the run they sit in.
+    const voices=ss.getVoices();
+    const runs=String(text||'').trim().match(/[\p{Script=Hangul}][\p{Script=Hangul}\P{L}]*|[^\p{Script=Hangul}]+/gu)||[];
+    for (const run of runs){
+      if (!/[\p{L}\p{N}]/u.test(run)) continue;
+      const u=new SpeechSynthesisUtterance(run);
+      u.lang=/\p{Script=Hangul}/u.test(run) ? 'ko-KR' : 'en-US';
+      const v=voices.find(v=>v.lang.replace('_','-').startsWith(u.lang.slice(0,2)));
+      if (v) u.voice=v;
+      ss.speak(u);
+    }
+  };
   // ── journal field focus ── a ◎ button shows over whichever journal field the pointer is on.
   // A daily box (textarea) opens editable and writes through to the real box; a row of the
   // one-field views (.jr-only-v) opens read-only.
