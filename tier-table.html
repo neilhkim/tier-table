@@ -1975,6 +1975,10 @@
   .spotlight-x:hover{ opacity:1; color:var(--danger); }
   .vf{ display:flex; gap:4px; align-items:stretch; padding:3px; background:rgba(128,128,128,.09); border:1px solid var(--line); border-radius:11px; box-shadow:0 2px 8px rgba(0,0,0,.15); }
   .vf button{ cursor:pointer; font-weight:600; font-size:11px; line-height:1; letter-spacing:.01em; border:1px solid transparent; background:transparent; color:var(--ink-soft); border-radius:8px; padding:6px 10px; opacity:.6; transition:opacity .14s ease, background .14s ease, color .14s ease; }
+  /* "All" = no pick in this group; lit in a quiet outline so it does not read as a filter */
+  .vf button.vf-all.on{ opacity:1; background:transparent; color:var(--ink); border-color:var(--line-2); box-shadow:none; }
+  .vf-and{ align-self:center; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; color:var(--muted); margin:0 -2px; cursor:help; }
+  #b-clearf{ color:var(--accent); border-color:var(--accent); }
   .vf button:hover{ opacity:.85; }
   /* ── the view you are in wears that view's colour ──
      Each button carries its own hue via --vh, set per data-v below. Resting, the hue shows only
@@ -3082,24 +3086,32 @@
     </div>
     <!-- REMNANT: <button id="b-kdone" class="tbtn" hidden>Show Stage 5</button> — kanban-only toggle -->
     <!-- filled by renderCatFilterButtons(): the set of categories is the user's, not fixed -->
-    <div id="viewfilter" class="vf bar-keep" title="Category — pick one, or none to show every category"></div>
-    <div id="timefilter" class="vf" title="Time — pick one, or neither to show every time">
+    <button id="b-clearf" class="tbtn bar-keep" title="Release every filter" hidden>✕ Filters</button>
+    <div id="viewfilter" class="vf bar-keep" title="Category — pick one, or All to show every category"></div>
+    <span class="vf-and" title="Groups combine with AND — a ticket must match every group that has a pick">&amp;</span>
+    <div id="timefilter" class="vf" title="Time — pick one, or All to show every time">
+      <button class="vf-all" title="No time filter — every ticket">All</button>
       <button data-c="business" title="Business hours only">Business</button>
       <button data-c="weekend" title="Weekend only">Weekend</button>
       <!-- REMNANT: <button data-c="none">Anytime</button> — no filter now means "any time" -->
     </div>
-    <div id="flagfilter" class="vf" title="Flags — any number; a ticket matches if it carries any selected flag">
+    <span class="vf-and" title="Groups combine with AND — a ticket must match every group that has a pick">&amp;</span>
+    <div id="flagfilter" class="vf" title="Flags — any number; a ticket matches if it carries ANY selected flag (OR within this group)">
+      <button class="vf-all" title="No flag filter — every ticket">All</button>
       <button data-f="doing" title="Only tickets flagged Doing">Doing</button>
       <button data-f="waiting" title="Only tickets flagged Waiting">Waiting</button>
       <button data-f="researching" title="Only tickets flagged Researching">Researching</button>
       <button data-f="done" title="Only tickets flagged Done">Done</button>
     </div>
-    <div id="attrfilter" class="vf" title="Attribute — one at a time, or none to show everything">
+    <span class="vf-and" title="Groups combine with AND — a ticket must match every group that has a pick">&amp;</span>
+    <div id="attrfilter" class="vf" title="Attribute — pick one, or All to show everything">
+      <button class="vf-all" title="No attribute filter — every ticket">All</button>
       <button data-a="small" title="Only small tickets">Small</button>
       <button data-a="easy" title="Only easy tickets">Easy</button>
       <button data-a="urgent" title="Only urgent tickets">Urgent</button>
       <button data-a="important" title="Only important tickets">Important</button>
     </div>
+    <span class="vf-and" title="Groups combine with AND — a ticket must match every group that has a pick">&amp;</span>
     <div id="relfilter" class="vf">
       <button data-r="highest" title="Only tickets with no parent">Highest</button>
       <button data-r="lowest" title="Only tickets with no subtasks">Lowest</button>
@@ -18924,6 +18936,8 @@
   function renderCatFilterButtons(){
     const box=$('#viewfilter'); if(!box) return;
     box.innerHTML='';
+    const all=document.createElement('button'); all.className='vf-all'; all.textContent='All'; all.title='No category filter — every ticket';
+    box.append(all);
     for (const c of allCats()){
       const b=document.createElement('button');
       b.dataset.c=c.key;
@@ -18938,11 +18952,16 @@
   const FF_COLOR='var(--sp)';
   const AF_COLORS={ defined:'var(--act-def)', undefined:'var(--act-undef)' };
   function renderViewFilter(){
-    document.querySelectorAll('#viewfilter button').forEach(b=>{
+    // "All" is lit when its group has no pick; the clear button shows while any group has one
+    const flagsOn=Object.values(flagFilter).some(Boolean);
+    const allOn={ viewfilter:catFilter==null, timefilter:timeFilter==null, flagfilter:!flagsOn, attrfilter:attrFilter==null };
+    for (const g in allOn) $('#'+g+' .vf-all')?.classList.toggle('on', allOn[g]);
+    $('#b-clearf').hidden = Object.values(allOn).every(Boolean) && !relFilter.highest && !relFilter.lowest;
+    document.querySelectorAll('#viewfilter button[data-c]').forEach(b=>{
       const on=catFilter===b.dataset.c; b.classList.toggle('on',on);
       b.style.background = on ? catColor(b.dataset.c) : '';
     });
-    document.querySelectorAll('#timefilter button').forEach(b=>{
+    document.querySelectorAll('#timefilter button[data-c]').forEach(b=>{
       const on=timeFilter===b.dataset.c; b.classList.toggle('on',on);
       b.style.background = on ? TF_COLORS[b.dataset.c] : '';
     });
@@ -18950,11 +18969,11 @@
       const on=actionFilter===b.dataset.x; b.classList.toggle('on',on);
       b.style.background = on ? AF_COLORS[b.dataset.x] : '';
     });
-    document.querySelectorAll('#flagfilter button').forEach(b=>{
+    document.querySelectorAll('#flagfilter button[data-f]').forEach(b=>{
       const on=!!flagFilter[b.dataset.f]; b.classList.toggle('on',on);
       b.style.background = on ? FF_COLOR : '';
     });
-    document.querySelectorAll('#attrfilter button').forEach(b=>{
+    document.querySelectorAll('#attrfilter button[data-a]').forEach(b=>{
       const on=attrFilter===b.dataset.a; b.classList.toggle('on',on);
       b.style.background = on ? 'var(--accent)' : '';
     });
@@ -18970,14 +18989,29 @@
     if(!drawer.hidden&&(drawerMode==='backlog'||drawerMode==='tier'
         ||drawerMode==='action-defined'||drawerMode==='action-undefined')) renderList();
   }
+  function clearFilters(){
+    catFilter=null; timeFilter=null; attrFilter=null;
+    for (const k in flagFilter) flagFilter[k]=false;
+    relFilter.highest=false; relFilter.lowest=false;
+    afterFilterChange();
+  }
+  $('#b-clearf').onclick=clearFilters;
+  // each group's All clears that group alone (category's is rebuilt, so delegated)
+  $('#bar').addEventListener('click', e=>{
+    const a=e.target.closest('.vf-all'); if (!a) return;
+    const g=a.parentElement.id;
+    if (g==='viewfilter') catFilter=null; else if (g==='timefilter') timeFilter=null;
+    else if (g==='attrfilter') attrFilter=null; else if (g==='flagfilter') for (const k in flagFilter) flagFilter[k]=false;
+    afterFilterChange();
+  });
   // Category and Time are single-select — a ticket only ever has one of each, and clicking the
   // active one clears the filter, which means "show every value, assigned or not".
   // (Category's buttons are built in renderCatFilterButtons(), which wires its own clicks.)
-  document.querySelectorAll('#timefilter button').forEach(b=>{
+  document.querySelectorAll('#timefilter button[data-c]').forEach(b=>{
     b.onclick=()=>{ timeFilter = (timeFilter===b.dataset.c) ? null : b.dataset.c; afterFilterChange(); };
   });
   // Flags stack (a ticket can carry several), so this group is multi-select and matches on ANY.
-  document.querySelectorAll('#flagfilter button').forEach(b=>{
+  document.querySelectorAll('#flagfilter button[data-f]').forEach(b=>{
     b.onclick=()=>{ flagFilter[b.dataset.f]=!flagFilter[b.dataset.f]; afterFilterChange(); };
   });
   // Single-select like Category and Time: a ticket holds one answer, and clearing the filter
@@ -18986,7 +19020,7 @@
     b.onclick=()=>{ actionFilter = (actionFilter===b.dataset.x) ? null : b.dataset.x; afterFilterChange(); };
   });
   // Small / Easy / Urgent / Important narrow one axis at a time — at most one can be active.
-  document.querySelectorAll('#attrfilter button').forEach(b=>{
+  document.querySelectorAll('#attrfilter button[data-a]').forEach(b=>{
     b.onclick=()=>{ attrFilter = (attrFilter===b.dataset.a) ? null : b.dataset.a; afterFilterChange(); };
   });
   document.querySelectorAll('#relfilter button').forEach(b=>{
