@@ -2013,6 +2013,13 @@
     .vf button, .mshow label, .mshow .mshow-btn, .mshow .mshow-lbl{ flex:0 0 auto; }
     .mshow{ padding:6px 10px; row-gap:6px; }
   }
+  /* Phones: dissolve the filter groups so their buttons flow straight into the bar's rows
+     beside everything else, instead of each group (or the dice) starting a fresh row. */
+  @media (max-width:700px){
+    #bar{ gap:4px; }
+    #bar > .vf:not(#viewswitch), #bar > .mshow{ display:contents; }
+    #bar > .vf:not(#viewswitch) button{ border:1px solid var(--line); background:var(--surface); }
+  }
   @media (max-width:480px){
     .tbtn{ font-size:11.5px; padding:8px 10px; gap:4px; }
     .vf button{ padding:6px 8px; }
@@ -3034,6 +3041,10 @@
 
   <button id="b-collapse" title="Collapse / expand the toolbar" aria-label="Toggle toolbar"><span class="bars" aria-hidden="true"></span><span class="glyph" aria-hidden="true">▲</span></button>
   <div id="bar-wrap"><div id="bar">
+    <span id="cloud-status" class="tbtn cloud-ind bar-keep" title="Cloud sync status">☁ <span id="cloud-status-txt">idle</span></span>
+    <button id="b-settings" class="tbtn bar-keep"><span class="gear" aria-hidden="true">⚙</span>Settings</button>
+    <!-- theme toggle out on the bar, so light/dark does not need a trip through Settings -->
+    <button id="b-theme" class="tbtn bar-keep" title="Theme: cycles Auto → Light → Dark"><span id="b-theme-icon" aria-hidden="true">◐</span></button>
     <!-- REMNANT: <button id="b-add" class="tbtn">+ Ticket</button> — removed; add via a tier row, its label, or the + hint -->
     <button id="b-gray" class="tbtn bar-keep">Muted</button>
     <button id="b-spotlight" class="tbtn bar-keep">Spotlight <span class="n" id="n-spotlight">0</span><span class="spotlight-sl" id="b-spotlight-sl" title="Send the spotlighted tickets to the short list" hidden>→ List</span><span class="spotlight-x" id="b-spotlight-x" title="Clear all spotlighted tickets">✕</span></button>
@@ -3056,19 +3067,12 @@
       <button data-v="tags" title="Tags — every hashtag in use and everything carrying it: tickets, projects, notes and journal days in one list">#Tags</button>
     </div>
     <!-- REMNANT: <button id="b-kdone" class="tbtn" hidden>Show Stage 5</button> — kanban-only toggle -->
-    <button id="b-settings" class="tbtn bar-keep"><span class="gear" aria-hidden="true">⚙</span>Settings</button>
-    <!-- theme toggle out on the bar, so light/dark does not need a trip through Settings -->
-    <button id="b-theme" class="tbtn" title="Theme: cycles Auto → Light → Dark"><span id="b-theme-icon" aria-hidden="true">◐</span></button>
     <!-- filled by renderCatFilterButtons(): the set of categories is the user's, not fixed -->
     <div id="viewfilter" class="vf" title="Category — pick one, or none to show every category"></div>
     <div id="timefilter" class="vf" title="Time — pick one, or neither to show every time">
       <button data-c="business" title="Business hours only">Business</button>
       <button data-c="weekend" title="Weekend only">Weekend</button>
       <!-- REMNANT: <button data-c="none">Anytime</button> — no filter now means "any time" -->
-    </div>
-    <div id="actionfilter" class="vf" title="Physical action — pick one, or neither to show every ticket including the ones not yet judged">
-      <button data-x="defined" title="Only tickets whose physical action is defined">Action defined</button>
-      <button data-x="undefined" title="Only tickets whose physical action is not yet defined">Action undefined</button>
     </div>
     <div id="flagfilter" class="vf" title="Flags — any number; a ticket matches if it carries any selected flag">
       <button data-f="doing" title="Only tickets flagged Doing">Doing</button>
@@ -3105,8 +3109,6 @@
     </div>
     <button id="b-backlog" class="tbtn">Backlog <span class="n" id="n-backlog">0</span></button>
     <button id="b-fading" class="tbtn key" title="Tickets whose auto-forget timer is nearly up — the ones the countdown badge is warning about">About to forget <span class="n" id="n-fading">0</span></button>
-    <button id="b-adef" class="tbtn" title="Live tickets whose physical action is defined — the ones you could start right now">Action defined <span class="n" id="n-adef">0</span></button>
-    <button id="b-aundef" class="tbtn key" title="Live tickets whose physical action is not yet defined — the ones still needing to be turned into something a body can do">Action undefined <span class="n" id="n-aundef">0</span></button>
     <button id="b-forgotten" class="tbtn key">Forgotten <span class="n" id="n-forgotten">0</span></button>
     <!-- REMNANT: <button id="b-deleted" class="tbtn">Deleted <span class="n" id="n-deleted">0</span></button> — deletion is now permanent, so there is no Deleted list -->
     <!-- REMNANT: <button id="b-doing" class="tbtn">Doing <span class="n" id="n-doing">0</span></button> — Doing is a view toggle now -->
@@ -3118,7 +3120,6 @@
     <!-- REMNANT: Save / Load / Clear all buttons — Save and Load now live in Settings ▸ Data; Clear all is gone -->
     <span id="streak" class="tbtn bar-keep cold"><span id="streak-ico" aria-hidden="true">🔥</span><span id="streak-n">0</span><span id="streak-left"></span></span>
     <span id="xp" class="tbtn bar-keep"><span id="xp-lv">Lv 1</span><span class="xp-bar"><span id="xp-fill"></span></span><span id="xp-gain"></span></span>
-    <span id="cloud-status" class="tbtn cloud-ind" title="Cloud sync status">☁ <span id="cloud-status-txt">idle</span></span>
     <input id="load-file" type="file" accept="application/json,.json" hidden />
   </div></div>
   <div id="nextup"><button id="b-scratch" class="tbtn" title="Scratch pad — one rough note per day, shared by every view, with search. Local to this device, never synced  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button><button id="nextup-go" class="tbtn" title="Feeling lucky  ( N )" aria-label="Feeling lucky">🎲</button><span id="nextup-said" hidden></span><button id="nextup-said-x" class="tbtn" title="Dismiss" aria-label="Dismiss" hidden>✕</button></div>
@@ -4446,8 +4447,6 @@
     lastRenderAt=now();
     $('#n-backlog').textContent=tasks.filter(t=>passesFilter(t)&&boardKeyFor(t.tier)==='BL'&&!isNote(t)).length;
     $('#n-fading').textContent=fadingTasks().length;
-    $('#n-adef').textContent=actionTasks('defined').length;
-    $('#n-aundef').textContent=actionTasks('undefined').length;
     $('#n-forgotten').textContent=forgotten.length;
     $('#n-fprojects').textContent=forgottenProjects.length;
     $('#n-cprojects').textContent=completedProjects.length;
@@ -18722,8 +18721,6 @@
   drawer.addEventListener('pointerdown',e=>{ if(e.target===drawer) drawer.hidden=true; });
   $('#b-backlog').onclick=()=>openDrawer('backlog');
   $('#b-fading').onclick=()=>openDrawer('fading');
-  $('#b-adef').onclick=()=>openDrawer('action-defined');
-  $('#b-aundef').onclick=()=>openDrawer('action-undefined');
   $('#b-forgotten').onclick=()=>openDrawer('forgotten');
   $('#b-fprojects').onclick=()=>openDrawer('forgotten-projects');
   $('#b-cprojects').onclick=()=>openDrawer('completed-projects');
@@ -19287,7 +19284,7 @@
       tagsSelected = (typeof s.tagsSelected==='string' && s.tagsSelected) ? s.tagsSelected : null;
       if (typeof s.imgQuality==='number' && s.imgQuality>=0.5 && s.imgQuality<=1) imgQuality=s.imgQuality;
       timeFilter = (s.timeFilter==='business'||s.timeFilter==='weekend') ? s.timeFilter : null;
-      actionFilter = (s.actionFilter==='defined'||s.actionFilter==='undefined') ? s.actionFilter : null;
+      actionFilter = null; // the Action filter buttons are gone, so a saved one would stick with no way to clear it
       flagFilter = { doing:!!(s.flagFilter&&s.flagFilter.doing), waiting:!!(s.flagFilter&&s.flagFilter.waiting), researching:!!(s.flagFilter&&s.flagFilter.researching), done:!!(s.flagFilter&&s.flagFilter.done) };
       attrFilter = (s.attrFilter && ATTR_TEST[s.attrFilter]) ? s.attrFilter : null;
       if (s.markShow && typeof s.markShow==='object'){
