@@ -3090,6 +3090,7 @@
     </div>
     <!-- REMNANT: <button id="b-kdone" class="tbtn" hidden>Show Stage 5</button> — kanban-only toggle -->
     <!-- filled by renderCatFilterButtons(): the set of categories is the user's, not fixed -->
+    <button id="b-tts" class="tbtn bar-keep" title="TTS mode — while on, clicking a ticket reads its title aloud instead of opening it">🔊 TTS</button>
     <button id="b-clearf" class="tbtn bar-keep" title="Release every filter" hidden>✕ Filters</button>
     <div id="viewfilter" class="vf bar-keep" title="Category — pick one, or All to show every category"></div>
     <span class="vf-and" title="Groups combine with AND — a ticket must match every group that has a pick">&amp;</span>
@@ -3370,6 +3371,8 @@
         <input id="width" type="range" min="60" max="220" step="5" value="100" /></div>
       <div class="setting"><label>Tier row height</label><span class="val" id="rowh-val">100%</span>
         <input id="rowh" type="range" min="25" max="220" step="5" value="100" /></div>
+      <div class="setting"><label>Read-aloud language</label>
+        <select id="tts-lang"><option value="ko">Korean</option><option value="koen">Korean + English</option></select></div>
       <div class="setting"><label>Backlog columns (Board view)</label><span class="val" id="blcols-val">3</span>
         <input id="blcols" type="range" min="1" max="8" step="1" value="3" /></div>
       <div class="setting"><label>Column width (Columns view)</label><span class="val" id="colw-val">100%</span>
@@ -14199,6 +14202,12 @@
   let blCols=3;
   function setBlCols(n){ blCols=clamp(n,1,8); document.documentElement.style.setProperty('--bl-cols',blCols); $('#blcols').value=blCols; $('#blcols-val').textContent=blCols; }
   $('#blcols').oninput=()=>{ setBlCols(+$('#blcols').value); persist(); };
+  // 'ko' reads everything in a Korean voice; 'koen' switches to English for Latin runs
+  let ttsLang='ko';
+  $('#tts-lang').onchange=()=>{ ttsLang=$('#tts-lang').value; persist(); };
+  // TTS mode: a ticket click reads the title instead of opening it (see openDetail)
+  let ttsMode=false;
+  $('#b-tts').onclick=()=>{ ttsMode=!ttsMode; $('#b-tts').classList.toggle('on',ttsMode); };
   rowhS.oninput=()=>{ setRowH(+rowhS.value); persist(); };
   forgetS.oninput=()=>{ forgetDays=+forgetS.value; $('#forget-val').textContent=forgetDays+(forgetDays===1?' day':' days'); render(); };
   const forgetBlS=$('#forget-bl');
@@ -14997,6 +15006,7 @@
 
 
   function openDetail(t, opts){
+    if (ttsMode){ window.speechSynthesis?.cancel(); speakText(t.text); return; }
     if (!quick.hidden) closeQuick();
     Object.keys(shuffleOrders).forEach(k=>delete shuffleOrders[k]); // revert shuffle on ticket open
     detailContinuous=null;   // set again right after by createTicketContinuous(), if that's who called
@@ -16999,11 +17009,11 @@
     // one voice reads one language, so mixed text goes out in runs: "회의 prep 하기" →
     // "회의" (ko), "prep" (en), "하기" (ko). Digits and punctuation stay with the run they sit in.
     const voices=ss.getVoices();
-    const runs=String(text||'').trim().match(/[\p{Script=Hangul}][\p{Script=Hangul}\P{L}]*|[^\p{Script=Hangul}]+/gu)||[];
+    const runs=ttsLang==='ko' ? [String(text||'').trim()] : String(text||'').trim().match(/[\p{Script=Hangul}][\p{Script=Hangul}\P{L}]*|[^\p{Script=Hangul}]+/gu)||[];
     for (const run of runs){
       if (!/[\p{L}\p{N}]/u.test(run)) continue;
       const u=new SpeechSynthesisUtterance(run);
-      u.lang=/\p{Script=Hangul}/u.test(run) ? 'ko-KR' : 'en-US';
+      u.lang=ttsLang==='ko' || /\p{Script=Hangul}/u.test(run) ? 'ko-KR' : 'en-US';
       const v=voices.find(v=>v.lang.replace('_','-').startsWith(u.lang.slice(0,2)));
       if (v) u.voice=v;
       ss.speak(u);
@@ -19305,7 +19315,7 @@
     notesMarkRead, notesMemorize, notesStarredOnly, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, avatar, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts, recurring,
-    cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, colW:colWPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist, someday });
+    cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist, someday });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
   // save(): persists AND marks a real ticket-data change, which triggers the auto-push.
   //
@@ -19376,6 +19386,7 @@
       if (typeof s.rowH==='number') setRowH(s.rowH);
       if (typeof s.blW==='number') setBlW(s.blW);
       if (typeof s.blCols==='number') setBlCols(s.blCols);
+      if (s.ttsLang==='ko' || s.ttsLang==='koen') $('#tts-lang').value=ttsLang=s.ttsLang;
       if (typeof s.colW==='number') setColW(s.colW);
       if (typeof s.subW==='number') setSubW(s.subW);
       // older saves may hold ids as strings (a drag-and-drop artefact) — resolve loosely
