@@ -1298,6 +1298,8 @@
   .mc-day.anchor{ box-shadow:0 0 0 2px var(--accent); }
   .heat-legend{ display:flex; align-items:center; gap:3px; justify-content:flex-end; margin-top:6px;
     font:700 8.5px/1 ui-monospace,monospace; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
+  .jr-cal-paint{ display:flex; align-items:center; gap:4px; flex-wrap:wrap; margin-top:6px; }
+  .jr-cal-paint .heat-legend{ margin:0 0 0 auto; }
   .heat-legend i{ width:9px; height:9px; border-radius:2px; background:var(--line); }
   .heat-legend i.h1{ background:var(--heat-1); } .heat-legend i.h2{ background:var(--heat-2); }
   .heat-legend i.h3{ background:var(--heat-3); } .heat-legend i.h4{ background:var(--heat-4); }
@@ -7508,9 +7510,9 @@
       onPick: openJournalDay,
       weekClick: wk => { journalScope='week'; journalAnchor=wk; persist(); renderJournal(); boardEl.scrollTop=0; },
       onStep: n => { journalCalMonth=periodStep('month', month, n); renderJournal(); },
-      heat: journalHeat(),
+      cellColor: journalCellColor(),
     }));
-    rail.append(heatLegend(), journalGraph(month));
+    rail.append(journalCalSwitch(), journalGraph(month));
     return rail;
   }
   // The day the rail points at — the one at the top of the viewport, kept between renders so
@@ -7609,10 +7611,34 @@
     for (const k of Object.keys(journal)){ const n=journalEntryCount(journal[k]); if (n) m.set(k,n); }
     return m;
   }
-  // miniCal's heat option for the journal, scaled to the fullest day on record
-  function journalHeat(){
-    const counts=journalCounts(), max=Math.max(0, ...counts.values());
-    return dk => { const n=counts.get(dk)||0; return { lvl:heatLevel(n,max), title:dayLabel(dk)+' — '+(n?n+' journal entr'+(n===1?'y':'ies'):'nothing written') }; };
+  // The journal calendar paints each day by one of two things, switched under the calendar:
+  // 'mood' — the day's mood colour; 'prod' — tickets completed, in sky blue scaled to the
+  // busiest day on record. Finished tickets also show as dots either way.
+  let journalCalPaint='mood';
+  try{ journalCalPaint=localStorage.getItem('tier-table-jr-cal-paint')==='prod' ? 'prod' : 'mood'; }catch(_){ }
+  const PROD_COLORS=['','#bfe3f7','#7cc8ee','#3aa6de','#1479b8'];
+  function journalCellColor(){
+    if (journalCalPaint==='mood') return dk => { const m=journal[dk] ? moodOf(journal[dk]) : null; return m==null ? null : MOOD_COLORS[m]; };
+    const per=new Map();
+    for (const c of completed) if (c.completedAt){ const k=dayKeyOf(c.completedAt); per.set(k,(per.get(k)||0)+1); }
+    const max=Math.max(0, ...per.values());
+    return dk => PROD_COLORS[heatLevel(per.get(dk)||0, max)] || null;
+  }
+  // Mood / Productivity switch, with a legend for whichever is on
+  function journalCalSwitch(){
+    const w=document.createElement('div'); w.className='jr-cal-paint';
+    for (const [k,label] of [['mood','Mood'],['prod','Productivity']]){
+      const b=document.createElement('button'); b.className='rl-btn'+(journalCalPaint===k?' accent':''); b.textContent=label;
+      b.onclick=()=>{ journalCalPaint=k; try{ localStorage.setItem('tier-table-jr-cal-paint',k); }catch(_){ } renderJournal(); };
+      w.append(b);
+    }
+    const l=document.createElement('div'); l.className='heat-legend';
+    const cols = journalCalPaint==='mood' ? MOOD_SCALE.map(n=>MOOD_COLORS[n]) : PROD_COLORS.slice(1);
+    l.append(journalCalPaint==='mood' ? 'low' : 'less');
+    for (const c of cols){ const i=document.createElement('i'); i.style.background=c; l.append(i); }
+    l.append(journalCalPaint==='mood' ? 'good' : 'more');
+    w.append(l);
+    return w;
   }
   let journalGraphUnit='day';
   // Entries per day (the given month), per week (last 13) or per month (last 12). A click opens
@@ -7692,10 +7718,10 @@
         onPick: dk => { journalScope='day'; journalAnchor=null; persist(); renderJournal(); scrollJournalToDay(dk); },
         weekClick: wk => { journalScope='week'; journalAnchor=wk; persist(); renderJournal(); boardEl.scrollTop=0; },
         onStep: (scope==='month' && mk===key) ? (n=>stepJournalPeriod(n)) : null,
-        heat: journalHeat(),
+        cellColor: journalCellColor(),
       }));
     }
-    col.append(heatLegend(), journalGraph(monthKeyOf(to-DAY)));
+    col.append(journalCalSwitch(), journalGraph(monthKeyOf(to-DAY)));
     return col;
   }
 
