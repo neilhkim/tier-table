@@ -1159,8 +1159,8 @@
   /* the way out: outlined in the accent, and it stays when the bar is collapsed */
   .jr-only-pick.jr-only-full{ color:var(--accent); border:1.5px solid var(--accent); background:transparent; font-weight:700; }
   .jr-only-pick.jr-only-full:hover{ background:var(--accent); color:#fff; }
-  .jr-only-pick{ cursor:pointer; font-weight:500; font-size:11.5px; line-height:1; color:var(--muted);
-    border:1px solid var(--line); background:var(--surface-2); border-radius:999px; padding:5px 10px; }
+  .jr-only-pick{ cursor:pointer; font-weight:600; font-size:14.5px; line-height:1.1; color:var(--ink-soft);
+    border:1px solid var(--line); background:var(--surface-2); border-radius:999px; padding:8px 14px; }
   .jr-only-pick:hover{ color:var(--ink); border-color:var(--accent); }
   .jr-only-pick.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
   .jr-only-fs{ display:flex; align-items:center; gap:2px; margin-left:6px; }
@@ -2009,7 +2009,7 @@
   #viewswitch button[data-v="proj"]{ --vh:var(--v-proj); }
   #viewswitch button[data-v="graph"]{ --vh:var(--v-graph); }
   #viewswitch button[data-v="notes"]{ --vh:var(--v-notes); }
-  #viewswitch button[data-v="journal"]{ --vh:var(--v-journal); }
+  #viewswitch button[data-v="journal"], #viewswitch button[data-v="jlist"]{ --vh:var(--v-journal); }
   #viewswitch button[data-v="books"]{ --vh:var(--v-books); }
   #viewswitch button[data-v="sorts"]{ --vh:var(--v-sorts); }
   #viewswitch button[data-v="recur"]{ --vh:var(--v-recur); }
@@ -3088,6 +3088,7 @@
       <button data-v="graph" title="The RE-note web — every RE note as a node, every mother→daughter link as an arrow">Graph</button>
       <button data-v="notes" title="RE notes (RN) — the notes that remain behind when the tasks are done; kept off the board, grouped by how recently they were read">RE Notes</button>
       <button data-v="journal" title="Journal — one section per day: what you finished that day, what is still in progress, and what the day was worth writing down">Journal</button>
+      <button data-v="jlist" title="JList — the journal read compactly: every day as only the fields it filled, or one field down every day  ( o )">JList</button>
       <button data-v="books" title="Books — what you are reading and what you have read, on one timeline">Books</button>
       <button data-v="sorts" title="Sorts — every live ticket as one flat list, ordered by whichever single field you ask for">Sorts</button>
       <button data-v="recur" title="Recurring — standing orders for chores that come back: each one creates its own numbered ticket on its own schedule">Recurring</button>
@@ -6799,6 +6800,7 @@
   let journalDayKeys=[];
   function renderJournal(){
     showViewContainer('journal');
+    syncViewSwitch();   // Journal and JList share this renderer; light whichever one is showing
     const root=$('#journal'); root.innerHTML='';
     root.classList.toggle('wide', journalScope!=='day');
     // the one-field view has its own bar (which sticks to the top), so the header is left out
@@ -6879,19 +6881,8 @@
       const today=document.createElement('button'); today.className='rl-btn'; today.textContent='Today';
       today.title='Jump to today (t)';
       today.onclick=()=>{ scrollJournalToDay(todayKey()); };
-      // a toggle, like the o key: "One field" opens the view, "Full day" leaves it
-      const only=document.createElement('button'); only.className='rl-btn';
-      only.textContent=journalOnly ? 'Full day' : 'One field';
-      only.title=journalOnly ? 'Back to the whole day (o)'
-        : 'Read compactly — every day as only the fields it filled, or one field down every day (o)';
-      // opens on All filled: it is the reading that needs no field chosen first, and the bar
-      // it opens with is where a single field is picked
-      only.onclick=()=>{
-        journalOnly = journalOnly ? null : ONLY_ALL; journalOnlyPerson=null;
-        persist(); renderJournal();
-        if (journalOnly) scrollJournalOnlyToLatest(); else boardEl.scrollTop=0;
-      };
-      nav.append(prev,next,today,only);
+      // REMNANT: a "One field" / "Full day" toggle sat here; the JList tab (and the o key) does it now
+      nav.append(prev,next,today);
       head.append(nav);
     } else {
       // prev/next across periods, and a way back to the current one
@@ -12511,7 +12502,7 @@
 
   function syncViewSwitch(){
     document.querySelectorAll('#viewswitch button').forEach(b=>{
-      const on=b.dataset.v===view;
+      const on=b.dataset.v===(view==='journal' && journalOnly && journalScope==='day' ? 'jlist' : view);
       b.classList.toggle('on', on);
       // The fill is the view's own hue now, chosen in CSS from data-v. Setting it here would
       // paint every view the same accent and win on specificity, so the old inline colour is
@@ -12531,7 +12522,16 @@
     else if (e.key==='Escape'){ e.preventDefault(); closeFind(); }
   });
 
+  // JList is not a view of its own underneath: it is the journal (day scope) with journalOnly set.
+  // Journal turns journalOnly off; JList turns it on, back on the field last read.
+  let journalOnlyLast=null;
   function setView(v){
+    if (v==='jlist' || v==='journal'){
+      if (v==='jlist'){ journalScope='day'; journalAnchor=null; journalOnly=journalOnly||journalOnlyLast||ONLY_ALL; }
+      else if (journalOnly){ journalOnlyLast=journalOnly; journalOnly=null; journalOnlyPerson=null; }
+      const was=view; v='journal';
+      if (was==='journal'){ persist(); renderJournal(); if (journalOnly) scrollJournalOnlyToLatest(); else boardEl.scrollTop=0; return; }
+    }
     const prev=view;
     // leaving the view retires the search marker: it points at a ticket in the view you were
     // looking at, and carrying it into another one would be pointing at nothing you asked for
@@ -17013,9 +17013,10 @@
   $('#detail-speak').onclick=()=>speakText(detailText.value);
   $('#brain-speak').onclick=()=>speakText($('#brain-input').value);
   // read text aloud; a second press while it is talking stops it
-  function speakText(text){
+  // queue=true adds to what is being said instead of toggling it off (for multi-part reads)
+  function speakText(text, queue){
     const ss=window.speechSynthesis; if (!ss) return;
-    if (ss.speaking){ ss.cancel(); return; }
+    if (!queue && ss.speaking){ ss.cancel(); return; }
     // one voice reads one language, so mixed text goes out in runs: "회의 prep 하기" →
     // "회의" (ko), "prep" (en), "하기" (ko). Digits and punctuation stay with the run they sit in.
     const voices=ss.getVoices();
@@ -17029,6 +17030,20 @@
       ss.speak(u);
     }
   };
+  // TTS mode in JList: a click on an entry reads its date, then (in All filled, where rows
+  // mix fields) the field's name, then the entry. Capture phase, so the click does nothing else.
+  $('#journal').addEventListener('click', e=>{
+    if (!ttsMode || !journalOnly) return;
+    const row=e.target.closest('.jr-only-row, .jr-all-row'); if (!row) return;
+    e.preventDefault(); e.stopPropagation();
+    const ss=window.speechSynthesis; if (!ss) return;
+    if (ss.speaking){ ss.cancel(); return; }   // a second click stops it, like everywhere else
+    const dk=row.closest('[data-day]')?.dataset.day;
+    const parts=[dk?dayLabel(dk):''];
+    if (journalOnly===ONLY_ALL) parts.push(row.querySelector('.jr-all-lbl')?.textContent||'');
+    parts.push(row.querySelector('.jr-only-v')?.textContent||'');
+    for (const p of parts) if (p.trim()) speakText(p, true);
+  }, true);
   // ── journal field focus ── a ◎ button shows over whichever journal field the pointer is on.
   // A daily box (textarea) opens editable and writes through to the real box; a row of the
   // one-field views (.jr-only-v) opens read-only.
