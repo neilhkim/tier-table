@@ -1323,7 +1323,7 @@
   .fgraph{ border:1px solid var(--line); border-radius:10px; background:var(--surface-2); padding:8px 9px 6px; margin-bottom:10px; }
   .fgraph-head{ display:flex; align-items:center; gap:8px; margin-bottom:4px; }
   .fgraph-head .calp-title{ flex:1 1 auto; }
-  .fgraph svg{ display:block; width:100%; height:130px; touch-action:pan-y; }
+  .fgraph svg{ display:block; width:100%; height:130px; touch-action:none; }
   .fgraph-pan{ cursor:grab; user-select:none; }
   .fgraph-pan:active{ cursor:grabbing; }
   .fgraph .bar{ fill:var(--heat-3); }
@@ -7743,7 +7743,7 @@
     };
     const draw=()=>host.replaceChildren(build());
     draw();
-    // pan: drag the bars, or scroll sideways (shift+wheel counts as sideways)
+    // pan: drag the bars, or scroll over them in any direction
     const bucketPx=()=>{ const svg=host.querySelector('svg'); const n=host.querySelectorAll('.col').length||1; return (svg?svg.getBoundingClientRect().width:240)/n; };
     let drag=null;
     host.addEventListener('pointerdown', e=>{
@@ -7763,7 +7763,8 @@
     host.addEventListener('pointerup', end); host.addEventListener('pointercancel', end);
     let acc=0;
     host.addEventListener('wheel', e=>{
-      const dx = Math.abs(e.deltaX)>Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
+      // any wheel over the bars pans them (down/right = later) and never scrolls the page behind
+      const dx = Math.abs(e.deltaX)>Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       if (!dx) return;
       e.preventDefault();
       acc+=dx; const step=bucketPx();
