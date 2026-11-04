@@ -1982,7 +1982,8 @@
   /* "All" = no pick in this group; lit in a quiet outline so it does not read as a filter */
   .vf button.vf-all.on{ opacity:1; background:transparent; color:var(--ink); border-color:var(--line-2); box-shadow:none; }
   .vf-and{ align-self:center; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; color:var(--muted); margin:0 -2px; cursor:help; }
-  #b-clearf{ color:var(--accent); border-color:var(--accent); }
+  /* lit only while some filter is set */
+  #b-clearf.on{ color:var(--accent); border-color:var(--accent); }
   .vf button:hover{ opacity:.85; }
   /* ── the view you are in wears that view's colour ──
      Each button carries its own hue via --vh, set per data-v below. Resting, the hue shows only
@@ -3091,7 +3092,7 @@
     <!-- REMNANT: <button id="b-kdone" class="tbtn" hidden>Show Stage 5</button> — kanban-only toggle -->
     <!-- filled by renderCatFilterButtons(): the set of categories is the user's, not fixed -->
     <button id="b-tts" class="tbtn bar-keep" title="TTS mode — while on, clicking a ticket reads its title aloud instead of opening it">🔊 TTS</button>
-    <button id="b-clearf" class="tbtn bar-keep" title="Release every filter" hidden>✕ Filters</button>
+    <button id="b-clearf" class="tbtn bar-keep" title="Release every filter">✕ Filters</button>
     <div id="viewfilter" class="vf bar-keep" title="Category — pick one, or All to show every category"></div>
     <span class="vf-and" title="Groups combine with AND — a ticket must match every group that has a pick">&amp;</span>
     <div id="timefilter" class="vf" title="Time — pick one, or All to show every time">
@@ -18967,11 +18968,11 @@
   const FF_COLOR='var(--sp)';
   const AF_COLORS={ defined:'var(--act-def)', undefined:'var(--act-undef)' };
   function renderViewFilter(){
-    // "All" is lit when its group has no pick; the clear button shows while any group has one
+    // "All" is lit when its group has no pick; the clear button is lit while any group has one
     const flagsOn=Object.values(flagFilter).some(Boolean);
     const allOn={ viewfilter:catFilter==null, timefilter:timeFilter==null, flagfilter:!flagsOn, attrfilter:attrFilter==null };
     for (const g in allOn) $('#'+g+' .vf-all')?.classList.toggle('on', allOn[g]);
-    $('#b-clearf').hidden = Object.values(allOn).every(Boolean) && !relFilter.highest && !relFilter.lowest;
+    $('#b-clearf').classList.toggle('on', !(Object.values(allOn).every(Boolean) && !relFilter.highest && !relFilter.lowest));
     document.querySelectorAll('#viewfilter button[data-c]').forEach(b=>{
       const on=catFilter===b.dataset.c; b.classList.toggle('on',on);
       b.style.background = on ? catColor(b.dataset.c) : '';
