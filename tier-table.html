@@ -1033,6 +1033,8 @@
   .jr-day.today.current{ box-shadow:inset 0 3px 0 var(--accent),
       inset 2px 0 0 color-mix(in srgb, var(--ink-soft) 42%, transparent),
       0 2px 10px rgba(0,0,0,.10); }
+  /* the day clicked last (Journal and JList share it): an outline, so it stacks on today/current */
+  .jr-day.picked, .jr-only-row.picked, .jr-all-day.picked{ outline:2px solid var(--ink-soft); outline-offset:-1px; }
   .jr-day-head{ display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
   .jr-date{ font-weight:700; font-size:14px; line-height:1.2; color:var(--ink); }
   .jr-rel{ font:700 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
@@ -7092,6 +7094,8 @@
   // stack). Reading one thread across months is a different question from reading one day,
   // and the full day layout buries it — so this drops everything except the field asked for.
   let journalOnly=null;
+  // The day last clicked, outlined in Journal and JList alike. Clicking another day moves it.
+  let journalPickedDay=null;
   // One-field view's own knobs: how wide the entry column runs, and how big its text reads —
   // independent of the app-wide ticket width/font, since a thread of prose wants its own measure.
   let jrOnlyWidthPx=520, jrOnlyFontPct=100;
@@ -7335,7 +7339,7 @@
     }
     if (!journalOnlyDay || !keys.includes(journalOnlyDay)) journalOnlyDay=keys[keys.length-1];
     for (const k of keys){
-      const row=document.createElement('div'); row.className='jr-only-row'+(k===journalOnlyDay?' cur':'');
+      const row=document.createElement('div'); row.className='jr-only-row'+(k===journalOnlyDay?' cur':'')+(k===journalPickedDay?' picked':'');
       row.dataset.day=k;
       const d=document.createElement('div'); d.className='jr-only-d';
       const sw=document.createElement('span'); sw.className='jr-only-swatch';
@@ -7404,7 +7408,7 @@
     }
     if (!journalOnlyDay || !keys.includes(journalOnlyDay)) journalOnlyDay=keys[keys.length-1];
     for (const k of keys){
-      const day=document.createElement('div'); day.className='jr-all-day'+(k===journalOnlyDay?' cur':'');
+      const day=document.createElement('div'); day.className='jr-all-day'+(k===journalOnlyDay?' cur':'')+(k===journalPickedDay?' picked':'');
       day.dataset.day=k;
       // the date is the heading of the block rather than a column, because a day here owns
       // several lines and a column label beside the first of them reads as belonging to it
@@ -8117,9 +8121,16 @@
     return nav;
   }
 
+  const JR_PICK_SEL='.jr-day, .jr-only-row, .jr-all-day';
+  $('#journal').addEventListener('click', e=>{
+    const el=e.target.closest(JR_PICK_SEL); if (!el || !el.dataset.day) return;
+    journalPickedDay=el.dataset.day;
+    $('#journal').querySelectorAll('.picked').forEach(x=>x.classList.remove('picked'));
+    $('#journal').querySelectorAll(JR_PICK_SEL).forEach(x=>{ if (x.dataset.day===journalPickedDay) x.classList.add('picked'); });
+  }, true);
   function journalDaySection(key){
     const isToday = key===todayKey();
-    const sec=document.createElement('section'); sec.className='jr-day'+(isToday?' today':'');
+    const sec=document.createElement('section'); sec.className='jr-day'+(isToday?' today':'')+(key===journalPickedDay?' picked':'');
     sec.dataset.day=key;
 
     const dh=document.createElement('div'); dh.className='jr-day-head';
