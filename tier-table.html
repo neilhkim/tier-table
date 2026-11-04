@@ -1323,7 +1323,9 @@
   .fgraph{ border:1px solid var(--line); border-radius:10px; background:var(--surface-2); padding:8px 9px 6px; margin-bottom:10px; }
   .fgraph-head{ display:flex; align-items:center; gap:8px; margin-bottom:4px; }
   .fgraph-head .calp-title{ flex:1 1 auto; }
-  .fgraph svg{ display:block; width:100%; height:130px; }
+  .fgraph svg{ display:block; width:100%; height:130px; touch-action:pan-y; }
+  .fgraph-pan{ cursor:grab; user-select:none; }
+  .fgraph-pan:active{ cursor:grabbing; }
   .fgraph .bar{ fill:var(--heat-3); }
   .fgraph .col{ cursor:pointer; }
   .fgraph .col:hover .bar{ fill:var(--heat-4); }
@@ -6647,13 +6649,15 @@
     const NS='http://www.w3.org/2000/svg';
     // drawn at the host's real width so text is never stretched (pass opts.width)
     const W=Math.max(260, Math.round(opts.width||600)), H=130, L=24, B=16, T=6, pw=W-L-4, ph=H-B-T;
-    const max=Math.max(1, ...bs.map(b=>b.n));
+    // signed: values run -2..+2 around a zero line (mood); otherwise counts from 0 up
+    const max = opts.signed ? 2 : Math.max(1, ...bs.map(b=>b.n||0));
+    const yOf = v => opts.signed ? T+ph/2-(ph/2)*v/2 : T+ph-ph*v/max;
     const svg=document.createElementNS(NS,'svg');
     svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
     const el=(tag, at, txt)=>{ const e=document.createElementNS(NS,tag); for(const k in at) e.setAttribute(k,at[k]); if(txt!=null) e.textContent=txt; return e; };
-    for (const v of [0, Math.ceil(max/2), max]){
-      if (v===Math.ceil(max/2) && (v===max || v===0)) continue;
-      const y=T+ph-ph*v/max;
+    for (const v of (opts.signed ? [-2,0,2] : [0, Math.ceil(max/2), max])){
+      if (!opts.signed && v===Math.ceil(max/2) && (v===max || v===0)) continue;
+      const y=yOf(v);
       svg.append(el('line',{x1:L,x2:W-4,y1:y,y2:y,class:'grid'}), el('text',{x:L-4,y:y+3,'text-anchor':'end'},v));
     }
     const cw=pw/bs.length, gap=Math.min(2, cw*.2);
@@ -6662,9 +6666,15 @@
       const x=L+i*cw;
       const g=el('g',{class:'col'+(b.key===opts.selKey?' on':'')});
       g.append(el('rect',{class:'hit',x,y:T,width:cw,height:ph,fill:'transparent'}));
-      const bh=ph*b.n/max;
-      if (b.n) g.append(el('rect',{class:'bar',x:x+gap/2,y:T+ph-bh,width:Math.max(.5,cw-gap),height:bh,rx:Math.min(2,cw/4)}));
-      g.append(el('title',{}, periodLabel(opts.unit,b.key)+' — '+b.n));
+      if (b.n!=null && (b.n || opts.signed)){
+        // a neutral 0 still gets a sliver, so a scored day never looks unscored
+        const y0=yOf(0), y1=yOf(b.n), h=Math.abs(y1-y0);
+        const bh=Math.max(opts.signed?2:0, h), top=h<bh ? y0-bh/2 : Math.min(y0,y1);
+        const bar=el('rect',{class:'bar',x:x+gap/2,y:top,width:Math.max(.5,cw-gap),height:bh,rx:Math.min(2,cw/4)});
+        const c=opts.colorOf?opts.colorOf(b):null; if (c) bar.style.fill=c;
+        g.append(bar);
+      }
+      g.append(el('title',{}, periodLabel(opts.unit,b.key)+' — '+(opts.fmt?opts.fmt(b.n):b.n)));
       g.onclick=()=>opts.onPick(b);
       svg.append(g);
       if (i%labEvery===0) svg.append(el('text',{x:x+cw/2,y:H-4,'text-anchor':'middle'}, bucketShort(opts.unit,b.key)));
@@ -7478,7 +7488,7 @@
     rail.querySelectorAll('.mc-day[data-day]').forEach(c=>{ if (!has.has(c.dataset.day)) c.classList.add('nofield'); });
     const legend=document.createElement('div'); legend.className='jr-only-legend';
     legend.textContent = 'Dimmed days have nothing in '+(field===ONLY_ALL?'any field':onlyLabel(field).toLowerCase())+'.';
-    rail.append(journalCalSwitch());
+    rail.append(journalCalSwitch(), journalGraph(month));
     rail.append(legend);
     return rail;
   }
@@ -7637,29 +7647,44 @@
     for (const k of Object.keys(journal)){ const n=journalEntryCount(journal[k]); if (n) m.set(k,n); }
     return m;
   }
-  // The journal calendar paints each day by one of two things, switched under the calendar:
-  // 'mood' — the day's mood colour; 'prod' — tickets completed, in sky blue scaled to the
-  // busiest day on record. Finished tickets also show as dots either way.
+  // The journal calendar and the bars under it show one of three things, switched under the
+  // calendar: 'mood' — the day's mood; 'prod' — tickets completed; 'entries' — journal entries
+  // written. Both draw in the same colours, so a bar and its calendar day always match.
+  const JR_PAINTS=[['mood','Mood'],['prod','Productivity'],['entries','Entries per day']];
   let journalCalPaint='mood';
-  try{ journalCalPaint=localStorage.getItem('tier-table-jr-cal-paint')==='prod' ? 'prod' : 'mood'; }catch(_){ }
+  try{ const v=localStorage.getItem('tier-table-jr-cal-paint'); if (JR_PAINTS.some(p=>p[0]===v)) journalCalPaint=v; }catch(_){ }
   const PROD_COLORS=['','#bfe3f7','#7cc8ee','#3aa6de','#1479b8'];
-  function journalCellColor(){
-    if (journalCalPaint==='mood') return dk => { const m=moodOf(journal[dk]); return m==null ? null : MOOD_COLORS[m]; };
+  const ENTRY_COLORS=['','#ddd3f3','#bba8e6','#9580d4','#6c52b3'];
+  // dayKey → count of finished tickets
+  function prodCounts(){
     const per=new Map();
     for (const c of completed) if (c.completedAt){ const k=dayKeyOf(c.completedAt); per.set(k,(per.get(k)||0)+1); }
-    const max=Math.max(0, ...per.values());
-    return dk => PROD_COLORS[heatLevel(per.get(dk)||0, max)] || null;
+    return per;
   }
-  // Mood / Productivity switch, with a legend for whichever is on
+  // Colour for a value under the current paint: mood takes a score, the others a count
+  // (scaled against `max`, the busiest day unless given).
+  function paintColorFn(max){
+    if (journalCalPaint==='mood') return v => v==null ? null : MOOD_COLORS[Math.max(-2,Math.min(2,Math.round(v)))];
+    if (max==null){ const per = journalCalPaint==='prod' ? prodCounts() : journalCounts(); max=Math.max(0, ...per.values()); }
+    const pal = journalCalPaint==='prod' ? PROD_COLORS : ENTRY_COLORS;
+    return v => pal[heatLevel(v||0, max)] || null;
+  }
+  function journalCellColor(){
+    if (journalCalPaint==='mood') return dk => { const m=moodOf(journal[dk]); return m==null ? null : MOOD_COLORS[m]; };
+    const per = journalCalPaint==='prod' ? prodCounts() : journalCounts();
+    const col=paintColorFn(Math.max(0, ...per.values()));
+    return dk => col(per.get(dk)||0);
+  }
+  // Mood / Productivity / Entries switch, with a legend for whichever is on
   function journalCalSwitch(){
     const w=document.createElement('div'); w.className='jr-cal-paint';
-    for (const [k,label] of [['mood','Mood'],['prod','Productivity']]){
+    for (const [k,label] of JR_PAINTS){
       const b=document.createElement('button'); b.className='rl-btn'+(journalCalPaint===k?' accent':''); b.textContent=label;
       b.onclick=()=>{ journalCalPaint=k; try{ localStorage.setItem('tier-table-jr-cal-paint',k); }catch(_){ } renderJournal(); };
       w.append(b);
     }
     const l=document.createElement('div'); l.className='heat-legend';
-    const cols = journalCalPaint==='mood' ? MOOD_SCALE.map(n=>MOOD_COLORS[n]) : PROD_COLORS.slice(1);
+    const cols = journalCalPaint==='mood' ? MOOD_SCALE.map(n=>MOOD_COLORS[n]) : (journalCalPaint==='prod'?PROD_COLORS:ENTRY_COLORS).slice(1);
     l.append(journalCalPaint==='mood' ? 'low' : 'less');
     for (const c of cols){ const i=document.createElement('i'); i.style.background=c; l.append(i); }
     l.append(journalCalPaint==='mood' ? 'good' : 'more');
@@ -7667,31 +7692,85 @@
     return w;
   }
   let journalGraphUnit='day';
-  // Entries per day (the given month), per week (last 13) or per month (last 12). A click opens
-  // that day, week or month.
+  // How far the bars are panned from their default window, in buckets (negative = earlier).
+  // Reset whenever the calendar's month or the unit changes, so the bars follow the calendar.
+  let journalGraphOff=0, journalGraphBase='';
+  // Bars under the calendar: per day (the month shown), per week (13) or per month (12), of
+  // whatever the calendar is painting. Drag or scroll sideways to see other dates.
+  // A click opens that day, week or month.
   function journalGraph(month){
     const u=journalGraphUnit;
-    let from, to;
-    if (u==='day') [from,to]=periodRange('month', month);
-    else {
-      const cur=periodKeyOf(u, now());
-      from=periodRange(u, periodStep(u, cur, u==='week' ? -12 : -11))[0]; to=periodRange(u, cur)[1];
-    }
-    const buckets=spanBuckets(u, from, to);
-    const byKey=new Map(buckets.map(b=>(b.n=0, [b.key,b])));
-    for (const [dk,n] of journalCounts()){ const b=byKey.get(periodKeyOf(u, dayKeyToMs(dk))); if (b) b.n+=n; }
-    const sel = journalScope==='day' ? (u==='day' ? journalReadingDay : null)
-              : (u===journalScope ? journalAnchorKey() : null);
-    return freqGraph({
-      title:'Entries per '+u, unit:u, buckets, width:240, selKey:sel,
-      onUnit: v => { journalGraphUnit=v; renderJournal(); },
-      onPick: b => {
-        if (u==='day'){
-          if (journalScope!=='day'){ journalScope='day'; journalAnchor=null; journalOnly=null; persist(); renderJournal(); }
-          openJournalDay(b.key);
-        } else { journalScope=u; journalAnchor=b.key; persist(); renderJournal(); boardEl.scrollTop=0; }
-      },
+    if (journalGraphBase!==u+'|'+month){ journalGraphBase=u+'|'+month; journalGraphOff=0; }
+    const host=document.createElement('div'); host.className='fgraph-pan';
+    const build=()=>{
+      let from, to;
+      if (u==='day'){
+        const [a,b]=periodRange('month', month);
+        from=periodRange('day', periodStep('day', dayKeyOf(a), journalGraphOff))[0];
+        to=periodRange('day', periodStep('day', dayKeyOf(b-DAY), journalGraphOff))[1];
+      } else {
+        const cur=periodStep(u, periodKeyOf(u, now()), journalGraphOff);
+        from=periodRange(u, periodStep(u, cur, u==='week' ? -12 : -11))[0]; to=periodRange(u, cur)[1];
+      }
+      const buckets=spanBuckets(u, from, to);
+      const byKey=new Map(buckets.map(b=>(b.n=0, b.c=0, [b.key,b])));
+      const mood=journalCalPaint==='mood';
+      if (mood){
+        // average score of the scored days in the bucket; no scored day = no bar
+        for (const k of Object.keys(journal)){ const m=moodOf(journal[k]); if (m==null) continue;
+          const b=byKey.get(periodKeyOf(u, dayKeyToMs(k))); if (b){ b.n+=m; b.c++; } }
+        for (const b of buckets) b.n = b.c ? b.n/b.c : null;
+      } else {
+        const per = journalCalPaint==='prod' ? prodCounts() : journalCounts();
+        for (const [dk,n] of per){ const b=byKey.get(periodKeyOf(u, dayKeyToMs(dk))); if (b) b.n+=n; }
+      }
+      // day bars use the calendar's own scale; week/month bars are scaled among themselves
+      const col = (mood || u==='day') ? paintColorFn() : paintColorFn(Math.max(0, ...buckets.map(b=>b.n)));
+      const sel = journalScope==='day' ? (u==='day' ? (journalPickedDay||journalReadingDay) : null)
+                : (u===journalScope ? journalAnchorKey() : null);
+      return freqGraph({
+        title:(mood?'Mood':journalCalPaint==='prod'?'Completed':'Entries')+' per '+u, unit:u, buckets, width:240, selKey:sel,
+        signed: mood, colorOf: b=>col(b.n), fmt: mood ? (v=>v==null?'no score':(v>0?'+':'')+(+v.toFixed(1))) : null,
+        onUnit: v => { journalGraphUnit=v; renderJournal(); },
+        onPick: b => {
+          if (host._dragged) return;
+          if (u==='day'){
+            if (journalScope!=='day'){ journalScope='day'; journalAnchor=null; journalOnly=null; persist(); renderJournal(); }
+            openJournalDay(b.key);
+          } else { journalScope=u; journalAnchor=b.key; journalOnly=null; persist(); renderJournal(); boardEl.scrollTop=0; }
+        },
+      });
+    };
+    const draw=()=>host.replaceChildren(build());
+    draw();
+    // pan: drag the bars, or scroll sideways (shift+wheel counts as sideways)
+    const bucketPx=()=>{ const svg=host.querySelector('svg'); const n=host.querySelectorAll('.col').length||1; return (svg?svg.getBoundingClientRect().width:240)/n; };
+    let drag=null;
+    host.addEventListener('pointerdown', e=>{
+      if (!e.target.closest('svg') || e.button!==0) return;
+      drag={ x:e.clientX, off:journalGraphOff, id:e.pointerId }; host._dragged=false;
     });
+    host.addEventListener('pointermove', e=>{
+      if (!drag) return;
+      const dx=e.clientX-drag.x;
+      if (!host._dragged && Math.abs(dx)<4) return;
+      if (!host._dragged){ host._dragged=true; try{ host.setPointerCapture(drag.id); }catch(_){ } }
+      const off=drag.off-Math.round(dx/bucketPx());
+      if (off!==journalGraphOff){ journalGraphOff=off; draw(); }
+    });
+    // the click that ends a drag must not open a day, so the flag clears only after it
+    const end=()=>{ drag=null; setTimeout(()=>{ host._dragged=false; }, 0); };
+    host.addEventListener('pointerup', end); host.addEventListener('pointercancel', end);
+    let acc=0;
+    host.addEventListener('wheel', e=>{
+      const dx = Math.abs(e.deltaX)>Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
+      if (!dx) return;
+      e.preventDefault();
+      acc+=dx; const step=bucketPx();
+      const n=Math.trunc(acc/step); if (!n) return;
+      acc-=n*step; journalGraphOff+=n; draw();
+    }, { passive:false });
+    return host;
   }
 
   // ── wide scopes: week / month / year ──────────────────────────────────────────────────
