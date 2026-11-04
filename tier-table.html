@@ -4607,24 +4607,25 @@
     rowsEl.classList.remove('has-focus');
     listEl.querySelectorAll('.item.list-focused').forEach(e=>e.classList.remove('list-focused'));
   }
-  function randomFocus(key, fromDrawer){
+  // Drawer lists: light one random visible row (not the one lit now) and scroll to it.
+  // Rows hidden by the calendar's day hover are skipped.
+  function randomListFocus(){
+    const items=[...listEl.querySelectorAll('.item')].filter(el=>!el.hidden);
+    if (!items.length) return;
+    const cur=listEl.querySelector('.item.list-focused');
+    const pool=items.length>1 ? items.filter(el=>el!==cur) : items;
+    const pick=pool[Math.floor(Math.random()*pool.length)];
+    cur?.classList.remove('list-focused');
+    pick.classList.add('list-focused');
+    pick.scrollIntoView({ block:'center' });
+  }
+  function randomFocus(key){
     const currentFocusId = rowsEl.querySelector('.card.focused')?.dataset?.id;
     let pool = tasks.filter(t=>passesFilter(t) && boardKeyFor(t.tier)===key);
     if (!pool.length){ alert('No tickets in this tier.'); return; }
     // exclude currently focused unless it's the only one
     const candidates = pool.length > 1 ? pool.filter(t=>String(t.id)!==currentFocusId) : pool;
     const pick = candidates[Math.floor(Math.random()*candidates.length)];
-    if (fromDrawer){
-      // focus within the list view: highlight the item row and scroll it into view
-      const items=[...listEl.querySelectorAll('.item')];
-      const target=items.find(el=>el.querySelector('.t1')?.textContent===(pick.text||'(untitled)'));
-      if (target){
-        listEl.querySelectorAll('.item.list-focused').forEach(e=>e.classList.remove('list-focused'));
-        target.classList.add('list-focused');
-        target.scrollIntoView({ block:'center' });
-      }
-      return;
-    }
     // board focus — either orientation counts as "the board", so a transposed board stays put
     if (view!=='board' && view!=='tboard') setView('board'); else renderNoPush();
     requestAnimationFrame(()=>{
@@ -18232,7 +18233,11 @@
   function renderDrawerActions(){
     const w=$('#drawer-actions'); w.innerHTML='';
     const mk=(label,cls,fn,title)=>{ const b=document.createElement('button'); b.textContent=label; if(cls)b.className=cls; if(title)b.title=title; b.onclick=fn; w.append(b); return b; };
-    const mkShuffle=()=>mk('Reorder (temp)',null,()=>shuffleDrawer(),'Shuffle this list for this session only — nothing is saved');
+    // every ticket list gets both: a random pick to look at, and a temporary shuffle
+    const mkShuffle=()=>{
+      mk('◈ Random',null,()=>randomListFocus(),'Highlight one random ticket in this list — press again for another');
+      mk('Reorder (temp)',null,()=>shuffleDrawer(),'Shuffle this list for this session only — nothing is saved');
+    };
     if (drawerMode==='backlog'){
       mk('+ Add to backlog','accent',()=>{ drawer.hidden=true; createTicketAt('BL'); });
       const mkSort=(oldest,label)=>{
@@ -18249,7 +18254,6 @@
     }
     else if (drawerMode==='tier'){
       mk('+ Add here',null,()=>{ drawer.hidden=true; createTicketAt(drawerTier); });
-      mk('◈ Random focus',null,()=>randomFocus(drawerTier,true),'Jump to one random ticket in this tier');
       mkShuffle();
     }
     // REMNANT: Forgotten used to offer "Backup all" and "Import…" here.
