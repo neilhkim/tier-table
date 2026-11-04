@@ -3492,6 +3492,7 @@
       <div id="drawer-body">
         <div id="list"></div>
         <div id="drawer-side" class="drawer-side" hidden>
+      </div>
           <div id="done-cal" class="calp"></div>
         </div>
       </div>
@@ -7102,7 +7103,8 @@
   }
   // The fields worth reading as a single thread: the ones that hold writing, plus the Ok
   // scale (which is the one field whose whole point is the shape it makes over time).
-  const ONLY_FIELDS = ['donework','done','people','work','elsewhere','parenting','faith','ok','mantra','etc','letters','essay','ramble','others'];
+  // The mood score and its note are two buttons; each row still shows both.
+  const ONLY_FIELDS = ['donework','done','people','work','elsewhere','parenting','faith','mood','okFeeling','mantra','etc','letters','essay','ramble','others'];
   // people is read either as every note across every day, or narrowed to one person by name —
   // chosen from a second row that only appears once "People" itself is picked.
   let journalOnlyPerson=null;
@@ -7110,7 +7112,7 @@
   // The sentinel that means "not one field, but every field that has something in it". It rides
   // in journalOnly beside the real field keys so one flag still says which reading is on.
   const ONLY_ALL = 'all';
-  const ONLY_LABEL = { donework:"Done at work", done:"Done elsewhere", people:'People', all:'All filled' };
+  const ONLY_LABEL = { donework:"Done at work", done:"Done elsewhere", people:'People', all:'All filled', mood:'Mood score', okFeeling:'Mood note' };
   const onlyLabel = k => ONLY_LABEL[k] || onlySpec(k).label;
 
   let jrOnlyBarCollapsed=false;
@@ -7204,8 +7206,8 @@
   // the calendar, so a day is the same colour in both places.
   function onlyColorMap(field, keys){
     const map={};
-    if (field==='ok'){
-      for (const k of keys) map[k]=MOOD_COLORS[journal[k].mood??0];
+    if (field==='mood'){
+      for (const k of keys) map[k]=MOOD_COLORS[moodOf(journal[k])??0];
       return map;
     }
     // walk oldest → newest so the palette advances with time, not with scroll position
@@ -7231,7 +7233,8 @@
   const onlyLettersOf = e => (e.letters||[]).filter(l=>(l.text||'').trim() || (l.to||'').trim());
   function onlyFieldFilled(e, field){
     if (!e) return false;
-    return field==='ok' ? (e.mood!=null || (e.okFeeling||'').trim() || (e.okWhy||'').trim())
+    return field==='mood' ? moodOf(e)!=null
+         : field==='okFeeling' ? !!((e.okFeeling||'').trim() || (e.okWhy||'').trim())
          : field==='people' ? onlyPeopleOf(e).length>0
          : field==='letters' ? onlyLettersOf(e).length>0
          : field==='mantra' ? mantrasOf(e).length>0
@@ -7241,19 +7244,23 @@
   // the thread each day has its own, in the all-filled stack the whole day shares one.
   function onlyFieldValue(v, k, field, swatch){
     const e=journal[k]; if (!e) return;
-    if (field==='ok'){
-      const n=e.mood;
+    if (field==='mood' || field==='okFeeling'){
+      // score and note are shown together, whichever of the two was picked
+      const n=moodOf(e);
       if (n!=null){
         const pill=document.createElement('span');
         pill.className='pill'; pill.textContent=moodText(n);
-        pill.style.background=swatch||MOOD_COLORS[n];
+        pill.style.background=(field==='mood' && swatch)||MOOD_COLORS[n];
         v.append(pill);
         const t=document.createElement('span'); t.textContent=' '+MOOD_LABELS[n];
         v.append(t);
       }
       // the number is the shape of the run; the words are why it had that shape, and
       // reading the scale as a thread is exactly when they are wanted
-      const why=[camoText(e,'okFeeling',e.okFeeling), camoText(e,'okWhy',e.okWhy)].map(x=>(x||'').trim()).filter(Boolean);
+      const why=moodNoteOf(e);
+      if (!why.length && n==null) return;
+      if (n==null){ const t=document.createElement('span'); t.className='jr-only-okwhy'; t.textContent='(no score) '; v.append(t); }
+      if (!why.length){ const t=document.createElement('span'); t.className='jr-only-okwhy'; t.textContent=' — (no note)'; v.append(t); }
       if (why.length){
         const w=document.createElement('span'); w.className='jr-only-okwhy';
         appendLinkedText(w, (n!=null?' — ':'')+why.join(' · '));
@@ -7391,7 +7398,9 @@
     wrap.append(journalOnlyBar());
     addWidthGrip(wrap);
 
-    const filledOf = k => ONLY_FIELDS.filter(f=>onlyFieldFilled(journal[k], f));
+    // score and note share one line here, since each already shows the other
+    const filledOf = k => { const f=ONLY_FIELDS.filter(f=>onlyFieldFilled(journal[k], f));
+      return f.includes('mood') ? f.filter(x=>x!=='okFeeling') : f; };
     // a day counts only if something in it survives the filter — with a person picked, most days do not
     const keys=Object.keys(journal).filter(k=>journal[k] && filledOf(k).length).sort();
     const colors=onlyColorMap('all', keys);
@@ -7473,7 +7482,7 @@
       },
     }));
     const legend=document.createElement('div'); legend.className='jr-only-legend';
-    legend.textContent = field==='ok'
+    legend.textContent = field==='mood'
       ? 'Each day is coloured by how the day was: indigo low, gray neutral, gold good.'
       : field===ONLY_ALL
       ? 'Each day that was written in at all carries its own colour, matching the swatch beside its date.'
@@ -7643,7 +7652,7 @@
   try{ journalCalPaint=localStorage.getItem('tier-table-jr-cal-paint')==='prod' ? 'prod' : 'mood'; }catch(_){ }
   const PROD_COLORS=['','#bfe3f7','#7cc8ee','#3aa6de','#1479b8'];
   function journalCellColor(){
-    if (journalCalPaint==='mood') return dk => { const m=journal[dk] ? moodOf(journal[dk]) : null; return m==null ? null : MOOD_COLORS[m]; };
+    if (journalCalPaint==='mood') return dk => { const m=moodOf(journal[dk]); return m==null ? null : MOOD_COLORS[m]; };
     const per=new Map();
     for (const c of completed) if (c.completedAt){ const k=dayKeyOf(c.completedAt); per.set(k,(per.get(k)||0)+1); }
     const max=Math.max(0, ...per.values());
@@ -8634,7 +8643,7 @@
 
   function journalOkScale(key){
     const wrap=document.createElement('div'); wrap.className='jr-ok';
-    const cur=journalEntry(key,false).mood ?? null;
+    const cur=moodOf(journalEntry(key,false));
     for (const n of MOOD_SCALE){
       const b=document.createElement('button');
       b.type='button';
@@ -8643,7 +8652,7 @@
       b.title=MOOD_LABELS[n]+(cur===n?' — click again to clear':'');
       b.onclick=()=>{
         const e=journalEntry(key,true);
-        e.mood = (e.mood===n) ? null : n;
+        e.mood = (moodOf(e)===n) ? null : n; delete e.ok;
         pruneJournal(); save(); renderJournal();
       };
       b.addEventListener('pointerdown', ev=>ev.stopPropagation());
@@ -13256,7 +13265,11 @@
   const MOOD_LABELS={'-2':'Awful','-1':'Low','0':'Neutral','1':'Good','2':'Great'};
   const moodText = n => n>0 ? '+'+n : n<0 ? '−'+(-n) : '0';
   // Days saved before the mood scale hold `ok`, 1 good..5 bad: 1 → +2, 3 → 0, 5 → −2.
-  const moodOf = e => MOOD_SCALE.includes(e.mood) ? e.mood : [1,2,3,4,5].includes(e.ok) ? 3-e.ok : null;
+  // Numbers saved as text ("2") count too.
+  const moodOf = e => !e ? null
+    : (e.mood!=null && e.mood!=='' && MOOD_SCALE.includes(+e.mood)) ? +e.mood
+    : (e.ok!=null && e.ok!=='' && [1,2,3,4,5].includes(+e.ok)) ? 3-(+e.ok) : null;
+  const moodNoteOf = e => [camoText(e,'okFeeling',e.okFeeling), camoText(e,'okWhy',e.okWhy)].map(x=>(x||'').trim()).filter(Boolean);
   const p2 = n => String(n).padStart(2,'0');
   const dayKeyOf = ms => { const d=new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`; };
   const todayKey = () => dayKeyOf(now());
@@ -19559,7 +19572,8 @@
       if (typeof s.streakKeepAt==='number' && isFinite(s.streakKeepAt)) streakKeepAt=s.streakKeepAt;
       if (typeof s.journalDays==='number' && isFinite(s.journalDays)) journalDays=clamp(Math.round(s.journalDays),1,3650);
       journalOpen = (s.journalOpen && typeof s.journalOpen==='object') ? {...s.journalOpen} : {};
-      journalOnly = (s.journalOnly===ONLY_ALL || ONLY_FIELDS.includes(s.journalOnly)) ? s.journalOnly : null;
+      const jo = s.journalOnly==='ok' ? 'mood' : s.journalOnly;   // 'ok' was the old combined field
+      journalOnly = (jo===ONLY_ALL || ONLY_FIELDS.includes(jo)) ? jo : null;
       if (typeof s.jrOnlyWidthPx==='number' && isFinite(s.jrOnlyWidthPx)) jrOnlyWidthPx=clamp(Math.round(s.jrOnlyWidthPx),280,1000);
       if (typeof s.jrOnlyFontPct==='number' && isFinite(s.jrOnlyFontPct)) jrOnlyFontPct=clamp(Math.round(s.jrOnlyFontPct),70,160);
       document.documentElement.style.setProperty('--jr-only-w', jrOnlyWidthPx+'px');
