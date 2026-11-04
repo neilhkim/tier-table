@@ -2200,6 +2200,8 @@
      Same shape as the Projects view — the calendar is a place on the right you look at,
      sized and placed the same way, rather than a band above the list. */
   #drawer-body{ display:flex; align-items:flex-start; gap:12px; }
+  /* -18px = the sheet's top padding, so the header pins flush to the sheet's top edge */
+  #drawer-top{ position:sticky; top:-18px; z-index:3; background:var(--surface); margin:-18px -18px 0; padding:18px 18px 2px; }
   #drawer-body #list{ flex:1 1 auto; min-width:0; }
   .drawer-side{ flex:0 0 auto; width:min(280px,34vw); display:flex; flex-direction:column; gap:8px;
     position:sticky; top:0; }
@@ -2278,6 +2280,7 @@
   /* tighter popups on desktop (mobile keeps larger tap targets / 16px inputs) */
   @media (hover:hover) and (pointer:fine){
     .sheet{ width:min(560px, calc(100% - 16px)); padding:15px; }
+    #drawer-top{ top:-15px; margin:-15px -15px 0; padding:15px 15px 2px; }
     #detail .sheet{ width:min(616px, calc(100% - 16px)); }
     .sheet h3{ font-size:11px; margin-bottom:11px; }
     .sheet .x{ width:27px; height:27px; font-size:18px; }
@@ -3484,15 +3487,17 @@
   <!-- backlog / forgotten / done drawer -->
   <div id="drawer" class="overlay" hidden>
     <div class="sheet">
+      <!-- title, actions and search stay put while the list scrolls -->
+      <div id="drawer-top">
       <h3><span id="drawer-title">Forgotten</span><span class="x" id="drawer-x">×</span></h3>
       <div id="drawer-actions"></div>
       <input id="search" placeholder="Search…" />
+      </div>
       <!-- Two columns, mirroring the Projects view: the list on the left, and a standing
            calendar in a sticky rail on the right that every dated drawer mode drives. -->
       <div id="drawer-body">
         <div id="list"></div>
         <div id="drawer-side" class="drawer-side" hidden>
-      </div>
           <div id="done-cal" class="calp"></div>
         </div>
       </div>
@@ -18069,7 +18074,9 @@
     // Completed always opens on this month's calendar, with no filters
     if (m==='completed'){
       doneRange=null; doneFrom=''; doneTo=''; doneAttr={ imp:'all', diff:'all', size:'all', hl:'all' }; doneProject='all';
-      doneFiltersOpen=false; doneMonth=monthKeyOf(now()); doneSel=null; doneAnchor=null;
+      // the month of the latest completion, so a fresh month with nothing done yet does not open empty
+      const last=completed.reduce((m,x)=>Math.max(m, x.completedAt||0), 0);
+      doneFiltersOpen=false; doneMonth=monthKeyOf(last||now()); doneSel=null; doneAnchor=null;
     }
     drawerMode=m; drawerShuffleOrder=null; $('#drawer-title').textContent = m==='tier' ? (drawerTier==='BL'?'Backlog — list':'Tier '+drawerTier+' — list') : DRAWER_TITLE[m]; searchEl.value=''; renderDrawerActions(); drawer.hidden=false; renderList(); searchEl.focus(); }
 
@@ -18395,6 +18402,8 @@
     // the rail carries the calendar now, so it is the thing that hides — and the sheet
     // widens to make room for it exactly when it is there
     side.hidden = !hasCal;
+    // the calendar rail pins just under the sticky header instead of sliding beneath it
+    side.style.top = Math.max(0, $('#drawer-top').offsetHeight - parseFloat(getComputedStyle($('#drawer .sheet')).paddingTop)) + 'px';
     $('#drawer .sheet').classList.toggle('has-cal', hasCal);
     if (!hasCal){ doneCal.innerHTML=''; calPanels.delete(doneCal); }
     if (drawerMode==='backlog' || drawerMode==='tier'){
