@@ -1291,6 +1291,7 @@
   /* a day carrying its entry's own colour — permanent, not a hover state */
   .mc-day.paint{ color:#fff; text-shadow:0 1px 1.5px rgba(0,0,0,.32); font-weight:700; }
   .mc-day.paint.out{ opacity:.5; }
+  .mc-day.nofield{ opacity:.3; }
   .mc-day.paint .mc-dots i{ background:#fff; opacity:.85; }
   .mc-day.paint.sel{ box-shadow:0 0 0 2px var(--surface-2), 0 0 0 3.5px var(--ink); }
   /* frequency heat: a violet square inset in the cell, so the amber selection (cell background
@@ -7200,24 +7201,13 @@
     return bar;
   }
 
-  // ── the one-field palette ──
-  // Ten colours, warm-to-cool, walked in date order so consecutive entries never repeat and a
-  // long thread reads as a gradient rather than noise. The Ok scale is excluded — it already
-  // owns a meaning-bearing colour (indigo low → gray neutral → gold good), and that mapping wins.
-  const ONLY_PALETTE = ['#F94144','#F3722C','#F8961E','#F9844A','#F9C74F',
-                        '#90BE6D','#43AA8B','#4D908E','#577590','#277DA1'];
   const MOOD_COLORS = {'-2':'#33318f','-1':'#5f6fc4','0':'#a3a6ad','1':'#f0cf5a','2':'#f2a900'};
-  // dayKey → colour for the field being read. Built once per render and shared by the rows and
-  // the calendar, so a day is the same colour in both places.
+  // REMNANT: one-field days used to cycle a fixed 10-colour palette in date order — it only tied a
+  // row's swatch to its calendar day and meant nothing. Days now take the journal calendar's
+  // Mood / Productivity paint, the same as the full-day view.
   function onlyColorMap(field, keys){
-    const map={};
-    if (field==='mood'){
-      for (const k of keys) map[k]=MOOD_COLORS[moodOf(journal[k])??0];
-      return map;
-    }
-    // walk oldest → newest so the palette advances with time, not with scroll position
-    const asc=[...keys].sort();
-    asc.forEach((k,i)=>{ map[k]=ONLY_PALETTE[i%ONLY_PALETTE.length]; });
+    const paint=journalCellColor(), map={};
+    for (const k of keys) map[k]=paint(k)||'';
     return map;
   }
 
@@ -7255,7 +7245,7 @@
       if (n!=null){
         const pill=document.createElement('span');
         pill.className='pill'; pill.textContent=moodText(n);
-        pill.style.background=(field==='mood' && swatch)||MOOD_COLORS[n];
+        pill.style.background=MOOD_COLORS[n];
         v.append(pill);
         const t=document.createElement('span'); t.textContent=' '+MOOD_LABELS[n];
         v.append(t);
@@ -7473,12 +7463,13 @@
   // The rail: one standing month, every day that has an entry painted in that entry's colour.
   function journalOnlyRail(field, keys, colors){
     const rail=document.createElement('div'); rail.className='jr-only-rail';
+    const has=new Set(keys);
     const month=journalOnlyMonth || monthKeyOf(dayKeyToMs(keys[keys.length-1]||todayKey()));
     rail.append(miniCal(month, {
-      cellColor: dk => colors[dk] || null,
+      cellColor: journalCellColor(),
       highlight: dk => dk===journalOnlyDay ? 'sel' : null,
       onPick: dk => {
-        if (!colors[dk]) return;                       // nothing written that day
+        if (!has.has(dk)) return;                      // nothing written that day
         journalOnly=null; persist(); renderJournal(); scrollJournalToDay(dk);
       },
       onStep: n => {
@@ -7486,12 +7477,11 @@
         rail.replaceWith(journalOnlyRail(field, keys, colors));
       },
     }));
+    // days with nothing in this field are dimmed, so the thread still shows under the paint
+    rail.querySelectorAll('.mc-day[data-day]').forEach(c=>{ if (!has.has(c.dataset.day)) c.classList.add('nofield'); });
     const legend=document.createElement('div'); legend.className='jr-only-legend';
-    legend.textContent = field==='mood'
-      ? 'Each day is coloured by how the day was: indigo low, gray neutral, gold good.'
-      : field===ONLY_ALL
-      ? 'Each day that was written in at all carries its own colour, matching the swatch beside its date.'
-      : 'Each day with a '+onlyLabel(field).toLowerCase()+' entry carries its own colour, matching the swatch beside the entry.';
+    legend.textContent = 'Dimmed days have nothing in '+(field===ONLY_ALL?'any field':onlyLabel(field).toLowerCase())+'.';
+    rail.append(journalCalSwitch());
     rail.append(legend);
     return rail;
   }
