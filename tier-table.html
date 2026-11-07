@@ -18820,7 +18820,14 @@
       const restore=document.createElement('button'); restore.className='mini restore'; restore.textContent='Revive'; restore.title='Bring this ticket back to the board'; restore.onclick=(ev)=>chooseTierRestore(ev, x.id);
       const kill=document.createElement('button'); kill.className='mini kill'; kill.textContent='Delete'; kill.title='Delete this forgotten ticket for good';
       kill.onclick=()=>{ const i=L.findIndex(y=>y.id===x.id); if(i>=0){L.splice(i,1); tombstone(x.id,'gone');} renderList(); render(); };
-      const btns=document.createElement('div'); btns.className='item-btns'; btns.append(restore,kill);
+      const btns=document.createElement('div'); btns.className='item-btns';
+      if (drawerMode==='forgotten' && x.kind!=='note'){
+        const cdt=document.createElement('button'); cdt.className='mini'; cdt.textContent='C+dt';
+        cdt.title='Complete it after all — pick on a calendar the day it was actually done';
+        cdt.onclick=ev=>{ const r=ev.currentTarget.getBoundingClientRect(); completeForgottenOn(x, r.left+r.width/2, r.bottom); };
+        btns.append(cdt);
+      }
+      btns.append(restore,kill);
       item.append(dot,it,btns);
       attachCalHover(item, x.forgottenAt, doneCal, false, 'Forgotten');
       listEl.append(item);
@@ -18893,6 +18900,25 @@
       else projects.push({ ...newProject(x.project), emptySince:null });
     }
     renderList(); render();
+  }
+  // C+dt from the Forgotten drawer: the work did get done, it just was never ticked off. The
+  // record moves straight from forgotten to completed, dated on the picked day (time of day is
+  // the moment of the click, as with C+dt in the detail panel).
+  function completeForgottenOn(x, px, py){
+    openDatePop({ text:x.text, completedAt:now() }, px, py, dk=>{
+      const i=forgotten.findIndex(y=>y.id===x.id); if (i<0) return;
+      forgotten.splice(i,1);
+      const t=now(), [y,m,d]=dk.split('-').map(Number), c=new Date(t);
+      const at=new Date(y,(m||1)-1,d||1, c.getHours(), c.getMinutes(), c.getSeconds(), c.getMilliseconds()).getTime();
+      const rec={ ...x, completedAt:at, doneNote:x.doneNote||null, history:[...(x.history||[]),
+        { type:'tag', t, label:'Completed from Forgotten, dated '+dk }] };
+      delete rec.forgottenAt;
+      completed.unshift(rec);
+      tombstone(x.id, 'completed');
+      save(); renderList(); render();
+      if (view==='journal') renderJournal();
+      flashXp(xpOf(rec));
+    });
   }
 
   /* ── REMNANT: forgotten backup / import ──
