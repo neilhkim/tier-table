@@ -2858,7 +2858,9 @@
   :focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
 
   /* ── keyboard layer: hint labels (f / tap Alt) and the shortcut list (?) ── */
-  #kb-hints{ position:fixed; inset:0; z-index:2147483000; pointer-events:none; }
+  #kb-hints, #kb-ranks{ position:fixed; inset:0; z-index:2147483000; pointer-events:none; }
+  /* rank badges (# or a pending count): same chip as a hint, inverted so the two never read alike */
+  .kb-hint.kb-rank{ background:var(--ink); color:var(--surface); text-transform:none; }
   .kb-hint{ position:fixed; padding:1px 4px; border-radius:4px; font:700 11px/1.25 ui-monospace,Menlo,Consolas,monospace;
     text-transform:uppercase; letter-spacing:.04em; background:var(--accent); color:var(--on-accent);
     box-shadow:0 1px 3px rgba(0,0,0,.45); white-space:nowrap; transform:translate(-6px,-7px); }   /* sit on the corner, off the text */
@@ -20802,6 +20804,16 @@
       [['d','u'],'Half a page down / up (not in Journal)'],
       [['g','g'],'Top'],
       [['G'],'Bottom'],
+      [['0','$'],'Far left / far right'],
+    ]],
+    ['Open by rank',[
+      [['1','–','9'],'Open the 1st … 9th item in this view'],
+      [['1','2'],'Two digits within a moment = 12th (Enter opens at once)'],
+      [['#'],'Show every item’s rank number'],
+      [['Board'],'Highest tier first, leftmost first in each row'],
+      [['Columns'],'Highest tier first, top first in each column'],
+      [['Short List','Sorts'],'Their own numbering'],
+      [['Matrix','Race','Projects','RE Notes','Tags','Books','Recurring'],'Top to bottom, left to right as drawn'],
     ]],
     ['App',[
       [[','],'Settings'],
@@ -20994,6 +21006,8 @@
       return;
     }
     if (!kbHelp.hidden && e.key==='Escape'){ e.preventDefault(); e.stopImmediatePropagation(); closeKbHelp(); }
+    // rank badges / a pending count: Esc drops just them, not whatever the app's Esc would close
+    else if ((kbRanksOn || kbNum) && e.key==='Escape'){ e.preventDefault(); e.stopImmediatePropagation(); kbNumClear(); }
   }
   window.addEventListener('keyup', e=>{
     if (e.key!=='Alt' || !kbAltAlone) return;
@@ -21039,15 +21053,121 @@
     const n=KB_VIEW_ORDER.length, i=KB_VIEW_ORDER.indexOf(view);
     setView(KB_VIEW_ORDER[(i+d+n)%n]);
   }
+
+  // ── open by rank: 1 opens the view's first-ranked item, 2 the second, … ──
+  // Rank is the reading order of what the view draws, which in each view is its own priority:
+  // the board runs highest tier first and leftmost first within a row (Columns: top down within
+  // a column), the Short List and Sorts are numbered lists already and these numbers match
+  // theirs, Race is its lanes top down. It is read from the DOM rather than recomputed, so it is
+  // always what is on screen — filters, hidden tiers and a temporary shuffle included. Graph (a
+  // canvas) and the Journal (whose letters are already taken) have no ranking.
+  // Counts work like vim's: 1 then 2 within a moment is 12. When no longer number is possible
+  // the item opens at once, so a view of nine or fewer never waits.
+  const kbIsTempNote = el => { const t=findTask(el.dataset.id); return !t || t.kind==='note'; };
+  const KB_RANKED={
+    board:  { sel:'#rows .track .card', ticket:true, skip:kbIsTempNote },
+    tboard: { sel:'#rows .track .card', ticket:true, skip:kbIsTempNote },
+    em:     { sel:'#em .em-body .card', ticket:true },
+    sl:     { sel:'#sl-body .sl-item', ticket:true },
+    race:   { sel:'#race .race-lane', open:el=>el.querySelector('.rl-name')?.click() },
+    proj:   { sel:'#proj .card[data-proj-card]', ticket:true },
+    notes:  { sel:'#notes-view .nv-item', ticket:true },
+    sorts:  { sel:'#sorts-view .nv-item', ticket:true },
+    tags:   { sel:'#tags-view .tags-rec', open:el=>el.click() },
+    books:  { sel:'#books-view .bk-bar', open:el=>el.click() },
+    // a rule has no sheet of its own: "opening" it is putting the caret in its name
+    recur:  { sel:'#recur-view .rc-card', open:el=>{ const f=el.querySelector('.rc-name'); if (!f) return;
+              f.focus(); try{ const n=f.value.length; f.setSelectionRange(n,n); }catch(_){} } },
+  };
+  function kbRanked(){
+    const spec=KB_RANKED[view]; if (!spec) return null;
+    let els=[...document.querySelectorAll(spec.sel)].filter(el=>el.getClientRects().length);
+    if (spec.skip) els=els.filter(el=>!spec.skip(el));
+    return { spec, els };
+  }
+  const kbRankLabel = (spec, el) => {
+    const s = spec.ticket ? (findTask(el.dataset.id)?.text || '')
+      : (el.querySelector('.rc-name')?.value || el.innerText || '');
+    const line=s.trim().split('\n')[0] || '(untitled)';
+    return line.length>40 ? line.slice(0,39)+'…' : line;
+  };
+  const KB_NUM_MS=900;
+  let kbNum=null;        // { buf, t } — the digits typed so far toward a rank, and its timer
+  let kbRanksOn=false;   // rank badges showing
+  function kbRanksShow(els, typed){
+    kbRanksHide();
+    const layer=document.createElement('div'); layer.id='kb-ranks';
+    els.forEach((el,i)=>{
+      const lab=String(i+1);
+      if (typed && !lab.startsWith(typed)) return;
+      const r=el.getBoundingClientRect();
+      if (r.bottom<=0 || r.right<=0 || r.top>=innerHeight || r.left>=innerWidth) return;
+      const s=document.createElement('span'); s.className='kb-hint kb-rank';
+      s.innerHTML = typed ? '<b>'+typed+'</b>'+lab.slice(typed.length) : lab;
+      s.style.left=Math.max(0, Math.min(r.left, innerWidth-28))+'px';
+      s.style.top=Math.max(0, Math.min(r.top, innerHeight-16))+'px';
+      layer.appendChild(s);
+    });
+    document.body.appendChild(layer);
+    kbRanksOn=true;
+  }
+  function kbRanksHide(){ $('#kb-ranks')?.remove(); kbRanksOn=false; }
+  function kbNumClear(){
+    if (kbNum){ clearTimeout(kbNum.t); kbNum=null; kbNote(null); }
+    kbRanksHide();
+  }
+  function kbOpenRank(n){
+    kbNumClear();
+    const r=kbRanked();
+    if (!r){ kbNote('No ranking in this view'); return; }
+    const el=r.els[n-1];
+    if (!el){ kbNote(r.els.length ? 'Only '+r.els.length+' here' : 'Nothing to open here'); return; }
+    if (!r.spec.ticket){ r.spec.open(el); return; }
+    const t=findTask(el.dataset.id);
+    if (t) openDetail(t); else kbNote('That moved — try again');
+  }
+  function kbDigit(d){
+    const r=kbRanked();
+    if (!r){ kbNumClear(); kbNote('No ranking in this view'); return; }
+    const buf=(kbNum ? kbNum.buf : '')+d, n=+buf;
+    if (kbNum) clearTimeout(kbNum.t);
+    if (n*10 > r.els.length){ kbOpenRank(n); return; }   // no longer number can follow
+    kbNum={ buf, t:setTimeout(()=>kbOpenRank(n), KB_NUM_MS) };
+    kbRanksShow(r.els, buf);
+    kbNote(buf+' → '+(r.els[n-1] ? kbRankLabel(r.spec, r.els[n-1]) : '…')+'   ·  Enter opens now');
+  }
+  function kbToggleRanks(){
+    if (kbRanksOn){ kbNumClear(); return; }
+    const r=kbRanked();
+    if (!r) kbNote('No ranking in this view');
+    else if (!r.els.length) kbNote('Nothing ranked here');
+    else kbRanksShow(r.els, '');
+  }
+  // badges are drawn where things were, so anything that moves them retires them
+  window.addEventListener('scroll', ()=>{ if (kbRanksOn) kbNumClear(); }, true);
+  window.addEventListener('resize', ()=>{ if (kbRanksOn) kbNumClear(); });
+  window.addEventListener('pointerdown', e=>{ if (e.isTrusted && (kbRanksOn || kbNum)) kbNumClear(); }, true);
+
   window.addEventListener('keydown', e=>{
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (kbTyping(document.activeElement) || focusJustLost()) return;
     const k=e.key;
+    if (['Shift','Control','Meta','Alt','CapsLock'].includes(k)) return;   // Shift on its way to # or $
+    // a pending count or the badges: digits go on, Enter opens now, anything else lets go
+    if (kbNum || kbRanksOn){
+      if (k==='Enter' && kbNum){ e.preventDefault(); kbOpenRank(+kbNum.buf); return; }
+      if (!/^[0-9]$/.test(k)){
+        kbNumClear();
+        if (k==='Escape' || k==='#'){ e.preventDefault(); return; }
+      }
+    }
     if (k==='?'){ e.preventDefault(); kbHelp.hidden ? openKbHelp() : closeKbHelp(); return; }
     if (k==='f'){ e.preventDefault(); kbHintsOpen(false); return; }
     if (k==='i'){ e.preventDefault(); kbHintsOpen(true); return; }
     // the rest move the page or switch it, which an open sheet should not have happen under it
-    if (kbSheetOpen()){ kbG=0; return; }
+    if (kbSheetOpen()){ kbG=0; kbNumClear(); return; }
+    // 1–9 start a rank; 0 only continues one (10, 20, …) — on its own it is vim's "far left"
+    if (/^[0-9]$/.test(k) && (kbNum || k!=='0')){ e.preventDefault(); kbG=0; kbDigit(k); return; }
     if (kbG && Date.now()-kbG<KB_G_MS){
       kbG=0; kbNote(null);
       const hit=KB_VIEWS.find(([key])=>key===k);
@@ -21065,6 +21185,9 @@
       case 'd': kbScroll('y', half(), true); break;
       case 'u': kbScroll('y', -half(), true); break;
       case 'G': kbScroll('y', Infinity); break;
+      case '0': kbScroll('x', -Infinity); break;
+      case '$': kbScroll('x', Infinity); break;
+      case '#': kbToggleRanks(); break;
       case '[': kbStepView(-1); break;
       case ']': kbStepView(1); break;
       case ',': $('#b-settings').click(); break;
