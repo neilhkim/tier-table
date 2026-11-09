@@ -2953,8 +2953,12 @@
     #world-ov{ padding:0; background:var(--surface); }
     .wd-panel{ width:100%; height:100%; border:0; border-radius:0; box-shadow:none; display:flex; flex-direction:column; }
     .wd-panel canvas{ margin:auto 0; }
-    .wd-help{ display:none; }
+    .wd-help{ flex-basis:100%; margin-left:0; }
   }
+  .wd-panel{ position:relative; }
+  .wd-btns{ position:absolute; right:10px; bottom:10px; display:flex; gap:8px; }
+  .wd-btns .rl-btn{ min-width:52px; min-height:52px; font-size:15px; font-weight:700; touch-action:none; user-select:none; }
+  .wd-btns [hidden]{ display:none; }
   .wd-count{ font-size:12px; font-weight:700; color:var(--ink-soft); }
   .wd-help{ margin-left:auto; font-size:11.5px; color:var(--muted); }
   #xp.pop{ animation:fx-pop .5s ease-out; }
@@ -17821,7 +17825,9 @@ const SPRITES = {
     sel.onchange=()=>openWorld(sel.value);
     const count=document.createElement('span'); count.className='wd-count';
     const help=document.createElement('span'); help.className='wd-help';
-    help.textContent='← → walk · Shift run · Space jump · Z/X attack · Enter open · Esc leave';
+    const coarse=matchMedia('(pointer:coarse)').matches;
+    help.textContent = coarse ? 'Hold beside the hero to walk (far = run) · hold above it to jump'
+                              : '← → walk · Shift run · Space jump · Z/X attack · Enter open · Esc leave · or hold the mouse beside / above the hero';
     const x=document.createElement('button'); x.className='rl-btn'; x.textContent='×'; x.title='Leave (Esc)'; x.onclick=closeWorld;
     const panel=document.createElement('div'); panel.className='wd-panel';
     hud.append(sel, count, help, x); panel.append(hud, cv); ov.append(panel); document.body.append(ov);
@@ -17830,7 +17836,8 @@ const SPRITES = {
     const css=getComputedStyle(document.documentElement), cssv=n=>css.getPropertyValue(n).trim();
     const tierC = t => cssv('--tier-'+(TIER_UNIVERSE.includes(t.tier)?t.tier:'BL'));
     const surf=cssv('--surface'), ink=cssv('--ink');
-    let Z=1, r=null, floats=[];
+    let Z=1, r=null, floats=[], camX0=0, oy0=0;
+    const ptrs=new Map(), tk=new Set();   // fingers on the canvas; keys the touch currently holds
     const setCount=()=>{ const n=lv.blocks.filter(b=>b.shown===b.bites.length).length; count.textContent=`${n}/${lv.blocks.length} read`; };
     setCount();
     if (!lv.blocks.length) count.textContent='No tickets here';
@@ -17845,6 +17852,7 @@ const SPRITES = {
       const kd=Math.max(1, Math.round(Z*34/curDef().bh));   // character about 2 tiles tall
       // jumps 4.5 tiles: onto the 4-tile platforms, and head-high to every block
       const old=r; r=heroRig(kd, Z, [80,140]); r.jumpV=Math.sqrt(2*900*72);
+      tk.clear();
       r.x=old?.x ?? world.x; r.y=old?.y ?? WGY; r.face=old?.face ?? 1;
       r.pets.forEach((p,i)=>p.x=r.x-(i+1)*WT*1.5);
       r.onAttack=attack;
@@ -17905,6 +17913,7 @@ const SPRITES = {
     }
     function draw(t){
       const vw=cv.width/Z, camX=Math.max(0, Math.min(lv.W-vw, r.x-vw*.4)), oy=cv.height-WH*Z;
+      camX0=camX; oy0=oy;
       g.imageSmoothingEnabled=false;
       g.setTransform(1,0,0,1,0,0);
       // sky: darker overhead, lighter at the horizon; blue by day, dusk pinks at night
@@ -17948,14 +17957,42 @@ const SPRITES = {
       }
       const nb=near();   // say Enter opens the ticket beside you
       if (nb){ g.font=`600 ${Math.max(11,3*Z)}px system-ui, sans-serif`; g.textAlign='center'; g.textBaseline='top'; g.fillStyle='rgba(255,255,255,.85)';
-        g.fillText('Enter ↵ open', sx(nb.x+WT/2), sy(WGY)+6); }
+        g.fillText(coarse?'Tap Open ↵':'Enter ↵ open', sx(nb.x+WT/2), sy(WGY)+6); }
+      openBtn.hidden=!nb;
     }
+    // Touch / mouse: hold left or right of the hero to walk (far = run), hold above its head to
+    // jump. Each finger is turned into the same held keys the keyboard uses.
+    function touchSync(){
+      const want=new Set(), hx=(r.x-camX0)*Z, top=(r.y-bodyH())*Z+oy0;
+      for (const p of ptrs.values()){
+        const dx=p.x-hx;
+        if (p.y<top-WT*Z) want.add(' ');
+        if (Math.abs(dx)>.75*WT*Z){ want.add(dx>0?'ArrowRight':'ArrowLeft'); if (Math.abs(dx)>6*WT*Z) want.add('Shift'); }
+      }
+      for (const k of [...tk]) if (!want.has(k)){ tk.delete(k); r.key({key:k, repeat:false}, false); }
+      for (const k of want) if (!tk.has(k)){ tk.add(k); r.key({key:k, repeat:false}, true); }
+    }
+    const ptrAt=e=>{ const b=cv.getBoundingClientRect(); return { x:e.clientX-b.left, y:e.clientY-b.top }; };
+    cv.style.touchAction='none';
+    cv.addEventListener('pointerdown', e=>{ cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, ptrAt(e)); e.preventDefault(); });
+    cv.addEventListener('pointermove', e=>{ if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, ptrAt(e)); });
+    for (const ev of ['pointerup','pointercancel']) cv.addEventListener(ev, e=>ptrs.delete(e.pointerId));
+    // buttons for what a finger on the canvas can't say: open the ticket beside you, attacks
+    const btns=document.createElement('div'); btns.className='wd-btns';
+    const mk=(label, down, up)=>{
+      const b=document.createElement('button'); b.className='rl-btn'; b.textContent=label;
+      b.onpointerdown=e=>{ e.preventDefault(); down(); }; if (up) b.onpointerup=b.onpointerleave=up;
+      btns.append(b); return b;
+    };
+    const openBtn=mk('Open ↵', ()=>{ const b=near(); if (b) openTicket(b.t); }); openBtn.hidden=true;
+    for (const k of ['z','x']) if (r.idx(k)>=0) mk(k.toUpperCase(), ()=>r.key({key:k, repeat:false}, true));
+    panel.append(btns);
     let last=performance.now();
     function frame(t){
       if (!ov.isConnected) return;
       const [w,h]=size(); if (cv.width!==w || cv.height!==h) fit();
       const dt=Math.min(.05, (t-last)/1000); last=t;
-      step(t, dt); draw(t);
+      touchSync(); step(t, dt); draw(t);
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
