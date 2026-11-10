@@ -18129,7 +18129,7 @@ const SPRITES = {
     const sel=mk('select'); sel.title='What to type';
     for (const [k,label,l] of srcs){ const o=mk('option',null,`${label} (${l.length})`); o.value=k; o.selected=k===typeSrc; sel.append(o); }
     sel.onchange=()=>openTyping(sel.value);
-    const purse=mk('span','wd-count'), help=mk('span','wd-help','Type the text · Backspace fixes · Enter end early (no points) · Tab new round · Esc leave');
+    const purse=mk('span','wd-count'), help=mk('span','wd-help','Type the text · Backspace fixes · Space or Enter next · Esc skip this one (no points for it) · Esc twice leave · Tab new round');
     const x=mk('button','rl-btn','×'); x.title='Leave (Esc)'; x.onclick=closeTyping;
     const box=mk('div','ty-box'), tag=mk('div','ty-tag'), txt=mk('div','ty-text'), inp=mk('input','ty-inp');
     Object.assign(inp, { autocomplete:'off', spellcheck:false }); inp.setAttribute('autocapitalize','off'); inp.setAttribute('autocorrect','off');
@@ -18140,7 +18140,8 @@ const SPRITES = {
     const setPurse=()=>{ purse.textContent=`🪙 ${coins()} · ${hero.typed%PTS}/${PTS}`; purse.title='Coins · points toward the next coin'; };
     setPurse();
     // k: item being typed · counted: input chars already judged · keys/errs: judged chars, wrong ones
-    let k=0, t0=0, keys=0, errs=0, counted=0, composing=false, done=!items.length;
+    // full: chars of items typed all the way · skipArmed: Esc just skipped, so a second Esc leaves
+    let k=0, t0=0, keys=0, errs=0, counted=0, composing=false, done=!items.length, full=0, skipArmed=false;
     if (done) txt.textContent='Nothing here';
     function show(){
       const it=items[k];
@@ -18167,7 +18168,8 @@ const SPRITES = {
       if (!composing) for (; counted<v.length; counted++){ keys++; if (v[counted]!==s[counted]) errs++; }
       if (!t0 && v) t0=performance.now();
       // a Korean syllable stays in composition until the next key, so a space may close the title
-      if (!composing && (v===s || v===s+' ')){ if (++k<items.length) show(); else finish(); return; }
+      if (v) skipArmed=false;
+      if (!composing && (v===s || v===s+' ')){ full+=s.length; next(); return; }
       render();
     }
     inp.onpaste=inp.ondrop=e=>e.preventDefault();   // typed, not pasted
@@ -18175,17 +18177,18 @@ const SPRITES = {
     inp.addEventListener('compositionstart', ()=>{ composing=true; });
     inp.addEventListener('compositionend', ()=>{ composing=false; if (!done) render(); });
     // early: Enter ended the round; stats cover the titles typed so far, and it earns nothing
-    function finish(early){
+    const next=()=>{ if (++k<items.length) show(); else finish(); };
+    function finish(){
       done=true;
-      const min=Math.max(1, performance.now()-t0)/60000, chars=items.slice(0,k).reduce((n,x)=>n+x.s.length,0);
+      const min=Math.max(1, performance.now()-t0)/60000, chars=full;
       const wpm=t0 ? Math.round(chars/5/min) : 0, acc=keys ? Math.round(100*(keys-errs)/keys) : 100;
-      const got = early || acc<90 ? 0 : Math.max(1, Math.floor(chars/TYPE_LEN)) + (wpm>=60 ? 1 : 0);
+      const got = !full || acc<90 ? 0 : Math.max(1, Math.floor(chars/TYPE_LEN)) + (wpm>=60 ? 1 : 0);
       if (got){ hero.typed+=got; save(); }
       setPurse();
       const res=mk('div','ty-res'), stats=mk('div','ty-stats');
       for (const [v,l] of [[wpm,'wpm'],[acc+'%','accuracy'],[got?'+'+got:'—','points']]){ const d=mk('div'); d.append(mk('b',null,String(v)), mk('span',null,l)); stats.append(d); }
       const coinNow=got && hero.typed%PTS<got, toGo=`${hero.typed%PTS}/${PTS} points to the next 🪙`;
-      const note=mk('div','wd-help', (early ? 'Ended early: no points. ' : !got ? 'Points need 90% accuracy. ' : coinNow ? '+1 🪙 earned! ' : wpm<60 ? 'Reach 60 wpm for +1. ' : '')+toGo);
+      const note=mk('div','wd-help', (!full ? 'Nothing typed in full: no points. ' : !got ? 'Points need 90% accuracy. ' : coinNow ? '+1 🪙 earned! ' : wpm<60 ? 'Reach 60 wpm for +1. ' : '')+toGo);
       note.style.marginLeft='0';
       const list=mk('div','ty-list');
       for (const it of items){ const b=mk('button',null,it.s); b.title='Open where it came from'; b.onclick=()=>{ closeTyping(); it.open(); }; list.append(b); }
@@ -18197,9 +18200,12 @@ const SPRITES = {
     // keys: the input takes them; app shortcuts underneath never see them
     typeKeys=e=>{
       if (e.target===sel) return;
-      if (e.key==='Escape'){ e.preventDefault(); closeTyping(); }
+      // Esc skips the current text (it earns nothing); Esc again before typing more leaves
+      if (e.key==='Escape'){ e.preventDefault(); if (done || skipArmed) closeTyping(); else { skipArmed=true; next(); } }
       else if (e.key==='Tab' || (e.key==='Enter' && done)){ e.preventDefault(); openTyping(); }
-      else if (e.key==='Enter' && !e.isComposing){ e.preventDefault(); finish(true); }
+      // Enter acts like the closing space: on a match it moves on, otherwise nothing. A tick
+      // later, so an IME syllable that Enter commits is in the input first.
+      else if (e.key==='Enter'){ e.preventDefault(); setTimeout(()=>{ if (!done && !composing && inp.value===items[k].s){ full+=inp.value.length; next(); } }, 0); }
       e.stopPropagation();
     };
     document.addEventListener('keydown', typeKeys, true);
