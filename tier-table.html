@@ -17531,7 +17531,7 @@ const SPRITES = {
     return rnd(tiers[tiers.length-1].c);
   }
   // cur: worn character · owned: {character id: unlocked animation ids} · pets: pet ids
-  // marks/coins: how many were spent · typed: typing points (PTS make a coin) · at: last change (sync keeps the newer outfit)
+  // marks/coins: how many were spent · typed: game points from typing and the world (PTS make a coin) · at: last change (sync keeps the newer outfit)
   // Everyone starts as the first character, so a device that has not synced yet agrees with the rest.
   const freshHero = () => { const id=SPRITES.heroes[0].id;
     return { cur:id, owned:{[id]:[]}, pets:[], marks:0, coins:0, typed:0, at:0, log:[] }; };
@@ -17738,7 +17738,7 @@ const SPRITES = {
       body.append(stage);
       const head=el('div','av-head',
         `<div class="av-name"><b>${s.name}</b><span class="av-tier" style="color:${TIER_C[s.tier]}">${s.tier}</span></div>`
-        +`<div class="av-purse"><span title="Level marks: one per level gained">★ <b>${mk}</b></span><span title="Coins: 1 per completion, +5 at every 5-streak, points from typing, 10 to a coin">🪙 <b>${cn}</b></span><span class="av-sub">Lv ${lv}</span></div>`);
+        +`<div class="av-purse"><span title="Level marks: one per level gained">★ <b>${mk}</b></span><span title="Coins: 1 per completion, +5 at every 5-streak, points from typing and the world, 10 to a coin">🪙 <b>${cn}</b></span><span class="av-sub">Lv ${lv}</span></div>`);
       body.append(head);
       const lockedN=s.anims.length-got.length, owned=Object.keys(hero.owned).length;
       const acts=el('div','av-acts');
@@ -17792,8 +17792,8 @@ const SPRITES = {
   // ── world ──
   // A side-scrolling walk past your tickets. Each ticket is a "!" block in the air. Bumping it
   // from below, or hitting it with an unlocked attack (Z/X), makes it spit out the next few
-  // words of its title, until the whole title hangs above it. Bump a finished block, or press
-  // Enter beside any block, to open that ticket. Esc leaves, and the walk resumes where it was.
+  // words of its title (1 point each), until the whole title hangs above it. Jump up into the
+  // title to open that ticket; closing it comes back here. Esc leaves; the walk resumes where it was.
   // Units are world px (a tile is 16); the canvas draws them at a whole-number zoom Z.
   const WT=16, WH=14*WT, WGY=WH-2*WT;          // tile, level height, top of the ground
   const W_GROUND=[0,48,32,32], W_PLAT=[0,7,32,9], W_SIGN=[0,99,15,13];   // [x,y,w,h] in the sheets
@@ -17846,7 +17846,15 @@ const SPRITES = {
     const srcs=worldSources();
     srcKey = srcs.some(s=>s[0]===srcKey) ? srcKey : (world && srcs.some(s=>s[0]===world.src) ? world.src : 'all');
     const list=srcs.find(s=>s[0]===srcKey)[2], ids=list.map(t=>t.id+'|'+t.text.split('\n')[0]).join('\n');
-    if (!world || world.src!==srcKey || world.ids!==ids) world={ src:srcKey, ids, lv:buildLevel(list), x:4*WT };
+    if (!world || world.src!==srcKey || world.ids!==ids){
+      const lv=buildLevel(list), same=world?.src===srcKey;
+      // a ticket was edited, completed or added: keep what was read and about where you stood
+      if (same) for (const b of lv.blocks){
+        const o=world.lv.blocks.find(o=>o.t.id===b.t.id && o.bites.join(' ')===b.bites.join(' '));
+        if (o){ b.shown=o.shown; b.doneAt=o.doneAt; }
+      }
+      world={ src:srcKey, ids, lv, x: same ? Math.min(world.x, lv.W-8) : 4*WT };
+    }
     const lv=world.lv;
     const ov=document.createElement('div'); ov.id='world-ov';
     const cv=document.createElement('canvas'); cv.tabIndex=0;
@@ -17857,8 +17865,8 @@ const SPRITES = {
     const count=document.createElement('span'); count.className='wd-count';
     const help=document.createElement('span'); help.className='wd-help';
     const coarse=matchMedia('(pointer:coarse)').matches;
-    help.textContent = coarse ? 'Hold beside the hero to walk (far = run) · hold above it to jump'
-                              : '← → walk · Shift run · Space jump · Z/X attack · Enter open · Esc leave · or hold the mouse beside / above the hero';
+    help.textContent = coarse ? 'Hold beside the hero to walk (far = run) · hold above it to jump · jump into a title to open it'
+                              : '← → walk · Shift run · Space jump · Z/X attack · jump into a title to open it · Esc leave · or hold the mouse beside / above the hero';
     const x=document.createElement('button'); x.className='rl-btn'; x.textContent='×'; x.title='Leave (Esc)'; x.onclick=closeWorld;
     const panel=document.createElement('div'); panel.className='wd-panel';
     hud.append(sel, count, help, x); panel.append(hud, cv); ov.append(panel); document.body.append(ov);
@@ -17869,7 +17877,7 @@ const SPRITES = {
     const surf=cssv('--surface'), ink=cssv('--ink');
     let Z=1, r=null, floats=[], camX0=0, oy0=0;
     const ptrs=new Map(), tk=new Set();   // fingers on the canvas; keys the touch currently holds
-    const setCount=()=>{ const n=lv.blocks.filter(b=>b.shown===b.bites.length).length; count.textContent=`${n}/${lv.blocks.length} read`; };
+    const setCount=()=>{ const n=lv.blocks.filter(b=>b.shown===b.bites.length).length; count.textContent=`${n}/${lv.blocks.length} read · 🪙 ${coins()} · ${hero.typed%PTS}/${PTS}`; };
     setCount();
     if (!lv.blocks.length) count.textContent='No tickets here';
     // A popup the level's height at 2× (1× on a short screen), up to 900px wide
@@ -17889,18 +17897,20 @@ const SPRITES = {
       r.onAttack=attack;
     }
     fit();
-    // Next bite of the title, or open the ticket once it is all out
+    // Next bite of the title, worth 1 point; a block already read only bounces
     function hit(b, t){
       if (t-b.bump<200) return;
       b.bump=t;
       if (b.shown<b.bites.length){
         const w=b.bites[b.shown++];
-        floats.push({ w, x:b.x+WT/2, y:b.y, t0:t });
+        floats.push({ w, x:b.x+WT/2, y:b.y, t0:t }, { w:'+1', x:b.x+WT*1.6, y:b.y+WT, t0:t, c:'#ffd257' });
         if (ttsMode) speakText(w, true);
-        if (b.shown===b.bites.length){ b.doneAt=t; setCount(); }
-      } else openTicket(b.t);
+        if (b.shown===b.bites.length) b.doneAt=t;
+        hero.typed++; save(); setCount();
+      }
     }
-    function openTicket(t){ closeWorld(); openDetail(t); }
+    // closing the ticket brings the world back (see worldReturn)
+    function openTicket(t){ closeWorld(); openDetail(t); worldReturn=!detail.hidden; }
     const bodyH=()=>r.s.bh*r.k/Z;
     // Z/X: hit the block in front, reaching up past the head. Fire and throw reach far.
     function attack(a){
@@ -17909,7 +17919,6 @@ const SPRITES = {
         .sort((p,q)=>Math.abs(p.x-r.x)-Math.abs(q.x-r.x))[0];
       if (b) hit(b, t);
     }
-    const near=()=>lv.blocks.filter(b=>Math.abs(b.x+WT/2-r.x)<3*WT).sort((p,q)=>Math.abs(p.x-r.x)-Math.abs(q.x-r.x))[0];
     const overlaps=(b,y)=>r.x+5>b.x && r.x-5<b.x+WT && y>b.y && y-bodyH()<b.y+WT;
     function step(t, dt){
       const dir=r.dir();
@@ -17923,6 +17932,11 @@ const SPRITES = {
         if (prev<=b.y+.01){ r.y=b.y; r.vy=0; r.onGround=true; }
         else { r.y=b.y+WT+bodyH()+.01; r.vy=Math.max(0,r.vy); hit(b, t); }
       }
+      // jumping up into a title box opens its ticket
+      if (r.vy<0){
+        const b=lv.blocks.find(b=>b.box && r.x+5>b.box.x && r.x-5<b.box.x+b.box.w && r.y>b.box.y && r.y-bodyH()<b.box.y+b.box.h);
+        if (b){ openTicket(b.t); return; }
+      }
       world.x=r.x;
       r.petsStep(t, dt);
       for (const p of r.pets) p.x=Math.max(4, Math.min(lv.W-4, p.x));
@@ -17935,12 +17949,12 @@ const SPRITES = {
       for (const w of text.split(' ')){ const tryL=line?line+' '+w:w; if (line && g.measureText(tryL).width>maxW){ lines.push(line); line=w; } else line=tryL; }
       lines.push(line);
       const lh=fs*1.25, w=Math.max(...lines.map(l=>g.measureText(l).width))+fs, h=lines.length*lh+fs*.5;
-      const x0=Math.round(Math.max(4, Math.min(cv.width-w-4, cx-w/2))), y0=Math.round(by-h-6);   // kept inside the frame
-      cx=x0+w/2;
+      const x0=Math.round(cx-w/2), y0=Math.round(by-h-6);
       g.globalAlpha=.94; g.fillStyle=surf; g.beginPath(); g.roundRect(x0,y0,w,h,6); g.fill(); g.globalAlpha=1;
       g.strokeStyle=tierC(b.t); g.lineWidth=2; g.stroke();
       g.fillStyle=ink; g.textAlign='center'; g.textBaseline='top';
       lines.forEach((l,i)=>g.fillText(l, cx, y0+fs*.25+i*lh));
+      return [x0, y0, w, h];
     }
     function draw(t){
       const vw=cv.width/Z, camX=Math.max(0, Math.min(lv.W-vw, r.x-vw*.4)), oy=cv.height-WH*Z;
@@ -17977,19 +17991,18 @@ const SPRITES = {
       // text goes on in screen pixels so it stays sharp
       g.setTransform(1,0,0,1,0,0);
       const sx=x=>(x-camX)*Z, sy=y=>y*Z+oy;
-      for (const b of lv.blocks) if (b.shown && b.x>camX-8*WT && b.x<camX+vw+8*WT) label(b, sx(b.x+WT/2), sy(b.y));
+      for (const b of lv.blocks) if (b.shown && b.x>camX-8*WT && b.x<camX+vw+8*WT){
+        const [x0,y0,w,h]=label(b, sx(b.x+WT/2), sy(b.y));
+        b.box={ x:x0/Z+camX, y:(y0-oy)/Z, w:w/Z, h:h/Z };   // in world units, for step()
+      }
       floats=floats.filter(f=>t-f.t0<900);
       for (const f of floats){
         const k=(t-f.t0)/900, fs=Math.max(14, Math.round(4.2*Z));
         g.globalAlpha=1-k; g.font=`800 ${fs}px system-ui, sans-serif`; g.textAlign='center'; g.textBaseline='bottom';
-        g.lineWidth=4; g.strokeStyle='rgba(0,0,0,.55)'; g.fillStyle='#fff';
+        g.lineWidth=4; g.strokeStyle='rgba(0,0,0,.55)'; g.fillStyle=f.c||'#fff';
         g.strokeText(f.w, sx(f.x), sy(f.y-4-k*24)); g.fillText(f.w, sx(f.x), sy(f.y-4-k*24));
         g.globalAlpha=1;
       }
-      const nb=near();   // say Enter opens the ticket beside you
-      if (nb){ g.font=`600 ${Math.max(11,3*Z)}px system-ui, sans-serif`; g.textAlign='center'; g.textBaseline='top'; g.fillStyle='rgba(255,255,255,.85)';
-        g.fillText(coarse?'Tap Open ↵':'Enter ↵ open', sx(nb.x+WT/2), sy(WGY)+6); }
-      openBtn.hidden=!nb;
     }
     // Touch / mouse: hold left or right of the hero to walk (far = run), hold above its head to
     // jump. Each finger is turned into the same held keys the keyboard uses.
@@ -18008,14 +18021,13 @@ const SPRITES = {
     cv.addEventListener('pointerdown', e=>{ cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, ptrAt(e)); e.preventDefault(); });
     cv.addEventListener('pointermove', e=>{ if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, ptrAt(e)); });
     for (const ev of ['pointerup','pointercancel']) cv.addEventListener(ev, e=>ptrs.delete(e.pointerId));
-    // buttons for what a finger on the canvas can't say: open the ticket beside you, attacks
+    // buttons for what a finger on the canvas can't say: attacks
     const btns=document.createElement('div'); btns.className='wd-btns';
     const mk=(label, down, up)=>{
       const b=document.createElement('button'); b.className='rl-btn'; b.textContent=label;
       b.onpointerdown=e=>{ e.preventDefault(); down(); }; if (up) b.onpointerup=b.onpointerleave=up;
       btns.append(b); return b;
     };
-    const openBtn=mk('Open ↵', ()=>{ const b=near(); if (b) openTicket(b.t); }); openBtn.hidden=true;
     for (const k of ['z','x']) if (r.idx(k)>=0) mk(k.toUpperCase(), ()=>r.key({key:k, repeat:false}, true));
     panel.append(btns);
     let last=performance.now();
@@ -18031,7 +18043,6 @@ const SPRITES = {
     function key(e, down){
       if (e.target===sel) return;
       if (down && e.key==='Escape') closeWorld();
-      else if (down && e.key==='Enter'){ const b=near(); if (b) openTicket(b.t); }
       else r.key(e, down);
       e.preventDefault(); e.stopPropagation();
     }
@@ -18039,7 +18050,11 @@ const SPRITES = {
     document.addEventListener('keydown', worldKeys[0], true); document.addEventListener('keyup', worldKeys[1], true);
     cv.focus();
   }
-  let worldKeys=null;
+  let worldKeys=null, worldReturn=false;
+  // A ticket opened from the world: however its panel closes (Esc, ×, Complete), the world
+  // comes back. A tick later, so the closing key does not reach the world too.
+  new MutationObserver(()=>{ if (detail.hidden && worldReturn){ worldReturn=false; setTimeout(()=>openWorld(), 0); } })
+    .observe(detail, { attributes:true, attributeFilter:['hidden'] });
   function closeWorld(){
     $('#world-ov')?.remove();
     if (worldKeys){ document.removeEventListener('keydown', worldKeys[0], true); document.removeEventListener('keyup', worldKeys[1], true); worldKeys=null; }
