@@ -2974,6 +2974,8 @@
   .ty-text .cur{ box-shadow:inset 2px 0 0 var(--accent); animation:ty-blink 1s step-end infinite; }
   .ty-box:not(.focus) .ty-text .cur{ animation:none; box-shadow:none; }
   @keyframes ty-blink{ 50%{ box-shadow:none; } }
+  .ty-ime{ font-size:12px; font-weight:800; padding:1px 7px; border-radius:6px; background:var(--surface-2); border:1px solid var(--line); color:var(--ink-soft); }
+  .ty-ime.off{ color:#fff; background:var(--danger); border-color:var(--danger); }
   .ty-inp{ position:absolute; left:0; top:0; width:1px; height:1px; opacity:0; border:0; padding:0; }
   .ty-res{ display:flex; flex-direction:column; gap:12px; font:13px system-ui, sans-serif; }
   .ty-stats{ display:flex; gap:28px; align-items:baseline; flex-wrap:wrap; }
@@ -3209,7 +3211,7 @@
     <button id="streak" class="tbtn bar-keep cold"><span id="streak-ico" aria-hidden="true">🔥</span><span id="streak-n">0</span><span id="streak-left"></span></button>
     <button id="xp" class="tbtn bar-keep"><span id="xp-lv">Lv 1</span><span class="xp-bar"><span id="xp-fill"></span></span><span id="xp-gain"></span></button>
     <button id="world-btn" class="tbtn bar-keep" title="World: walk past your tickets and bump them to read">🌍</button>
-    <button id="type-btn" class="tbtn bar-keep" title="Typing: type your ticket titles to earn coins">⌨</button>
+    <button id="type-btn" class="tbtn bar-keep" title="Typing: type your tickets and journal lines for points  ( t )">⌨</button>
     <input id="load-file" type="file" accept="application/json,.json" hidden />
   </div></div>
   <div id="nextup"><button id="b-scratch" class="tbtn" title="Scratch pad — one rough note per day, shared by every view, with search. Local to this device, never synced  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button><button id="nextup-go" class="tbtn" title="Feeling lucky  ( N )" aria-label="Feeling lucky">🎲</button><span id="nextup-said" hidden></span><button id="nextup-said-x" class="tbtn" title="Dismiss" aria-label="Dismiss" hidden>✕</button></div>
@@ -18115,6 +18117,9 @@ const SPRITES = {
     out.push(['proj','Projects',proj], ['gone','Forgotten',forgotten.filter(ok)], ['sd','Someday',someday.filter(ok)]);
     const res=out.map(([k,label,l])=>[k, label, l.map(t=>ticketItem(t, k==='gone'))]);
     res.push(['jr','Journal: worth remembering',journalItems()], ['re','RE notes',reItems()]);
+    // "All": every list above in one, each text once (the tier lists repeat All tickets)
+    const seen=new Set(), every=res.flatMap(([,,l])=>l).filter(x=>x.s && !seen.has(x.s) && seen.add(x.s));
+    res.unshift(['every','All',every]);
     return res.map(([k,label,l])=>[k, label, l.filter(x=>x.s)]).filter(([k,,l])=>k==='all' || l.length);
   }
   let typeSrc='all', typeKeys=null;
@@ -18133,7 +18138,23 @@ const SPRITES = {
     const x=mk('button','rl-btn','×'); x.title='Leave (Esc)'; x.onclick=closeTyping;
     const box=mk('div','ty-box'), tag=mk('div','ty-tag'), txt=mk('div','ty-text'), inp=mk('input','ty-inp');
     Object.assign(inp, { autocomplete:'off', spellcheck:false }); inp.setAttribute('autocapitalize','off'); inp.setAttribute('autocorrect','off');
-    hud.append(sel, purse, help, x); box.append(tag, txt, inp); panel.append(hud, box); ov.append(panel); document.body.append(ov);
+    // The OS input mode can't be read, so this badge shows what the last keystroke was:
+    // a composition or Hangul means 한, a plain letter means EN. Red when it differs from the
+    // next character to type. E.g. next is "회" but "g" came in → EN in red.
+    const ime=mk('span','ty-ime','–'); ime.title='Input mode, from your last keystroke';
+    let lang=null;
+    const paintIme=()=>{
+      ime.textContent = lang==='ko' ? '한' : lang==='en' ? 'EN' : '–';
+      const c=items[k]?.s[inp.value.length]||'', want=/[ㄱ-ㆎ가-힣]/.test(c) ? 'ko' : /[A-Za-z]/.test(c) ? 'en' : null;
+      ime.classList.toggle('off', !!(lang && want && lang!==want));
+    };
+    inp.addEventListener('compositionstart', ()=>{ lang='ko'; paintIme(); });
+    inp.addEventListener('input', e=>{
+      const ch=(e.data||'').slice(-1);
+      if (/[ㄱ-ㆎ가-힣]/.test(ch)) lang='ko'; else if (/[A-Za-z]/.test(ch) && !e.isComposing) lang='en';
+      paintIme();
+    });
+    hud.append(sel, ime, purse, help, x); box.append(tag, txt, inp); panel.append(hud, box); ov.append(panel); document.body.append(ov);
     ov.addEventListener('pointerdown', e=>{ if (e.target===ov) closeTyping(); });
     box.addEventListener('click', e=>{ if (!e.target.closest('button')) inp.focus(); });
     inp.addEventListener('focus', ()=>box.classList.add('focus')); inp.addEventListener('blur', ()=>box.classList.remove('focus'));
@@ -18147,7 +18168,7 @@ const SPRITES = {
       const it=items[k];
       tag.replaceChildren(mk('span','ty-tier',it.tag), mk('span',null,`${it.sub ? it.sub+' · ' : ''}${k+1} / ${items.length}`));
       tag.firstChild.style.background=it.color;
-      inp.value=''; counted=0; render();
+      inp.value=''; counted=0; render(); paintIme?.();
     }
     // Untyped chars muted, right ones bright, wrong ones red (extra typed chars too); the caret
     // sits on the next char. Chars still in an IME composition are underlined, not judged yet.
@@ -18164,12 +18185,19 @@ const SPRITES = {
       if (done){ inp.value=''; return; }
       const s=items[k].s, v=inp.value;
       if (!counted && v===' '){ inp.value=''; return; }   // a habit space after the last title
+      // a space once the whole length is typed moves on, wrong letters and all (they already
+      // cost accuracy); the space itself is not judged
+      // (a Korean syllable stays in composition until the next key, so this space may close it)
+      if (!composing && v.length>s.length && v.endsWith(' ')){
+        const at=k; inp.value=v.slice(0,-1); score();
+        if (k===at && !done){ full+=s.length; next(); }
+        return;
+      }
       counted=Math.min(counted, v.length);
       if (!composing) for (; counted<v.length; counted++){ keys++; if (v[counted]!==s[counted]) errs++; }
       if (!t0 && v) t0=performance.now();
-      // a Korean syllable stays in composition until the next key, so a space may close the title
       if (v) skipArmed=false;
-      if (!composing && (v===s || v===s+' ')){ full+=s.length; next(); return; }
+      if (!composing && v===s){ full+=s.length; next(); return; }
       render();
     }
     inp.onpaste=inp.ondrop=e=>e.preventDefault();   // typed, not pasted
@@ -18203,9 +18231,9 @@ const SPRITES = {
       // Esc skips the current text (it earns nothing); Esc again before typing more leaves
       if (e.key==='Escape'){ e.preventDefault(); if (done || skipArmed) closeTyping(); else { skipArmed=true; next(); } }
       else if (e.key==='Tab' || (e.key==='Enter' && done)){ e.preventDefault(); openTyping(); }
-      // Enter acts like the closing space: on a match it moves on, otherwise nothing. A tick
+      // Enter acts like the closing space: once the whole length is typed it moves on, otherwise nothing. A tick
       // later, so an IME syllable that Enter commits is in the input first.
-      else if (e.key==='Enter'){ e.preventDefault(); setTimeout(()=>{ if (!done && !composing && inp.value===items[k].s){ full+=inp.value.length; next(); } }, 0); }
+      else if (e.key==='Enter'){ e.preventDefault(); setTimeout(()=>{ if (!done && !composing && inp.value.length>=items[k].s.length){ full+=items[k].s.length; next(); } }, 0); }
       e.stopPropagation();
     };
     document.addEventListener('keydown', typeKeys, true);
@@ -20840,11 +20868,7 @@ const SPRITES = {
     else if (k==='k' || e.key==='ArrowUp'){ e.preventDefault(); stepJournalDay(-1); }
     else if (e.key==='ArrowLeft'){ e.preventDefault(); journalScope==='day' ? stepJournalDay(-1) : stepJournalPeriod(-1); }
     else if (e.key==='ArrowRight'){ e.preventDefault(); journalScope==='day' ? stepJournalDay(1) : stepJournalPeriod(1); }
-    else if (k==='t'){
-      e.preventDefault();
-      if (journalScope==='day') scrollJournalToDay(todayKey());
-      else { journalAnchor=null; persist(); renderJournal(); boardEl.scrollTop=0; }
-    }
+    // REMNANT: t jumped to today here; t is the typing mode everywhere now
     else if (k==='o'){
       e.preventDefault();
       if (journalScope!=='day'){ journalScope='day'; journalAnchor=null; }
@@ -21171,12 +21195,12 @@ const SPRITES = {
       [[','],'Settings'],
       [['T'],'Theme: Auto → Light → Dark'],
       [['N'],'Feeling lucky: go to something worth doing'],
+      [['t'],'Typing: type your tickets and journal lines for points'],
     ]],
     ['Journal',[
       [['d','w','m','y'],'Daily / weekly / monthly / yearly'],
       [['j','k'],'Next / previous day'],
       [['←','→'],'Back / forward a day or period'],
-      [['t'],'Today'],
       [['o'],'One-field view ↔ full day'],
     ]],
     ['Text fields',[
@@ -21293,7 +21317,11 @@ const SPRITES = {
       : 'Type a label to click · <kbd>Shift</kbd> on the last letter right-clicks · <kbd>Esc</kbd> cancels';
     layer.appendChild(bar);
     document.body.appendChild(layer);
-    kbHints={ ts, typed:'' };
+    // Out of the text field while labels are typed: a Korean IME would otherwise compose the
+    // letters into the field and the hint would never fire. Esc puts the caret back.
+    const back=document.activeElement;
+    if (kbTyping(back)) back.blur();
+    kbHints={ ts, typed:'', back: kbTyping(back) ? back : null };
   }
   function kbHintsClose(){ $('#kb-hints')?.remove(); kbHints=null; }
   function kbHintsPaint(){
@@ -21347,7 +21375,7 @@ const SPRITES = {
     if (kbHints){
       if (['Shift','Control','Meta','CapsLock'].includes(e.key)) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      if (e.key==='Escape'){ kbHintsClose(); return; }
+      if (e.key==='Escape'){ const b=kbHints.back; kbHintsClose(); b?.focus(); return; }
       if (e.key==='Backspace'){ kbHints.typed=kbHints.typed.slice(0,-1); kbHintsPaint(); return; }
       const m=/^Key([A-Z])$/.exec(e.code); if (!m) return;   // by key position, so Alt/Option can stay held
       const typed=kbHints.typed+m[1].toLowerCase();
@@ -21545,6 +21573,7 @@ const SPRITES = {
       case ',': $('#b-settings').click(); break;
       case 'T': $('#b-theme').click(); break;
       case 'N': goNextUp(); break;
+      case 't': openTyping(); break;
       default: return;
     }
     e.preventDefault();
