@@ -2961,6 +2961,34 @@
   .wd-btns [hidden]{ display:none; }
   .wd-count{ font-size:12px; font-weight:700; color:var(--ink-soft); }
   .wd-help{ margin-left:auto; font-size:11.5px; color:var(--muted); }
+  /* typing: ticket titles to type, monkeytype style; reuses the world's panel and bar */
+  #type-ov{ position:fixed; inset:0; z-index:950; background:rgba(0,0,0,.35); display:flex; align-items:center; justify-content:center; padding:16px; }
+  .ty-panel{ width:min(860px, 100%); }
+  .ty-box{ position:relative; padding:28px 32px 32px; min-height:220px; cursor:text; }
+  .ty-tag{ font-size:12.5px; font-weight:700; color:var(--ink-soft); margin-bottom:14px; display:flex; gap:8px; align-items:center; }
+  .ty-tier{ padding:1px 7px; border-radius:6px; color:var(--v-ink); }
+  .ty-text{ font:500 26px/1.55 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; color:var(--muted); white-space:pre-wrap; overflow-wrap:anywhere; }
+  .ty-text .ok{ color:var(--ink); }
+  .ty-text .bad{ color:var(--danger); background:color-mix(in srgb, var(--danger) 16%, transparent); border-radius:2px; }
+  .ty-text .pend{ color:var(--ink-soft); text-decoration:underline; }
+  .ty-text .cur{ box-shadow:inset 2px 0 0 var(--accent); animation:ty-blink 1s step-end infinite; }
+  .ty-box:not(.focus) .ty-text .cur{ animation:none; box-shadow:none; }
+  @keyframes ty-blink{ 50%{ box-shadow:none; } }
+  .ty-inp{ position:absolute; left:0; top:0; width:1px; height:1px; opacity:0; border:0; padding:0; }
+  .ty-res{ display:flex; flex-direction:column; gap:12px; font:13px system-ui, sans-serif; }
+  .ty-stats{ display:flex; gap:28px; align-items:baseline; flex-wrap:wrap; }
+  .ty-stats b{ display:block; font-size:40px; line-height:1.1; color:var(--accent); }
+  .ty-stats span{ font-size:12px; color:var(--muted); }
+  .ty-list{ display:flex; flex-direction:column; gap:4px; }
+  .ty-list button{ text-align:left; font:inherit; font-size:13px; padding:5px 8px; border-radius:7px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); cursor:pointer; }
+  @media (max-width:700px){
+    #type-ov{ padding:0; background:var(--surface); align-items:stretch; }
+    .ty-panel{ border:0; border-radius:0; box-shadow:none; }
+    .ty-box{ padding:20px 16px; }
+    .ty-text{ font-size:20px; }
+    .ty-panel .wd-help{ order:1; }
+    .ty-panel .wd-hud > .rl-btn{ margin-left:auto; }
+  }
   #xp.pop{ animation:fx-pop .5s ease-out; }
   #xp.pop #xp-fill{ animation:fx-shine .9s ease-out; }
   @keyframes fx-flicker{ 0%,100%{ transform:scale(1) rotate(-3deg); } 50%{ transform:scale(1.14) rotate(3deg); } }
@@ -3181,6 +3209,7 @@
     <button id="streak" class="tbtn bar-keep cold"><span id="streak-ico" aria-hidden="true">🔥</span><span id="streak-n">0</span><span id="streak-left"></span></button>
     <button id="xp" class="tbtn bar-keep"><span id="xp-lv">Lv 1</span><span class="xp-bar"><span id="xp-fill"></span></span><span id="xp-gain"></span></button>
     <button id="world-btn" class="tbtn bar-keep" title="World: walk past your tickets and bump them to read">🌍</button>
+    <button id="type-btn" class="tbtn bar-keep" title="Typing: type your ticket titles to earn coins">⌨</button>
     <input id="load-file" type="file" accept="application/json,.json" hidden />
   </div></div>
   <div id="nextup"><button id="b-scratch" class="tbtn" title="Scratch pad — one rough note per day, shared by every view, with search. Local to this device, never synced  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button><button id="nextup-go" class="tbtn" title="Feeling lucky  ( N )" aria-label="Feeling lucky">🎲</button><span id="nextup-said" hidden></span><button id="nextup-said-x" class="tbtn" title="Dismiss" aria-label="Dismiss" hidden>✕</button></div>
@@ -17502,10 +17531,10 @@ const SPRITES = {
     return rnd(tiers[tiers.length-1].c);
   }
   // cur: worn character · owned: {character id: unlocked animation ids} · pets: pet ids
-  // marks/coins: how many were spent · at: last change (sync keeps the newer outfit)
+  // marks/coins: how many were spent · typed: typing points (PTS make a coin) · at: last change (sync keeps the newer outfit)
   // Everyone starts as the first character, so a device that has not synced yet agrees with the rest.
   const freshHero = () => { const id=SPRITES.heroes[0].id;
-    return { cur:id, owned:{[id]:[]}, pets:[], marks:0, coins:0, at:0, log:[] }; };
+    return { cur:id, owned:{[id]:[]}, pets:[], marks:0, coins:0, typed:0, at:0, log:[] }; };
   var hero = freshHero();
   function cleanHero(h){
     const owned={};
@@ -17517,7 +17546,7 @@ const SPRITES = {
     const n = v => Number.isFinite(v)&&v>0 ? v : 0;
     return { cur: owned[h.cur] ? h.cur : Object.keys(owned)[0], owned,
              pets: Array.isArray(h.pets) ? h.pets.filter(p=>petDef(p)) : [],
-             marks:n(h.marks), coins:n(h.coins), at:n(h.at),
+             marks:n(h.marks), coins:n(h.coins), typed:n(h.typed), at:n(h.at),
              log: Array.isArray(h.log) ? h.log.filter(l=>l&&typeof l.at==='number').slice(0,50) : [] };
   }
   // Two devices: ownership and unlocks add up, spending takes the larger count, and the newer
@@ -17527,10 +17556,11 @@ const SPRITES = {
     for (const [id,an] of Object.entries(b.owned)) owned[id]=[...new Set([...(owned[id]||[]), ...an])];
     const top = b.at>a.at ? b : a, seen=new Set();
     const log=[...a.log, ...b.log].sort((x,y)=>y.at-x.at).filter(l=>{ const k=l.at+':'+l.id; return !seen.has(k) && seen.add(k); }).slice(0,50);
-    return { cur:top.cur, owned, pets:top.pets, marks:Math.max(a.marks,b.marks), coins:Math.max(a.coins,b.coins), at:Math.max(a.at,b.at), log };
+    return { cur:top.cur, owned, pets:top.pets, marks:Math.max(a.marks,b.marks), coins:Math.max(a.coins,b.coins), typed:Math.max(a.typed,b.typed), at:Math.max(a.at,b.at), log };
   }
-  // 1 coin per completion, +5 each time a streak reaches a multiple of 5
-  function coinsEarned(){ const chain=streakChain(); return chain.length + 5*chain.filter(c=>c.n%5===0).length; }
+  // 1 coin per completion, +5 each time a streak reaches a multiple of 5, plus typing rounds
+  const PTS=10;   // game points per coin
+  function coinsEarned(){ const chain=streakChain(); return chain.length + 5*chain.filter(c=>c.n%5===0).length + Math.floor(hero.typed/PTS); }
   const coins = () => coinsEarned()-hero.coins;
   const heroLv = () => xpLevel(xpTotal()).lv;
   const marksLeft = () => heroLv()-1-hero.marks;
@@ -17708,14 +17738,15 @@ const SPRITES = {
       body.append(stage);
       const head=el('div','av-head',
         `<div class="av-name"><b>${s.name}</b><span class="av-tier" style="color:${TIER_C[s.tier]}">${s.tier}</span></div>`
-        +`<div class="av-purse"><span title="Level marks: one per level gained">★ <b>${mk}</b></span><span title="Coins: 1 per completion, +5 at every 5-streak">🪙 <b>${cn}</b></span><span class="av-sub">Lv ${lv}</span></div>`);
+        +`<div class="av-purse"><span title="Level marks: one per level gained">★ <b>${mk}</b></span><span title="Coins: 1 per completion, +5 at every 5-streak, points from typing, 10 to a coin">🪙 <b>${cn}</b></span><span class="av-sub">Lv ${lv}</span></div>`);
       body.append(head);
       const lockedN=s.anims.length-got.length, owned=Object.keys(hero.owned).length;
       const acts=el('div','av-acts');
       acts.append(
         btn('🎲 New character · 1★', 'Draw a character you do not have yet. It starts as a still pose.', mk>0 && owned<SPRITES.heroes.length, ()=>redo(drawHero())),
         btn('✨ New ability · 1★', `Unlock a random animation of ${s.name}`, mk>0 && lockedN>0, ()=>redo(drawAnim())),
-        btn('🌍 Enter the world', 'Walk past your tickets and bump them to read', true, ()=>{ $('#gm-ov .gm-head button')?.click(); openWorld(); }));
+        btn('🌍 Enter the world', 'Walk past your tickets and bump them to read', true, ()=>{ $('#gm-ov .gm-head button')?.click(); openWorld(); }),
+        btn('⌨ Typing', 'Type your ticket titles to earn coins', true, ()=>{ $('#gm-ov .gm-head button')?.click(); openTyping(); }));
       body.append(acts);
       body.append(el('div','av-sub', `Draw odds at Lv ${lv}: `+TIERS.map((t,i)=>`<span style="color:${TIER_C[t]}">${t} ${Math.round(odds[i])}%</span>`).join(' · ')));
       if (reveal){
@@ -18014,6 +18045,156 @@ const SPRITES = {
     if (worldKeys){ document.removeEventListener('keydown', worldKeys[0], true); document.removeEventListener('keyup', worldKeys[1], true); worldKeys=null; }
   }
   $('#world-btn').onclick=()=>openWorld();
+
+  // ── typing ──
+  // Type ticket titles and lines worth remembering, monkeytype style. A round is items picked
+  // until 120+ characters; higher tiers and tickets about to be forgotten come up more often.
+  // A round finished at 90%+ accuracy earns 1 point per 120 characters, +1 at 60+ wpm; every
+  // PTS points make a coin. E.g. a 300-character round at 70 wpm: 2+1 = 3 points.
+  const TYPE_LEN=120;
+  // A line made typeable: no list bullet, plain quotes and dashes, no emoji.
+  // E.g. '- Fix “login” bug — today 🔥' → 'Fix "login" bug - today'
+  const typeText = line => String(line||'').replace(/^\s*(?:[-*•·]|\d+[.)])\s+/,'')
+    .replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/…/g,'...')
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/\s+/g,' ').trim();
+  // An item to type: s text · w draw weight · tag, sub, color for the label · open() shows its source.
+  // Tickets weigh S 6 … E 1, backlog 1, ×2 when about to be forgotten; forgotten ones open read-only.
+  function ticketItem(t, ro){
+    const i=TIER_UNIVERSE.indexOf(t.tier), tr=i<0 ? 'BL' : t.tier;
+    return { s:typeText(String(t.text||'').split('\n')[0]), w:(i<0?1:TIER_UNIVERSE.length-i)*(!t.forgetExempt && daysLeft(t)<=2 ? 2 : 1),
+             tag:tr, color:`var(--tier-${tr})`, open:()=>openDetail(t, ro ? { readonly:true } : undefined) };
+  }
+  // Journal lines worth remembering, one item per line, repeats dropped: mantras, letters to
+  // myself, what to remember from work / elsewhere, captured facts and look-outs written as text.
+  // Camouflaged boxes are left out.
+  function journalItems(){
+    const out=[], seen=new Set();
+    for (const [dk,e] of Object.entries(journal)){
+      const add=(tag, text)=>{ for (const l of String(text||'').split('\n')){
+        const s=typeText(l); if (s.length<4 || seen.has(s)) continue; seen.add(s);
+        out.push({ s, w:1, tag, sub:dayLabel(dk), color:'var(--v-journal)', open:()=>goToJournalDay(dk) });
+      } };
+      for (const m of mantrasOf(e)) if (!isCamo(e, 'mantras:'+m.mid)) add('Mantra', m.text);
+      for (const [f,tag] of [['etc','To future me'],['work','Remember from work'],['elsewhere','Remember from elsewhere']]) if (!isCamo(e, f)) add(tag, e[f]);
+      for (const [f,tag] of [['remember','Captured'],['lookout','Look out for']]) for (const it of (e[f]||[])) if (refIsText(it)) add(tag, it.text);
+    }
+    return out;
+  }
+  // RE notes, one item per line
+  const reItems = () => tasks.filter(isPerm).flatMap(t=>String(t.text||'').split('\n').map(typeText).filter(s=>s.length>=4)
+    .map(s=>({ s, w:1, tag:'RE note', color:'var(--perm)', open:()=>openDetail(t) })));
+  function typePick(items){
+    const pool=[...items], out=[];
+    for (let n=0; pool.length && n<TYPE_LEN; ){
+      let r=Math.random()*pool.reduce((a,x)=>a+x.w,0), i=0;
+      while (i<pool.length-1 && (r-=pool[i].w)>=0) i++;
+      const [x]=pool.splice(i,1); out.push(x); n+=x.s.length;
+    }
+    return out;
+  }
+  // The world's lists plus projects (also in All), Forgotten, Someday, the journal and RE notes,
+  // as items. E.g. ['jr','Journal: worth remembering',[…items]].
+  function typeSources(){
+    const ok=t=>!isNote(t) && (t.text||'').trim(), proj=tasks.filter(t=>isProject(t) && ok(t)), out=worldSources();
+    out[0][2]=[...out[0][2], ...proj];
+    out.push(['proj','Projects',proj], ['gone','Forgotten',forgotten.filter(ok)], ['sd','Someday',someday.filter(ok)]);
+    const res=out.map(([k,label,l])=>[k, label, l.map(t=>ticketItem(t, k==='gone'))]);
+    res.push(['jr','Journal: worth remembering',journalItems()], ['re','RE notes',reItems()]);
+    return res.map(([k,label,l])=>[k, label, l.filter(x=>x.s)]).filter(([k,,l])=>k==='all' || l.length);
+  }
+  let typeSrc='all', typeKeys=null;
+  function openTyping(srcKey){
+    closeTyping(); closeWorld();
+    const srcs=typeSources();
+    typeSrc = srcs.some(s=>s[0]===srcKey) ? srcKey : srcs.some(s=>s[0]===typeSrc) ? typeSrc : 'all';
+    const items=typePick(srcs.find(s=>s[0]===typeSrc)[2]);
+    const mk=(tag, cls, text)=>{ const e=document.createElement(tag); if (cls) e.className=cls; if (text!=null) e.textContent=text; return e; };
+    const ov=mk('div'); ov.id='type-ov';
+    const panel=mk('div','wd-panel ty-panel'), hud=mk('div','wd-hud');
+    const sel=mk('select'); sel.title='What to type';
+    for (const [k,label,l] of srcs){ const o=mk('option',null,`${label} (${l.length})`); o.value=k; o.selected=k===typeSrc; sel.append(o); }
+    sel.onchange=()=>openTyping(sel.value);
+    const purse=mk('span','wd-count'), help=mk('span','wd-help','Type the text · Backspace fixes · Enter end early (no points) · Tab new round · Esc leave');
+    const x=mk('button','rl-btn','×'); x.title='Leave (Esc)'; x.onclick=closeTyping;
+    const box=mk('div','ty-box'), tag=mk('div','ty-tag'), txt=mk('div','ty-text'), inp=mk('input','ty-inp');
+    Object.assign(inp, { autocomplete:'off', spellcheck:false }); inp.setAttribute('autocapitalize','off'); inp.setAttribute('autocorrect','off');
+    hud.append(sel, purse, help, x); box.append(tag, txt, inp); panel.append(hud, box); ov.append(panel); document.body.append(ov);
+    ov.addEventListener('pointerdown', e=>{ if (e.target===ov) closeTyping(); });
+    box.addEventListener('click', e=>{ if (!e.target.closest('button')) inp.focus(); });
+    inp.addEventListener('focus', ()=>box.classList.add('focus')); inp.addEventListener('blur', ()=>box.classList.remove('focus'));
+    const setPurse=()=>{ purse.textContent=`🪙 ${coins()} · ${hero.typed%PTS}/${PTS}`; purse.title='Coins · points toward the next coin'; };
+    setPurse();
+    // k: item being typed · counted: input chars already judged · keys/errs: judged chars, wrong ones
+    let k=0, t0=0, keys=0, errs=0, counted=0, composing=false, done=!items.length;
+    if (done) txt.textContent='Nothing here';
+    function show(){
+      const it=items[k];
+      tag.replaceChildren(mk('span','ty-tier',it.tag), mk('span',null,`${it.sub ? it.sub+' · ' : ''}${k+1} / ${items.length}`));
+      tag.firstChild.style.background=it.color;
+      inp.value=''; counted=0; render();
+    }
+    // Untyped chars muted, right ones bright, wrong ones red (extra typed chars too); the caret
+    // sits on the next char. Chars still in an IME composition are underlined, not judged yet.
+    function render(){
+      const s=items[k].s, v=inp.value, out=[];
+      for (let i=0; i<Math.max(s.length, v.length); i++){
+        const cls = i>=v.length ? '' : composing && i>=counted ? 'pend' : v[i]===s[i] ? 'ok' : 'bad';
+        out.push(mk('span', cls+(i===v.length?' cur':''), i<s.length ? s[i] : v[i]));
+      }
+      if (v.length>=s.length) out.push(mk('span','cur',' '));
+      txt.replaceChildren(...out);
+    }
+    function score(){
+      if (done){ inp.value=''; return; }
+      const s=items[k].s, v=inp.value;
+      if (!counted && v===' '){ inp.value=''; return; }   // a habit space after the last title
+      counted=Math.min(counted, v.length);
+      if (!composing) for (; counted<v.length; counted++){ keys++; if (v[counted]!==s[counted]) errs++; }
+      if (!t0 && v) t0=performance.now();
+      // a Korean syllable stays in composition until the next key, so a space may close the title
+      if (!composing && (v===s || v===s+' ')){ if (++k<items.length) show(); else finish(); return; }
+      render();
+    }
+    inp.onpaste=inp.ondrop=e=>e.preventDefault();   // typed, not pasted
+    inp.addEventListener('input', e=>{ composing=e.isComposing; score(); });
+    inp.addEventListener('compositionstart', ()=>{ composing=true; });
+    inp.addEventListener('compositionend', ()=>{ composing=false; if (!done) render(); });
+    // early: Enter ended the round; stats cover the titles typed so far, and it earns nothing
+    function finish(early){
+      done=true;
+      const min=Math.max(1, performance.now()-t0)/60000, chars=items.slice(0,k).reduce((n,x)=>n+x.s.length,0);
+      const wpm=t0 ? Math.round(chars/5/min) : 0, acc=keys ? Math.round(100*(keys-errs)/keys) : 100;
+      const got = early || acc<90 ? 0 : Math.max(1, Math.floor(chars/TYPE_LEN)) + (wpm>=60 ? 1 : 0);
+      if (got){ hero.typed+=got; save(); }
+      setPurse();
+      const res=mk('div','ty-res'), stats=mk('div','ty-stats');
+      for (const [v,l] of [[wpm,'wpm'],[acc+'%','accuracy'],[got?'+'+got:'—','points']]){ const d=mk('div'); d.append(mk('b',null,String(v)), mk('span',null,l)); stats.append(d); }
+      const coinNow=got && hero.typed%PTS<got, toGo=`${hero.typed%PTS}/${PTS} points to the next 🪙`;
+      const note=mk('div','wd-help', (early ? 'Ended early: no points. ' : !got ? 'Points need 90% accuracy. ' : coinNow ? '+1 🪙 earned! ' : wpm<60 ? 'Reach 60 wpm for +1. ' : '')+toGo);
+      note.style.marginLeft='0';
+      const list=mk('div','ty-list');
+      for (const it of items){ const b=mk('button',null,it.s); b.title='Open where it came from'; b.onclick=()=>{ closeTyping(); it.open(); }; list.append(b); }
+      res.append(stats, note, list);
+      tag.replaceChildren(mk('span',null,'Round done')); txt.replaceChildren(res);
+      help.textContent='Tab or Enter new round · Esc leave · click a title to open it';
+    }
+    if (!done) show();
+    // keys: the input takes them; app shortcuts underneath never see them
+    typeKeys=e=>{
+      if (e.target===sel) return;
+      if (e.key==='Escape'){ e.preventDefault(); closeTyping(); }
+      else if (e.key==='Tab' || (e.key==='Enter' && done)){ e.preventDefault(); openTyping(); }
+      else if (e.key==='Enter' && !e.isComposing){ e.preventDefault(); finish(true); }
+      e.stopPropagation();
+    };
+    document.addEventListener('keydown', typeKeys, true);
+    inp.focus();
+  }
+  function closeTyping(){
+    $('#type-ov')?.remove();
+    if (typeKeys){ document.removeEventListener('keydown', typeKeys, true); typeKeys=null; }
+  }
+  $('#type-btn').onclick=()=>openTyping();
   $('#streak').onclick=openStreakGraph;
   $('#xp').onclick=()=>openAvatar();
   // Where a completion happened, read before render() removes the ticket: its card, the panel's
