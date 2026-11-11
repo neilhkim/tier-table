@@ -791,11 +791,11 @@
   .proj-done-list{ display:flex; flex-direction:column; gap:4px; margin-top:6px; max-height:190px; overflow-y:auto; }
   .proj-done-row{ border-left:3px solid var(--muted); background:var(--surface-2); border-radius:6px; padding:5px 7px; }
   .proj-done-row:hover{ background:var(--surface); }
-  /* the date leads the row — it is the thing this section exists to answer */
-  .pd-when{ display:flex; align-items:baseline; gap:5px; font-size:13px; font-weight:800; line-height:1.2;
-    color:var(--ink); font-variant-numeric:tabular-nums; }
+  /* the title leads the row; the date is a small line above it */
+  .pd-when{ display:flex; align-items:baseline; gap:5px; font-size:10.5px; font-weight:700; line-height:1.2;
+    color:var(--ink-soft); font-variant-numeric:tabular-nums; }
   .pd-ago{ font-size:9.5px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
-  .pd-t1{ font-size:11.5px; line-height:1.3; color:var(--ink-soft); margin-top:2px;
+  .pd-t1{ font-size:13px; font-weight:600; line-height:1.3; color:var(--ink); margin-top:2px;
     text-decoration:line-through; text-decoration-color:var(--muted); word-break:break-word; }
   .pd-t2{ font-size:9.5px; line-height:1.3; color:var(--muted); margin-top:2px; }
   .proj-rename{ flex:1 1 auto; min-width:0; font-weight:700; font-size:13px; line-height:1.2; color:var(--ink); background:var(--surface-2); border:1px solid var(--accent); border-radius:7px; padding:5px 8px; outline:none; }
@@ -2229,9 +2229,23 @@
   /* a date that drives the calendar says so on hover */
   .has-calhov{ cursor:help; border-radius:4px; }
   .has-calhov:hover{ background:rgba(128,128,128,.14); box-shadow:0 0 0 3px rgba(128,128,128,.14); }
-  /* completion date in the Completed list — the primary fact of the row, not a footnote */
-  .item .t-done{ display:flex; align-items:baseline; gap:6px; margin-top:4px;
-    font-size:15px; font-weight:800; line-height:1.2; color:var(--ink); font-variant-numeric:tabular-nums; }
+  /* completion date in the Completed list — its own small line under the title */
+  .item .t-done{ display:flex; align-items:baseline; gap:6px; margin-top:3px;
+    font-size:11px; font-weight:700; line-height:1.2; color:var(--ink-soft); font-variant-numeric:tabular-nums; }
+  /* in the completed lists the title is what you read; the date sits under it */
+  .item.done-item .t1{ font-size:15px; }
+  .item.expanded .t1{ white-space:normal; overflow-wrap:anywhere; }
+  /* date, then tier / created / attributes, all on one line (wraps if long) */
+  .item .t-done{ flex-wrap:wrap; }
+  .item .t-done .t2{ margin-top:0; }
+  /* a completed project: amber banner with a badge, so it never reads as one more ticket */
+  .item.proj-done-item, .jr-item.jr-proj-done{ cursor:pointer;
+    border:1px solid color-mix(in srgb, var(--tag-waiting) 55%, var(--line));
+    border-left:4px solid var(--pc, var(--tag-waiting));
+    background:linear-gradient(90deg, color-mix(in srgb, var(--tag-waiting) 18%, var(--surface-2)), var(--surface-2)); }
+  .jr-item.jr-proj-done .t1{ font-weight:800; }
+  .proj-badge{ flex:0 0 auto; font:800 9px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.07em;
+    text-transform:uppercase; padding:4px 6px; border-radius:5px; background:var(--tag-waiting); color:#17171a; white-space:nowrap; }
   .item .t-done-ago{ font:700 9.5px/1.3 ui-monospace,monospace; color:var(--muted);
     letter-spacing:.04em; text-transform:uppercase; }
   .item-btns{ flex:0 0 auto; display:flex; flex-direction:row; gap:3px; align-items:center; }
@@ -2261,7 +2275,7 @@
   .meta{ font:600 10px/1.55 ui-monospace,monospace; letter-spacing:.03em; color:var(--muted); margin:2px 2px 7px; }
   /* a completed ticket's finish date, lifted out of the meta run-on */
   .meta-done{ display:flex; align-items:baseline; gap:7px; margin-bottom:3px;
-    font:800 16px/1.25 inherit; letter-spacing:0; color:var(--ink); font-variant-numeric:tabular-nums; }
+    font:700 12px/1.25 inherit; letter-spacing:0; color:var(--ink-soft); font-variant-numeric:tabular-nums; }
   .meta-done-ago{ font:700 9.5px/1.3 ui-monospace,monospace; letter-spacing:.04em;
     text-transform:uppercase; color:var(--muted); }
   /* the closing comment kept with a completed record */
@@ -8268,7 +8282,7 @@
     const dl=document.createElement('span'); dl.className='jr-date'; dl.textContent=dayLabel(key);
     const rel=document.createElement('span'); rel.className='jr-rel'; rel.textContent=relDayLabel(key);
     const done=completedOn(key);
-    const n=document.createElement('span'); n.className='jr-n'; n.textContent=done.length+(done.length===1?' done':' done');
+    const n=document.createElement('span'); n.className='jr-n'; n.textContent=journalDoneCount(key);
     dh.append(dl,rel,n);
     // Each day carries its own ‹ › — the toolbar's pair scrolls out of reach the moment you
     // move, so the controls have to travel with the thing they move between.
@@ -8283,13 +8297,12 @@
     doneWrap.append(dLbl);
 
     const list=document.createElement('div'); list.className='jr-done-list'; list.dataset.day=key;
-    if (!done.length){
+    if (!done.length && !projectsCompletedOn(key).length){
       const e=document.createElement('div'); e.className='jr-empty';
       e.textContent='Nothing completed on this day — type below, or drag a ticket here to file it under this date.';
       list.append(e);
     }
-    for (const rec of done) list.append(journalDoneRow(rec, key));
-    list.append(journalLogDoneRow(key));
+    fillJournalDone(list, key);
     // HTML5 drag is the mouse gesture; the pointer fallback below covers touch.
     list.addEventListener('dragover', e=>{
       if (![...(e.dataTransfer.types||[])].includes('text/journal-move')) return;
@@ -8366,10 +8379,9 @@
       const host=sec && sec.querySelector('.jr-done-list');
       if (!host){ renderJournal(); return; }
       host.innerHTML='';
-      for (const r of completedOn(key)) host.append(journalDoneRow(r, key));
-      host.append(journalLogDoneRow(key));
+      fillJournalDone(host, key);
       const n=sec.querySelector('.jr-day-head .jr-n');
-      if (n){ const c=completedOn(key).length; n.textContent=c+(c===1?' done':' done'); }
+      if (n) n.textContent=journalDoneCount(key);
       // Only Enter earns the caret back. A commit on the way out means the user was already
       // heading somewhere else, and pulling focus back would be a box that cannot be left.
       if (keep){
@@ -8388,6 +8400,37 @@
     return row;
   }
 
+  // A day's done list: completed projects first, then tickets, then the "+ log" line.
+  function fillJournalDone(host, key){
+    for (const p of projectsCompletedOn(key)) host.append(journalProjDoneRow(p));
+    for (const r of completedOn(key)) host.append(journalDoneRow(r, key));
+    host.append(journalLogDoneRow(key));
+  }
+  // e.g. "3 done · 1 project"
+  function journalDoneCount(key){
+    const c=completedOn(key).length, pc=projectsCompletedOn(key).length;
+    return c+' done'+(pc?' · '+pc+' project'+(pc>1?'s':''):'');
+  }
+  // one finished project inside a day; click opens Completed projects
+  function journalProjDoneRow(p){
+    const row=document.createElement('div'); row.className='jr-item jr-proj-done';
+    const pc=projectColorCss(p.color); if (pc) row.style.setProperty('--pc', pc);
+    const badge=document.createElement('span'); badge.className='proj-badge'; badge.textContent='🏁 Project';
+    const it=document.createElement('div'); it.className='jr-it';
+    const t1=document.createElement('div'); t1.className='t1'; t1.textContent=p.name; t1.title=p.name;
+    const t2=document.createElement('div'); t2.className='t2';
+    const when=new Date(p.completedAt);
+    t2.textContent=p2(when.getHours())+':'+p2(when.getMinutes())+' · project completed · '
+      +(p.memberCount||0)+' ticket'+((p.memberCount||0)===1?'':'s');
+    it.append(t1,t2);
+    const pick=document.createElement('button'); pick.className='jr-datebtn'; pick.textContent='⇄';
+    pick.title='Change the completion date — pick it off a calendar';
+    pick.onclick=e=>{ e.stopPropagation(); const r=pick.getBoundingClientRect(); pickProjectDate(p, r.left, r.bottom); };
+    row.append(badge,it,pick);
+    row.title='Project completed — click to see it in Completed projects';
+    row.onclick=()=>openDrawer('completed-projects');
+    return row;
+  }
   // one finished ticket inside a day
   function journalDoneRow(rec, key){
     const row=document.createElement('div'); row.className='jr-item'; row.draggable=true;
@@ -13700,6 +13743,22 @@
     return completed.filter(x=>x.completedAt && dayKeyOf(x.completedAt)===key)
                     .sort((a,b)=>(b.completedAt||0)-(a.completedAt||0));
   }
+  // Projects completed on a day; they head that day's "I've done" list.
+  const projectsCompletedOn = key => completedProjects
+    .filter(p=>p.completedAt && dayKeyOf(p.completedAt)===key)
+    .sort((a,b)=>b.completedAt-a.completedAt);
+  // Re-date a completed project, keeping its clock time (same rule as moveCompletedToDay).
+  function moveProjectToDay(p, key){
+    const old=new Date(p.completedAt||now());
+    const [y,m,d]=key.split('-').map(Number);
+    p.completedAt=new Date(y,(m||1)-1,d||1, old.getHours(), old.getMinutes(), old.getSeconds()).getTime();
+    save();
+    if (view==='journal') renderJournal();
+    if (!drawer.hidden) renderList();
+  }
+  // Opens the date popup for a completed project (the popup reads .text and .completedAt).
+  const pickProjectDate = (p, x, y) =>
+    openDatePop({ text:'Project · '+p.name, completedAt:p.completedAt }, x, y, dk=>moveProjectToDay(p, dk));
   // "In progress" is deliberately broader than the Doing flag: anything part-done, or flagged
   // as being worked on or blocked, is work the day touched even if nothing was finished.
   const inProgressTasks = () => tasks.filter(t=>{
@@ -18644,6 +18703,16 @@ const SPRITES = {
     if (doneSel) return [doneSel.from, doneSel.to];
     return doneFiltersActive() ? null : periodRange('month', doneMonth);
   }
+  // Completed projects for the Completed list: same date span; ticket-attribute or project
+  // filters do not apply to a project, so setting any of them hides projects.
+  function projectsDoneInRange(){
+    if (doneProject!=='all' || DONE_ATTRS.some(a=>doneAttr[a.key]!=='all')) return [];
+    let list=completedProjects.filter(p=>p.completedAt);
+    if (doneRange!==null && doneRange!=='all'){ const [f,t]=doneFilterSpan(); list=list.filter(p=>p.completedAt>=f && p.completedAt<t); }
+    const sc=doneScope();
+    return (sc ? list.filter(p=>p.completedAt>=sc[0] && p.completedAt<sc[1]) : list)
+      .sort((a,b)=>b.completedAt-a.completedAt);
+  }
   function completedInRange(){
     const sc=doneScope();
     const list=completedFiltered();
@@ -19048,7 +19117,9 @@ const SPRITES = {
       const bar=document.createElement('div'); bar.className='scope-bar';
       const lbl=document.createElement('span');
       lbl.textContent = doneSel ? doneSel.label : doneFiltersActive() ? 'All matching the filters' : periodLabel('month', doneMonth);
-      const cnt=document.createElement('span'); cnt.className='n'; cnt.textContent=src.length+' completed';
+      const projs=projectsDoneInRange().filter(p=>!q||p.name.toLowerCase().includes(q)||(p.note||'').toLowerCase().includes(q));
+      const cnt=document.createElement('span'); cnt.className='n';
+      cnt.textContent=src.length+' completed'+(projs.length?' · '+projs.length+' project'+(projs.length>1?'s':''):'');
       bar.append(lbl, cnt);
       if (doneSel){
         const x=document.createElement('button'); x.textContent='× '+(doneFiltersActive()?'Show all matching':'Whole month');
@@ -19056,14 +19127,38 @@ const SPRITES = {
         bar.append(x);
       }
       listEl.append(bar);
-      if (!src.length){
+      if (!src.length && !projs.length){
         const e=document.createElement('div'); e.className='list-empty';
         e.textContent = doneFiltersActive() ? 'Nothing completed matches these filters here.' : 'Nothing completed in this span.';
         listEl.append(e);
         return;
       }
+      for (const p of projs){
+        const item=document.createElement('div'); item.className='item done-item proj-done-item';
+        const pc=projectColorCss(p.color); if (pc) item.style.setProperty('--pc', pc);
+        const badge=document.createElement('span'); badge.className='proj-badge'; badge.textContent='🏁 Project';
+        const it=document.createElement('div'); it.className='it';
+        const t1=document.createElement('div'); t1.className='t1'; t1.textContent=p.name;
+        const tdone=document.createElement('div'); tdone.className='t-done';
+        tdone.textContent=dayStamp(p.completedAt);
+        const dago=document.createElement('span'); dago.className='t-done-ago';
+        dago.textContent=agoWords(p.completedAt)+' · '+shortWhen(p.completedAt).slice(11);
+        tdone.append(dago);
+        const t2=document.createElement('div'); t2.className='t2';
+        t2.textContent='project completed · '+(p.memberCount||0)+' ticket'+((p.memberCount||0)===1?'':'s')
+          +(p.category?' · '+catLabel(p.category):'');
+        tdone.append(t2); it.append(t1,tdone);
+        const pick=document.createElement('button'); pick.className='jr-datebtn'; pick.textContent='⇄';
+        pick.title='Change the completion date — pick it off a calendar';
+        pick.onclick=e=>{ e.stopPropagation(); const r=pick.getBoundingClientRect(); pickProjectDate(p, r.left, r.bottom); };
+        const btns=document.createElement('div'); btns.className='item-btns'; btns.append(pick);
+        item.title='Project completed — click to see it in Completed projects';
+        item.onclick=()=>openDrawer('completed-projects');
+        item.append(badge,it,btns);
+        listEl.append(item);
+      }
       for (const x of src){
-        const item=document.createElement('div'); item.className='item';
+        const item=document.createElement('div'); item.className='item done-item';
         const dot=document.createElement('div'); dot.className='dot'; dot.style.background=tierVar(x.tier);
         const it=document.createElement('div'); it.className='it';
         const t1=document.createElement('div'); t1.className='t1'; t1.textContent=x.text||'(empty)';
@@ -19075,13 +19170,13 @@ const SPRITES = {
         if (x.size) bits.push(x.size);
         if (+x.highlight===1) bits.push('★'); else if (+x.highlight>=2) bits.push('★★');
         t2.textContent=`${x.tier?'Tier '+x.tier:'Backlog'}${x.createdAt?' · created '+shortWhen(x.createdAt):''}${bits.length?' · '+bits.join(' · '):''}`;
-        // the completion date is the reason this list exists, so it gets its own line and size
+        // the completion date gets its own line under the title
         const tdone=document.createElement('div'); tdone.className='t-done';
         tdone.textContent=dayStamp(x.completedAt);
         const dago=document.createElement('span'); dago.className='t-done-ago';
         dago.textContent=agoWords(x.completedAt)+' · '+shortWhen(x.completedAt).slice(11);
         tdone.append(dago);
-        it.append(t1,tdone,t2);
+        tdone.append(t2); it.append(t1,tdone);
         if ((x.doneNote||'').trim()){
           const n=document.createElement('div'); n.className='t-donenote';
           n.textContent=x.doneNote.trim();
@@ -19089,12 +19184,16 @@ const SPRITES = {
         }
         const tpl=document.createElement('button'); tpl.className='mini'; tpl.textContent='Use as template';
         tpl.title='Create a new ticket with this one\'s text and settings — the completed record stays as it is';
-        tpl.onclick=()=>{ templateFromCompleted(x); };
+        tpl.onclick=e=>{ e.stopPropagation(); templateFromCompleted(x); };
         // re-dating: same calendar popup as the Journal; the move is logged in the ticket's history
         const pick=document.createElement('button'); pick.className='jr-datebtn'; pick.textContent='⇄';
         pick.title='Change the completion date — pick it off a calendar (logged in the ticket history)';
-        pick.onclick=()=>{ const r=pick.getBoundingClientRect(); openDatePop(x, r.left, r.bottom); };
+        pick.onclick=e=>{ e.stopPropagation(); const r=pick.getBoundingClientRect(); openDatePop(x, r.left, r.bottom); };
         const btns=document.createElement('div'); btns.className='item-btns'; btns.append(pick,tpl);
+        item.style.cursor='pointer';
+        item.title='Click to show the full title, click again to open (read-only)';
+        // first click shows the full title; a click on the expanded row opens it
+        item.onclick=()=>{ if (item.classList.contains('expanded')) openDetail(x, {readonly:true}); else item.classList.add('expanded'); };
         item.append(dot,it,btns);
         listEl.append(item);
       }
@@ -19106,12 +19205,12 @@ const SPRITES = {
       calPanelInit(doneCal, newestCP||null, 'Completed');
       if (!src.length){ listEl.innerHTML='<div class="list-empty">'+(q?'No completed projects match that search.':'No completed projects yet — finish one from its column menu in the Projects view.')+'</div>'; return; }
       for (const p of src){
-        const item=document.createElement('div'); item.className='item';
+        const item=document.createElement('div'); item.className='item done-item';
         const dot=document.createElement('div'); dot.className='dot';
         dot.style.background=projectColorCss(p.color)||'var(--tag-started)';
         const it=document.createElement('div'); it.className='it';
         const t1=document.createElement('div'); t1.className='t1'; t1.textContent=p.name;
-        // the completion date is the reason this list exists, so it gets its own line and size
+        // the completion date gets its own line under the title
         const tdone=document.createElement('div'); tdone.className='t-done';
         tdone.textContent=dayStamp(p.completedAt);
         const dago=document.createElement('span'); dago.className='t-done-ago';
