@@ -2875,6 +2875,20 @@
   .fam-node.ph.named{ color:var(--ink); font-style:normal; font-weight:600; }
   .fam-node .fam-kind{ display:block; font:800 8.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; color:var(--accent); margin-bottom:4px; }
   .fam-node input{ width:100%; box-sizing:border-box; font:inherit; font-style:normal; color:var(--ink); background:var(--surface); border:1px solid var(--accent); border-radius:6px; padding:4px 6px; outline:none; }
+  /* the picker that opens next to a dashed box */
+  #fam-pick{ position:fixed; z-index:46; box-sizing:border-box; display:flex; flex-direction:column; gap:6px; padding:8px;
+    background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:0 14px 36px rgba(0,0,0,.45); }
+  #fam-pick input{ font:inherit; font-size:13px; padding:8px 10px; border-radius:8px; border:1px solid var(--accent);
+    background:var(--surface-2); color:var(--ink); outline:none; }
+  #fam-pick .fp-list{ max-height:300px; overflow:auto; display:flex; flex-direction:column; gap:2px; }
+  #fam-pick .fp-row{ text-align:left; cursor:pointer; border:0; border-left:4px solid transparent; background:transparent; color:var(--ink);
+    padding:6px 9px; border-radius:7px; font:inherit; font-size:13px; line-height:1.3; overflow-wrap:anywhere; }
+  #fam-pick .fp-row.cur{ background:var(--surface-2); box-shadow:inset 0 0 0 1px var(--accent); }
+  #fam-pick .fp-row b{ color:var(--accent); }
+  #fam-pick .fp-row.new{ font-weight:700; border-left-color:var(--accent); }
+  #fam-pick .fp-sub{ display:block; font-size:10.5px; font-weight:500; color:var(--muted); margin-top:2px; }
+  #fam-pick .fp-empty, #fam-pick .fp-hint{ font-size:10.5px; color:var(--muted); padding:2px 6px; }
+  .fam-node.picking{ border-color:var(--accent); border-style:solid; }
   .fam-foot{ display:flex; gap:8px; justify-content:flex-end; align-items:center; }
   .fam-foot .btn{ flex:0 0 auto; min-width:90px; }
   .fam-foot .fam-msg{ margin-right:auto; font-size:11px; color:var(--danger); }
@@ -3492,7 +3506,6 @@
       <h3>Family</h3>
       <div id="fam-help">Right-click a ticket to add a parent, daughter or sister. Click a dashed box to name it. Typing the title of an existing ticket links that ticket. Nothing changes until Done.</div>
       <div id="fam-wrap"><div id="fam-stage"></div></div>
-      <datalist id="fam-titles"></datalist>
       <div class="fam-foot"><span class="fam-msg" id="fam-msg"></span><button class="btn" id="fam-cancel">Cancel</button><button class="btn primary" id="fam-done">Done</button></div>
     </div>
   </div>
@@ -16285,10 +16298,6 @@
     }
     fam={ focusId:t.id, nodes, seq:0, onAfter };
     $('#fam-msg').textContent='';
-    const dl=$('#fam-titles'); dl.innerHTML='';
-    for (const x of tasks) if (!nodes.has(x.id) && (x.text||'').trim() && !isProject(x)){
-      const o=document.createElement('option'); o.value=x.text; dl.append(o);
-    }
     famEl.hidden=false;
     renderFamily();
   }
@@ -16329,21 +16338,87 @@
       $('#fam-msg').textContent='Two new boxes cannot share the title "'+v+'".'; n.text='';
     }
   }
+  // The picker for a dashed box. Type to search live tickets (every word must appear, in any
+  // order), ↑/↓ to move, Enter or click to pick, Esc to close. The last row makes a new ticket
+  // with the typed title. e.g. type "sink fix", Enter on "Fix the kitchen sink".
+  let famPick=null;   // { n, pop, inp, list, rows, cur, box }
+  function famPickClose(){ if (!famPick) return; famPick.pop.remove(); famPick.box?.classList.remove('picking'); famPick=null; }
   function famEdit(n, box){
-    box.textContent='';
-    const inp=document.createElement('input'); inp.value=n.text; inp.setAttribute('list','fam-titles');
-    inp.placeholder='Title, or an existing ticket';
-    let done=false;
-    const finish=keep=>{ if (done) return; done=true; if (keep){ $('#fam-msg').textContent=''; famName(n, inp.value); } renderFamily(); };
+    famPickClose();
+    const pop=document.createElement('div'); pop.id='fam-pick';
+    const inp=document.createElement('input'); inp.value=n.text; inp.placeholder='Search tickets, or type a new title';
+    const list=document.createElement('div'); list.className='fp-list';
+    const hint=document.createElement('div'); hint.className='fp-hint'; hint.textContent='↑ ↓ move · Enter pick · Esc close';
+    pop.append(inp, list, hint); famEl.append(pop);
+    box.classList.add('picking');
+    // under the box, or above it when the screen has no room below
+    const r=box.getBoundingClientRect(), W=Math.min(400, innerWidth-16);
+    pop.style.width=W+'px';
+    pop.style.left=Math.max(8, Math.min(innerWidth-W-8, r.left+r.width/2-W/2))+'px';
+    if (r.bottom+380<innerHeight) pop.style.top=(r.bottom+6)+'px'; else pop.style.bottom=(innerHeight-r.top+6)+'px';
+    // tickets already in this family (as boxes or as other picks) are not offered
+    const taken=new Set();
+    for (const m of fam.nodes.values()){ if (m.t) taken.add(m.t.id); if (m!==n && m.link) taken.add(m.link.id); }
+    const pool=tasks.filter(t=>(t.text||'').trim() && !isPerm(t) && !isProject(t) && !taken.has(t.id));
+    famPick={ n, pop, inp, list, rows:[], cur:0, box };
+    const esc=x=>x.replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    const mark=(text, words)=>{   // bold the typed words in a title, in one pass over the plain text
+      if (!words.length) return esc(text);
+      const re=new RegExp('('+words.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','ig');
+      return text.split(re).map((part,i)=>i%2 ? '<b>'+esc(part)+'</b>' : esc(part)).join('');
+    };
+    const paint=()=>{
+      const q=inp.value.trim(), words=q.toLowerCase().split(/\s+/).filter(Boolean), k=titleKey(q);
+      const hits=pool.filter(t=>{ const x=t.text.toLowerCase(); return words.every(w=>x.includes(w)); });
+      const rank=t=>{ const x=t.text.toLowerCase(); return titleKey(t.text)===k ? 0 : (words[0] && x.startsWith(words[0])) ? 1 : 2; };
+      hits.sort((a,b)=>rank(a)-rank(b) || (b.lastTouched||b.createdAt||0)-(a.lastTouched||a.createdAt||0));
+      const rows=[];
+      for (const t of hits.slice(0,50)) rows.push({ kind:'link', t });
+      // making a new ticket comes last, so Enter takes the best match when there is one
+      if (q && !hits.some(t=>titleKey(t.text)===k)) rows.push({ kind:'new', text:q });
+      famPick.rows=rows; famPick.cur=Math.min(famPick.cur, Math.max(0, rows.length-1));
+      list.innerHTML='';
+      if (!rows.length){ const e=document.createElement('div'); e.className='fp-empty'; e.textContent='Type a title for a new ticket.'; list.append(e); return; }
+      rows.forEach((row,i)=>{
+        const b=document.createElement('button'); b.className='fp-row'+(row.kind==='new'?' new':'')+(i===famPick.cur?' cur':'');
+        if (row.kind==='new') b.innerHTML='+ New ticket “'+esc(row.text)+'”';
+        else {
+          const t=row.t, par=t.parentId!=null ? findTask(t.parentId) : null;
+          b.style.borderLeftColor=tierVar(t.tier);
+          b.innerHTML=mark(t.text, words);
+          const sub=document.createElement('span'); sub.className='fp-sub';
+          sub.textContent=(t.tier?'Tier '+t.tier:'Backlog')+(t.project?' · '+t.project:'')+(par?' · now under “'+par.text+'”':'');
+          b.append(sub);
+        }
+        b.onpointerenter=()=>{ if (famPick.cur!==i){ famPick.cur=i; list.querySelectorAll('.fp-row').forEach((x,j)=>x.classList.toggle('cur', j===i)); } };
+        b.onpointerdown=e=>e.preventDefault();   // keep the focus in the search box
+        b.onclick=()=>famPickRow(row);
+        list.append(b);
+      });
+      list.children[famPick.cur]?.scrollIntoView({ block:'nearest' });
+    };
+    inp.oninput=()=>{ famPick.cur=0; paint(); };
     inp.onkeydown=e=>{
       e.stopPropagation();
-      if (e.key==='Enter' && !e.isComposing){ e.preventDefault(); finish(true); }
-      else if (e.key==='Escape'){ e.preventDefault(); finish(false); }
+      if (e.isComposing) return;
+      const n2=famPick.rows.length;
+      if (e.key==='ArrowDown' || (e.key==='Tab' && !e.shiftKey)){ e.preventDefault(); if (n2){ famPick.cur=(famPick.cur+1)%n2; paint(); } }
+      else if (e.key==='ArrowUp' || (e.key==='Tab' && e.shiftKey)){ e.preventDefault(); if (n2){ famPick.cur=(famPick.cur-1+n2)%n2; paint(); } }
+      else if (e.key==='Enter'){ e.preventDefault(); const row=famPick.rows[famPick.cur]; if (row) famPickRow(row); }
+      else if (e.key==='Escape'){ e.preventDefault(); famPickClose(); }
     };
-    inp.onblur=()=>finish(true);
-    box.onclick=null;
-    box.append(inp); inp.focus(); inp.select();
+    paint();
+    inp.focus(); inp.select();
   }
+  function famPickRow(row){
+    const n=famPick.n;
+    $('#fam-msg').textContent='';
+    if (row.kind==='link'){ n.text=row.t.text; n.link=row.t; }
+    else famName(n, row.text);
+    famPickClose(); renderFamily();
+  }
+  // a press outside the picker closes it
+  document.addEventListener('pointerdown', e=>{ if (famPick && !famPick.pop.contains(e.target)) famPickClose(); }, true);
   function renderFamily(){
     const W=150, GX=18, H=64, GY=46, PAD=20;
     const all=[...fam.nodes.values()];
@@ -16400,7 +16475,7 @@
     const fp=pos.get(fam.focusId), wrap=$('#fam-wrap');
     if (fp) wrap.scrollLeft=Math.max(0, fp.x+W/2-wrap.clientWidth/2);
   }
-  function closeFamily(){ famEl.hidden=true; fam=null; famStage.innerHTML=''; closeCtx(); }
+  function closeFamily(){ famPickClose(); famEl.hidden=true; fam=null; famStage.innerHTML=''; closeCtx(); }
   function commitFamily(){
     const focus=findTask(fam.focusId);
     const tier=focus?focus.tier:null;
@@ -16442,7 +16517,8 @@
   // Esc cancels, before the page-wide Esc can close the ticket sheet underneath
   window.addEventListener('keydown', e=>{
     if (famEl.hidden || e.key!=='Escape' || !ctx.hidden || !ctxSub.hidden) return;
-    e.preventDefault(); e.stopImmediatePropagation(); closeFamily();
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (famPick) famPickClose(); else closeFamily();
   }, true);
   function finishSplit(){
     // if there's text in the box, add it first as the final entry
