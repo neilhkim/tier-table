@@ -129,6 +129,8 @@
   body.slsimple #sl{ justify-content:center; }
   body.slsimple #sl > .sl-col{ flex:0 1 720px; max-width:720px; }
   .sl-level button{ padding:5px 9px; font-size:11px; }
+  #sl .sl-item .sl-done{ color:#4caf7a; font-weight:800; }
+  #sl .sl-item .sl-done:hover{ background:color-mix(in srgb, #4caf7a 22%, transparent); border-color:#4caf7a; }
   body.floatview #board{ overflow:hidden; }
   body.floatview #board-maxim{ display:none; }
   #float-view{ position:fixed; left:0; right:0; bottom:0; top:var(--fl-top,60px); overflow:hidden; z-index:1;
@@ -5840,6 +5842,10 @@
         // a long press has already opened the sheet; the trailing click must not re-render under it
         t1.onclick=()=>{ if (spotlightClick(t)) return; if (slHeldOpen) return; slSelected=id; if (slLevel===1) openDetail(t); else renderSL(); };
         appendRowThumb(item, t);
+        // ✓ completes the ticket right here (it leaves the list on its own, like any completion)
+        const done=document.createElement('button'); done.className='mini sl-done'; done.textContent='✓'; done.title='Complete this ticket';
+        done.addEventListener('pointerdown', e=>e.stopPropagation());
+        done.onclick=e=>{ e.stopPropagation(); completeTicket(t); };
         const rm=document.createElement('button'); rm.className='mini'; rm.textContent='Remove';
         rm.onclick=()=>{ shortlist=shortlist.filter(x=>x!==id); if(slSelected===id) slSelected=null; save(); renderSL(); };
         // Reordering used to be HTML5 drag-and-drop only, which touch never fires at all — so
@@ -5861,7 +5867,7 @@
         item.append(n,t1,
           mkMove('▲',-1,'Move up in the sequence', i===0),
           mkMove('▼', 1,'Move down in the sequence', i===shortlist.length-1),
-          rm);
+          done, rm);
         // Single click selects (the brainstorm pane follows it). Double-click or a long press
         // opens the full detail sheet instead, which is where the title can be edited.
         const openFull=()=>{ slSelected=id; openDetail(t); requestAnimationFrame(()=>{ detailText.focus(); detailText.select(); }); };
