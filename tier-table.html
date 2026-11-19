@@ -1155,10 +1155,15 @@
   #detail-stop{ display:none; }
   #detail.continuous #detail-stop{ display:inline-flex; }
   /* Stop ends the "+ +" run (it saves first, so it is not destructive): a stop-sign red, always on */
+  /* Comp with a narrow ▾ attached: one split button */
+  .comp-split{ display:inline-flex; flex:0 0 auto; }
+  .comp-split #detail-complete{ border-top-right-radius:0; border-bottom-right-radius:0; }
+  .comp-split .comp-more{ padding:0 5px; border-left:0; border-top-left-radius:0; border-bottom-left-radius:0; font-size:10px; }
+  #detail-complete-note[hidden], #detail-complete-date[hidden]{ display:none !important; }
   #detail-stop{ color:var(--danger); border-color:color-mix(in srgb, var(--danger) 55%, transparent);
     background:color-mix(in srgb, var(--danger) 12%, var(--surface-2)); }
   #detail-stop:hover{ background:var(--danger); border-color:transparent; color:#fff; }
-  #detail.continuous :is(#detail-prev,#detail-next,#detail-complete,#detail-complete-note,#detail-complete-date){ display:none; }
+  #detail.continuous :is(#detail-prev,#detail-next,#detail-comp-split){ display:none; }
   .jr-only-empty{ color:var(--muted); font-style:italic; }
   .jr-only-bar{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:2px 2px 8px;
     position:sticky; top:var(--jr-head-h,0px); z-index:3; background:var(--bg); }
@@ -2167,7 +2172,7 @@
   #detail.kind-project #tier-lbl, #detail.kind-project #tier-row,
   #detail.kind-project #project-lbl, #detail.kind-project #project-row,
   #detail.kind-project #forget-lbl, #detail.kind-project #forget-row,
-  #detail.kind-project #detail-complete, #detail.kind-project #detail-complete-note, #detail.kind-project #detail-complete-date,
+  #detail.kind-project #detail-comp-split,
   #detail.kind-project #detail-prev,
   #detail.kind-project #detail-next, #detail.kind-project #detail-toproject{ display:none !important; }
   #detail:not(.kind-project) #detail-fromproject{ display:none !important; }
@@ -2175,7 +2180,7 @@
   #detail.ro > .sheet > *:not(.detail-head){ pointer-events:none; opacity:.75; }
   #detail.ro input, #detail.ro textarea{ cursor:default; }
   #detail.ro .meta-done-pick{ pointer-events:auto; align-self:center; }
-  #detail.ro #detail-complete, #detail.ro #detail-complete-note, #detail.ro #detail-complete-date,
+  #detail.ro #detail-comp-split,
   #detail.ro #detail-del-top{ display:none !important; }
 
   .actions{ display:flex; gap:8px; margin-top:16px; }
@@ -3343,7 +3348,7 @@
 
   <div id="detail" class="overlay" hidden>
     <div class="sheet">
-      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-speak" title="Read the title aloud (press again to stop)">🔊</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><button class="hdr-btn task-only" id="detail-complete" title="Complete">Comp</button><button class="hdr-btn task-only" id="detail-complete-note" title="Complete, and write a closing comment that is kept on the record">C+nt</button><button class="hdr-btn task-only" id="detail-complete-date" title="Complete, and pick on a calendar the day it was actually done">C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">■ Stop</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
+      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-speak" title="Read the title aloud (press again to stop)">🔊</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><span class="comp-split task-only" id="detail-comp-split"><button class="hdr-btn" id="detail-complete" title="Complete — right-click, long-press or ▾ for more ways">Comp</button><button class="hdr-btn comp-more" id="detail-complete-more" title="More ways to complete: with a comment, or on a past date">▾</button></span><button class="hdr-btn" id="detail-complete-note" hidden>C+nt</button><button class="hdr-btn" id="detail-complete-date" hidden>C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">■ Stop</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
       <div class="meta" id="detail-meta"></div>
       <textarea id="detail-text" data-autogrow="full" placeholder="What's the task?"></textarea>
       <div id="detail-titlehist" class="titlehist" hidden></div>
@@ -18590,17 +18595,41 @@ const SPRITES = {
     completeFromDetail(note);
   };
   // Co+da: complete with a hand-picked date — for work finished earlier and logged late.
-  $('#detail-complete-date').onclick=e=>{
+  // complete on a past day, picked on a calendar that opens at (x, y)
+  function completeOnDateAt(x, y){
     const t=editing; if(!t || draftKind!=='task') return;
     const title=detailText.value.trim().split('\n')[0] || '(untitled ticket)';
-    const r=e.currentTarget.getBoundingClientRect();
-    openDatePop({ text:title, completedAt:now() }, r.left+r.width/2, r.bottom, dk=>{
+    openDatePop({ text:title, completedAt:now() }, x, y, dk=>{
       if (editing!==t) return;                     // the panel moved on while the popup was up
       const kids=descendantIds(t.id);
       completeFromDetail();
       for (const id of [t.id, ...kids]) moveCompletedToDay(id, dk);
     });
-  };
+  }
+  $('#detail-complete-date').onclick=e=>{ const r=e.currentTarget.getBoundingClientRect(); completeOnDateAt(r.left+r.width/2, r.bottom); };
+  // The other ways to complete live in a menu: the ▾ beside Comp, a right-click on Comp, or a long press.
+  function openCompleteMenu(){
+    const r=$('#detail-comp-split').getBoundingClientRect(), x=r.left, y=r.bottom+4;
+    openCtxMenu(x, y, [
+      { label:'Complete', key:'c', fn:()=>completeFromDetail() },
+      { label:'Complete with a comment…', key:'n', fn:()=>$('#detail-complete-note').click() },
+      { label:'Complete on a date…', key:'d', fn:()=>completeOnDateAt(r.left+r.width/2, r.bottom) },
+    ]);
+  }
+  $('#detail-complete-more').onclick=e=>{ e.stopPropagation(); openCompleteMenu(); };
+  {
+    const comp=$('#detail-complete');
+    let holdT=null, held=false;
+    comp.addEventListener('contextmenu', e=>{ e.preventDefault(); openCompleteMenu(); });
+    comp.addEventListener('pointerdown', e=>{
+      if (e.pointerType==='mouse') return;
+      held=false; clearTimeout(holdT);
+      holdT=setTimeout(()=>{ held=true; navigator.vibrate?.(12); openCompleteMenu(); }, 450);
+    });
+    for (const ev of ['pointerup','pointercancel','pointerleave']) comp.addEventListener(ev, ()=>clearTimeout(holdT));
+    // a long press must not also complete the ticket when the finger lifts
+    comp.addEventListener('click', e=>{ if (held){ held=false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  }
   $('#detail-del-top').onclick=()=>{ if(editing) deleteTicket(editing); };
   $('#detail-copy').onclick=()=>{ if(!editing) return; const id=editing.id; commitDetail(); const orig=findTask(id); if(orig) duplicateTicket(orig, true); };
   // Commit first: the title in the box may be the very name the project is about to take, and
