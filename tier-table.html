@@ -2359,6 +2359,7 @@
     font:800 13px/1 ui-monospace,monospace; letter-spacing:.04em; color:#1b1b1f; background:#f6c453;
     border:1px solid #c99a2e; border-radius:6px; padding:4px 6px; box-shadow:0 3px 10px rgba(0,0,0,.45); text-transform:uppercase; }
   .v-hint b{ color:#9a6a00; }
+  .v-hint.on{ background:#7bd389; border-color:#3f9a52; }   /* already picked: its label toggles it off */
   #selbar .sb-count{ font-weight:800; font-size:13px; padding:6px 12px; border-radius:999px; background:var(--accent); color:var(--on-accent,#1b1b1f); white-space:nowrap; }
   #selbar .sb-mode{ font:700 10px/1 ui-monospace,monospace; letter-spacing:.06em; color:var(--accent); padding:0 4px; }
   #selbar button{ cursor:pointer; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:10px;
@@ -22363,7 +22364,7 @@ const SPRITES = {
     ['Select (Board, Columns, Matrix)',[
       [['Ctrl','click'],'Add or remove one ticket'],
       [['Shift','click'],'Add every ticket from the last picked one to this one (in reading order)'],
-      [['v'],'Label every ticket — type a label to start selecting there (v again: start under the mouse)'],
+      [['v'],'Label every ticket — type labels to pick tickets one after another; Enter or Esc: done (v again: move on with the cursor from the last pick, or from the ticket under the mouse)'],
       [['V'],'The same, selecting whole rows (a tier row; a tier column in Columns; a quadrant in Matrix)'],
       [['h','j','k','l'],'While selecting: move the cursor (arrows too)'],
       [['g','g'],'While selecting: to the first ticket · G to the last'],
@@ -22807,10 +22808,11 @@ const SPRITES = {
     }
     if (el){ selCursor=el.dataset.id; vRecompute(); }
   }
-  // Like Surfingkeys: v / V first put a letter label on every ticket on screen; typing a label
-  // starts the selection on that ticket. Pressing v / V again starts on the one under the mouse
-  // (or the last one picked); Esc cancels.
-  let vHint=null;   // { mode, typed, map: {label: id}, layer }
+  // Like Surfingkeys: v / V first put a letter label on every ticket on screen. Each label you
+  // type adds that ticket (V: its whole row) to the selection, or removes it, and the labels stay
+  // up for the next pick. Enter or Esc: done. v / V again: switch to the cursor mode, starting
+  // at the last pick (or, with no pick yet, at the ticket under the mouse).
+  let vHint=null;   // { mode, typed, map: {label: id}, layer, last: id of the last pick }
   const V_HINT_KEYS='asdfghjklqwertyuiopzxcvbnm';
   function vHintOpen(mode){
     const els=selOrderEls().filter(el=>{ const r=el.getBoundingClientRect(); return r.bottom>0 && r.right>0 && r.top<innerHeight && r.left<innerWidth; });
@@ -22822,22 +22824,40 @@ const SPRITES = {
     els.forEach((el,i)=>{ const r=el.getBoundingClientRect(); const h=document.createElement('span'); h.className='v-hint'; h.textContent=labels[i]; h.dataset.l=labels[i];
       h.style.left=(r.left+r.width/2)+'px'; h.style.top=(r.top+r.height/2)+'px'; layer.append(h); map[labels[i]]=el.dataset.id; });
     document.body.append(layer);
-    vHint={ mode, typed:'', map, layer };
-    kbNote?.((mode==='v'?'Select':'Select rows')+' — type a label to start there  ·  '+mode+' again: start here  ·  Esc: cancel');
+    vHint={ mode, typed:'', map, layer, last:null };
+    kbNote?.((mode==='v'?'Select':'Select rows')+' — type labels to pick tickets  ·  '+mode+' again: use the cursor from here  ·  Esc: cancel');
   }
   function vHintClose(){ vHint?.layer.remove(); vHint=null; }
   window.addEventListener('scroll', ()=>{ if (vHint) vHintClose(); }, true);
   window.addEventListener('pointerdown', ()=>{ if (vHint) vHintClose(); }, true);
   function vHintKey(k){
-    if (k==='Escape'){ vHintClose(); return; }
-    if (k==='v' || k==='V'){ const m=vHint.mode; vHintClose(); vStart(m); return; }
+    if (k==='Escape' || k==='Enter'){ vHintClose(); kbNote?.(''); return; }
+    if (k==='v' || k==='V'){ const m=vHint.mode, last=vHint.last; vHintClose(); if (last!=null) selHoverId=last; vStart(m); return; }
     if (k==='Backspace'){ vHint.typed=vHint.typed.slice(0,-1); }
     else if (/^[a-z]$/i.test(k)) vHint.typed+=k.toLowerCase();
     else return;
     const t=vHint.typed, hits=Object.keys(vHint.map).filter(l=>l.startsWith(t));
     if (!hits.length){ vHint.typed=t.slice(0,-1); return; }   // a typo: keep what was typed before
-    if (hits.length===1 && hits[0]===t){ const id=vHint.map[t], m=vHint.mode; vHintClose(); selHoverId=id; vStart(m); return; }
-    vHint.layer.querySelectorAll('.v-hint').forEach(h=>{ const l=h.dataset.l; h.hidden=!l.startsWith(t); h.innerHTML='<b>'+t+'</b>'+l.slice(t.length); });
+    if (hits.length===1 && hits[0]===t){ vPick(vHint.map[t]); vHint.typed=''; }
+    vHintPaint();
+  }
+  // add a ticket (V: its whole row) to the selection, or take it out when it is already in
+  function vPick(id){
+    const el=selCardEl(id); if (!el) return;
+    const group = vHint.mode==='V' ? selOrderEls().filter(x=>selRowOf(x)===selRowOf(el)) : [el];
+    const ids=group.map(x=>x.dataset.id);
+    if (ids.every(selHas)) for (const x of [...selIds]){ if (ids.some(i=>String(i)===String(x))) selIds.delete(x); }
+    else ids.forEach(selAdd);
+    selAnchor=findTask(id)?.id ?? selAnchor;
+    vHint.last=id;
+    selPaint();
+    kbNote?.(selIds.size+' picked — type more labels  ·  Enter or Esc: done  ·  '+vHint.mode+': go on with the cursor from here');
+  }
+  function vHintPaint(){
+    const t=vHint.typed;
+    vHint.layer.querySelectorAll('.v-hint').forEach(h=>{ const l=h.dataset.l;
+      h.hidden=!l.startsWith(t); h.innerHTML='<b>'+t+'</b>'+l.slice(t.length);
+      h.classList.toggle('on', selHas(vHint.map[l])); });
   }
   let vG=0;
   window.addEventListener('keydown', e=>{
