@@ -2241,6 +2241,15 @@
     padding:5px 7px; font-size:12px; line-height:1.3; cursor:pointer; overflow-wrap:anywhere; }
   .tl-card .tx{ overflow:hidden; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; }
   .tl-card:hover{ border-color:var(--accent); }
+  /* hard-won completions: a gold edge, a warm glow and a 💪 badge (gold of its own, so no tier colour is reused) */
+  :root{ --hardwon:#e5a93a; }
+  .item.hardwon, .tl-card.hardwon, .jr-item.hardwon{ border-color:color-mix(in srgb, var(--hardwon) 60%, transparent);
+    background:linear-gradient(90deg, color-mix(in srgb, var(--hardwon) 14%, var(--surface-2)), var(--surface-2) 70%);
+    box-shadow:0 0 0 1px color-mix(in srgb, var(--hardwon) 35%, transparent), 0 2px 10px color-mix(in srgb, var(--hardwon) 22%, transparent); }
+  .hw-badge{ flex:0 0 auto; font:800 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; text-transform:uppercase;
+    color:var(--hardwon); border:1px solid color-mix(in srgb, var(--hardwon) 55%, transparent); border-radius:999px; padding:4px 7px;
+    background:color-mix(in srgb, var(--hardwon) 12%, transparent); white-space:nowrap; }
+  .tl-card .hw-badge{ display:inline-block; margin:0 0 3px; padding:2px 6px; font-size:9px; }
   .tl-day:hover .tl-tick{ color:var(--accent); border-top-color:var(--accent); }
   .tl-card .st{ display:block; font-size:10px; color:var(--muted); }
   /* a single picked day / week / month has room for wider cards */
@@ -8549,6 +8558,11 @@
       + (rec.project?' · '+rec.project:'')
       + (rec.category?' · '+rec.category:'');
     it.append(t1,t2);
+    if (rec.hardWon){
+      row.classList.add('hardwon');
+      const hw=document.createElement('span'); hw.className='hw-badge'; hw.textContent='💪 Hard-won'; hw.title='Done even though it was hard — earned double XP';
+      row.append(hw);
+    }
     row.append(it);
     appendRowThumb(row, rec);
     row.title='Open this ticket (read-only — completed records are permanent)';
@@ -12213,7 +12227,7 @@
       tags:t.tags||[], parentId:(t.parentId??null), highlight:t.highlight||0, noteColor:normNoteColor(t.noteColor), forgetExempt:!!t.forgetExempt,
       emImportance:t.emImportance||null, emUrgency:t.emUrgency||null, progress:snapPct(t.progress),
       project:t.project||null, projectOrder:(typeof t.projectOrder==='number'?t.projectOrder:null),
-      notes:t.notes||[], imgs:t.imgs||[], history:t.history||[], createdAt:t.createdAt, recurId:t.recurId||undefined }, extra||{});
+      notes:t.notes||[], imgs:t.imgs||[], history:t.history||[], createdAt:t.createdAt, recurId:t.recurId||undefined, hardWon:t.hardWon||undefined }, extra||{});
     setTaskKanbanStage(task, task.kanbanStage ?? task.status);
     return task;
   }
@@ -15350,7 +15364,7 @@
     if (!quick.hidden) closeQuick();
     Object.keys(shuffleOrders).forEach(k=>delete shuffleOrders[k]); // revert shuffle on ticket open
     detailContinuous=null;   // set again right after by createTicketContinuous(), if that's who called
-    editing=t; touch(t);
+    editing=t; touch(t); syncCompLabel();
     // the panel is about to be refilled by assignment, which fires no event: drop any preview
     // still standing over the ticket that was open
     clearFmtPreviews(detail);
@@ -17531,7 +17545,8 @@
     return { kind:'long', bonus:step[1], days,
       label:'🏔 Finally! '+(n>=365 ? (days/365).toFixed(1)+' years' : n+' days')+' in the making' };
   }
-  const xpOf = c => (XP_BY_TIER[c.tier] || 1) + (paceOf(c)?.bonus || 0);
+  // hard-won (marked "it was hard" before completing) doubles the tier XP, e.g. B: 3 → 6
+  const xpOf = c => (XP_BY_TIER[c.tier] || 1) * (c.hardWon ? 2 : 1) + (paceOf(c)?.bonus || 0);
   const xpTotal = () => completed.reduce((s,c)=>s+xpOf(c),0);
   // Level L takes 20·L XP to leave: 20 to reach Lv 2, then 40 more to Lv 3, 60 more to Lv 4…
   function xpLevel(xp){ let lv=1; while (xp>=20*lv){ xp-=20*lv; lv++; } return {lv, into:xp, need:20*lv}; }
@@ -18541,9 +18556,10 @@ const SPRITES = {
     const s=streakInfo();
     if (fxOff()) return;
     const pace=paceOf(t), long=pace?.kind==='long';
-    const big = t.tier==='S' || t.tier==='A' || long;
+    const big = t.tier==='S' || t.tier==='A' || long || t.hardWon;
     confetti(at.x, at.y, big ? 70 : 35, big ? 1.3 : .9);
     fxFloat(at.x, at.y-10, '+'+gain+' XP');
+    if (t.hardWon) setTimeout(()=>fxFloat(at.x, at.y-42, '💪 Hard-won ×2', 'pace-long'), 150);
     // the pace line sits under the XP and pushes a combo line one row further down
     if (pace) setTimeout(()=>fxFloat(at.x, at.y+22, pace.label+' +'+pace.bonus, 'pace-'+pace.kind), 200);
     // a long haul of a month or more gets a burst from either side, a smaller echo of the level-up
@@ -18608,9 +18624,19 @@ const SPRITES = {
   }
   $('#detail-complete-date').onclick=e=>{ const r=e.currentTarget.getBoundingClientRect(); completeOnDateAt(r.left+r.width/2, r.bottom); };
   // The other ways to complete live in a menu: the ▾ beside Comp, a right-click on Comp, or a long press.
+  // Comp shows 💪 while the ticket is marked hard-won
+  function syncCompLabel(){ $('#detail-complete').textContent = editing && editing.hardWon ? 'Comp 💪' : 'Comp'; }
   function openCompleteMenu(){
     const r=$('#detail-comp-split').getBoundingClientRect(), x=r.left, y=r.bottom+4;
+    const t=editing;
     openCtxMenu(x, y, [
+      // Marks only. You still complete it with one of the items below, and it earns double XP then.
+      { label: t&&t.hardWon ? '💪 Marked hard-won — click to unmark' : '💪 It was hard — mark it (×2 XP)', key:'h', active:!!(t&&t.hardWon), fn:()=>{
+        if (!editing) return;
+        editing.hardWon = !editing.hardWon || undefined;
+        (editing.history ||= []).push({ type:'tag', t:now(), label: editing.hardWon ? 'Marked hard-won' : 'Hard-won mark removed' });
+        syncCompLabel(); save();
+      } },
       { label:'Complete', key:'c', fn:()=>completeFromDetail() },
       { label:'Complete with a comment…', key:'n', fn:()=>$('#detail-complete-note').click() },
       { label:'Complete on a date…', key:'d', fn:()=>completeOnDateAt(r.left+r.width/2, r.bottom) },
@@ -18845,6 +18871,10 @@ const SPRITES = {
         c.style.setProperty('--tc', tierVar(x.tier));
         const tx=document.createElement('span'); tx.className='tx'; tx.textContent=x.text||'(empty)'; c.append(tx); c.title=(x.text||'')+' — '+shortWhen(dateOf(x));
         const st=sub&&sub(x); if (st){ const s2=document.createElement('span'); s2.className='st'; s2.textContent=st; c.prepend(s2); }
+        if (x.hardWon && x.completedAt){
+          c.classList.add('hardwon');
+          const hw=document.createElement('span'); hw.className='hw-badge'; hw.textContent='💪 Hard-won'; c.prepend(hw);
+        }
         c.onclick=()=>onOpen(x);
         col.append(c);
       }
@@ -19539,6 +19569,7 @@ const SPRITES = {
         if (+x.highlight===1) bits.push('★'); else if (+x.highlight>=2) bits.push('★★');
         const pace=paceOf(x);
         if (pace) bits.push(pace.kind==='quick' ? '⚡ quick win' : '🏔 after '+Math.floor(pace.days)+'d');
+        if (x.hardWon) bits.push('💪 hard-won');
         t2.textContent=`${x.tier?'Tier '+x.tier:'Backlog'}${x.createdAt?' · created '+shortWhen(x.createdAt):''}${bits.length?' · '+bits.join(' · '):''}`;
         // the completion date gets its own line under the title
         const tdone=document.createElement('div'); tdone.className='t-done';
@@ -19564,7 +19595,11 @@ const SPRITES = {
         item.title='Click to show the full title, click again to open (read-only)';
         // first click shows the full title; a click on the expanded row opens it
         item.onclick=()=>{ if (item.classList.contains('expanded')) openDetailFromDrawer(x, {readonly:true}); else item.classList.add('expanded'); };
-        item.append(dot,it,btns);
+        if (x.hardWon){
+          item.classList.add('hardwon');
+          const hw=document.createElement('span'); hw.className='hw-badge'; hw.textContent='💪 Hard-won'; hw.title='Done even though it was hard — earned double XP';
+          item.append(dot,hw,it,btns);
+        } else item.append(dot,it,btns);
         listEl.append(item);
       }
       return;
