@@ -1665,6 +1665,7 @@
   .nv-head h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
   .nv-count{ font:800 11px/1 ui-monospace,monospace; color:var(--on-accent); background:var(--perm); border-radius:20px; padding:4px 8px; }
   .nv-toggle{ cursor:pointer; font-weight:700; font-size:11px; line-height:1; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:8px; padding:8px 11px; }
+  .nv-sort{ cursor:pointer; font-weight:700; font-size:11px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:8px; padding:6px 8px; }
   .nv-toggle:hover{ color:var(--ink); }
   .nv-toggle.on{ background:var(--perm); border-color:transparent; color:#fff; }
   /* Scope buttons: All, then one per category, then Unfiled and "+". The set is the user's
@@ -5907,6 +5908,7 @@
   //   mark-read — clicking a note logs a read without opening it
   //   memorize  — only notes whose review has come due, on a widening Ebbinghaus schedule
   let notesMarkRead=false, notesMemorize=false, notesStarredOnly=false;
+  let notesSort='recency'; // 'recency' (grouped by last read) | 'newest' | 'oldest' (by creation date)
   // Category scope. Each view keeps its own because they are read for different reasons —
   // the list is browsed one subject at a time, the web is usually read whole.
   //
@@ -6420,8 +6422,15 @@
     const addBtn=document.createElement('button'); addBtn.className='rl-btn'; addBtn.textContent='+ New RE note';
     addBtn.title='Create an RE note';
     addBtn.onclick=()=>newRENote();
+    const sortSel=document.createElement('select'); sortSel.className='nv-sort';
+    sortSel.title='Sort the notes (Memorize mode keeps its own order)';
+    [['recency','Read recency'],['newest','Created: newest first'],['oldest','Created: oldest first']].forEach(([v,l])=>{
+      const o=document.createElement('option'); o.value=v; o.textContent=l; sortSel.append(o);
+    });
+    sortSel.value=notesSort;
+    sortSel.onchange=()=>{ notesSort=sortSel.value; persist(); renderNotesView(); };
     const tools=document.createElement('div'); tools.className='nv-tools';
-    tools.append(notesScopeToggles(notesScope, renderNotesView), markBtn, memBtn, starBtn, addBtn);
+    tools.append(notesScopeToggles(notesScope, renderNotesView), markBtn, memBtn, starBtn, sortSel, addBtn);
     head.append(h,cnt);
     main.append(head);
     main.append(tools);
@@ -6509,9 +6518,28 @@
     b.onclick=e=>{ e.stopPropagation(); fn(); };
     return b;
   };
+  // one browse / mark-read row
+  function recencyRow(t){
+    const open=miniBtn('Open','Open the note (counts as reading it)',()=>openDetail(t));
+    const row=permRow(t,[open]);
+    row.classList.toggle('markable', notesMarkRead);
+    row.onclick=()=>{
+      if (spotlightClick(t)) return;
+      if (notesMarkRead){ markPermRead(t); save(); renderNotesView(); }
+      else openDetail(t);
+    };
+    return row;
+  }
   // Browse / mark-read: grouped by read recency, freshest group first, because a note read
   // recently is a note that has been mattering lately.
   function renderByRecency(body, all){
+    // sorted by creation date: one flat list, no read-recency groups
+    if (notesSort!=='recency'){
+      const made=t=>t.createdAt||t.permSince||0, dir=notesSort==='newest'?-1:1;
+      const g=document.createElement('div'); g.className='nv-group';
+      [...all].sort((a,b)=>dir*(made(a)-made(b))).forEach(t=>g.append(recencyRow(t)));
+      body.append(g); return;
+    }
     const groups={}; for (const b of READ_BUCKETS) groups[b.key]=[];
     for (const t of all) groups[readBucketOf(t)].push(t);
     // Within a bucket, importance outranks recency: the notes you marked as mattering sit at
@@ -6526,17 +6554,7 @@
       const gl=document.createElement('span'); gl.textContent=b.label;
       const gn=document.createElement('span'); gn.className='n'; gn.textContent=list.length;
       gh.append(gl,gn); g.append(gh);
-      for (const t of list){
-        const open=miniBtn('Open','Open the note (counts as reading it)',()=>openDetail(t));
-        const row=permRow(t,[open]);
-        row.classList.toggle('markable', notesMarkRead);
-        row.onclick=()=>{
-          if (spotlightClick(t)) return;
-          if (notesMarkRead){ markPermRead(t); save(); renderNotesView(); }
-          else openDetail(t);
-        };
-        g.append(row);
-      }
+      for (const t of list) g.append(recencyRow(t));
       body.append(g);
     }
   }
@@ -20001,7 +20019,7 @@ const SPRITES = {
   }
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, tierOverflow, noteCols,
     catFilter, timeFilter, actionFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
-    notesMarkRead, notesMemorize, notesStarredOnly, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
+    notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, hero, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts, recurring,
     cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist, someday });
@@ -20155,6 +20173,7 @@ const SPRITES = {
       if (typeof s.notesMarkRead==='boolean') notesMarkRead=s.notesMarkRead;
       if (typeof s.notesMemorize==='boolean') notesMemorize=s.notesMemorize;
       if (typeof s.notesStarredOnly==='boolean') notesStarredOnly=s.notesStarredOnly;
+      if (['recency','newest','oldest'].includes(s.notesSort)) notesSort=s.notesSort;
       if (notesMemorize) notesMarkRead=false;   // the two note modes are mutually exclusive
       // Journal entries are rebuilt field by field rather than trusted wholesale: a hand-edited
       // or half-written save file must not be able to put a non-array where a list belongs.
