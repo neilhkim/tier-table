@@ -1665,6 +1665,19 @@
   .nv-head h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
   .nv-count{ font:800 11px/1 ui-monospace,monospace; color:var(--on-accent); background:var(--perm); border-radius:20px; padding:4px 8px; }
   .nv-toggle{ cursor:pointer; font-weight:700; font-size:11px; line-height:1; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:8px; padding:8px 11px; }
+  .nv-mem-enter{ cursor:pointer; font-weight:700; font-size:12px; border:0; border-radius:999px; padding:8px 14px; margin-left:auto;
+    background:var(--perm); color:#fff; box-shadow:0 2px 10px color-mix(in srgb, var(--perm) 40%, transparent); display:inline-flex; align-items:center; gap:8px; }
+  .nv-mem-enter:hover{ filter:brightness(1.1); }
+  .nv-mem-enter .due{ background:rgba(255,255,255,.25); border-radius:999px; padding:2px 7px; font-size:11px; }
+  .nv-mem-banner{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin:6px 0 10px;
+    padding:14px 16px; border-radius:12px; color:#fff;
+    background:linear-gradient(120deg, var(--perm), color-mix(in srgb, var(--perm) 55%, #1b1530)); box-shadow:0 4px 18px color-mix(in srgb, var(--perm) 35%, transparent); }
+  .nv-mem-banner .bt{ display:flex; flex-direction:column; gap:3px; }
+  .nv-mem-banner b{ font-size:16px; }
+  .nv-mem-banner span{ font-size:12px; opacity:.85; }
+  .nv-mem-exit{ cursor:pointer; font-weight:700; font-size:12px; border:1px solid rgba(255,255,255,.5); background:rgba(255,255,255,.12); color:#fff; border-radius:8px; padding:7px 12px; }
+  .nv-mem-exit:hover{ background:rgba(255,255,255,.25); }
+  #notes-view.memorizing .nv-main{ border-radius:14px; outline:2px solid color-mix(in srgb, var(--perm) 45%, transparent); outline-offset:4px; }
   .nv-sort{ cursor:pointer; font-weight:700; font-size:11px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:8px; padding:6px 8px; }
   .nv-toggle:hover{ color:var(--ink); }
   .nv-toggle.on{ background:var(--perm); border-color:transparent; color:#fff; }
@@ -6402,7 +6415,8 @@
     const side=document.createElement('div'); side.className='nv-side';
     root.append(side);
     const inView=permNotes().filter(t=>inScope(t, notesScope));
-    const all=inView.filter(t=>!notesStarredOnly || (+t.highlight||0)>=1);
+    // Memorize is its own mode: the browse filters don't apply there
+    const all=notesMemorize ? inView : inView.filter(t=>!notesStarredOnly || (+t.highlight||0)>=1);
 
     // ── header: title + count, then the controls row ──
     const head=document.createElement('div'); head.className='nv-head';
@@ -6415,8 +6429,12 @@
     };
     const markBtn=mkToggle('Mark read', 'Mark-read mode — a click logs the note as read instead of opening it',
       notesMarkRead, ()=>{ notesMarkRead=!notesMarkRead; if(notesMarkRead) notesMemorize=false; persist(); renderNotesView(); });
-    const memBtn=mkToggle('Memorize', 'Memorize mode — shows only notes whose spaced-repetition review is due',
-      notesMemorize, ()=>{ notesMemorize=!notesMemorize; if(notesMemorize) notesMarkRead=false; persist(); renderNotesView(); });
+    // Memorize is a mode you enter, not a filter: a filled action button here, and a banner with Exit inside
+    const dueN=inView.filter(permDue).length;
+    const memBtn=document.createElement('button'); memBtn.className='nv-mem-enter';
+    memBtn.innerHTML='🧠 Start memorizing'+(dueN?' <span class="due">'+dueN+' due</span>':'');
+    memBtn.title='Memorize mode — review the notes whose spaced-repetition review is due';
+    memBtn.onclick=()=>{ notesMemorize=true; notesMarkRead=false; persist(); renderNotesView(); };
     const starBtn=mkToggle('Starred', 'Starred only — show just the notes marked important',
       notesStarredOnly, ()=>{ notesStarredOnly=!notesStarredOnly; persist(); renderNotesView(); });
     const addBtn=document.createElement('button'); addBtn.className='rl-btn'; addBtn.textContent='+ New RE note';
@@ -6430,10 +6448,22 @@
     sortSel.value=notesSort;
     sortSel.onchange=()=>{ notesSort=sortSel.value; persist(); renderNotesView(); };
     const tools=document.createElement('div'); tools.className='nv-tools';
-    tools.append(notesScopeToggles(notesScope, renderNotesView), markBtn, memBtn, starBtn, sortSel, addBtn);
+    tools.append(notesScopeToggles(notesScope, renderNotesView), markBtn, starBtn, sortSel, addBtn, memBtn);
     head.append(h,cnt);
     main.append(head);
-    main.append(tools);
+    if (notesMemorize){
+      root.classList.add('memorizing');
+      const ban=document.createElement('div'); ban.className='nv-mem-banner';
+      const bt=document.createElement('div'); bt.className='bt';
+      bt.innerHTML='<b>🧠 Memorize</b><span>'+(dueN ? dueN+' note'+(dueN>1?'s':'')+' to review' : 'Nothing due right now')+'</span>';
+      const ex=document.createElement('button'); ex.className='nv-mem-exit'; ex.textContent='Exit  ✕';
+      ex.title='Leave Memorize mode';
+      ex.onclick=()=>{ notesMemorize=false; persist(); renderNotesView(); };
+      ban.append(bt,ex); main.append(ban);
+    } else {
+      root.classList.remove('memorizing');
+      main.append(tools);
+    }
 
     // calendar in the next column, close to the notes edge
     const notesCal=document.createElement('div'); notesCal.className='calp'; notesCal.id='notes-cal';
@@ -6449,7 +6479,7 @@
     comp.textContent='+  New RE note';
     comp.title='Create an RE note — opens the ticket window with RN already selected';
     comp.onclick=()=>newRENote();
-    main.append(comp);
+    if (!notesMemorize) main.append(comp);
 
     const body=document.createElement('div'); body.className='nv-body';
     main.append(body);
@@ -20171,7 +20201,7 @@ const SPRITES = {
       notesScope=readScope(s.notesScope);
       graphScope=readScope(s.graphScope);
       if (typeof s.notesMarkRead==='boolean') notesMarkRead=s.notesMarkRead;
-      if (typeof s.notesMemorize==='boolean') notesMemorize=s.notesMemorize;
+      // notesMemorize is not restored: the page always opens in browse mode, and you enter Memorize on purpose
       if (typeof s.notesStarredOnly==='boolean') notesStarredOnly=s.notesStarredOnly;
       if (['recency','newest','oldest'].includes(s.notesSort)) notesSort=s.notesSort;
       if (notesMemorize) notesMarkRead=false;   // the two note modes are mutually exclusive
