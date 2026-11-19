@@ -1336,6 +1336,8 @@
   .fgraph .col:hover .hit{ fill:rgba(128,128,128,.12); }
   .fgraph .col.on .bar{ fill:var(--accent); }
   .fgraph .col.on .hit{ fill:color-mix(in srgb, var(--accent) 14%, transparent); }
+  .fgraph .col.focus .hit{ fill:color-mix(in srgb, var(--accent) 22%, transparent); }
+  .tl-tick{ cursor:pointer; }
   .fgraph text{ font:600 9px ui-monospace,monospace; fill:var(--muted); }
   .fgraph .grid{ stroke:var(--line); stroke-width:1; }
   .scope-bar{ display:flex; align-items:center; gap:8px; margin:0 0 8px; font-weight:800; font-size:12px; color:var(--ink); }
@@ -2221,6 +2223,28 @@
   #search:focus{ border-color:var(--accent); }
   #list{ display:flex; flex-direction:column; gap:7px; }
   .item[hidden]{ display:none; }
+  /* timeline: days run left to right (oldest first), the tickets of one day stack upward over its tick */
+  .tl{ display:flex; align-items:flex-end; gap:6px; overflow:auto; padding:6px 2px 0; min-height:220px; max-height:62vh; }
+  .tl-day{ flex:0 0 auto; width:150px; display:flex; flex-direction:column; justify-content:flex-end; gap:4px; }
+  .tl-gap{ flex:0 0 auto; align-self:stretch; width:14px; display:flex; align-items:flex-end; justify-content:center;
+    color:var(--muted); font-size:11px; padding-bottom:20px; }
+  .tl-card{ background:var(--surface-2); border:1px solid var(--line-2); border-left:4px solid var(--tc,var(--line)); border-radius:8px;
+    padding:5px 7px; font-size:12px; line-height:1.3; cursor:pointer; overflow-wrap:anywhere; }
+  .tl-card .tx{ overflow:hidden; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; }
+  .tl-card:hover{ border-color:var(--accent); }
+  .tl-day:hover .tl-tick{ color:var(--accent); border-top-color:var(--accent); }
+  .tl-card .st{ display:block; font-size:10px; color:var(--muted); }
+  /* a single picked day / week / month has room for wider cards */
+  .tl.wide .tl-day{ width:auto; flex:1 1 240px; }
+  /* a picked bar shows its whole list at full height (the drawer scrolls) and full titles */
+  .tl.wide{ max-height:none; overflow:visible; flex-wrap:wrap; row-gap:14px; align-items:flex-start; }
+  .tl.wide .tl-gap{ display:none; }
+  .tl.wide .tl-day{ justify-content:flex-start; }
+  .tl.wide .tl-card .tx{ display:block; -webkit-line-clamp:unset; }
+  .tl.wide .tl-tick{ position:static; order:-1; border-top:0; border-bottom:2px solid var(--line); padding:0 0 4px; margin-bottom:2px; }
+  .tl-tick{ position:sticky; bottom:0; background:var(--surface); padding-bottom:4px; border-top:2px solid var(--line); padding-top:4px; text-align:center; font-size:11px; font-weight:700; color:var(--ink-soft); white-space:nowrap; }
+  .tl-tick .m{ display:block; font-size:10px; font-weight:600; color:var(--muted); }
+  .tl-tick.today{ color:var(--accent); border-top-color:var(--accent); }
   .item{ display:flex; align-items:center; gap:8px; background:var(--surface-2); border:1px solid var(--line-2); border-radius:10px; padding:8px 10px; }
   .item .dot{ width:8px; height:8px; border-radius:50%; flex:0 0 auto; }
   .item .it{ flex:1; min-width:0; }
@@ -3251,6 +3275,7 @@
     <button id="b-fprojects" class="tbtn">Forgotten projects <span class="n" id="n-fprojects">0</span></button>
     <button id="b-cprojects" class="tbtn">Completed projects <span class="n" id="n-cprojects">0</span></button>
     <button id="b-done" class="tbtn key">Completed <span class="n" id="n-done">0</span></button>
+    <button id="b-created" class="tbtn" title="Created — every ticket by the day it was made (live, completed and forgotten)">Created</button>
     <button id="b-someday" class="tbtn" title="Someday / Distant — kept forever, never shown or counted elsewhere">Someday</button>
     <!-- REMNANT: <button id="b-update" class="tbtn">Forget</button> — the sweep runs on its own every minute -->
     <!-- REMNANT: Save / Load / Clear all buttons — Save and Load now live in Settings ▸ Data; Clear all is gone -->
@@ -6797,7 +6822,7 @@
     const labEvery=Math.max(1, Math.ceil(bs.length/8));
     bs.forEach((b,i)=>{
       const x=L+i*cw;
-      const g=el('g',{class:'col'+(b.key===opts.selKey?' on':'')});
+      const g=el('g',{class:'col'+(b.key===opts.selKey?' on':'')+(b.key===opts.focusKey?' focus':'')});
       g.append(el('rect',{class:'hit',x,y:T,width:cw,height:ph,fill:'transparent'}));
       if (b.n!=null && (b.n || opts.signed)){
         // a neutral 0 still gets a sliver, so a scored day never looks unscored
@@ -15435,7 +15460,9 @@
     detail.classList.remove('continuous');
     if (detailReadonly){
       detail.hidden=true; editing=null; detailReadonly=false; renderNoPush();
+      dropDetailBack();
       if (drawerReturnPending){ drawerReturnPending=false; drawer.hidden=false; renderList(); }
+      if (sdReturnPending){ sdReturnPending=false; $('#someday').hidden=false; renderSomeday(); }
       return;
     }
     const t=editing;
@@ -15520,6 +15547,7 @@
     dcReset();              // unsaved draft subtasks go with her
     scReset();               // unsaved draft sisters go with her too
     if (changed) render(); else renderNoPush();
+    dropDetailBack();
     if (drawerReturnPending){ drawerReturnPending=false; drawer.hidden=false; renderList(); }
     if (sdReturnPending){ sdReturnPending=false; $('#someday').hidden=false; renderSomeday(); }
     // leaving this one blank reads as "I'm done", not "give me another" — stop the chain rather
@@ -18695,7 +18723,24 @@ const SPRITES = {
   // Set right before hiding the drawer to open a ticket's detail panel from within it — closing
   // that panel (X or Escape) then reopens the drawer instead of dropping back to the board.
   let drawerReturnPending=false;
-  function openDetailFromDrawer(x, opts){ drawerReturnPending=true; drawer.hidden=true; openDetail(x, opts); }
+  function openDetailFromDrawer(x, opts){ drawerReturnPending=true; drawer.hidden=true; openDetail(x, opts); pushDetailBack(); }
+  // Phone Back (gesture or button) closes a ticket opened from a list and returns to that list,
+  // the way Esc does on a desktop. Opening adds one history entry; Back pops it.
+  function pushDetailBack(){
+    $('#detail-x').textContent='Back';
+    try{ if (!(history.state && history.state.ttDetail)) history.pushState({ ttDetail:true }, ''); }catch(_){ }
+  }
+  window.addEventListener('popstate', ()=>{
+    if (!detail.hidden && (drawerReturnPending || sdReturnPending)){
+      commitDetail();
+      if (!detail.hidden) pushDetailBack();   // the save was refused (e.g. duplicate title): keep Back working
+    }
+  });
+  // When the ticket is closed some other way (Done, Esc), drop the history entry we added.
+  function dropDetailBack(){
+    $('#detail-x').textContent='Done';
+    try{ if (history.state && history.state.ttDetail) history.back(); }catch(_){ }
+  }
   let drawerShuffleOrder=null; // array of ids = current shuffle; null = sorted normally
   // Backlog is a pile you dig through, so which end you start from matters: newest first to
   // triage what just landed, oldest first to face what has been sitting there.
@@ -18713,6 +18758,8 @@ const SPRITES = {
       src=fadingTasks().filter(x=>!q||(x.text||'').toLowerCase().includes(q));
     } else if (drawerMode==='action-defined' || drawerMode==='action-undefined'){
       src=actionTasks(drawerMode.slice(7)).filter(x=>!q||(x.text||'').toLowerCase().includes(q));
+    } else if (drawerMode==='created'){
+      src=createdItems().filter(x=>!q||(x.text||'').toLowerCase().includes(q));
     } else if (drawerMode==='completed'){
       src=completedInRange().filter(x=>!q||(x.text||'').toLowerCase().includes(q));
     } else {
@@ -18732,6 +18779,75 @@ const SPRITES = {
   }
   // REMNANT: 'deleted' and 'doing' were drawer modes too — deletion is permanent now, and
   // Doing is a view toggle rather than its own list.
+  // Timeline layout for the dated drawers (Completed, Forgotten, Created, Backlog, About to forget); remembered per browser
+  let drawerTimeline=true;   // the timeline is the default; the List choice is remembered
+  try{ drawerTimeline=localStorage.getItem('tier-table-drawer-timeline')!=='0'; }catch(_){ }
+  const TIMELINE_MODES=['completed','forgotten','created','backlog','fading'];
+  // items: records; dateOf(x) gives ms; onOpen(x); sub(x) gives a small status line or ''.
+  // One column per day that has tickets; a "..." marks skipped empty days. Opens scrolled to the newest day.
+  function renderTimeline(items, dateOf, onOpen, sub){
+    // a picked bar (one day / week / month) gets wider cards
+    const wrap=document.createElement('div'); wrap.className='tl'+((listSel || (drawerMode==='completed' && doneSel)) ? ' wide' : '');
+    const days=new Map();
+    for (const x of items){ const t=dateOf(x); if (!t) continue; const k=dayKeyOf(t); if(!days.has(k)) days.set(k,[]); days.get(k).push(x); }
+    const keys=[...days.keys()].sort();
+    if (!keys.length){ const e=document.createElement('div'); e.className='list-empty'; e.textContent='Nothing to show.'; return e; }
+    const today=dayKeyOf(now()); let prevT=null, prevMonth='';
+    for (const k of keys){
+      const list=days.get(k).sort((a,b)=>dateOf(b)-dateOf(a));   // latest on top of the stack
+      const t0=dateOf(list[0]);
+      if (prevT!==null && dayKeyOf(prevT+DAY)!==k){ const g=document.createElement('div'); g.className='tl-gap'; g.textContent='…'; wrap.append(g); }
+      prevT=t0;
+      const col=document.createElement('div'); col.className='tl-day'; col.dataset.day=k;
+      for (const x of list){
+        const c=document.createElement('div'); c.className='tl-card'; c.dataset.id=x.id;
+        c.style.setProperty('--tc', tierVar(x.tier));
+        const tx=document.createElement('span'); tx.className='tx'; tx.textContent=x.text||'(empty)'; c.append(tx); c.title=(x.text||'')+' — '+shortWhen(dateOf(x));
+        const st=sub&&sub(x); if (st){ const s2=document.createElement('span'); s2.className='st'; s2.textContent=st; c.prepend(s2); }
+        c.onclick=()=>onOpen(x);
+        col.append(c);
+      }
+      const d=new Date(t0), mon=d.toLocaleString(undefined,{month:'short', year:'numeric'});
+      const tick=document.createElement('div'); tick.className='tl-tick'+(k===today?' today':'');
+      tick.textContent=d.toLocaleString(undefined,{weekday:'short', day:'numeric'})+(list.length>1?' · '+list.length:'');
+      const m=document.createElement('span'); m.className='m'; m.textContent= mon!==prevMonth ? mon : '\u00a0'; prevMonth=mon;
+      tick.append(m); col.append(tick); wrap.append(col);
+      // clicking the date label centres the graph above on this day, so its bar can be clicked next
+      tick.title='Centre the graph on this day';
+      tick.onclick=e=>{ e.stopPropagation(); tlHoverSaved=null; graphFocus=t0; renderList(); $('#list .fgraph')?.scrollIntoView({block:'nearest', behavior:'smooth'}); };
+      col.addEventListener('pointerenter', e=>{ if (e.pointerType!=='touch') tlCalHover(t0); });
+      col.addEventListener('pointerleave', e=>{ if (e.pointerType!=='touch') tlCalHover(null); });
+    }
+    // open on the newest day, at the bottom where the date ticks are (the wrap is attached right after this returns)
+    setTimeout(()=>{
+      wrap.scrollTop=wrap.scrollHeight;
+      // after a date-label click, stay on that day; otherwise start at the newest
+      const f=graphFocus && wrap.querySelector('.tl-day[data-day="'+dayKeyOf(graphFocus)+'"]');
+      wrap.scrollLeft = f ? f.offsetLeft-(wrap.clientWidth-f.offsetWidth)/2 : wrap.scrollWidth;
+    }, 0);
+    // a vertical wheel scrolls the timeline sideways
+    wrap.addEventListener('wheel', e=>{ if (Math.abs(e.deltaY)>Math.abs(e.deltaX)){ wrap.scrollLeft+=e.deltaY; e.preventDefault(); } }, {passive:false});
+    return wrap;
+  }
+  // Hovering a timeline day moves the side calendar to that month and marks the day; leaving puts it back.
+  // Completed draws its own calendar (renderDoneCal), so it borrows doneMonth / doneAnchor for the hover.
+  let tlHoverSaved=null;
+  function tlCalHover(ms){
+    const host=$('#done-cal');
+    if (drawerMode!=='completed'){ calPanelShow(host, ms, ''); return; }
+    if (ms){
+      if (!tlHoverSaved) tlHoverSaved={ month:doneMonth, anchor:doneAnchor };
+      doneMonth=monthKeyOf(ms); doneAnchor=dayKeyOf(ms);
+    } else if (tlHoverSaved){
+      doneMonth=tlHoverSaved.month; doneAnchor=tlHoverSaved.anchor; tlHoverSaved=null;
+    } else return;
+    renderDoneCal(host, completedFiltered());
+  }
+  // Created: every ticket ever made (live, Someday, completed and forgotten) by creation date
+  function createdItems(){
+    return [...tasks, ...someday, ...completed, ...forgotten].filter(x=>x.createdAt && x.kind!=='project');
+  }
+  const createdStatus = x => completed.includes(x) ? 'completed' : forgotten.includes(x) ? 'forgotten' : someday.includes(x) ? 'someday' : 'live';
   const currentList=()=> drawerMode==='forgotten'?forgotten : drawerMode==='completed'?completed : null;
   const backlogTasks=()=> tasks.filter(t=>boardKeyFor(t.tier)==='BL' && passesFilter(t));
   // The live tickets the countdown badge is warning about — the same test the card draws from,
@@ -18747,7 +18863,7 @@ const SPRITES = {
   // Backlog has no letter, so it ranks below every tier rather than being dropped to the front
   // by an index of -1.
   const actTierRank = v => { const i=TIER_UNIVERSE.indexOf(displayKeyFor(v)); return i<0 ? TIER_UNIVERSE.length : i; };
-  const DRAWER_TITLE={ backlog:'Backlog', fading:'About to forget', 'action-defined':'Action defined', 'action-undefined':'Action undefined', forgotten:'Forgotten', completed:'Completed', tier:'Tier', 'forgotten-projects':'Forgotten projects', 'completed-projects':'Completed projects' };
+  const DRAWER_TITLE={ created:'Created', backlog:'Backlog', fading:'About to forget', 'action-defined':'Action defined', 'action-undefined':'Action undefined', forgotten:'Forgotten', completed:'Completed', tier:'Tier', 'forgotten-projects':'Forgotten projects', 'completed-projects':'Completed projects' };
   let drawerTier=null;
   function openTierList(key){ drawerTier=key; openDrawer('tier'); }
   function openDrawer(m){
@@ -18758,7 +18874,7 @@ const SPRITES = {
       const last=completed.reduce((m,x)=>Math.max(m, x.completedAt||0), 0);
       doneFiltersOpen=false; doneMonth=monthKeyOf(last||now()); doneSel=null; doneAnchor=null;
     }
-    drawerMode=m; drawerShuffleOrder=null; $('#drawer-title').textContent = m==='tier' ? (drawerTier==='BL'?'Backlog — list':'Tier '+drawerTier+' — list') : DRAWER_TITLE[m]; searchEl.value=''; renderDrawerActions(); drawer.hidden=false; renderList(); searchEl.focus(); }
+    drawerMode=m; drawerShuffleOrder=null; listSel=null; tlHoverSaved=null; graphFocus=null; $('#drawer-title').textContent = m==='tier' ? (drawerTier==='BL'?'Backlog — list':'Tier '+drawerTier+' — list') : DRAWER_TITLE[m]; searchEl.value=''; renderDrawerActions(); drawer.hidden=false; renderList(); searchEl.focus(); }
 
   // ── Completed: date-range narrowing ──
   const DONE_RANGES = [
@@ -18918,8 +19034,9 @@ const SPRITES = {
     if (doneFiltersActive()) [from,to]=doneFilterSpan();
     else if (doneUnit==='day') [from,to]=periodRange('month', doneMonth);
     else {
-      const cur=periodKeyOf(doneUnit, now()), n=doneUnit==='week' ? 12 : 11;
-      from=periodRange(doneUnit, periodStep(doneUnit, cur, -n))[0]; to=periodRange(doneUnit, cur)[1];
+      const cur=periodKeyOf(doneUnit, graphFocus||now()), n=doneUnit==='week' ? 12 : 11;
+      if (graphFocus){ const h=Math.floor(n/2); from=periodRange(doneUnit, periodStep(doneUnit, cur, -h))[0]; to=periodRange(doneUnit, periodStep(doneUnit, cur, n-h))[1]; }
+      else { from=periodRange(doneUnit, periodStep(doneUnit, cur, -n))[0]; to=periodRange(doneUnit, cur)[1]; }
     }
     const buckets=spanBuckets(doneUnit, from, to);
     const byKey=new Map(buckets.map(b=>(b.n=0, [b.key,b])));
@@ -18927,6 +19044,7 @@ const SPRITES = {
     return freqGraph({
       title:'Completed per '+doneUnit, unit:doneUnit, buckets, width:listEl.clientWidth-20,
       selKey: doneSel && doneSel.unit===doneUnit ? doneSel.gkey : null,
+      focusKey: graphFocus ? periodKeyOf(doneUnit, graphFocus) : null,
       onUnit: u => { doneUnit=u; drawerShuffleOrder=null; renderList(); },
       onPick: b => {
         if (doneSel && doneSel.unit===doneUnit && doneSel.gkey===b.key){ doneSel=null; doneAnchor=null; }
@@ -18940,6 +19058,60 @@ const SPRITES = {
     });
   }
 
+  // ── per-period graph for the other dated drawers (Created, Backlog, About to forget, Forgotten) ──
+  // Same look as Completed's. Clicking a bar narrows the list (or timeline) to that day / week / month.
+  // graphFocus: a day (ms) picked by clicking a timeline date label; the graph is centred on it. null = default span
+  let graphFocus=null;
+  let listUnit='day', listSel=null;   // listSel: { from, to, key, unit, label } or null; cleared by openDrawer
+  function listGraph(all, dateOf, title, future){
+    const ts=all.map(dateOf).filter(Boolean);
+    if (!ts.length) return null;
+    // past views end at the newest date; About to forget starts at the soonest one
+    const anchor = graphFocus || (future ? Math.min(...ts) : Math.max(...ts));
+    let from, to;
+    if (listUnit==='day') [from,to]=periodRange('month', monthKeyOf(anchor));
+    else {
+      const cur=periodKeyOf(listUnit, anchor), n=listUnit==='week' ? 12 : 11;
+      if (graphFocus){ const h=Math.floor(n/2); from=periodRange(listUnit, periodStep(listUnit, cur, -h))[0]; to=periodRange(listUnit, periodStep(listUnit, cur, n-h))[1]; }
+      else if (future){ from=periodRange(listUnit, cur)[0]; to=periodRange(listUnit, periodStep(listUnit, cur, n))[1]; }
+      else { from=periodRange(listUnit, periodStep(listUnit, cur, -n))[0]; to=periodRange(listUnit, cur)[1]; }
+    }
+    const buckets=spanBuckets(listUnit, from, to);
+    const byKey=new Map(buckets.map(b=>(b.n=0, [b.key,b])));
+    for (const t of ts){ const b=byKey.get(periodKeyOf(listUnit, t)); if (b) b.n++; }
+    return freqGraph({
+      title:title+' per '+listUnit, unit:listUnit, buckets, width:listEl.clientWidth-20,
+      selKey: listSel && listSel.unit===listUnit ? listSel.key : null,
+      focusKey: graphFocus ? periodKeyOf(listUnit, graphFocus) : null,
+      onUnit: u => { listUnit=u; listSel=null; drawerShuffleOrder=null; renderList(); },
+      onPick: b => {
+        listSel = (listSel && listSel.unit===listUnit && listSel.key===b.key) ? null
+          : { from:b.from, to:b.to, key:b.key, unit:listUnit, label:periodLabel(listUnit,b.key) };
+        drawerShuffleOrder=null; renderList();
+      },
+    });
+  }
+  // Adds the graph above the list and returns only the items inside the picked bar (all if none).
+  function withListGraph(src, dateOf, title, future){
+    const g=listGraph(src, dateOf, title, future); if (g) listEl.append(g);
+    if (!listSel) return src;
+    const out=src.filter(x=>{ const t=dateOf(x); return t>=listSel.from && t<listSel.to; });
+    const bar=document.createElement('div'); bar.className='scope-bar';
+    const lbl=document.createElement('span'); lbl.textContent=listSel.label;
+    const cnt=document.createElement('span'); cnt.className='n'; cnt.textContent=out.length;
+    const x=document.createElement('button'); x.textContent='× Show all';
+    x.onclick=()=>{ listSel=null; drawerShuffleOrder=null; renderList(); };
+    bar.append(lbl,cnt,x); listEl.append(bar);
+    return out;
+  }
+  // calendar shading: how many tickets fall on each day
+  function heatFor(src, dateOf, word){
+    const perDay=new Map();
+    for (const x of src){ const t=dateOf(x); if (!t) continue; const k=dayKeyOf(t); perDay.set(k,(perDay.get(k)||0)+1); }
+    const max=Math.max(0, ...perDay.values());
+    return dk=>{ const n=perDay.get(dk)||0; return { lvl:heatLevel(n,max), title:dayLabel(dk)+' — '+(n?n+' '+word:'none') }; };
+  }
+
   function renderDrawerActions(){
     const w=$('#drawer-actions'); w.innerHTML='';
     const mk=(label,cls,fn,title)=>{ const b=document.createElement('button'); b.textContent=label; if(cls)b.className=cls; if(title)b.title=title; b.onclick=fn; w.append(b); return b; };
@@ -18948,6 +19120,14 @@ const SPRITES = {
       mk('◈ Random',null,()=>randomListFocus(),'Highlight one random ticket in this list — press again for another');
       mk('Reorder (temp)',null,()=>shuffleDrawer(),'Shuffle this list for this session only — nothing is saved');
     };
+    if (TIMELINE_MODES.includes(drawerMode)){
+      mk(drawerTimeline?'☰ List':'⟷ Timeline', drawerTimeline?'accent':null, ()=>{
+        drawerTimeline=!drawerTimeline;
+        try{ localStorage.setItem('tier-table-drawer-timeline', drawerTimeline?'1':'0'); }catch(_){ }
+        renderDrawerActions(); renderList();
+      }, drawerTimeline?'Back to the list':'Show these tickets on a timeline: days left to right, each day\'s tickets stacked');
+    }
+    if (drawerMode==='created'){ mkShuffle(); return; }
     if (drawerMode==='backlog'){
       mk('+ Add to backlog','accent',()=>{ drawer.hidden=true; createTicketAt('BL'); });
       const mkSort=(oldest,label)=>{
@@ -19103,12 +19283,14 @@ const SPRITES = {
         .filter(x=>!q||(x.text||'').toLowerCase().includes(q))
         .sort((a,b)=> drawerMode==='tier' ? a.order-b.order
           : (backlogOldestFirst ? a.createdAt-b.createdAt : b.createdAt-a.createdAt));
-      const src = applyShuffle(_sorted);
+      let src = applyShuffle(_sorted);
       if (drawerMode==='backlog'){
         const newestB=src.reduce((m,x)=>Math.max(m, x.createdAt||0), 0);
-        calPanelInit(doneCal, newestB||null, 'Created');
+        calPanelInit(doneCal, newestB||null, 'Created', { heat:heatFor(src, x=>x.createdAt, 'added') });
+        src=withListGraph(src, x=>x.createdAt, 'Added to backlog');
       }
-      if (!src.length){ listEl.innerHTML='<div class="list-empty">'+(drawerMode==='tier'?'No tickets in this tier.':'Backlog is empty.')+'</div>'; return; }
+      if (!src.length){ listEl.insertAdjacentHTML('beforeend','<div class="list-empty">'+(drawerMode==='tier'?'No tickets in this tier.':listSel?'Nothing added here.':'Backlog is empty.')+'</div>'); return; }
+      if (drawerMode==='backlog' && drawerTimeline){ listEl.append(renderTimeline(src, x=>x.createdAt, x=>openDetailFromDrawer(x), x=>x.category||'')); return; }
       for (const x of src){
         const item=document.createElement('div'); item.className='item'; item.dataset.id=x.id;
         if (drawerMode==='tier') item.draggable=true;
@@ -19163,10 +19345,16 @@ const SPRITES = {
     // row to open the ticket) rather than like Forgotten. The one extra action is Keep, which
     // resets the timer without making you open the ticket to touch it.
     if (drawerMode==='fading'){
-      const src=applyShuffle(fadingTasks().filter(x=>!q||(x.text||'').toLowerCase().includes(q)));
-      const soonest=src.reduce((m,x)=>Math.min(m, now()+daysLeft(x)*DAY), Infinity);
-      calPanelInit(doneCal, Number.isFinite(soonest)?soonest:null, 'Forgets on');
-      if (!src.length){ listEl.innerHTML='<div class="list-empty">Nothing is about to be forgotten.</div>'; return; }
+      const forgetsOn=x=>now()+daysLeft(x)*DAY;
+      let src=applyShuffle(fadingTasks().filter(x=>!q||(x.text||'').toLowerCase().includes(q)));
+      const soonest=src.reduce((m,x)=>Math.min(m, forgetsOn(x)), Infinity);
+      calPanelInit(doneCal, Number.isFinite(soonest)?soonest:null, 'Forgets on', { heat:heatFor(src, forgetsOn, 'to forget') });
+      src=withListGraph(src, forgetsOn, 'To forget', true);
+      if (!src.length){ listEl.insertAdjacentHTML('beforeend','<div class="list-empty">Nothing '+(listSel?'forgets here':'is about to be forgotten')+'.</div>'); return; }
+      if (drawerTimeline){
+        listEl.append(renderTimeline(src, x=>now()+daysLeft(x)*DAY, x=>openDetailFromDrawer(x), x=>(x.tier?'Tier '+x.tier:'Backlog')+' · forgets'));
+        return;
+      }
       for (const x of src){
         const dl=daysLeft(x);
         const item=document.createElement('div'); item.className='item'; item.dataset.id=x.id;
@@ -19262,6 +19450,10 @@ const SPRITES = {
         bar.append(x);
       }
       listEl.append(bar);
+      if (drawerTimeline){
+        listEl.append(renderTimeline(src, x=>x.completedAt, x=>openDetailFromDrawer(x,{readonly:true}), x=>x.tier?'Tier '+x.tier:'Backlog'));
+        return;
+      }
       if (!src.length && !projs.length){
         const e=document.createElement('div'); e.className='list-empty';
         e.textContent = doneFiltersActive() ? 'Nothing completed matches these filters here.' : 'Nothing completed in this span.';
@@ -19407,6 +19599,27 @@ const SPRITES = {
       }
       return;
     }
+    if (drawerMode==='created'){
+      let src=applyShuffle(createdItems().filter(x=>!q||(x.text||'').toLowerCase().includes(q)).sort((a,b)=>b.createdAt-a.createdAt));
+      calPanelInit(doneCal, src.length?src[0].createdAt:null, 'Created', { heat:heatFor(src, x=>x.createdAt, 'created') });
+      src=withListGraph(src, x=>x.createdAt, 'Created');
+      const openIt=x=>{ const st=createdStatus(x); if (st==='live'||st==='someday') openDetailFromDrawer(x); else openDetailFromDrawer(x,{readonly:true}); };
+      if (!src.length){ listEl.insertAdjacentHTML('beforeend','<div class="list-empty">No tickets match.</div>'); return; }
+      if (drawerTimeline){ listEl.append(renderTimeline(src, x=>x.createdAt, openIt, createdStatus)); return; }
+      for (const x of src){
+        const item=document.createElement('div'); item.className='item'; item.dataset.id=x.id;
+        const dot=document.createElement('div'); dot.className='dot'; dot.style.background=tierVar(x.tier);
+        const it=document.createElement('div'); it.className='it';
+        const t1=document.createElement('div'); t1.className='t1'; t1.textContent=x.text||'(empty)';
+        const t2=document.createElement('div'); t2.className='t2';
+        t2.textContent=`created ${shortWhen(x.createdAt)} · ${createdStatus(x)} · ${x.tier?'Tier '+x.tier:'Backlog'}`;
+        it.append(t1,t2); item.append(dot,it);
+        item.style.cursor='pointer'; item.onclick=()=>openIt(x);
+        attachCalHover(item, x.createdAt, doneCal, false, 'Created');
+        listEl.append(item);
+      }
+      return;
+    }
     const L=currentList();
     let src=applyShuffle(L.filter(x=>!q||(x.text||'').toLowerCase().includes(q)));
     if (drawerMode==='forgotten' && forgottenTier!=='all') src=src.filter(x=>(x.tier?displayKeyFor(x.tier):'BL')===forgottenTier);
@@ -19427,7 +19640,12 @@ const SPRITES = {
       onHover: showDay,
       heat: dk=>{ const n=perDay.get(dk)||0; return { lvl:heatLevel(n,maxDay), title:dayLabel(dk)+' — '+(n?n+' forgotten':'nothing forgotten') }; },
     } : null);
-    if (!src.length){ listEl.innerHTML=`<div class="list-empty">Nothing ${drawerMode} yet.</div>`; return; }
+    if (drawerMode==='forgotten') src=withListGraph(src, x=>x.forgottenAt, 'Forgotten');
+    if (!src.length){ listEl.insertAdjacentHTML('beforeend', `<div class="list-empty">Nothing ${drawerMode} ${listSel?'here':'yet'}.</div>`); return; }
+    if (drawerTimeline && drawerMode==='forgotten'){
+      listEl.append(renderTimeline(src, x=>x.forgottenAt, x=>openDetailFromDrawer(x,{readonly:true}), x=>x.tier?'Tier '+x.tier:'Backlog'));
+      return;
+    }
     listEl.append(noneOnDay);
     for (const x of src){
       const item=document.createElement('div'); item.className='item'; item.dataset.fday=dayKeyOf(x.forgottenAt);
@@ -19598,6 +19816,7 @@ const SPRITES = {
   $('#b-cprojects').onclick=()=>openDrawer('completed-projects');
   // REMNANT: $('#b-deleted').onclick=()=>openDrawer('deleted');  and  $('#b-doing').onclick=()=>openDrawer('doing');
   $('#b-done').onclick=()=>openDrawer('completed');
+  $('#b-created').onclick=()=>openDrawer('created');
   // ── the toolbar handle ──
   // Draggable, and wherever it ends up the toolbar lays itself out around it rather than
   // underneath it. Its home is the top-right corner; a double-click puts it back there.
@@ -21209,7 +21428,7 @@ const SPRITES = {
   // Full tickets, edited in the ordinary detail panel, where "Someday" is one more tier button.
   const inSomeday = t => someday.includes(t);
   let sdReturnPending=false;
-  function openSomedayTicket(t, opts){ sdReturnPending=true; $('#someday').hidden=true; openDetail(t, opts); }
+  function openSomedayTicket(t, opts){ sdReturnPending=true; $('#someday').hidden=true; openDetail(t, opts); pushDetailBack(); }
   function renderSomeday(){
     const box=$('#sd-list'); box.innerHTML='';
     if (!someday.length){ box.innerHTML='<div class="list-empty">Nothing here.</div>'; return; }
