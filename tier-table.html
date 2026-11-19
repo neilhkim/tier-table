@@ -713,7 +713,11 @@
     color:rgba(255,255,255,.38); }
   #tf-text{ width:100%; max-height:68vh; overflow:auto; outline:none;
     color:#e6e3ec; text-align:center; text-wrap:balance; white-space:pre-wrap; overflow-wrap:anywhere; padding:4px 0;
-    font:600 clamp(22px,3.4vw,38px)/1.25 ui-sans-serif,system-ui,sans-serif; letter-spacing:-.008em; }
+    font:600 calc(clamp(22px,3.4vw,38px) * var(--tf-scale,1))/1.25 ui-sans-serif,system-ui,sans-serif; letter-spacing:-.008em; }
+  .tf-size{ display:flex; gap:6px; }
+  .tf-size button{ cursor:pointer; min-width:34px; padding:5px 9px; border-radius:7px; font:700 12px/1 ui-sans-serif,system-ui,sans-serif;
+    color:rgba(255,255,255,.7); background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); }
+  .tf-size button:hover{ background:rgba(255,255,255,.18); color:#fff; }
   .tf-line{ width:110px; height:1px; opacity:.45;
     background:linear-gradient(90deg, transparent, var(--accent), transparent); }
   .tf-hint{ font-size:11.5px; color:rgba(255,255,255,.32); }
@@ -3290,7 +3294,8 @@
       <span class="tf-kicker">Title</span>
       <div id="tf-text" tabindex="-1"></div>
       <span class="tf-line"></span>
-      <span class="tf-hint"><kbd>Enter</kbd> or <kbd>Esc</kbd> to return</span>
+      <span class="tf-size"><button type="button" id="tf-smaller" title="Smaller text (−)">A−</button><button type="button" id="tf-reset" title="Default size (0)">A</button><button type="button" id="tf-bigger" title="Bigger text (+)">A+</button></span>
+      <span class="tf-hint"><kbd>Enter</kbd> or <kbd>Esc</kbd> to return · <kbd>+</kbd> <kbd>−</kbd> or Ctrl+wheel for size</span>
     </div>
   </div>
   <!-- journal field focus: one field alone on the dimmed screen. Editable for a daily box,
@@ -17282,8 +17287,29 @@
     if (tfEl.hidden) return;
     tfEl.hidden=true; detailText.focus({ preventScroll:true });
   }
+  // text size: a scale on the default size (1 = default), kept for this browser
+  let tfScale=1;
+  try{ const v=parseFloat(localStorage.getItem('tier-table-tf-scale')); if (v>=0.5 && v<=4) tfScale=v; }catch(_){ }
+  function setTfScale(v){
+    tfScale=Math.round(Math.min(4, Math.max(0.5, v))*100)/100;
+    tfEl.style.setProperty('--tf-scale', tfScale);
+    try{ localStorage.setItem('tier-table-tf-scale', String(tfScale)); }catch(_){ }
+  }
+  setTfScale(tfScale);
+  const tfStep=dir=>setTfScale(tfScale*(dir>0?1.15:1/1.15));
+  $('#tf-bigger').onclick=()=>{ tfStep(1); tfText.focus(); };
+  $('#tf-smaller').onclick=()=>{ tfStep(-1); tfText.focus(); };
+  $('#tf-reset').onclick=()=>{ setTfScale(1); tfText.focus(); };
+  tfEl.addEventListener('wheel', e=>{
+    if (!(e.ctrlKey||e.metaKey)) return;
+    e.preventDefault(); tfStep(e.deltaY<0?1:-1);
+  }, {passive:false});
   tfText.addEventListener('keydown', e=>{
-    if (e.key==='Escape' || e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); closeTitleFocus(); }
+    if (e.key==='Escape' || e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); closeTitleFocus(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key==='+' || e.key==='='){ e.preventDefault(); tfStep(1); }
+    else if (e.key==='-' || e.key==='_'){ e.preventDefault(); tfStep(-1); }
+    else if (e.key==='0'){ e.preventDefault(); setTfScale(1); }
   });
   // clicking the dark surround returns, like the read view
   tfEl.addEventListener('pointerdown', e=>{ if (!e.target.closest('.tf-box')) closeTitleFocus(); });
