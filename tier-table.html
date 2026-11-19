@@ -1938,6 +1938,18 @@
   #nextup-go{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:none; }
   /* where a Next-up click lands: the field or button to act on, ringed for a moment */
   .spot{ animation:spot 1.6s ease-out; }
+  /* a ticket just dragged to a new place: it settles in with a small lift and a soft glow that fades */
+  .moved-blink{ animation:moved-settle 2s cubic-bezier(.2,.8,.2,1); position:relative; z-index:1; }
+  @keyframes moved-settle{
+    0%  { transform:scale(1.12); box-shadow:0 0 0 3px var(--accent), 0 0 34px 8px color-mix(in srgb, var(--accent) 70%, transparent);
+          background:color-mix(in srgb, var(--accent) 30%, var(--card-bg)); }
+    15% { transform:scale(1); }
+    55% { box-shadow:0 0 0 3px var(--accent), 0 0 22px 4px color-mix(in srgb, var(--accent) 45%, transparent);
+          background:color-mix(in srgb, var(--accent) 18%, var(--card-bg)); }
+    100%{ transform:scale(1); box-shadow:0 0 0 3px transparent, 0 0 0 0 transparent; background:var(--card-bg); }
+  }
+  @media (prefers-reduced-motion: reduce){ .moved-blink{ animation-name:moved-glow; } }
+  @keyframes moved-glow{ 0%,55%{ box-shadow:0 0 0 3px var(--accent); } to{ box-shadow:0 0 0 3px transparent; } }
   #nextup-said[hidden], #nextup-said-x[hidden]{ display:none; }
   #nextup-said{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   @keyframes spot{ 0%,40%{ box-shadow:0 0 0 3px var(--accent); } to{ box-shadow:0 0 0 3px transparent; } }
@@ -11677,8 +11689,14 @@
       { pool:permNotes });
   }
 
-  function orderForInsert(key, beforeId){
-    const sib=tasks.filter(t=>displayKeyFor(t.tier)===key).sort((a,b)=>a.order-b.order);
+  // movingId: the ticket being placed, left out so it is not its own neighbour.
+  // If the tier has missing or equal orders, the tier is renumbered first (1000, 2000, ...),
+  // because a midpoint between two equal orders would not move the ticket.
+  function orderForInsert(key, beforeId, movingId){
+    const ord=t=>Number.isFinite(t.order)?t.order:0;
+    const sib=tasks.filter(t=>displayKeyFor(t.tier)===key && (movingId==null || String(t.id)!==String(movingId)))
+      .sort((a,b)=>ord(a)-ord(b));
+    if (sib.some((t,i)=>!Number.isFinite(t.order) || (i && t.order===sib[i-1].order))) sib.forEach((t,i)=>{ t.order=(i+1)*1000; });
     if (!sib.length) return 1000;
     if (beforeId==null) return sib[sib.length-1].order+1000;
     const i=sib.findIndex(t=>String(t.id)===String(beforeId));
@@ -14310,9 +14328,17 @@
       touch(t); render(); dropTarget=null; return;
     }
     t.tier=dropTarget.key==='BL'?null:dropTarget.key;
-    t.order=orderForInsert(dropTarget.key,dropTarget.beforeId);
+    t.order=orderForInsert(dropTarget.key,dropTarget.beforeId,t.id);
     moveFamilyToTier(t, t.tier);
     touch(t); render(); dropTarget=null;
+    blinkMoved(t.id);
+  }
+  // briefly blinks the card of ticket id wherever it is now drawn
+  function blinkMoved(id){
+    requestAnimationFrame(()=>document.querySelectorAll('.card[data-id="'+id+'"], .item[data-id="'+id+'"]').forEach(el=>{
+      el.classList.remove('moved-blink'); void el.offsetWidth; el.classList.add('moved-blink');
+      el.addEventListener('animationend',e=>{ if(e.target===el) el.classList.remove('moved-blink'); });
+    }));
   }
   // ── auto-scroll at the edges while dragging ──
   // edgeScroll() only nudges the container once per pointermove, which is enough on a desktop
@@ -19037,13 +19063,12 @@ const SPRITES = {
             const all=[...listEl.querySelectorAll('.item[draggable]')];
             const fromIdx=all.indexOf(dragSrc), toIdx=all.indexOf(el);
             // recompute orders: get sorted tasks for this tier and swap order values
-            const tierTasks=tasks.filter(t=>boardKeyFor(t.tier)===drawerTier&&passesFilter(t)).sort((a,b)=>a.order-b.order);
+            // place it among ALL tickets of the tier, so hidden (filtered-out) ones keep distinct orders
             const fromId=dragSrc.dataset.id, toId=el.dataset.id;
-            const fi=tierTasks.findIndex(t=>String(t.id)===fromId), ti=tierTasks.findIndex(t=>String(t.id)===toId);
-            if(fi<0||ti<0) return;
-            tierTasks.splice(ti,0,...tierTasks.splice(fi,1));
-            tierTasks.forEach((t,i)=>{ t.order=i; });
-            render(); renderList(); save();
+            const moving=tasks.find(t=>String(t.id)===fromId); if(!moving) return;
+            const before = toIdx>fromIdx ? (all[toIdx+1] ? all[toIdx+1].dataset.id : null) : toId;
+            moving.order=orderForInsert(displayKeyFor(moving.tier), before, moving.id); touch(moving);
+            render(); renderList(); save(); blinkMoved(moving.id);
           });
         });
       }
