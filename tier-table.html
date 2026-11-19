@@ -2305,6 +2305,7 @@
   .tl-tick{ position:sticky; bottom:0; background:var(--surface); padding-bottom:4px; border-top:2px solid var(--line); padding-top:4px; text-align:center; font-size:11px; font-weight:700; color:var(--ink-soft); white-space:nowrap; }
   .tl-tick .m{ display:block; font-size:10px; font-weight:600; color:var(--muted); }
   .tl-tick.today{ color:var(--accent); border-top-color:var(--accent); }
+  .lin-n{ flex:0 0 28px; text-align:right; font:700 12px/1 ui-monospace,monospace; color:var(--muted); }
   .item{ display:flex; align-items:center; gap:8px; background:var(--surface-2); border:1px solid var(--line-2); border-radius:10px; padding:8px 10px; }
   .item .dot{ width:8px; height:8px; border-radius:50%; flex:0 0 auto; }
   .item .it{ flex:1; min-width:0; }
@@ -3263,6 +3264,7 @@
     <!-- About to forget and Forgotten sit up here beside the dice, and stay when the bar is collapsed -->
     <button id="b-fading" class="tbtn key bar-keep" title="Tickets whose auto-forget timer is nearly up — the ones the countdown badge is warning about">About to forget <span class="n" id="n-fading">0</span></button>
     <button id="b-forgotten" class="tbtn key bar-keep">Forgotten <span class="n" id="n-forgotten">0</span></button>
+    <button id="b-linear" class="tbtn bar-keep" hidden title="Linear — every ticket in this view as one numbered list, in the order the view reads (highest tier first, left to right)">☰ Linear</button>
     <div id="viewswitch" class="vf bar-keep">
       <!-- most used first (Board, Short List, RE Notes, Journal), then Float, then the rest -->
       <button data-v="board" class="on">Board</button>
@@ -4720,6 +4722,7 @@
     document.body.classList.toggle('projview', view==='proj');
     document.body.classList.toggle('graphview', view==='graph');
     document.body.classList.toggle('floatview', view==='float');
+    const lin=$('#b-linear'); if (lin) lin.hidden=!LINEAR_VIEWS.includes(view);
     // the wide journal scopes size themselves to the viewport and scroll inside their columns,
     // exactly like the project columns — the daily scope is an ordinary scrolling page
     document.body.classList.toggle('jrwide', view==='journal' && journalScope!=='day');
@@ -19069,7 +19072,19 @@ const SPRITES = {
   // Backlog has no letter, so it ranks below every tier rather than being dropped to the front
   // by an index of -1.
   const actTierRank = v => { const i=TIER_UNIVERSE.indexOf(displayKeyFor(v)); return i<0 ? TIER_UNIVERSE.length : i; };
-  const DRAWER_TITLE={ created:'Created', backlog:'Backlog', fading:'About to forget', 'action-defined':'Action defined', 'action-undefined':'Action undefined', forgotten:'Forgotten', completed:'Completed', tier:'Tier', 'forgotten-projects':'Forgotten projects', 'completed-projects':'Completed projects' };
+  // Linear: the tickets of Board / Columns / Matrix as one list, in the view's reading order
+  // (the same order the number keys use: 1 opens the first). Read from the drawn view, so
+  // filters, hidden tiers and a temporary shuffle are all respected.
+  const LINEAR_VIEWS=['board','tboard','em'];
+  let linearSnap=[];
+  const LINEAR_NAME={ board:'Board', tboard:'Columns', em:'Matrix' };
+  function linearTickets(){
+    const r=kbRanked(); if (!r || !r.spec.ticket) return [];
+    const seen=new Set(), out=[];
+    for (const el of r.els){ const id=el.dataset.id; if (seen.has(id)) continue; seen.add(id); const t=findTask(id); if (t) out.push(t); }
+    return out;
+  }
+  const DRAWER_TITLE={ linear:'Linear', created:'Created', backlog:'Backlog', fading:'About to forget', 'action-defined':'Action defined', 'action-undefined':'Action undefined', forgotten:'Forgotten', completed:'Completed', tier:'Tier', 'forgotten-projects':'Forgotten projects', 'completed-projects':'Completed projects' };
   let drawerTier=null;
   function openTierList(key){ drawerTier=key; openDrawer('tier'); }
   function openDrawer(m){
@@ -19080,7 +19095,8 @@ const SPRITES = {
       const last=completed.reduce((m,x)=>Math.max(m, x.completedAt||0), 0);
       doneFiltersOpen=false; doneMonth=monthKeyOf(last||now()); doneSel=null; doneAnchor=null;
     }
-    drawerMode=m; drawerShuffleOrder=null; listSel=null; tlHoverSaved=null; graphFocus=null; $('#drawer-title').textContent = m==='tier' ? (drawerTier==='BL'?'Backlog — list':'Tier '+drawerTier+' — list') : DRAWER_TITLE[m]; searchEl.value=''; renderDrawerActions(); drawer.hidden=false; renderList(); searchEl.focus(); }
+    drawerMode=m; drawerShuffleOrder=null; listSel=null; tlHoverSaved=null; graphFocus=null;
+    if (m==='linear') linearSnap=linearTickets().map(t=>t.id);  /* the order as the view drew it */ $('#drawer-title').textContent = m==='tier' ? (drawerTier==='BL'?'Backlog — list':'Tier '+drawerTier+' — list') : DRAWER_TITLE[m]; searchEl.value=''; renderDrawerActions(); drawer.hidden=false; renderList(); searchEl.focus(); }
 
   // ── Completed: date-range narrowing ──
   const DONE_RANGES = [
@@ -19474,7 +19490,7 @@ const SPRITES = {
     // the exception: it is ordered by hand, and its dates are not what you are there for.
     const doneCal=$('#done-cal');
     const side=$('#drawer-side');
-    const hasCal = (drawerMode!=='tier');
+    const hasCal = (drawerMode!=='tier' && drawerMode!=='linear');
     // the rail carries the calendar now, so it is the thing that hides — and the sheet
     // widens to make room for it exactly when it is there
     side.hidden = !hasCal;
@@ -19482,6 +19498,24 @@ const SPRITES = {
     side.style.top = Math.max(0, $('#drawer-top').offsetHeight - parseFloat(getComputedStyle($('#drawer .sheet')).paddingTop)) + 'px';
     $('#drawer .sheet').classList.toggle('has-cal', hasCal);
     if (!hasCal){ doneCal.innerHTML=''; calPanels.delete(doneCal); }
+    if (drawerMode==='linear'){
+      const src=linearSnap.map(id=>findTask(id)).filter(t=>t && (!q || (t.text||'').toLowerCase().includes(q)));
+      if (!src.length){ listEl.insertAdjacentHTML('beforeend','<div class="list-empty">No tickets in this view.</div>'); return; }
+      src.forEach((x,i)=>{
+        const item=document.createElement('div'); item.className='item'; item.dataset.id=x.id;
+        const n=document.createElement('span'); n.className='lin-n'; n.textContent=(linearSnap.indexOf(x.id)+1);
+        const dot=document.createElement('div'); dot.className='dot'; dot.style.background=tierVar(x.tier);
+        const it=document.createElement('div'); it.className='it';
+        const t1=document.createElement('div'); t1.className='t1'; t1.textContent=x.text||'(empty)';
+        const t2=document.createElement('div'); t2.className='t2';
+        t2.textContent=(x.tier?'Tier '+x.tier:'Backlog')+(x.project?' · '+x.project:'')+(x.category?' · '+x.category:'');
+        it.append(t1,t2); item.append(n,dot,it);
+        item.style.cursor='pointer'; item.onclick=()=>openDetailFromDrawer(x);
+        item.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(x, e.clientX, e.clientY, ()=>renderList()); });
+        listEl.append(item);
+      });
+      return;
+    }
     if (drawerMode==='backlog' || drawerMode==='tier'){
       const _sorted = (drawerMode==='tier'
           ? tasks.filter(t=>boardKeyFor(t.tier)===drawerTier && passesFilter(t))
@@ -20028,6 +20062,7 @@ const SPRITES = {
   // REMNANT: $('#b-deleted').onclick=()=>openDrawer('deleted');  and  $('#b-doing').onclick=()=>openDrawer('doing');
   $('#b-done').onclick=()=>openDrawer('completed');
   $('#b-created').onclick=()=>openDrawer('created');
+  $('#b-linear').onclick=()=>{ DRAWER_TITLE.linear='Linear — '+(LINEAR_NAME[view]||'')+' order'; openDrawer('linear'); };
   // ── the toolbar handle ──
   // Draggable, and wherever it ends up the toolbar lays itself out around it rather than
   // underneath it. Its home is the top-right corner; a double-click puts it back there.
