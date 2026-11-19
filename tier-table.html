@@ -3504,7 +3504,7 @@
   <div id="fam" class="overlay" hidden>
     <div class="sheet">
       <h3>Family</h3>
-      <div id="fam-help">Right-click a ticket to add a parent, daughter or sister. Click a dashed box to name it. Typing the title of an existing ticket links that ticket. Nothing changes until Done.</div>
+      <div id="fam-help">Click a ticket to add a parent, daughter or sister. Click a dashed box to pick an existing ticket or name a new one. Nothing changes until Done.</div>
       <div id="fam-wrap"><div id="fam-stage"></div></div>
       <div class="fam-foot"><span class="fam-msg" id="fam-msg"></span><button class="btn" id="fam-cancel">Cancel</button><button class="btn primary" id="fam-done">Done</button></div>
     </div>
@@ -16307,8 +16307,9 @@
     return key;
   }
   const famKids = key => [...fam.nodes.values()].filter(n=>n.parent===key);
-  function famMenu(n, ev){
+  function famMenu(n, ev, box){
     const items=[];
+    if (famIsPh(n)) items.push({ label: n.text ? 'Change ticket…' : 'Pick or name a ticket…', key:'n', fn:()=>famEdit(n, box) });
     if (n.parent==null) items.push({ label:'Add parent', key:'p', fn:()=>{ n.parent=famAddPh(null); renderFamily(); } });
     items.push({ label:'Add daughter', key:'d', fn:()=>{ famAddPh(n.key); renderFamily(); } });
     items.push({ label:'Add sister', key:'s', fn:()=>{
@@ -16338,7 +16339,7 @@
       $('#fam-msg').textContent='Two new boxes cannot share the title "'+v+'".'; n.text='';
     }
   }
-  // The picker for a dashed box. Type to search live tickets (every word must appear, in any
+  // The picker for a dashed box. Type to search live tickets (fuzzy: every word must match, in any
   // order), ↑/↓ to move, Enter or click to pick, Esc to close. The last row makes a new ticket
   // with the typed title. e.g. type "sink fix", Enter on "Fix the kitchen sink".
   let famPick=null;   // { n, pop, inp, list, rows, cur, box }
@@ -16362,20 +16363,32 @@
     const pool=tasks.filter(t=>(t.text||'').trim() && !isPerm(t) && !isProject(t) && !taken.has(t.id));
     famPick={ n, pop, inp, list, rows:[], cur:0, box };
     const esc=x=>x.replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-    const mark=(text, words)=>{   // bold the typed words in a title, in one pass over the plain text
-      if (!words.length) return esc(text);
-      const re=new RegExp('('+words.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','ig');
-      return text.split(re).map((part,i)=>i%2 ? '<b>'+esc(part)+'</b>' : esc(part)).join('');
+    // Fuzzy match: each typed word must appear in the title, whole or with its letters in order
+    // and a few gaps (fuzzyCost). e.g. "kchn snk" finds "Fix the kitchen sink". Returns the cost
+    // and the matched letter positions (for bold), or null when a word does not match.
+    const fmatch=(text, words)=>{
+      const x=text.toLowerCase(), hit=new Set(); let cost=0;
+      for (const w of words){
+        const c=fuzzyCost(w, x); if (c<0) return null;
+        cost+=c;
+        const at=x.indexOf(w);
+        if (at>=0) for (let i=0;i<w.length;i++) hit.add(at+i);
+        else for (let i=0,j=0;i<x.length && j<w.length;i++) if (x[i]===w[j]){ hit.add(i); j++; }
+      }
+      return { cost, hit };
     };
+    const mark=(text, hit)=>[...text].map((ch,i)=>hit.has(i) ? '<b>'+esc(ch)+'</b>' : esc(ch)).join('').replace(/<\/b><b>/g,'');
     const paint=()=>{
       const q=inp.value.trim(), words=q.toLowerCase().split(/\s+/).filter(Boolean), k=titleKey(q);
-      const hits=pool.filter(t=>{ const x=t.text.toLowerCase(); return words.every(w=>x.includes(w)); });
-      const rank=t=>{ const x=t.text.toLowerCase(); return titleKey(t.text)===k ? 0 : (words[0] && x.startsWith(words[0])) ? 1 : 2; };
-      hits.sort((a,b)=>rank(a)-rank(b) || (b.lastTouched||b.createdAt||0)-(a.lastTouched||a.createdAt||0));
+      const hits=[];
+      for (const t of pool){ const m=fmatch(t.text, words); if (m) hits.push({ t, ...m }); }
+      // exact title first, then the closest match, then the most recently changed
+      const rank=h=>titleKey(h.t.text)===k ? -1 : h.cost;
+      hits.sort((a,b)=>rank(a)-rank(b) || (b.t.lastTouched||b.t.createdAt||0)-(a.t.lastTouched||a.t.createdAt||0));
       const rows=[];
-      for (const t of hits.slice(0,50)) rows.push({ kind:'link', t });
+      for (const h of hits.slice(0,50)) rows.push({ kind:'link', t:h.t, hit:h.hit });
       // making a new ticket comes last, so Enter takes the best match when there is one
-      if (q && !hits.some(t=>titleKey(t.text)===k)) rows.push({ kind:'new', text:q });
+      if (q && !hits.some(h=>titleKey(h.t.text)===k)) rows.push({ kind:'new', text:q });
       famPick.rows=rows; famPick.cur=Math.min(famPick.cur, Math.max(0, rows.length-1));
       list.innerHTML='';
       if (!rows.length){ const e=document.createElement('div'); e.className='fp-empty'; e.textContent='Type a title for a new ticket.'; list.append(e); return; }
@@ -16385,7 +16398,7 @@
         else {
           const t=row.t, par=t.parentId!=null ? findTask(t.parentId) : null;
           b.style.borderLeftColor=tierVar(t.tier);
-          b.innerHTML=mark(t.text, words);
+          b.innerHTML=mark(t.text, row.hit);
           const sub=document.createElement('span'); sub.className='fp-sub';
           sub.textContent=(t.tier?'Tier '+t.tier:'Backlog')+(t.project?' · '+t.project:'')+(par?' · now under “'+par.text+'”':'');
           b.append(sub);
@@ -16461,14 +16474,14 @@
         if (n.text){ box.classList.add('named'); box.textContent=n.text; }
         else box.textContent='+ click to name';
         if (n.link){ const k=document.createElement('span'); k.className='fam-kind'; k.textContent='existing'; box.prepend(k); box.style.borderLeftColor=tierVar(n.link.tier); }
-        box.title='Click to name · right-click for more';
-        box.onclick=()=>famEdit(n, box);
+        box.title='Click to pick a ticket, name it, or add more';
       } else {
         box.textContent=n.text||'(untitled)';
         box.style.borderLeftColor=tierVar(n.t.tier);
-        box.title='Right-click to add a parent, daughter or sister';
+        box.title='Click to add a parent, daughter or sister';
       }
-      box.oncontextmenu=e=>{ e.preventDefault(); e.stopPropagation(); famMenu(n,e); };
+      box.onclick=e=>{ e.stopPropagation(); famMenu(n,e,box); };
+      box.oncontextmenu=e=>{ e.preventDefault(); e.stopPropagation(); famMenu(n,e,box); };
       famStage.append(box);
     }
     // keep the ticket being edited in view
