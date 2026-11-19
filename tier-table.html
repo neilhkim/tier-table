@@ -117,6 +117,13 @@
      are the same story: they size themselves to the viewport and scroll internally. */
   body.tboard #board, body.projview #board, body.graphview #board, body.jrwide #board{ overflow-y:hidden; }
   /* ── Float: tickets drifting by, meditative. A fixed layer under the toolbar; three scenes. ── */
+  /* Short List is distraction-free: only sync status, Settings and the view tabs stay on the
+     toolbar, and the bottom bar (Scratch, dice) and the maxim go away while it is shown */
+  body.slview #bar > :not(#cloud-status):not(#b-settings):not(#viewswitch){ display:none !important; }
+  body.slview #nextup, body.slview #board-maxim{ display:none !important; }
+  body.slsimple #sl{ justify-content:center; }
+  body.slsimple #sl > .sl-col{ flex:0 1 720px; max-width:720px; }
+  .sl-level button{ padding:5px 9px; font-size:11px; }
   body.floatview #board{ overflow:hidden; }
   body.floatview #board-maxim{ display:none; }
   #float-view{ position:fixed; left:0; right:0; bottom:0; top:var(--fl-top,60px); overflow:hidden; z-index:1;
@@ -4722,6 +4729,8 @@
     document.body.classList.toggle('projview', view==='proj');
     document.body.classList.toggle('graphview', view==='graph');
     document.body.classList.toggle('floatview', view==='float');
+    document.body.classList.toggle('slview', view==='sl' && slLevel<3);   // Simple and More hide the toolbar clutter
+    document.body.classList.toggle('slsimple', view==='sl' && slLevel===1);
     const lin=$('#b-linear'); if (lin) lin.hidden=!LINEAR_VIEWS.includes(view);
     // the wide journal scopes size themselves to the viewport and scroll inside their columns,
     // exactly like the project columns — the daily scope is an ordinary scrolling page
@@ -5644,6 +5653,9 @@
 
   // ── short list: hand-picked tickets in a chosen sequence, separate from tier/backlog ──
   let shortlist = []; // ordered array of ticket ids
+  // Short List level: 1 Simple (list only), 2 More (+ brainstorm/notes), 3 Full (+ search, full toolbar).
+  // Not remembered: every visit to Short List starts at Simple (see setView).
+  let slLevel=1;
   let slQuery = '';
   let slOnlyAttr = 'all';
   let slOnlyCat = 'all';
@@ -5800,9 +5812,17 @@
     const reset=document.createElement('button'); reset.className='rl-btn'; reset.textContent='Reset'; reset.title='Clear the short list — tickets themselves are untouched';
     reset.onclick=()=>{ if(!shortlist.length) return; if(!confirm('Clear the short list? Tickets stay where they are — only the sequence is emptied.')) return; shortlist=[]; slSelected=null; save(); renderSL(); };
     const rgroup=document.createElement('div'); rgroup.style.cssText='display:flex;gap:8px;align-items:center;'; rgroup.append(addBtn,addMany,reset);
+    // the level switch: Simple · More · Full
+    const lv=document.createElement('span'); lv.className='seg sl-level';
+    for (const [n,l,tt] of [[1,'Simple','Just the list — nothing else on screen'],[2,'More','The list plus the selected ticket\'s brainstorm and notes'],[3,'Full','Everything: list, brainstorm and notes, search, and the full toolbar']]){
+      const b=document.createElement('button'); b.textContent=l; b.title=tt; if (slLevel===n) b.className='on';
+      b.onclick=()=>{ slLevel=n; showViewContainer('sl'); renderSL(); };
+      lv.append(b);
+    }
+    rgroup.prepend(lv);
     lhead.append(lh,rgroup);
     const lbody=document.createElement('div'); lbody.className='sl-body'; lbody.id='sl-body';
-    if (!shortlist.length){ const e=document.createElement('div'); e.className='sl-empty'; e.textContent='Empty — click here to add a ticket, or drag them in from the right.'; lbody.append(e); }
+    if (!shortlist.length){ const e=document.createElement('div'); e.className='sl-empty'; e.textContent='Empty — click here to add a ticket, or right-click any ticket on the board ▸ Short list.'; lbody.append(e); }
     else {
       shortlist.forEach((id,i)=>{
         const t=findTask(id); if(!t) return;
@@ -5813,7 +5833,7 @@
         const n=document.createElement('span'); n.className='n'; n.textContent=(i+1)+'.';
         const t1=document.createElement('span'); t1.className='t1'; t1.textContent=t.text||'(untitled)'; t1.title=t.text||'';
         // a long press has already opened the sheet; the trailing click must not re-render under it
-        t1.onclick=()=>{ if (spotlightClick(t)) return; if (slHeldOpen) return; slSelected=id; renderSL(); };
+        t1.onclick=()=>{ if (spotlightClick(t)) return; if (slHeldOpen) return; slSelected=id; if (slLevel===1) openDetail(t); else renderSL(); };
         appendRowThumb(item, t);
         const rm=document.createElement('button'); rm.className='mini'; rm.textContent='Remove';
         rm.onclick=()=>{ shortlist=shortlist.filter(x=>x!==id); if(slSelected===id) slSelected=null; save(); renderSL(); };
@@ -5982,7 +6002,9 @@
     });
     right.append(rhead,search,filters,rbody);
 
-    sl.append(left,mid,right);
+    // How much to show, by level: 1 the list only, 2 the list plus brainstorm/notes,
+    // 3 everything (list, brainstorm/notes, search). All three are built so their helpers keep working.
+    if (slLevel===1) sl.append(left); else if (slLevel===2) sl.append(left,mid); else sl.append(left,mid,right);
     syncSLFilterButtons();
     renderSLResults();
   }
@@ -12987,6 +13009,7 @@
     // looking at, and carrying it into another one would be pointing at nothing you asked for
     if (v!==view) clearFoundMarker();
     if (v==='journal' && prev!=='journal'){ journalFocusTodayOnOpen=true; resetJournalWindow(); }
+    if (v==='sl' && prev!=='sl') slLevel=1;   // Short List always opens at its simplest
     view=v;
     syncViewSwitch();
     renderNoPush();
