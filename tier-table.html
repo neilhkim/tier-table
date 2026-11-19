@@ -13392,9 +13392,15 @@
         { label:t.willing?('Willingness: '+WILLING_LABELS[t.willing]+' ▸'):'Willingness ▸', fn:()=>openWillingMenu(t,null,null,onAfter) },
         { label:t.emUrgency ? ('Urgency: '+t.emUrgency+' ▸') : 'Urgency ▸', fn:()=>openUrgencyMenu(t,null,null,onAfter) },
         { label:t.emImportance ? ('Importance: '+t.emImportance+' ▸') : 'Importance ▸', fn:()=>openImportanceMenu(t,null,null,onAfter) },
+        { label:t.timec ? ('Time: '+(t.timec==='business'?'business hours':'weekend')+' ▸') : 'Time ▸', fn:()=>openPropMenu(t,'timec',[['business','Business hours','var(--time-business)','b'],['weekend','Weekend','var(--time-weekend)','w']],null,null,onAfter) },
         { label:'Add note…', fn:after(()=>openQuickNote(t,x,y)) },
       );
     }
+    items.push(
+      { label:(t.tags||[]).length ? ('Tags: '+t.tags.map(g=>'#'+g).join(' ')+' ▸') : 'Tag ▸', fn:()=>openTagMenu(t,onAfter) },
+      { label:t.mark ? ('Marker: '+t.mark+'…') : 'Marker…', fn:()=>askMarkFor(t,onAfter) },
+      { label:'∞ Never forget', active:!!t.forgetExempt, fn:()=>setTicketField(t,'forgetExempt',!t.forgetExempt,t.forgetExempt?'May be forgotten':'Never forget',onAfter) },
+    );
     items.push(
       { label:'Turn into note ▸', fn:()=>openNoteTypeMenu(t,null,null,onAfter) },
     );
@@ -13550,7 +13556,7 @@
     const next=(prev===value) ? null : value;
     if (prev===next) return;
     t[prop]=next;
-    const NAME={ category:'Category', difficulty:'Difficulty', size:'Size', willing:'Willingness', action:'Physical action', noteColor:'Colour' };
+    const NAME={ category:'Category', difficulty:'Difficulty', size:'Size', willing:'Willingness', action:'Physical action', noteColor:'Colour', timec:'Time' };
     t.history.push({ type:'tag', t:now(), label:NAME[prop]+': '+(prev||'—')+' → '+(next||'—') });
     if (editing && editing.id===t.id){
       if (prop==='category'){ draftCat=next; renderCatBtns(); }
@@ -13559,6 +13565,7 @@
       else if (prop==='willing'){ draftWilling=next; renderWillingRow(); }
       else if (prop==='action'){ draftAction=next; renderActionRow(); }
       else if (prop==='noteColor'){ draftNoteColor=next; renderNoteColorRow(); }
+      else if (prop==='timec'){ draftTime=next; renderTimeRow(); }
     }
     touch(t); render();
     if (onAfter) onAfter();
@@ -13634,6 +13641,35 @@
         save(); renderCatFilterButtons();
       }}],
     });
+  }
+  // Tag, Marker and Never forget from the right-click menu. Keeps an open detail sheet's
+  // drafts in step, as setTicketProp() does, so a later save does not undo the change.
+  function setTicketField(t, prop, value, label, onAfter){
+    t[prop]=value;
+    t.history.push({ type:'tag', t:now(), label });
+    if (editing && editing.id===t.id){
+      if (prop==='tags'){ draftTags=[...value]; renderTagChips(); }
+      else if (prop==='mark'){ draftMark=value; $('#mark-input').value=value; }
+      else if (prop==='forgetExempt') draftExempt=value;
+    }
+    touch(t); render();
+    if (onAfter) onAfter();
+  }
+  function openTagMenu(t,onAfter){
+    const tags=t.tags||[];
+    openCtxMenu(null,null,[
+      { label:'+ Add a tag…', key:'a', fn:async ()=>{
+        const v=await askText('Add a tag', 'Letters, digits and dashes; a leading # is fine.', { placeholder:'#tag', ok:'Add' });
+        const tg=v&&normTag(v);
+        if (tg && !tags.includes(tg)) setTicketField(t,'tags',[...tags,tg],'Tag: +#'+tg,onAfter);
+      } },
+      ...tags.map(tg=>({ label:'Remove #'+tg, danger:true, fn:()=>setTicketField(t,'tags',tags.filter(x=>x!==tg),'Tag: −#'+tg,onAfter) })),
+    ]);
+  }
+  async function askMarkFor(t,onAfter){
+    const v=await askText('Marker', 'A short label shown on the ticket. Leave it empty to clear.', { placeholder:'e.g. call, 15m, @home', ok:'Set', value:t.mark||'' });
+    if (v==null || v.trim()===(t.mark||'')) return;
+    setTicketField(t,'mark',v.trim(),'Marker: '+(v.trim()||'—'),onAfter);
   }
   function openActionMenu(t,x,y,onAfter){
     openPropMenu(t,'action',[['defined','Action defined','var(--act-def)','d'],
