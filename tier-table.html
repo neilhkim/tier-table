@@ -7131,6 +7131,20 @@
   // land inside the window, so a programmatic scroll cannot move the day it just restored.
   let suppressScrollSyncUntil = 0;
   const SCROLL_ECHO_MS = 250;
+  // zt / zz / zb in the Journal: 't' top, 'z' centre, 'b' bottom of the day being read
+  let zPending=0;
+  function alignJournalDay(how){
+    const key = journalReadingDay || topmostJournalDay();
+    const sec = key && document.querySelector('#journal .jr-day[data-day="'+cssEscape(key)+'"]');
+    if (!sec) return;
+    const r=sec.getBoundingClientRect(), b=boardEl.getBoundingClientRect();
+    const viewTop=b.top+journalTopInset(), viewBot=Math.min(b.bottom, innerHeight);
+    const delta = how==='t' ? r.top-viewTop
+      : how==='b' ? r.bottom-viewBot
+      : (r.top+r.bottom)/2 - (viewTop+viewBot)/2;
+    scrollBoardTo(boardEl.scrollTop+delta, key);
+    sec.classList.remove('flash'); void sec.offsetWidth; sec.classList.add('flash');
+  }
   function scrollBoardTo(top, holdDay){
     suppressScrollSyncUntil = now() + SCROLL_ECHO_MS;
     boardEl.scrollTop = top;
@@ -7182,12 +7196,7 @@
     // otherwise measure mid-settle and mark a neighbouring day instead
     scrollBoardTo(boardEl.scrollTop + sec.getBoundingClientRect().top - boardTop - journalTopInset(), key);
     sec.classList.remove('flash'); void sec.offsetWidth; sec.classList.add('flash');
-    // Selecting a day is the moment writing should be frictionless — land the cursor straight
-    // in "Letter to myself" rather than making the user click for it.
-    if (!(opts && opts.noFocus)){
-      const note=sec.querySelector('[data-jr-field="etc"]');
-      if (note){ const v=note.value; note.focus(); note.setSelectionRange(v.length, v.length); }
-    }
+    // REMNANT: selecting a day used to put the caret in "Letter to myself"; no field is focused now.
     return true;
   }
   // Move the rail's highlight (and, if the day is in another month, the rail's month) without
@@ -21367,6 +21376,21 @@ const SPRITES = {
         || !qnote.hidden || !ctx.hidden || !ctxSub.hidden || !picker.hidden || !dpop.hidden
         || !$('#daypop').hidden || !$('#preview').hidden || !findEl.hidden;
       if (!typing && !sheetOpen && !focusJustLost()){ e.preventDefault(); openFind(); return; }
+    }
+    // Journal (daily): z then t / z / b lines up the day being read — its top with the top of the
+    // screen (zt), its middle with the middle (zz), or its bottom with the bottom (zb).
+    if (view==='journal' && journalScope==='day' && !journalOnly && !e.metaKey && !e.ctrlKey && !e.altKey){
+      const t=document.activeElement;
+      const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+      const sheetOpen = !detail.hidden || !settings.hidden || !drawer.hidden || !quick.hidden
+        || !ctx.hidden || !picker.hidden || !dpop.hidden || !findEl.hidden;
+      if (!typing && !sheetOpen){
+        if (zPending && now()-zPending<1000 && 'tzb'.includes(e.key)){
+          e.preventDefault(); zPending=0; alignJournalDay(e.key); return;
+        }
+        zPending = e.key==='z' ? now() : 0;
+        if (e.key==='z'){ e.preventDefault(); return; }
+      }
     }
     // '' toggles the scratch pad, in every view and on the same terms as '/' opens Find: a
     // field being typed into or an open sheet owns the key first. The pad's own textarea is a
