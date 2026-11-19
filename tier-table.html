@@ -20018,15 +20018,25 @@ const SPRITES = {
   // rather than only when the writer pauses.
   const AUTO_PUSH_MAX_WAIT_MS = 180000;
   let pushPendingSince = 0;
+  // Creating, completing or deleting a ticket pushes within seconds, not after the 30s quiet:
+  // these are the changes another device most needs to see. They all change the set of ticket
+  // ids (live, Someday or completed), so comparing that set catches every path that does them.
+  const AUTO_PUSH_URGENT_MS = 1500;
+  let lastIdSig = null, urgentPush = false;  // urgentPush stays on until that push goes out
+  const idSig = () => [tasks, someday, completed].map(a=>a.map(x=>x.id).sort().join(',')).join('|');
   function clearAutoPushTimer(){ if (autoPushTimer){ clearTimeout(autoPushTimer); autoPushTimer=null; } }
   function scheduleAutoPush(){
     clearAutoPushTimer();
     if (!pushPending || !ghConfigured()) return;
     if (!pushPendingSince) pushPendingSince = now();
     const waited = now() - pushPendingSince;
-    const wait = Math.max(0, Math.min(AUTO_PUSH_DEBOUNCE_MS, AUTO_PUSH_MAX_WAIT_MS - waited));
+    const sig = idSig();
+    if (lastIdSig!==null && sig!==lastIdSig) urgentPush = true;
+    lastIdSig = sig;
+    const wait = Math.max(0, Math.min(urgentPush ? AUTO_PUSH_URGENT_MS : AUTO_PUSH_DEBOUNCE_MS, AUTO_PUSH_MAX_WAIT_MS - waited));
     autoPushTimer = setTimeout(() => {
       if (!pushPending || autoPushInFlight){ scheduleAutoPush(); return; }
+      urgentPush = false;
       cloudSave({ auto:true });
     }, wait);
   }
@@ -20078,6 +20088,7 @@ const SPRITES = {
   }
   function clearPushPending(){
     setPushReminder(false);
+    urgentPush = false;
     pushPendingSince = 0;          // the ceiling is measured from the next unpushed change
     clearAutoPushTimer();
   }
