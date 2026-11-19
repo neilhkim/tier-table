@@ -1154,6 +1154,10 @@
   /* "+ +" entry: a fresh ticket needs no prev/next or complete, so Stop takes their room */
   #detail-stop{ display:none; }
   #detail.continuous #detail-stop{ display:inline-flex; }
+  /* Stop ends the "+ +" run (it saves first, so it is not destructive): a stop-sign red, always on */
+  #detail-stop{ color:var(--danger); border-color:color-mix(in srgb, var(--danger) 55%, transparent);
+    background:color-mix(in srgb, var(--danger) 12%, var(--surface-2)); }
+  #detail-stop:hover{ background:var(--danger); border-color:transparent; color:#fff; }
   #detail.continuous :is(#detail-prev,#detail-next,#detail-complete,#detail-complete-note,#detail-complete-date){ display:none; }
   .jr-only-empty{ color:var(--muted); font-style:italic; }
   .jr-only-bar{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:2px 2px 8px;
@@ -3339,7 +3343,7 @@
 
   <div id="detail" class="overlay" hidden>
     <div class="sheet">
-      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-speak" title="Read the title aloud (press again to stop)">🔊</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><button class="hdr-btn task-only" id="detail-complete" title="Complete">Comp</button><button class="hdr-btn task-only" id="detail-complete-note" title="Complete, and write a closing comment that is kept on the record">C+nt</button><button class="hdr-btn task-only" id="detail-complete-date" title="Complete, and pick on a calendar the day it was actually done">C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">Stop</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
+      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-speak" title="Read the title aloud (press again to stop)">🔊</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><button class="hdr-btn task-only" id="detail-complete" title="Complete">Comp</button><button class="hdr-btn task-only" id="detail-complete-note" title="Complete, and write a closing comment that is kept on the record">C+nt</button><button class="hdr-btn task-only" id="detail-complete-date" title="Complete, and pick on a calendar the day it was actually done">C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">■ Stop</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
       <div class="meta" id="detail-meta"></div>
       <textarea id="detail-text" data-autogrow="full" placeholder="What's the task?"></textarea>
       <div id="detail-titlehist" class="titlehist" hidden></div>
@@ -12242,6 +12246,7 @@
     if (toShortlist) shortlist.push(t.id);
     detailContinuous={ key: key||null, toShortlist: !!toShortlist };
     detail.classList.add('continuous');
+    pushDetailBack(true);   // phone Back = Stop while the run goes on
     return t;
   }
 
@@ -15547,7 +15552,7 @@
     dcReset();              // unsaved draft subtasks go with her
     scReset();               // unsaved draft sisters go with her too
     if (changed) render(); else renderNoPush();
-    dropDetailBack();
+    if (!(wantContinue && t.text.trim())) dropDetailBack();
     if (drawerReturnPending){ drawerReturnPending=false; drawer.hidden=false; renderList(); }
     if (sdReturnPending){ sdReturnPending=false; $('#someday').hidden=false; renderSomeday(); }
     // leaving this one blank reads as "I'm done", not "give me another" — stop the chain rather
@@ -18726,11 +18731,17 @@ const SPRITES = {
   function openDetailFromDrawer(x, opts){ drawerReturnPending=true; drawer.hidden=true; openDetail(x, opts); pushDetailBack(); }
   // Phone Back (gesture or button) closes a ticket opened from a list and returns to that list,
   // the way Esc does on a desktop. Opening adds one history entry; Back pops it.
-  function pushDetailBack(){
-    $('#detail-x').textContent='Back';
+  // keepLabel: "+ +" keeps its Done label (Done there means "save and open the next one")
+  function pushDetailBack(keepLabel){
+    if (!keepLabel) $('#detail-x').textContent='Back';
     try{ if (!(history.state && history.state.ttDetail)) history.pushState({ ttDetail:true }, ''); }catch(_){ }
   }
   window.addEventListener('popstate', ()=>{
+    if (!detail.hidden && detailContinuous){   // "+ +": Back = Stop
+      detailContinuous=null; commitDetail();
+      if (!detail.hidden) pushDetailBack(true);   // save refused (e.g. duplicate title): keep Back working
+      return;
+    }
     if (!detail.hidden && (drawerReturnPending || sdReturnPending)){
       commitDetail();
       if (!detail.hidden) pushDetailBack();   // the save was refused (e.g. duplicate title): keep Back working
