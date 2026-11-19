@@ -2854,6 +2854,29 @@
 
   /* parent / daughter relationships */
   .rel-box{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  /* ── family editor: the ticket's whole family as a small tree, edited in a draft ── */
+  #fam{ z-index:45; }
+  #fam .sheet{ width:min(1100px, calc(100% - 24px)); max-height:90vh; display:flex; flex-direction:column; gap:10px; }
+  #fam-help{ font-size:11px; color:var(--muted); }
+  #fam-wrap{ flex:1 1 auto; min-height:220px; overflow:auto; border:1px solid var(--line); border-radius:12px;
+    background:radial-gradient(circle, rgba(128,128,128,.16) 1px, transparent 1.3px) 0 0/18px 18px, var(--bg); }
+  #fam-stage{ position:relative; margin:0 auto; }
+  #fam-stage svg{ position:absolute; inset:0; pointer-events:none; overflow:visible; }
+  #fam-stage path{ fill:none; stroke:var(--ink-soft); stroke-opacity:.45; stroke-width:1.5; }
+  #fam-stage path.ph{ stroke-dasharray:4 4; }
+  .fam-node{ position:absolute; box-sizing:border-box; width:150px; min-height:44px; max-height:64px; overflow:hidden; padding:7px 9px; cursor:context-menu;
+    background:var(--surface-2); border:1px solid var(--line); border-left:4px solid var(--tier-BL); border-radius:9px;
+    color:var(--ink); font-weight:600; font-size:12px; line-height:1.25; overflow-wrap:anywhere;
+    box-shadow:0 4px 12px rgba(0,0,0,.25); }
+  .fam-node:hover{ border-color:var(--accent); }
+  .fam-node.focus{ outline:2px solid var(--accent); outline-offset:2px; }
+  .fam-node.ph{ cursor:pointer; background:transparent; border-style:dashed; color:var(--muted); font-style:italic; font-weight:500; }
+  .fam-node.ph.named{ color:var(--ink); font-style:normal; font-weight:600; }
+  .fam-node .fam-kind{ display:block; font:800 8.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; color:var(--accent); margin-bottom:4px; }
+  .fam-node input{ width:100%; box-sizing:border-box; font:inherit; font-style:normal; color:var(--ink); background:var(--surface); border:1px solid var(--accent); border-radius:6px; padding:4px 6px; outline:none; }
+  .fam-foot{ display:flex; gap:8px; justify-content:flex-end; align-items:center; }
+  .fam-foot .btn{ flex:0 0 auto; min-width:90px; }
+  .fam-foot .fam-msg{ margin-right:auto; font-size:11px; color:var(--danger); }
   .rel-chip{ cursor:pointer; max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; background:var(--surface-2); border:1px solid var(--line); border-left:4px solid var(--tier-BL); color:var(--ink); border-radius:8px; padding:7px 9px; font-weight:600; font-size:12.5px; line-height:1.2; }
   .rel-chip:hover{ border-color:var(--accent); }
   /* a daughter created moments ago in the quick-add pad: the tint and the NEW badge mark it,
@@ -3462,6 +3485,16 @@
     </div>
   </div>
 
+  <!-- family editor: the ticket's parents, sisters and daughters as a tree; changes apply on Done -->
+  <div id="fam" class="overlay" hidden>
+    <div class="sheet">
+      <h3>Family</h3>
+      <div id="fam-help">Right-click a ticket to add a parent, daughter or sister. Click a dashed box to name it. Typing the title of an existing ticket links that ticket. Nothing changes until Done.</div>
+      <div id="fam-wrap"><div id="fam-stage"></div></div>
+      <datalist id="fam-titles"></datalist>
+      <div class="fam-foot"><span class="fam-msg" id="fam-msg"></span><button class="btn" id="fam-cancel">Cancel</button><button class="btn primary" id="fam-done">Done</button></div>
+    </div>
+  </div>
   <div id="detail" class="overlay" hidden>
     <div class="sheet">
       <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-speak" title="Read the title aloud (press again to stop)">🔊</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><span class="comp-split task-only" id="detail-comp-split"><button class="hdr-btn" id="detail-complete" title="Complete — right-click, long-press or ▾ for more ways">Comp</button><button class="hdr-btn comp-more" id="detail-complete-more" title="More ways to complete: with a comment, or on a past date">▾</button></span><button class="hdr-btn" id="detail-complete-note" hidden>C+nt</button><button class="hdr-btn" id="detail-complete-date" hidden>C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">■ Stop</button><button class="hdr-btn" id="detail-revive" hidden title="Bring this forgotten ticket back to its old tier">↺ Revive</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
@@ -13436,7 +13469,7 @@
     if (!isProject(t)) items.push({ label:inShortlist(t)?'Remove from short list':'Short list',
       active:inShortlist(t), fn:after(()=>{ toggleShortlist(t); render(); }) });
     items.push({ label:t.project?('Assign project: '+t.project+' ▸'):'Assign project ▸', fn:()=>openProjectMenu(t,null,null,onAfter) });
-    items.push({ label:'Parent/daughter ▸', fn:()=>openParentSubtaskMenu(t,null,null,onAfter) });
+    items.push({ label:'Family ▸', fn:()=>openParentSubtaskMenu(t,null,null,onAfter) });
     items.push({ label:'Delete', danger:true, key:'d', fn:async ()=>{
       const name=(t.text||'').trim();
       const kids=childrenOf(t.id).length;
@@ -13714,6 +13747,7 @@
   }
   function openParentSubtaskMenu(t,x,y,onAfter){
     const items=[
+      { label:'⧉ Family…', key:'f', fn:()=>openFamily(t, onAfter) },
       { label:t.parentId!=null?'Change parent…':'Select parent…', key:'p', fn:()=>{ pickParentFor(t); if(onAfter) onAfter(); } },
       { label:'New parent…', key:'n', fn:()=>{ createParentFor(t); if(onAfter) onAfter(); } },
       { label:'Select daughter…', key:'s', fn:()=>{ pickChildFor(t); if(onAfter) onAfter(); } },
@@ -16202,15 +16236,10 @@
       x.onclick=()=>{ editing.parentId=null; renderRelations(); render(); };
       wrap.append(relChip(parent), x); pb.append(wrap);
       if (relFilter.related) for (const s of doneChildrenOf(parent.id)) if (s.id!==editing.id) pb.append(relChip(s));   // completed sisters
-      pb.append(relAdd('Change parent', pickParent, 'rel-link'));
-    } else {
-      pb.append(relAdd('Set existing ticket as parent', pickParent, 'rel-link'));
-      pb.append(relAdd('✚ New parent', createParent));
     }
-    // a sister shares whatever parent this ticket has — including none
-    pb.append(relAdd('✚ New sister', ()=>createSister(parent)));
-    pb.append(relAdd('✚ New sisters (collectively)', scStart));
-    renderSisterComposerInto(pb);
+    // REMNANT: Change parent / Set existing ticket as parent / New parent / New sister /
+    // New sisters (collectively) and the sister composer sat here. One Family button replaces them.
+    pb.append(relAdd('⧉ Family…', ()=>openFamily(editing)));
     const cb=$('#child-box'); cb.innerHTML='';
     for (const k of childrenOf(editing.id)){
       const wrap=document.createElement('span'); wrap.className='rel-chip-wrap';
@@ -16221,16 +16250,195 @@
       wrap.append(chip, x); cb.append(wrap);
     }
     if (relFilter.related) for (const k of doneChildrenOf(editing.id)) cb.append(relChip(k));
-    cb.append(relAdd('Set existing ticket as daughter', pickChild, 'rel-link'));
-    // drafting in place is the default; the separate window is still there for rapid entry
-    cb.append(relAdd('✚ New daughters (collectively)', dcStart));
-    cb.append(relAdd('✚ New daughters window', createChild));
-    renderComposerInto(cb);
+    // REMNANT: Set existing ticket as daughter / New daughters (collectively) / New daughters
+    // window and the daughter composer sat here; the Family button above covers them.
     // resistance nudge: sits right next to the button it recommends
     const nudge=document.createElement('div'); nudge.className='rel-nudge';
-    nudge.textContent='Feel resistance starting this? That usually means it is more than one ticket. Add its sisters.';
+    nudge.textContent='Feel resistance starting this? That usually means it is more than one ticket. Add its sisters in ⧉ Family.';
     cb.append(nudge);
   }
+
+  // ── family editor ──
+  // Shows the whole family of one ticket (from its top ancestor down) as a tree. Right-click a
+  // box to add a parent, daughter or sister; each one starts as a dashed placeholder. Click a
+  // placeholder to name it. Nothing changes until Done: then named placeholders become tickets
+  // (or link the live ticket whose title they match), empty ones are dropped, and parent links
+  // are written. e.g. right-click "Fix sink" › Add sister, name it "Buy parts", Done.
+  const famEl=$('#fam'), famStage=$('#fam-stage');
+  let fam=null;   // { focusId, nodes: Map(key → {key, t, text, link, parent}), seq, onAfter }
+  const famIsPh = n => !n.t;
+  function openFamily(t, onAfter){
+    if (!t || !findTask(t.id)) return;
+    let top=t, guard=0;
+    while (top.parentId!=null && findTask(top.parentId) && guard++<2000) top=findTask(top.parentId);
+    const nodes=new Map(), stack=[top];
+    while (stack.length){
+      const x=stack.pop(); if (nodes.has(x.id)) continue;
+      nodes.set(x.id, { key:x.id, t:x, text:x.text, link:null, parent: x===top ? null : x.parentId });
+      if (editing===x && !detail.hidden && detailText.value.trim()) nodes.get(x.id).text=detailText.value.trim();
+      for (const c of childrenOf(x.id).sort((a,b)=>(b.order||0)-(a.order||0))) stack.push(c);
+    }
+    fam={ focusId:t.id, nodes, seq:0, onAfter };
+    $('#fam-msg').textContent='';
+    const dl=$('#fam-titles'); dl.innerHTML='';
+    for (const x of tasks) if (!nodes.has(x.id) && (x.text||'').trim() && !isProject(x)){
+      const o=document.createElement('option'); o.value=x.text; dl.append(o);
+    }
+    famEl.hidden=false;
+    renderFamily();
+  }
+  function famAddPh(parent){
+    const key='ph'+(++fam.seq);
+    fam.nodes.set(key, { key, t:null, text:'', link:null, parent });
+    return key;
+  }
+  const famKids = key => [...fam.nodes.values()].filter(n=>n.parent===key);
+  function famMenu(n, ev){
+    const items=[];
+    if (n.parent==null) items.push({ label:'Add parent', key:'p', fn:()=>{ n.parent=famAddPh(null); renderFamily(); } });
+    items.push({ label:'Add daughter', key:'d', fn:()=>{ famAddPh(n.key); renderFamily(); } });
+    items.push({ label:'Add sister', key:'s', fn:()=>{
+      if (n.parent==null) n.parent=famAddPh(null);   // an orphan's sister needs a shared (blank) parent
+      famAddPh(n.parent); renderFamily();
+    } });
+    if (famIsPh(n)) items.push({ label:'Remove', key:'x', danger:true, fn:()=>{
+      for (const k of famKids(n.key)) k.parent=n.parent;   // its daughters move up a level
+      fam.nodes.delete(n.key); renderFamily();
+    } });
+    else if (n.parent!=null) items.push({ label:'Detach from parent', key:'x', danger:true, fn:()=>{ n.parent=null; renderFamily(); } });
+    openCtxMenu(ev.clientX, ev.clientY, items);
+  }
+  // A placeholder's title. The title of a live ticket outside this family links that ticket.
+  // Titles are unique, so two new boxes may not share one.
+  function famName(n, text){
+    const v=text.trim();
+    n.text=v; n.link=null;
+    if (!v) return;
+    const dup=duplicateTitleOf(v, null);
+    if (dup){
+      if (fam.nodes.has(dup.id) || [...fam.nodes.values()].some(m=>m!==n && m.link===dup)){
+        $('#fam-msg').textContent='"'+v+'" is already in this family.'; n.text=''; return;
+      }
+      n.link=dup;
+    } else if ([...fam.nodes.values()].some(m=>m!==n && famIsPh(m) && titleKey(m.text)===titleKey(v))){
+      $('#fam-msg').textContent='Two new boxes cannot share the title "'+v+'".'; n.text='';
+    }
+  }
+  function famEdit(n, box){
+    box.textContent='';
+    const inp=document.createElement('input'); inp.value=n.text; inp.setAttribute('list','fam-titles');
+    inp.placeholder='Title, or an existing ticket';
+    let done=false;
+    const finish=keep=>{ if (done) return; done=true; if (keep){ $('#fam-msg').textContent=''; famName(n, inp.value); } renderFamily(); };
+    inp.onkeydown=e=>{
+      e.stopPropagation();
+      if (e.key==='Enter' && !e.isComposing){ e.preventDefault(); finish(true); }
+      else if (e.key==='Escape'){ e.preventDefault(); finish(false); }
+    };
+    inp.onblur=()=>finish(true);
+    box.onclick=null;
+    box.append(inp); inp.focus(); inp.select();
+  }
+  function renderFamily(){
+    const W=150, GX=18, H=64, GY=46, PAD=20;
+    const all=[...fam.nodes.values()];
+    const roots=all.filter(n=>n.parent==null || !fam.nodes.has(n.parent));
+    const width=new Map();
+    const span=ks=>ks.reduce((a,k)=>a+width.get(k.key),0)+GX*Math.max(0,ks.length-1);
+    const measure=n=>{ const ks=famKids(n.key); ks.forEach(measure); const w=Math.max(W, span(ks)); width.set(n.key,w); return w; };
+    roots.forEach(measure);
+    const pos=new Map(); let maxDepth=0;
+    const place=(n,x,d)=>{
+      const w=width.get(n.key), ks=famKids(n.key);
+      pos.set(n.key,{ x:x+w/2-W/2, y:PAD+d*(H+GY) }); maxDepth=Math.max(maxDepth,d);
+      let cx=x+(w-span(ks))/2;
+      for (const k of ks){ place(k,cx,d+1); cx+=width.get(k.key)+GX; }
+    };
+    let x0=PAD;
+    for (const r of roots){ place(r,x0,0); x0+=width.get(r.key)+GX*2; }
+    famStage.innerHTML='';
+    famStage.style.width=(x0-GX*2+PAD)+'px';
+    famStage.style.height=(PAD*2+(maxDepth+1)*(H+GY)-GY)+'px';
+    const NS='http://www.w3.org/2000/svg', svg=document.createElementNS(NS,'svg');
+    svg.setAttribute('width','100%'); svg.setAttribute('height','100%');
+    for (const n of all){
+      if (n.parent==null || !pos.has(n.parent)) continue;
+      const a=pos.get(n.parent), b=pos.get(n.key);
+      const x1=a.x+W/2, y1=a.y+H, x2=b.x+W/2, y2=b.y, my=(y1+y2)/2;
+      const path=document.createElementNS(NS,'path');
+      path.setAttribute('d',`M${x1},${y1} V${my} H${x2} V${y2}`);
+      if (famIsPh(n) || famIsPh(fam.nodes.get(n.parent))) path.classList.add('ph');
+      svg.append(path);
+    }
+    famStage.append(svg);
+    for (const n of all){
+      const p=pos.get(n.key); if (!p) continue;
+      const box=document.createElement('div'); box.className='fam-node';
+      box.style.left=p.x+'px'; box.style.top=p.y+'px';
+      if (n.key===fam.focusId) box.classList.add('focus');
+      if (famIsPh(n)){
+        box.classList.add('ph');
+        if (n.text){ box.classList.add('named'); box.textContent=n.text; }
+        else box.textContent='+ click to name';
+        if (n.link){ const k=document.createElement('span'); k.className='fam-kind'; k.textContent='existing'; box.prepend(k); box.style.borderLeftColor=tierVar(n.link.tier); }
+        box.title='Click to name · right-click for more';
+        box.onclick=()=>famEdit(n, box);
+      } else {
+        box.textContent=n.text||'(untitled)';
+        box.style.borderLeftColor=tierVar(n.t.tier);
+        box.title='Right-click to add a parent, daughter or sister';
+      }
+      box.oncontextmenu=e=>{ e.preventDefault(); e.stopPropagation(); famMenu(n,e); };
+      famStage.append(box);
+    }
+    // keep the ticket being edited in view
+    const fp=pos.get(fam.focusId), wrap=$('#fam-wrap');
+    if (fp) wrap.scrollLeft=Math.max(0, fp.x+W/2-wrap.clientWidth/2);
+  }
+  function closeFamily(){ famEl.hidden=true; fam=null; famStage.innerHTML=''; closeCtx(); }
+  function commitFamily(){
+    const focus=findTask(fam.focusId);
+    const tier=focus?focus.tier:null;
+    const proj=focus?familyProjectOf(focus):null;
+    // an unnamed box is dropped; whoever hung from it hangs from its parent instead
+    const real=k=>{ let n=fam.nodes.get(k), g=0; while (n && famIsPh(n) && !n.text && g++<999) n=fam.nodes.get(n.parent); return n||null; };
+    const idOf=new Map();
+    for (const n of fam.nodes.values()){
+      if (!famIsPh(n)) idOf.set(n.key, n.t.id);
+      else if (n.link) idOf.set(n.key, n.link.id);
+      else if (n.text){
+        const t=newTask(n.text, tier);
+        if (proj && findProject(proj)){ t.project=proj; t.projectOrder=projOrderForInsert(proj, null, t.id); }
+        t.history.push({ type:'tag', t:now(), label:'Created in the family editor' });
+        tasks.push(t); idOf.set(n.key, t.id);
+      }
+    }
+    for (const n of fam.nodes.values()){
+      const id=idOf.get(n.key); if (id==null) continue;
+      const t=findTask(id); if (!t) continue;
+      const p = n.parent==null ? null : real(n.parent);
+      const pid = p ? (idOf.get(p.key) ?? null) : null;
+      if ((t.parentId??null)!==pid && (pid==null || canSetParent(t.id,pid))){
+        t.parentId=pid;
+        t.history.push({ type:'tag', t:now(), label: pid==null ? 'Parent removed' : 'Parent: '+(findTask(pid)?.text||'') });
+        touch(t);
+      }
+    }
+    if (focus) moveFamilyToTier(focus, focus.tier);
+    const after=fam.onAfter;
+    closeFamily();
+    save(); render();
+    if (editing && !detail.hidden) renderRelations();
+    if (after) after();
+  }
+  $('#fam-done').onclick=commitFamily;
+  $('#fam-cancel').onclick=closeFamily;
+  famEl.addEventListener('pointerdown', e=>{ if (e.target===famEl) closeFamily(); });
+  // Esc cancels, before the page-wide Esc can close the ticket sheet underneath
+  window.addEventListener('keydown', e=>{
+    if (famEl.hidden || e.key!=='Escape' || !ctx.hidden || !ctxSub.hidden) return;
+    e.preventDefault(); e.stopImmediatePropagation(); closeFamily();
+  }, true);
   function finishSplit(){
     // if there's text in the box, add it first as the final entry
     const v=quickText.value.replace(/\s+$/,'');
@@ -17703,7 +17911,7 @@
   // (left key goes down, right key goes up, as with j/k).
   // Also moves to the previous / next ticket (see below).
   window.addEventListener('keydown', e=>{
-    if (detail.hidden || !tfEl.hidden || !ctx.hidden || !ctxSub.hidden) return;
+    if (detail.hidden || !tfEl.hidden || !ctx.hidden || !ctxSub.hidden || !famEl.hidden) return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     const a=document.activeElement;
     if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
@@ -22400,7 +22608,7 @@ const SPRITES = {
   function kbSheetOpen(){
     return [detail, settings, drawer, quick, qnote, ctx, ctxSub, picker, dpop, findEl, kbHelp,
       $('#daypop'), $('#preview'), $('#scratch'), $('#askc'), $('#askt'), $('#padd'), $('#nhist'),
-      $('#lightbox'), $('#ta-read'), $('#title-focus'), $('#field-focus')].some(n=>n && !n.hidden);
+      $('#lightbox'), $('#ta-read'), $('#title-focus'), $('#field-focus'), $('#fam')].some(n=>n && !n.hidden);
   }
   // the scroller under the middle of the screen — each view scrolls a different element
   function kbScroller(axis){
