@@ -21715,6 +21715,13 @@ const SPRITES = {
   const KB_VIEWS=[['b','board'],['c','tboard'],['x','em'],['l','sl'],['r','race'],['p','proj'],['w','graph'],
     ['n','notes'],['j','journal'],['k','books'],['s','sorts'],['u','recur'],['t','tags']];
   const KB_VIEW_ORDER=[...document.querySelectorAll('#viewswitch button')].map(b=>b.dataset.v);
+  // Alt+1 … Alt+9, then Alt+0 for the tenth, open the view tabs in toolbar order (Board, Columns, Matrix, …), from anywhere,
+  // even inside a text field. (Ctrl+digit is left to the browser's own tab switching.)
+  window.addEventListener('keydown', e=>{
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^Digit[0-9]$/.test(e.code)) return;
+    const d=+e.code.slice(5), v=KB_VIEW_ORDER[d===0 ? 9 : d-1]; if (!v) return;   // Alt+0 is the tenth tab (JList)
+    e.preventDefault(); setView(v);
+  });
   const kbViewName = v => ($('#viewswitch button[data-v="'+v+'"]')?.textContent||v).trim();
   KB_VIEWS.forEach(([k,v])=>{ const b=$('#viewswitch button[data-v="'+v+'"]'); if(b) b.title=(b.title?b.title+'  ':'')+'( g '+k+' )'; });
 
@@ -21729,7 +21736,8 @@ const SPRITES = {
       [['\\'],'Scratch pad'],
       [['Esc'],'Close the top sheet, or leave hints'],
     ]],
-    ['Views',[...KB_VIEWS.map(([k,v])=>[['g',k],kbViewName(v)]), [['[',']'],'Previous / next view']]],
+    ['Views',[...KB_VIEWS.map(([k,v])=>[['g',k],kbViewName(v)]), [['[',']'],'Previous / next view'],
+      [['Alt','1–9, 0'],'The first ten view tabs, in toolbar order: Alt+1 Board, Alt+2 Columns, … Alt+0 JList']]],
     ['Move',[
       [['j','k'],'Scroll down / up'],
       [['h','l'],'Scroll left / right'],
@@ -21986,7 +21994,9 @@ const SPRITES = {
     el.scrollBy({ [axis==='y'?'top':'left']:by, behavior:smooth?'smooth':'auto' });
   }
   function kbStepView(d){
-    const n=KB_VIEW_ORDER.length, i=KB_VIEW_ORDER.indexOf(view);
+    // JList runs inside the journal view (view==='journal' with journalOnly set), so name it here
+    const cur = view==='journal' && journalOnly ? 'jlist' : view;
+    const n=KB_VIEW_ORDER.length, i=KB_VIEW_ORDER.indexOf(cur);
     setView(KB_VIEW_ORDER[(i+d+n)%n]);
   }
 
