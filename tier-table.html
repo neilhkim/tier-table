@@ -4496,6 +4496,9 @@
   // edit). View-only redraws (opening a modal, toggling a filter/setting, the initial/pulled
   // render) call renderNoPush() instead, so they don't create no-op commits.
   let suppressPush = false;
+  // ids of live, Someday and completed tickets at the last pull or push; see scheduleAutoPush
+  let lastIdSig = null;
+  const idSig = () => [tasks, someday, completed].map(a=>a.map(x=>x.id).sort().join(',')).join('|');
   function renderNoPush(){ suppressPush = true; render(); }
   // A redraw replaces the view's DOM wholesale, which would blow away whatever the user is
   // typing into a field that lives inside it — a background cloud sync must never steal the
@@ -20022,22 +20025,19 @@ const SPRITES = {
   // these are the changes another device most needs to see. They all change the set of ticket
   // ids (live, Someday or completed), so comparing that set catches every path that does them.
   const AUTO_PUSH_URGENT_MS = 1500;
-  let lastIdSig = null, urgentPush = false;  // urgentPush stays on until that push goes out
-  const idSig = () => [tasks, someday, completed].map(a=>a.map(x=>x.id).sort().join(',')).join('|');
+  let urgentPush = false;  // stays on until that push goes out (lastIdSig and idSig sit by render())
   function clearAutoPushTimer(){ if (autoPushTimer){ clearTimeout(autoPushTimer); autoPushTimer=null; } }
   function scheduleAutoPush(){
     clearAutoPushTimer();
     if (!pushPending || !ghConfigured()) return;
     if (!pushPendingSince) pushPendingSince = now();
     const waited = now() - pushPendingSince;
-    const sig = idSig();
-    if (lastIdSig!==null && sig!==lastIdSig) urgentPush = true;
-    lastIdSig = sig;
+    if (lastIdSig!==null && idSig()!==lastIdSig) urgentPush = true;
     const wait = Math.max(0, Math.min(urgentPush ? AUTO_PUSH_URGENT_MS : AUTO_PUSH_DEBOUNCE_MS, AUTO_PUSH_MAX_WAIT_MS - waited));
     autoPushTimer = setTimeout(() => {
       if (!pushPending || autoPushInFlight){ scheduleAutoPush(); return; }
-      urgentPush = false;
-      cloudSave({ auto:true });
+      const urgent = urgentPush; urgentPush = false;
+      cloudSave({ auto:true, urgent });
     }, wait);
   }
   window.addEventListener('click', clearRandomFocus, { capture:true, passive:true });
@@ -20089,6 +20089,7 @@ const SPRITES = {
   function clearPushPending(){
     setPushReminder(false);
     urgentPush = false;
+    lastIdSig = idSig();           // what the cloud now has
     pushPendingSince = 0;          // the ceiling is measured from the next unpushed change
     clearAutoPushTimer();
   }
@@ -20856,7 +20857,8 @@ const SPRITES = {
       if (check.missing) cloudSha=null;                 // no file there yet — this push creates it
       else {
         if (cloudSha && check.sha!==cloudSha){
-          if (isTyping()){ holdPushForTyping(); return; }
+          // an urgent push (create / complete / delete) merges now: render() keeps the caret
+          if (isTyping() && !opts.urgent){ holdPushForTyping(); return; }
           try{
             const remoteData=JSON.parse(check.text);
             if (remoteData && remoteData.kind==='tier-table' && mergeRemote(remoteData)) renderNoPush();
