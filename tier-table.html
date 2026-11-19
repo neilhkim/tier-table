@@ -14040,28 +14040,30 @@
       return;
     }
     const hgrip=e.target.closest('.hgrip');
-    if (hgrip){
+    const startHResize=(x,y,pid)=>{
       // row height is one global var, so every row resizes together — the same deal the
       // Row height slider offers, reachable from the card itself.
-      e.preventDefault(); hgrip.classList.add('active'); document.body.classList.add('hresizing');
-      hgrip.setPointerCapture?.(e.pointerId);
-      wresize={ grip:hgrip, axis:'y', cls:'hresizing', startY:e.clientY, startPct:rowhPct,
+      hgrip.classList.add('active'); document.body.classList.add('hresizing');
+      hgrip.setPointerCapture?.(pid);
+      wresize={ grip:hgrip, axis:'y', cls:'hresizing', startY:y, startPct:rowhPct,
                 per100:(86 * (zoomPct/100)) };
-      return;
-    }
+    };
     const grip=e.target.closest('.wgrip');
-    if (grip){
+    const startWResize=(x,y,pid)=>{
       // resize instead of move: subtask cards drive --sub-w, everything else --card-w
       const cn=grip.closest('.card');
       const child=cn.classList.contains('rel-child');
-      e.preventDefault(); grip.classList.add('active'); document.body.classList.add('wresizing');
-      grip.setPointerCapture?.(e.pointerId);
+      grip.classList.add('active'); document.body.classList.add('wresizing');
+      grip.setPointerCapture?.(pid);
       // base px per 1.00 of the var being dragged, so drag distance maps to a percent
       const bl=!!grip.closest('.row.backlog'), w=bl?blWPct:widthPct;
       const per100 = child ? (148 * (zoomPct/100) * (w/100)) : (148 * (zoomPct/100));
-      wresize={ grip, axis:'x', cls:'wresizing', child, bl, startX:e.clientX, startPct:(child?subWPct:w), per100 };
-      return;
-    }
+      wresize={ grip, axis:'x', cls:'wresizing', child, bl, startX:x, startPct:(child?subWPct:w), per100 };
+    };
+    // A mouse resizes at once. On touch an edge press is a normal card press (so a swipe still
+    // scrolls), and only a hold on the edge, then a drag, resizes the card.
+    const gripStart = hgrip ? startHResize : grip ? startWResize : null;
+    if (gripStart && e.pointerType==='mouse'){ e.preventDefault(); gripStart(e.clientX,e.clientY,e.pointerId); return; }
     const cardNode=e.target.closest('.card');
     if (cardNode){
       const t=findTask(cardNode.dataset.id); if(!t) return;
@@ -14077,7 +14079,13 @@
                  // The hold is the one gesture that reaches past scrolling: it opens the menu,
                  // and travelling on from it is what moves the card. Until it lands, a drag
                  // from a card scrolls exactly like a drag from the space beside it.
-                 holdTimer:setTimeout(()=>{ if(tState&&tState.mode==='pending'){ openTicketMenu(tState.task, tState.lastX, tState.lastY); tState.mode='menu'; navigator.vibrate?.(12); } }, CARD_HOLD_MS) };
+                 holdTimer:setTimeout(()=>{
+                   if (tState && tState.mode==='pending' && gripStart){
+                     // held on the edge: from here the drag resizes, measured from where the finger is now
+                     const {lastX,lastY}=tState; tState=null;
+                     gripStart(lastX,lastY,e.pointerId); navigator.vibrate?.(12); return;
+                   }
+                   if(tState&&tState.mode==='pending'){ openTicketMenu(tState.task, tState.lastX, tState.lastY); tState.mode='menu'; navigator.vibrate?.(12); } }, CARD_HOLD_MS) };
       }
     } else {
       // Which elements a drag on bare space should scroll. Every view keeps its scrolling
