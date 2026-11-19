@@ -3389,6 +3389,7 @@
       <label><input type="checkbox" data-m="important" checked>Important</label>
       <label><input type="checkbox" data-m="project" checked>Project</label>
       <label><input type="checkbox" data-m="action" checked>Action</label>
+      <label><input type="checkbox" data-m="tag" checked>Tag</label>
       <button id="mshow-all" class="mshow-btn">All</button>
       <button id="mshow-none" class="mshow-btn">None</button>
     </div>
@@ -4005,7 +4006,7 @@
   const sanAction = v => (v==='defined'||v==='undefined') ? v : null;
   let flagFilter = { doing:false, waiting:false, researching:false, done:false };  // multi-select, OR
   let attrFilter = null;   // null | 'small' | 'easy' | 'urgent' | 'important' — one at a time
-  let markShow = { flag:true, category:true, time:true, diff:true, size:true, willing:true, urgent:true, important:true, project:true, action:true };
+  let markShow = { flag:true, category:true, time:true, diff:true, size:true, willing:true, urgent:true, important:true, project:true, action:true, tag:true };
   let relFilter = { highest:false, lowest:false, related:true };
   const ATTR_TEST = {
     small:     t => t.size==='small',
@@ -4486,14 +4487,17 @@
     const kids=childrenOf(t.id).length, hasParent=t.parentId!=null && !!findTask(t.parentId);
     if (hasParent) el.classList.add('rel-child');
     if (kids) el.classList.add('rel-kids');
-    const mark=markOf(t);
+    // a custom mark always shows; the first #tag shows only when Show › Tag is on
+    const mark=(t.mark||'').trim();
+    const tag0=markShow.tag && !mark ? ticketTags(t)[0] : null;
+    const tagMark=tag0 ? '#'+tag0 : '';
     const noteCount=isNote(t)?0:(t.notes||[]).filter(n=>(n?.text||'').trim()).length;
     const hasBrain=!isNote(t) && !!(t.brain||'').trim();
     const showCat = t.category && markShow.category, showTime = t.timec && markShow.time;
     const showProj = !!t.project && markShow.project;
     const showAction = !isNote(t) && markShow.action && !!t.action;
     const hl=+t.highlight||0;
-    if (hl || showCat || kids || hasParent || t.forgetExempt || showTime || mark || noteCount || hasBrain || showProj || showAction){
+    if (hl || showCat || kids || hasParent || t.forgetExempt || showTime || mark || tagMark || noteCount || hasBrain || showProj || showAction){
       const m=document.createElement('div'); m.className='cmeta';
       if (hl){ const s=document.createElement('span'); s.className='star-badge'; s.textContent=hl>=2?'★★':'★'; s.title=hl>=2?'double starred':'starred'; m.append(s); }
       // a built-in wears its emoji; a user category has none, so it wears its initial in
@@ -4511,7 +4515,7 @@
         s.title = t.action==='defined' ? 'Physical action defined' : 'Physical action not yet defined';
         m.append(s);
       }
-      if (mark){ const s=document.createElement('span'); s.className='cr mk'; s.textContent=mark.length>14?mark.slice(0,14)+'…':mark; s.title=mark; m.append(s); }
+      for (const mk of [mark, tagMark]) if (mk){ const s=document.createElement('span'); s.className='cr mk'; s.textContent=mk.length>14?mk.slice(0,14)+'…':mk; s.title=mk; m.append(s); }
       if (showTime){ const s=document.createElement('span'); s.className='cr'; s.textContent=t.timec==='business'?'BH':'WK'; s.title=t.timec==='business'?'business hours':'weekend'; s.style.color=`var(--time-${t.timec})`; m.append(s); }
       if (noteCount){ const s=document.createElement('span'); s.className='cr note'; s.textContent='📝'+noteCount; s.title=noteCount+' note'+(noteCount>1?'s':''); m.append(s); }
       if (hasBrain){ const s=document.createElement('span'); s.className='cr brain'; s.textContent='🧠'; s.title='Has brainstorm'; m.append(s); }
@@ -20848,6 +20852,7 @@ const SPRITES = {
           important:s.markShow.important!==false,
           project:s.markShow.project!==false,
           action:s.markShow.action!==false,
+          tag:s.markShow.tag!==false,
         };
         syncMarkShow();
       }
