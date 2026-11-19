@@ -159,6 +159,18 @@
   #float-view .fl-hint{ position:absolute; left:0; right:0; bottom:62px; text-align:center; color:rgba(255,255,255,.55);
     font-size:13px; letter-spacing:.02em; pointer-events:none; animation:fl-hint 9s ease-in-out forwards; }
   @keyframes fl-hint{ 0%{opacity:0} 15%{opacity:1} 70%{opacity:1} 100%{opacity:0} }
+  #float-view .fl-filters{ position:absolute; left:12px; top:10px; right:12px; display:flex; flex-wrap:wrap; align-items:center; gap:4px;
+    z-index:3; opacity:.5; transition:opacity .3s; }
+  #float-view .fl-filters:hover{ opacity:1; }
+  #float-view .fl-filters button{ cursor:pointer; border:1px solid rgba(255,255,255,.28); background:rgba(0,0,0,.2); color:#fff;
+    border-radius:999px; padding:4px 10px; font-size:12px; }
+  #float-view .fl-filters button.on{ background:rgba(255,255,255,.28); border-color:rgba(255,255,255,.6); }
+  #float-view .fl-filters .fl-refresh{ font-weight:700; }
+  #float-view .fl-filters .fl-sep{ width:1px; height:18px; background:rgba(255,255,255,.25); margin:0 4px; }
+  #float-view .fl-filters .fl-count{ color:rgba(255,255,255,.7); font-size:12px; margin-left:6px; }
+  #float-view.sky .fl-filters button{ color:#234; border-color:rgba(30,60,90,.25); background:rgba(255,255,255,.4); }
+  #float-view.sky .fl-filters button.on{ background:rgba(255,255,255,.85); }
+  #float-view.sky .fl-filters .fl-count{ color:rgba(30,50,80,.7); }
   #float-view .fl-scenes{ position:absolute; right:12px; bottom:12px; display:flex; gap:4px; opacity:.45; transition:opacity .3s; z-index:2; }
   #float-view .fl-scenes:hover{ opacity:1; }
   #float-view .fl-scenes button{ cursor:pointer; border:1px solid rgba(255,255,255,.3); background:rgba(0,0,0,.2); color:#fff;
@@ -6308,7 +6320,41 @@
   let floatScene='stream';
   try{ const v=localStorage.getItem('tier-table-float-scene'); if (['stream','sky','night'].includes(v)) floatScene=v; }catch(_){ }
   const fl={ built:false, running:false, cards:[], queue:[], last:0 };
-  function floatPool(){ return tasks.filter(t=>(t.text||'').trim() && (!t.kind || t.kind==='task')); }
+  // Float's own filters (this session only): which tiers, which category. null = all.
+  let floatTiers=null, floatCat=null;
+  const floatTierKey = t => t.tier ? displayKeyFor(t.tier) : 'BL';
+  function floatPool(){
+    return tasks.filter(t=>(t.text||'').trim() && (!t.kind || t.kind==='task') && passesFilter(t)
+      && (!floatTiers || floatTiers.has(floatTierKey(t))) && (!floatCat || t.category===floatCat));
+  }
+  // Refresh: let every drifting ticket go and start again from a new random spread
+  function floatRefresh(){
+    const root=$('#float-view'); if (!root) return;
+    for (const c of fl.cards) c.el.remove();
+    fl.cards=[]; fl.queue=[];
+    const W=root.clientWidth;
+    for (let i=0;i<floatTarget(root);i++) floatSpawn(root, Math.random()*W);
+  }
+  function floatFilterBar(root){
+    let bar=root.querySelector('.fl-filters');
+    if (!bar){ bar=document.createElement('div'); bar.className='fl-filters'; root.append(bar); }
+    bar.innerHTML='';
+    const chip=(label, on, title, fn)=>{ const b=document.createElement('button'); b.textContent=label; b.title=title; if (on) b.className='on'; b.onclick=e=>{ e.stopPropagation(); fn(); floatFilterBar(root); floatRefresh(); }; bar.append(b); return b; };
+    const ref=document.createElement('button'); ref.className='fl-refresh'; ref.textContent='↻ Refresh'; ref.title='Start over with a new random spread of tickets';
+    ref.onclick=e=>{ e.stopPropagation(); floatRefresh(); }; bar.append(ref);
+    const sep=()=>{ const s=document.createElement('span'); s.className='fl-sep'; bar.append(s); };
+    sep();
+    chip('All tiers', !floatTiers, 'Every tier, and the Backlog', ()=>{ floatTiers=null; });
+    for (const k of [...TIER_UNIVERSE.filter(k=>activeTiers.includes(k)), 'BL']){
+      chip(k==='BL'?'Backlog':k, !!floatTiers && floatTiers.has(k), 'Show '+(k==='BL'?'the Backlog':'tier '+k)+' (pick several)', ()=>{
+        const s=new Set(floatTiers||[]); s.has(k) ? s.delete(k) : s.add(k); floatTiers = s.size ? s : null; });
+    }
+    sep();
+    chip('All', !floatCat, 'Every category', ()=>{ floatCat=null; });
+    for (const c of allCats()) chip((c.glyph?c.glyph+' ':'')+c.label, floatCat===c.key, 'Only '+c.label, ()=>{ floatCat = floatCat===c.key ? null : c.key; });
+    const n=floatPool().length;
+    const cnt=document.createElement('span'); cnt.className='fl-count'; cnt.textContent=n+' ticket'+(n===1?'':'s'); bar.append(cnt);
+  }
   function renderFloat(){
     showViewContainer('float');
     const root=$('#float-view');
@@ -6331,10 +6377,12 @@
       const drops=document.createElement('div'); drops.className='fl-drops';
       drops.innerHTML='<div class="fl-drop" data-drop="sl">📋 Short List</div><div class="fl-drop" data-drop="done">✓ Complete</div>';
       root.append(drops);
+      floatFilterBar(root);
     }
     root.querySelectorAll('.fl-scenes button').forEach(b=>b.classList.toggle('on', b.dataset.k===floatScene));
     // drop cards whose ticket is gone (completed, deleted) since the last render
     const live=new Set(floatPool().map(t=>t.id));
+    if (fl.built) floatFilterBar(root);
     fl.cards=fl.cards.filter(c=>{ if (live.has(c.t.id)) return true; c.el.remove(); return false; });
     if (!fl.running){
       fl.running=true; fl.last=performance.now();
