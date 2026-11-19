@@ -17698,6 +17698,24 @@
     detailText.style.fontSize = next+'px';
     autoGrow(detailText);
   }, {passive:false});
+  // Scroll the ticket sheet from the keyboard when no field has the caret:
+  // j/k a line, d/u (or e) half a page, ; and PgDn / ' and PgUp a full page
+  // (left key goes down, right key goes up, as with j/k).
+  // Also moves to the previous / next ticket (see below).
+  window.addEventListener('keydown', e=>{
+    if (detail.hidden || !tfEl.hidden || !ctx.hidden || !ctxSub.hidden) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+    const a=document.activeElement;
+    if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+    // h / [ / ← and l / ] / → open the previous / next ticket, like the ‹ › buttons
+    const step={ h:'#detail-prev', '[':'#detail-prev', ArrowLeft:'#detail-prev', l:'#detail-next', ']':'#detail-next', ArrowRight:'#detail-next' }[e.key];
+    if (step){ const b=$(step); if (b && !b.hidden && !b.disabled){ e.preventDefault(); e.stopPropagation(); b.click(); } return; }
+    const sh=detail.querySelector('.sheet'), page=sh.clientHeight*0.9;
+    const dy={ j:60, k:-60, d:page/2, u:-page/2, e:-page/2, ';':page, PageDown:page, "'":-page, PageUp:-page }[e.key];
+    if (dy==null) return;
+    e.preventDefault(); e.stopPropagation();
+    sh.scrollBy({ top:dy, behavior:'smooth' });
+  }, true);   // capture: runs before the page-wide letter keys
   $('#detail-x').onclick=commitDetail;
   $('#detail-stop').onclick=()=>{ detailContinuous=null; commitDetail(); };
   // ── title focus ── the title alone, big and read-only; editing stays in the title box
