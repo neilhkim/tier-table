@@ -6359,6 +6359,10 @@
   let floatScene='stream';
   try{ const v=localStorage.getItem('tier-table-float-scene'); if (['stream','sky','night'].includes(v)) floatScene=v; }catch(_){ }
   const fl={ built:false, running:false, cards:[], queue:[], last:0 };
+  // How many tickets drift at once, as a multiple of the screen-size default. Saved per browser.
+  const FLOAT_DENSITY=[['Sparse',.5],['Normal',1],['Dense',2],['Packed',3.5]];
+  let floatDensity=1;
+  try{ const v=+localStorage.getItem('tier-table-float-density'); if (FLOAT_DENSITY.some(d=>d[1]===v)) floatDensity=v; }catch(_){ }
   // Float's own filters (this session only): which tiers, which category. null = all.
   let floatTiers=null, floatCat=null;
   const floatTierKey = t => t.tier ? displayKeyFor(t.tier) : 'BL';
@@ -6391,6 +6395,9 @@
     sep();
     chip('All', !floatCat, 'Every category', ()=>{ floatCat=null; });
     for (const c of allCats()) chip((c.glyph?c.glyph+' ':'')+c.label, floatCat===c.key, 'Only '+c.label, ()=>{ floatCat = floatCat===c.key ? null : c.key; });
+    sep();
+    for (const [label,m] of FLOAT_DENSITY) chip(label, floatDensity===m, 'How many tickets drift at once', ()=>{
+      floatDensity=m; try{ localStorage.setItem('tier-table-float-density', String(m)); }catch(_){ } });
     const n=floatPool().length;
     const cnt=document.createElement('span'); cnt.className='fl-count'; cnt.textContent=n+' ticket'+(n===1?'':'s'); bar.append(cnt);
   }
@@ -6431,7 +6438,7 @@
       requestAnimationFrame(floatFrame);
     }
   }
-  const floatTarget = root => Math.max(5, Math.min(14, Math.round(root.clientWidth*root.clientHeight/70000)));
+  const floatTarget = root => Math.round(floatDensity*Math.max(5, Math.min(14, Math.round(root.clientWidth*root.clientHeight/70000))));
   function floatNext(){
     const pool=floatPool(); if (!pool.length) return null;
     const onScreen=new Set(fl.cards.map(c=>c.t.id));
@@ -6520,7 +6527,7 @@
     // gone past the right edge: let it go
     fl.cards=fl.cards.filter(c=>{ if (c.x<W+40) return true; c.el.remove(); return false; });
     // keep a gentle, uneven flow of new ones from the left
-    if (fl.cards.length<floatTarget(root) && Math.random()<dt*0.5) floatSpawn(root);
+    if (fl.cards.length<floatTarget(root) && Math.random()<dt*0.5*floatDensity) floatSpawn(root);   // denser: new ones come sooner
     requestAnimationFrame(floatFrame);
   }
 
