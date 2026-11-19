@@ -2330,6 +2330,30 @@
   .tl-tick .m{ display:block; font-size:10px; font-weight:600; color:var(--muted); }
   .tl-tick.today{ color:var(--accent); border-top-color:var(--accent); }
   .lin-n{ flex:0 0 28px; text-align:right; font:700 12px/1 ui-monospace,monospace; color:var(--muted); }
+  /* ── multi-select ── */
+  .card.sel{ outline:2px solid var(--accent); outline-offset:2px; box-shadow:0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent), 0 6px 16px rgba(0,0,0,.25); }
+  .card.sel::after{ content:'✓'; position:absolute; top:4px; right:4px; width:18px; height:18px; border-radius:50%;
+    background:var(--accent); color:var(--on-accent,#1b1b1f); font:800 11px/18px ui-sans-serif,system-ui,sans-serif; text-align:center; z-index:5; box-shadow:0 2px 6px rgba(0,0,0,.35); }
+  .card.vcursor{ outline:2px dashed #fff; outline-offset:3px; animation:vcur 1.1s ease-in-out infinite; }
+  @keyframes vcur{ 50%{ outline-color:var(--accent); } }
+  #selbar{ position:fixed; left:50%; bottom:18px; transform:translate(-50%, 20px); opacity:0; pointer-events:none; z-index:120;
+    display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center; max-width:calc(100vw - 24px);
+    padding:8px 10px; border-radius:18px; background:color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter:blur(10px);
+    border:1px solid var(--line-2); box-shadow:0 12px 40px rgba(0,0,0,.45); transition:opacity .2s, transform .2s; }
+  #selbar.on{ opacity:1; transform:translate(-50%,0); pointer-events:auto; }
+  body.selecting #nextup{ display:none !important; }
+  .v-hint{ position:fixed; z-index:130; transform:translate(-50%,-50%); pointer-events:none;
+    font:800 13px/1 ui-monospace,monospace; letter-spacing:.04em; color:#1b1b1f; background:#f6c453;
+    border:1px solid #c99a2e; border-radius:6px; padding:4px 6px; box-shadow:0 3px 10px rgba(0,0,0,.45); text-transform:uppercase; }
+  .v-hint b{ color:#9a6a00; }
+  #selbar .sb-count{ font-weight:800; font-size:13px; padding:6px 12px; border-radius:999px; background:var(--accent); color:var(--on-accent,#1b1b1f); white-space:nowrap; }
+  #selbar .sb-mode{ font:700 10px/1 ui-monospace,monospace; letter-spacing:.06em; color:var(--accent); padding:0 4px; }
+  #selbar button{ cursor:pointer; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:10px;
+    padding:7px 10px; font-weight:700; font-size:12px; white-space:nowrap; }
+  #selbar button:hover{ color:var(--ink); border-color:var(--accent); }
+  #selbar button.go{ background:color-mix(in srgb, #4caf7a 18%, var(--surface-2)); color:#7fd3a0; border-color:color-mix(in srgb, #4caf7a 45%, transparent); }
+  #selbar .sb-sep{ width:1px; align-self:stretch; background:var(--line); margin:2px 2px; }
+  #selbar .sb-x{ padding:7px 9px; }
   .item{ display:flex; align-items:center; gap:8px; background:var(--surface-2); border:1px solid var(--line-2); border-radius:10px; padding:8px 10px; }
   .item .dot{ width:8px; height:8px; border-radius:50%; flex:0 0 auto; }
   .item .it{ flex:1; min-width:0; }
@@ -3174,7 +3198,7 @@
 </head>
 <body>
   <!-- REMNANT: <div id="kanban" hidden></div> lived here before the kanban view was removed -->
-  <div id="board"><div id="rows"></div><div id="em" hidden></div><div id="sl" hidden></div><div id="race" hidden></div><div id="proj" hidden></div><div id="graph" hidden></div><div id="notes-view" hidden></div><div id="journal" hidden></div><div id="tags-view" hidden></div><div id="books-view" hidden></div><div id="sorts-view" hidden></div><div id="recur-view" hidden></div><div id="float-view" hidden></div><div id="board-maxim">If a ticket feels hard to start, it is probably more than one ticket. Split it until step one is obvious.</div></div>
+  <div id="board"><div id="rows"></div><div id="em" hidden></div><div id="sl" hidden></div><div id="race" hidden></div><div id="proj" hidden></div><div id="graph" hidden></div><div id="notes-view" hidden></div><div id="journal" hidden></div><div id="tags-view" hidden></div><div id="books-view" hidden></div><div id="sorts-view" hidden></div><div id="recur-view" hidden></div><div id="selbar" role="toolbar" aria-label="Selected tickets"></div><div id="float-view" hidden></div><div id="board-maxim">If a ticket feels hard to start, it is probably more than one ticket. Split it until step one is obvious.</div></div>
   <div id="jr-curtain"></div>
   <div id="ins"></div>
   <div id="ctx" hidden></div>
@@ -4387,6 +4411,8 @@
   function cardEl(t){
     const el=document.createElement('div'); el.className='card'; el.dataset.id=t.id;
     if (spotlightOn && spotlightIds.has(t.id)) el.classList.add('spotlit');
+    if (selIds.has(t.id)) el.classList.add('sel');
+    if (vMode && selCursor!=null && String(selCursor)===String(t.id)) el.classList.add('vcursor');
     el.style.setProperty('--tier',tierVar(t.tier));
     if (t.highlight===1) el.classList.add('hl1'); else if (t.highlight>=2) el.classList.add('hl2');
     if (t.cf && t.cf!==1) el.style.setProperty('--cf',t.cf);
@@ -4501,6 +4527,9 @@
   // ── spotlight mode: dim every card except the picked selection; selection is in-memory only ──
   // spotlightOn: the dimmed overlay is showing · spotlightPicking: clicking a ticket toggles it in/out
   let spotlightOn=false, spotlightPicking=false, spotlightIds=new Set();
+  // ── multi-select (Board, Columns, Matrix): see the "multi-select" section further down ──
+  let selIds=new Set(), selAnchor=null, selCursor=null, vMode=null, vBase=null;
+  const SEL_VIEWS=['board','tboard','em'];
   function syncSpotlightBtn(){
     document.body.classList.toggle('spotlight-active', spotlightOn);
     document.body.classList.toggle('spotlight-picking', spotlightPicking);
@@ -4691,6 +4720,7 @@
     // REMNANT: if (view==='kanban') renderKanban(); else …
     // 'board' and 'tboard' both land in renderBoard(), which reads `view` for the orientation
     if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else if (view==='tags') renderTagsView(); else if (view==='books') renderBooksView(); else if (view==='sorts') renderSortsView(); else if (view==='recur') renderRecurView(); else if (view==='float') renderFloat(); else renderBoard();
+    syncSelBar();
     paintFoundMarker();   // the search marker outlives the render that just rebuilt the DOM
     // Pins run BEFORE focus is restored, not after. syncAllPins() reaches every field, and
     // taWrapFor() moves a field that has no .ta-wrap yet into a wrapper it creates — and moving
@@ -13289,6 +13319,7 @@
     const after=fn=>()=>{ fn(); if(onAfter) onAfter(); };
     const digitPool=['1','2','3','4','5','6','7','8','9','0'];
     const items=[
+      ...(SEL_VIEWS.includes(view) && !inSomeday(t) ? [openTicketMenuSelItem(t)] : []),
       { label:(spotlightOn&&spotlightIds.has(t.id))?'Remove from spotlight':'Spotlight', active:spotlightOn&&spotlightIds.has(t.id), fn:after(()=>toggleSpotlightFor(t)) },
       { label:'★', active:t.highlight===1, fn:after(()=>{ t.highlight=(t.highlight===1?0:1); render(); }) },
       { label:'★★', active:t.highlight===2, fn:after(()=>{ t.highlight=(t.highlight===2?0:2); render(); }) },
@@ -13420,6 +13451,9 @@
     quick._returnToDetailId=null; quick.hidden=false; syncAllPins(); quickText.focus();
   }
   function createChildFor(t){ openSubtaskMode(t.id, t.tier); }
+  function openTicketMenuSelItem(t){
+    return { label: selIds.has(t.id) ? '☑ Unselect' : '☐ Select (pick several)', key:'v', fn:()=>selClick(t,false) };
+  }
   function openTicketMenu(t,x,y,onAfter){
     openCtxMenu(x,y, ticketMenuItems(t,x,y,onAfter));
     ctxFallbackKeys=ticketMenuFallbackKeys(t,onAfter);
@@ -14349,7 +14383,8 @@
       const off={ offX:e.clientX-r.left, offY:e.clientY-r.top, w:r.width, h:r.height };
       cardNode.setPointerCapture?.(e.pointerId);
       if (e.pointerType==='mouse'){
-        drag={ task:t, node:cardNode, ghost:null, moved:false, startX:e.clientX, startY:e.clientY, ...off };
+        drag={ task:t, node:cardNode, ghost:null, moved:false, startX:e.clientX, startY:e.clientY, ...off,
+               ctrl:e.ctrlKey||e.metaKey, shift:e.shiftKey };
       } else {
         tState={ task:t, node:cardNode, ...off, mode:'pending',
                  startX:e.clientX, startY:e.clientY, lastX:e.clientX, lastY:e.clientY,
@@ -14509,12 +14544,19 @@
     if (vscroll){ if(!cancelled && !vscroll.moved && vscroll.tier) createTicketAt(vscroll.tier); vscroll=null; document.querySelectorAll('.vrail.on').forEach(r=>r.classList.remove('on')); }
     if (tState){
       clearTimeout(tState.holdTimer);
-      if (!cancelled && tState.mode==='pending'){ if (spotlightPicking) toggleSpotlightFor(tState.task); else openDetail(tState.task); }
+      if (!cancelled && tState.mode==='pending'){
+        // on a phone, once something is selected a tap adds or removes, like a photo gallery
+        if (selIds.size && SEL_VIEWS.includes(view)) selClick(tState.task, false);
+        else if (spotlightPicking) toggleSpotlightFor(tState.task); else openDetail(tState.task);
+      }
       tState=null;
     }
     if (drag){
       if (drag.moved){ commitDrop(); drag.ghost?.remove(); drag.node.classList.remove('dragging'); }
-      else if (!cancelled){ if (spotlightPicking) toggleSpotlightFor(drag.task); else openDetail(drag.task); }
+      else if (!cancelled){
+        if ((drag.ctrl || drag.shift) && SEL_VIEWS.includes(view)) selClick(drag.task, drag.shift);
+        else if (spotlightPicking) toggleSpotlightFor(drag.task); else openDetail(drag.task);
+      }
       ins.style.display='none'; drag=null;
     }
     if (press){
@@ -21614,6 +21656,7 @@ const SPRITES = {
       // REMNANT: the #fimport (import forgotten) overlay was dismissed here too.
       else if (!$('#preview').hidden){ pending=null; $('#preview').hidden=true; }
       else if (spotlightOn) exitSpotlight();
+      else if (selIds.size) selClear();
       return;
     }
     // '/' opens Find, in every view — the one accelerator that is not journal-only, so it sits
@@ -21998,6 +22041,17 @@ const SPRITES = {
     ]],
     ['Views',[...KB_VIEWS.map(([k,v])=>[['g',k],kbViewName(v)]), [['[',']'],'Previous / next view'],
       [['Alt','1–9, 0'],'The first ten view tabs, in toolbar order: Alt+1 Board, Alt+2 Short List, … Alt+0 the tenth']]],
+    ['Select (Board, Columns, Matrix)',[
+      [['Ctrl','click'],'Add or remove one ticket'],
+      [['Shift','click'],'Add every ticket from the last picked one to this one (in reading order)'],
+      [['v'],'Label every ticket — type a label to start selecting there (v again: start under the mouse)'],
+      [['V'],'The same, selecting whole rows (a tier row; a tier column in Columns; a quadrant in Matrix)'],
+      [['h','j','k','l'],'While selecting: move the cursor (arrows too)'],
+      [['g','g'],'While selecting: to the first ticket · G to the last'],
+      [['0','$'],'While selecting: to the start / end of the row'],
+      [['Space'],'While selecting: add or remove just the cursor ticket · o swaps the two ends'],
+      [['Esc'],'End selecting (the selection stays) · Esc again clears it'],
+    ]],
     ['Move',[
       [['j','k'],'Scroll down / up'],
       [[';',"'"],'Scroll down / up, a bigger step than j / k'],
@@ -22343,6 +22397,278 @@ const SPRITES = {
     kbRanksShow(r.els, buf);
     kbNote(buf+' → '+(r.els[n-1] ? kbRankLabel(r.spec, r.els[n-1]) : '…')+'   ·  Enter opens now');
   }
+  // ── multi-select ──
+  // Pick several tickets on Board, Columns or Matrix, then set fields on all of them at once.
+  //  · Ctrl/⌘+click adds or removes one ticket. Shift+click adds every ticket from the last
+  //    one picked to this one, "in between" meaning the view's reading order: the same order
+  //    the number keys and Linear use (Board: highest tier first, left to right in a tier;
+  //    Columns: tier by tier, top to bottom; Matrix: quadrant by quadrant).
+  //  · v starts a select mode with a cursor; moving it (h j k l, arrows) selects everything
+  //    from where it started to the cursor, in reading order. V selects whole rows instead
+  //    (a row = a tier row on Board, a tier column in Columns, a quadrant in Matrix).
+  //    G / gg jump to the last / first ticket, 0 / $ to the start / end of the cursor's row,
+  //    Space adds or removes just the cursor's ticket, o swaps the two ends, v / V / Esc ends
+  //    the mode (the selection stays; Esc again clears it).
+  //  · On a phone: long-press a ticket ▸ Select; after that, taps add and remove.
+  const selRowOf = el => el.closest('.row, .em-box');
+  function selOrderEls(){
+    if (!SEL_VIEWS.includes(view)) return [];
+    const r=kbRanked(); if (!r) return [];
+    const seen=new Set(); return r.els.filter(el=>{ const id=el.dataset.id; if (seen.has(id) || !findTask(id)) return false; seen.add(id); return true; });
+  }
+  const selCardEl = id => selOrderEls().find(el=>String(el.dataset.id)===String(id));
+  function selPaint(){
+    document.querySelectorAll('#rows .card, #em .card').forEach(el=>{
+      el.classList.toggle('sel', [...selIds].some(id=>String(id)===String(el.dataset.id)));
+      el.classList.toggle('vcursor', !!vMode && selCursor!=null && String(selCursor)===String(el.dataset.id));
+    });
+    syncSelBar();
+  }
+  const selHas = id => [...selIds].some(x=>String(x)===String(id));
+  function selAdd(id){ const t=findTask(id); if (t) selIds.add(t.id); }
+  function selClick(t, range){
+    const els=selOrderEls(), ids=els.map(el=>String(el.dataset.id));
+    if (range && selAnchor!=null && ids.includes(String(selAnchor)) && ids.includes(String(t.id))){
+      let a=ids.indexOf(String(selAnchor)), b=ids.indexOf(String(t.id)); if (a>b) [a,b]=[b,a];
+      ids.slice(a,b+1).forEach(selAdd);
+    } else if (selHas(t.id)) { for (const x of [...selIds]) if (String(x)===String(t.id)) selIds.delete(x); }
+    else selIds.add(t.id);
+    selAnchor=t.id;
+    selPaint();
+  }
+  function selClear(){ selIds.clear(); selAnchor=null; vMode=null; vBase=null; selPaint(); }
+  // the live tickets behind the selection (completed / deleted ones drop out)
+  const selTickets = () => [...selIds].map(id=>findTask(id)).filter(Boolean);
+
+  // ── v / V select mode ──
+  let selHoverId=null;
+  document.addEventListener('pointerover', e=>{ const c=e.target.closest?.('#rows .card, #em .card'); if (c) selHoverId=c.dataset.id; });
+  function vRecompute(){
+    const els=selOrderEls(), ids=els.map(el=>String(el.dataset.id));
+    const a=ids.indexOf(String(selAnchor)), c=ids.indexOf(String(selCursor));
+    if (a<0 || c<0) return;
+    selIds=new Set(vBase);
+    if (vMode==='v'){ const [x,y]=a<c?[a,c]:[c,a]; ids.slice(x,y+1).forEach(selAdd); }
+    else {
+      const rows=[...new Set(els.map(selRowOf))];
+      let ra=rows.indexOf(selRowOf(els[a])), rc=rows.indexOf(selRowOf(els[c])); if (ra>rc) [ra,rc]=[rc,ra];
+      els.forEach(el=>{ const ri=rows.indexOf(selRowOf(el)); if (ri>=ra && ri<=rc) selAdd(el.dataset.id); });
+    }
+    selPaint();
+    selCardEl(selCursor)?.scrollIntoView({ block:'nearest', inline:'nearest' });
+  }
+  function vStart(mode){
+    const els=selOrderEls(); if (!els.length) return;
+    const ids=els.map(el=>String(el.dataset.id));
+    const start=[selHoverId, selCursor, selAnchor].find(x=>x!=null && ids.includes(String(x))) ?? ids[0];
+    vMode=mode; vBase=new Set(selIds); selAnchor=start; selCursor=start;
+    vRecompute();
+  }
+  // move the cursor to the nearest ticket in a direction, by where the cards sit on screen
+  function vMoveDir(dx, dy){
+    const els=selOrderEls(), cur=selCardEl(selCursor); if (!cur) return;
+    const c=cur.getBoundingClientRect(), cx=c.left+c.width/2, cy=c.top+c.height/2;
+    let best=null, bestScore=Infinity;
+    for (const el of els){
+      if (el===cur) continue;
+      const r=el.getBoundingClientRect(), ex=r.left+r.width/2, ey=r.top+r.height/2;
+      const along = dx ? (ex-cx)*dx : (ey-cy)*dy, across = dx ? Math.abs(ey-cy) : Math.abs(ex-cx);
+      if (along<=4) continue;
+      const score=along+across*3;
+      if (score<bestScore){ bestScore=score; best=el; }
+    }
+    if (best){ selCursor=best.dataset.id; vRecompute(); }
+  }
+  function vJump(where){
+    const els=selOrderEls(); if (!els.length) return;
+    let el;
+    if (where==='first') el=els[0];
+    else if (where==='last') el=els[els.length-1];
+    else {
+      const cur=selCardEl(selCursor), row=cur&&selRowOf(cur);
+      const inRow=els.filter(x=>selRowOf(x)===row);
+      el = where==='rowStart' ? inRow[0] : inRow[inRow.length-1];
+    }
+    if (el){ selCursor=el.dataset.id; vRecompute(); }
+  }
+  // Like Surfingkeys: v / V first put a letter label on every ticket on screen; typing a label
+  // starts the selection on that ticket. Pressing v / V again starts on the one under the mouse
+  // (or the last one picked); Esc cancels.
+  let vHint=null;   // { mode, typed, map: {label: id}, layer }
+  const V_HINT_KEYS='asdfghjklqwertyuiopzxcvbnm';
+  function vHintOpen(mode){
+    const els=selOrderEls().filter(el=>{ const r=el.getBoundingClientRect(); return r.bottom>0 && r.right>0 && r.top<innerHeight && r.left<innerWidth; });
+    if (!els.length) return;
+    const n=els.length, K=V_HINT_KEYS;
+    const labels = n<=K.length ? [...K].slice(0,n) : [...K].flatMap(a=>[...K].map(b=>a+b)).slice(0,n);
+    const layer=document.createElement('div'); layer.id='v-hints';
+    const map={};
+    els.forEach((el,i)=>{ const r=el.getBoundingClientRect(); const h=document.createElement('span'); h.className='v-hint'; h.textContent=labels[i]; h.dataset.l=labels[i];
+      h.style.left=(r.left+r.width/2)+'px'; h.style.top=(r.top+r.height/2)+'px'; layer.append(h); map[labels[i]]=el.dataset.id; });
+    document.body.append(layer);
+    vHint={ mode, typed:'', map, layer };
+    kbNote?.((mode==='v'?'Select':'Select rows')+' — type a label to start there  ·  '+mode+' again: start here  ·  Esc: cancel');
+  }
+  function vHintClose(){ vHint?.layer.remove(); vHint=null; }
+  window.addEventListener('scroll', ()=>{ if (vHint) vHintClose(); }, true);
+  window.addEventListener('pointerdown', ()=>{ if (vHint) vHintClose(); }, true);
+  function vHintKey(k){
+    if (k==='Escape'){ vHintClose(); return; }
+    if (k==='v' || k==='V'){ const m=vHint.mode; vHintClose(); vStart(m); return; }
+    if (k==='Backspace'){ vHint.typed=vHint.typed.slice(0,-1); }
+    else if (/^[a-z]$/i.test(k)) vHint.typed+=k.toLowerCase();
+    else return;
+    const t=vHint.typed, hits=Object.keys(vHint.map).filter(l=>l.startsWith(t));
+    if (!hits.length){ vHint.typed=t.slice(0,-1); return; }   // a typo: keep what was typed before
+    if (hits.length===1 && hits[0]===t){ const id=vHint.map[t], m=vHint.mode; vHintClose(); selHoverId=id; vStart(m); return; }
+    vHint.layer.querySelectorAll('.v-hint').forEach(h=>{ const l=h.dataset.l; h.hidden=!l.startsWith(t); h.innerHTML='<b>'+t+'</b>'+l.slice(t.length); });
+  }
+  let vG=0;
+  window.addEventListener('keydown', e=>{
+    if (!SEL_VIEWS.includes(view) || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (kbTyping(document.activeElement) || kbSheetOpen()) return;
+    const k=e.key;
+    if (vHint){ e.preventDefault(); e.stopImmediatePropagation(); vHintKey(k); return; }
+    if (!vMode){
+      if (k==='v' || k==='V'){ e.preventDefault(); e.stopImmediatePropagation(); vHintOpen(k==='v'?'v':'V'); }
+      return;
+    }
+    // everything below is the select mode's own keyboard
+    const take=()=>{ e.preventDefault(); e.stopImmediatePropagation(); };
+    if (k==='g'){ take(); if (vG && Date.now()-vG<1200){ vG=0; vJump('first'); } else vG=Date.now(); return; }
+    vG=0;
+    if (k==='Escape' || k==='v' || k==='V'){
+      take();
+      if ((k==='v' && vMode==='V') || (k==='V' && vMode==='v')){ vMode=k==='v'?'v':'V'; vRecompute(); return; }   // switch kind, like vim
+      vMode=null; vBase=null; selPaint(); return;
+    }
+    const moves={ h:[-1,0], l:[1,0], j:[0,1], k:[0,-1], ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowDown:[0,1], ArrowUp:[0,-1] };
+    if (moves[k]){ take(); vMoveDir(...moves[k]); return; }
+    if (k==='G'){ take(); vJump('last'); return; }
+    if (k==='0' || k==='Home'){ take(); vJump('rowStart'); return; }
+    if (k==='$' || k==='End'){ take(); vJump('rowEnd'); return; }
+    if (k==='o'){ take(); [selAnchor, selCursor]=[selCursor, selAnchor]; vRecompute(); return; }
+    if (k===' '){ take();
+      const id=selCursor; if (id==null) return;
+      if ([...vBase].some(x=>String(x)===String(id))) { for (const x of [...vBase]) if (String(x)===String(id)) vBase.delete(x); }
+      else { const t=findTask(id); if (t) vBase.add(t.id); }
+      vRecompute(); return; }
+    if (k==='Enter'){ take(); vMode=null; vBase=null; selPaint(); return; }
+  }, true);
+
+  // ── apply to all selected ──
+  // Each change is logged in every ticket's history, so a bulk edit is as traceable as a single one.
+  function bulk(label, fn){
+    const list=selTickets(); if (!list.length) return;
+    for (const t of list){ if (fn(t)!==false){ (t.history ||= []).push({ type:'tag', t:now(), label:'Bulk: '+label }); touch(t); } }
+    render(); save();
+    selToast(label+' — '+list.length+' ticket'+(list.length>1?'s':''));
+  }
+  function selToast(msg){
+    const el=document.createElement('div'); el.className='fx-float'; el.textContent=msg;
+    el.style.cssText='left:50%;bottom:90px;top:auto;transform:translateX(-50%);position:fixed;font-size:15px;';
+    document.body.append(el); setTimeout(()=>el.remove(), 1800);
+  }
+  // a dropdown under a bar button; `all` / `some` mark which choice the selection already has
+  function selMenu(btn, items){
+    const r=btn.getBoundingClientRect();
+    openCtxMenu(r.left, r.top - 8 - items.length*36, items);
+  }
+  const allHave = (f) => { const l=selTickets(); return l.length && l.every(f); };
+  const mark = (f) => allHave(f) ? '  ✓' : (selTickets().some(f) ? '  (some)' : '');
+  function setField(label, key, val){ bulk(label, t=>{ t[key]=val; }); }
+  function syncSelBar(){
+    const bar=$('#selbar'); if (!bar) return;
+    // nothing picked (also the case on the very first render, before the helpers below exist)
+    if (!selIds.size && !vMode){ bar.classList.remove('on'); bar.innerHTML=''; document.body.classList.remove('selecting'); return; }
+    // leaving the views that support it lets the selection go
+    if (!SEL_VIEWS.includes(view) && (selIds.size || vMode)){ selIds.clear(); vMode=null; vBase=null; selAnchor=null; }
+    const n=selTickets().length;
+    bar.classList.toggle('on', n>0 || !!vMode);
+    document.body.classList.toggle('selecting', n>0 || !!vMode);
+    if (!(n>0 || vMode)){ bar.innerHTML=''; return; }
+    bar.innerHTML='';
+    const b=(label, title, fn, cls)=>{ const x=document.createElement('button'); x.textContent=label; x.title=title; if (cls) x.className=cls; x.onclick=e=>{ e.stopPropagation(); fn(x); }; bar.append(x); return x; };
+    const sep=()=>{ const s=document.createElement('span'); s.className='sb-sep'; bar.append(s); };
+    const cnt=document.createElement('span'); cnt.className='sb-count'; cnt.textContent=n+' selected'; bar.append(cnt);
+    if (vMode){ const m=document.createElement('span'); m.className='sb-mode'; m.textContent=vMode==='v'?'-- VISUAL --':'-- VISUAL ROWS --'; m.title='h j k l / arrows move · G gg first/last · 0 $ row ends · Space toggle one · o swap ends · v V or Esc to finish'; bar.append(m); }
+    if (!n) return;
+    sep();
+    b('Tier ▾','Move them all to one tier', x=>selMenu(x, [
+      ...TIER_UNIVERSE.filter(k=>activeTiers.includes(k)).map(k=>({ label:'Tier '+k+mark(t=>t.tier===k), key:k.toLowerCase(), fn:()=>bulk('Tier '+k, t=>{ if (t.tier===k) return false; t.tier=k; t.order=orderForInsert(displayKeyFor(k),null); moveFamilyToTier(t,k); }) })),
+      { label:'Backlog'+mark(t=>t.tier==null), key:'b', fn:()=>bulk('Backlog', t=>{ if (t.tier==null) return false; t.tier=null; t.order=orderForInsert('BL',null); moveFamilyToTier(t,null); }) },
+    ]));
+    b('Category ▾','Work, Life or one of your own categories', x=>selMenu(x, [
+      ...allCats().map(c=>({ label:(c.glyph?c.glyph+' ':'')+c.label+mark(t=>t.category===c.key), swatch:c.color, fn:()=>setField('Category '+c.label, 'category', c.key) })),
+      { label:'None'+mark(t=>!t.category), fn:()=>setField('Category cleared', 'category', null) },
+    ]));
+    b('Flags ▾','Doing, Waiting, Researching, Done — add or remove', x=>selMenu(x,
+      Object.entries(SPECIALS).map(([k,v])=>{ const on=allHave(t=>(t.special||[]).includes(k));
+        return { label:(on?'Remove ':'Add ')+v.name+mark(t=>(t.special||[]).includes(k)), fn:()=>bulk((on?'Removed ':'Added ')+v.name, t=>{
+          const has=(t.special||[]).includes(k); if (on===!has) return false;
+          t.special = on ? t.special.filter(x=>x!==k) : [...(t.special||[]), k]; syncDoneAt(t); }) }; })));
+    b('Effort ▾','Difficulty, size and willingness', x=>selMenu(x, [
+      { label:'Easy'+mark(t=>t.difficulty==='easy'), fn:()=>setField('Easy','difficulty','easy') },
+      { label:'Hard'+mark(t=>t.difficulty==='hard'), fn:()=>setField('Hard','difficulty','hard') },
+      { label:'Difficulty: unset', fn:()=>setField('Difficulty cleared','difficulty',null) },
+      { label:'Small'+mark(t=>t.size==='small'), fn:()=>setField('Small','size','small') },
+      { label:'Big'+mark(t=>t.size==='big'), fn:()=>setField('Big','size','big') },
+      { label:'Size: unset', fn:()=>setField('Size cleared','size',null) },
+      ...['low','medium','high'].map(w=>({ label:'Willing: '+WILLING_LABELS[w]+mark(t=>t.willing===w), fn:()=>setField('Willing '+WILLING_LABELS[w],'willing',w) })),
+      { label:'Willing: unset', fn:()=>setField('Willingness cleared','willing',null) },
+    ]));
+    b('Priority ▾','Important / urgent (the Matrix), and ★', x=>selMenu(x, [
+      { label:'Important'+mark(t=>t.emImportance==='high'), fn:()=>setField('Important','emImportance','high') },
+      { label:'Not important'+mark(t=>t.emImportance==='low'), fn:()=>setField('Not important','emImportance','low') },
+      { label:'Urgent'+mark(t=>t.emUrgency==='high'), fn:()=>setField('Urgent','emUrgency','high') },
+      { label:'Not urgent'+mark(t=>t.emUrgency==='low'), fn:()=>setField('Not urgent','emUrgency','low') },
+      { label:'Matrix: unset both', fn:()=>bulk('Matrix cleared', t=>{ t.emImportance=null; t.emUrgency=null; }) },
+      { label:'★'+mark(t=>+t.highlight===1), fn:()=>setField('★','highlight',1) },
+      { label:'★★'+mark(t=>+t.highlight>=2), fn:()=>setField('★★','highlight',2) },
+      { label:'No star', fn:()=>setField('Star cleared','highlight',0) },
+    ]));
+    b('When ▾','Business hours, weekend, and the physical action', x=>selMenu(x, [
+      { label:'Business hours'+mark(t=>t.timec==='business'), fn:()=>setField('Business hours','timec','business') },
+      { label:'Weekend'+mark(t=>t.timec==='weekend'), fn:()=>setField('Weekend','timec','weekend') },
+      { label:'Time: unset', fn:()=>setField('Time cleared','timec',null) },
+      { label:'Action defined'+mark(t=>t.action==='defined'), fn:()=>setField('Action defined','action','defined') },
+      { label:'Action not yet defined'+mark(t=>t.action==='undefined'), fn:()=>setField('Action not yet defined','action','undefined') },
+      { label:'Action: unset', fn:()=>setField('Action cleared','action',null) },
+    ]));
+    b('# Tag ▾','Add a tag to all, or remove one they carry', x=>{
+      const used=[...new Set(selTickets().flatMap(t=>t.tags||[]))].sort();
+      selMenu(x, [
+        { label:'+ Add a tag…', key:'a', fn:async ()=>{ const v=await askText('Add a tag to '+n+' tickets', 'Letters, digits and dashes; a leading # is fine.', { placeholder:'#tag', ok:'Add' }); const tg=v&&normTag(v); if (tg) bulk('#'+tg, t=>{ if ((t.tags||[]).includes(tg)) return false; t.tags=[...(t.tags||[]), tg]; }); } },
+        ...used.map(tg=>({ label:'Remove #'+tg+mark(t=>(t.tags||[]).includes(tg)), fn:()=>bulk('Removed #'+tg, t=>{ if (!(t.tags||[]).includes(tg)) return false; t.tags=t.tags.filter(x=>x!==tg); }) })),
+      ]);
+    });
+    b('Marker','Set the short label shown on each ticket (empty clears it)', async ()=>{
+      const v=await askText('Marker for '+n+' tickets', 'A short label shown on the ticket. Leave it empty to clear.', { placeholder:'e.g. call, 15m, @home', ok:'Set' });
+      if (v!=null) setField(v.trim()?'Marker "'+v.trim()+'"':'Marker cleared', 'mark', v.trim());
+    });
+    b('Project ▾','File them all into a project', x=>selMenu(x, [
+      ...projects.map(p=>({ label:p.name+mark(t=>t.project===p.name), fn:()=>bulk('Project '+p.name, t=>{ if (t.project===p.name) return false; t.project=p.name; t.projectOrder=projOrderForInsert(p.name,null,t.id); }) })),
+      { label:'No project', fn:()=>bulk('Project cleared', t=>{ if (!t.project) return false; t.project=null; t.projectOrder=null; }) },
+    ]));
+    b('More ▾','Short list, spotlight, never-forget, hard-won mark', x=>selMenu(x, [
+      { label:'📋 Add to the Short List', key:'s', fn:()=>{ let k=0; for (const t of selTickets()) if (!shortlist.includes(t.id)){ shortlist.push(t.id); k++; } save(); render(); selToast(k+' added to the Short List'); } },
+      { label:'◉ Spotlight them', fn:()=>{ spotlightOn=true; for (const t of selTickets()) spotlightIds.add(t.id); syncSpotlightBtn(); render(); } },
+      { label:'∞ Never forget'+mark(t=>t.forgetExempt), fn:()=>setField('Never forget','forgetExempt',true) },
+      { label:'Allow forgetting again', fn:()=>setField('May be forgotten','forgetExempt',false) },
+      { label:'💪 Mark hard-won (×2 XP when completed)'+mark(t=>t.hardWon), fn:()=>setField('Marked hard-won','hardWon',true) },
+      { label:'Unmark hard-won', fn:()=>setField('Hard-won mark removed','hardWon',undefined) },
+      { label:'🗑 Delete them…', danger:true, fn:()=>{ const l=selTickets(); if (!confirm('Delete '+l.length+' ticket(s) for good? This cannot be undone.')) return; for (const t of l) deleteTicket(t); selClear(); } },
+    ]));
+    sep();
+    b('✓ Complete','Complete them all (Shift-click: as hard-won, ×2 XP)', ()=>{
+      const l=selTickets().filter(t=>!isNote(t)); if (!l.length) return;
+      if (l.length>1 && !confirm('Complete '+l.length+' tickets?')) return;
+      l.forEach((t,i)=>completeTicket(t, '', i<l.length-1));   // one celebration, for the last
+      selClear();
+    }, 'go');
+    b('✕','Clear the selection (Esc)', ()=>selClear(), 'sb-x');
+  }
+
   function kbToggleRanks(){
     if (kbRanksOn){ kbNumClear(); return; }
     const r=kbRanked();
