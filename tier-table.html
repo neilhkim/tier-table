@@ -533,6 +533,9 @@
   .card .cr.act.defined{ color:var(--act-def); }
   .card .cr.act.undefined{ color:var(--act-undef); }
   .card .cr.proj{ color:var(--highlight); }
+  /* ETA: a small outlined pill, e.g. "⏱1h 30m" */
+  .card .cr.eta{ color:var(--ink); border:1px solid var(--line); border-radius:4px;
+    padding:1px calc(3px * var(--scale)); background:color-mix(in srgb, var(--accent) 12%, transparent); }
   .card .card-prog{ position:absolute; left:0; right:0; bottom:0; height:calc(3px * var(--scale)); background:rgba(128,128,128,.22); }
   .card .card-prog-fill{ height:100%; border-radius:0 2px 2px 0; }
 
@@ -4112,7 +4115,7 @@
   const sanAction = v => (v==='defined'||v==='undefined') ? v : null;
   let flagFilter = { doing:false, waiting:false, researching:false, done:false };  // multi-select, OR
   let attrFilter = [];     // checked of 'small' | 'easy' | 'urgent' | 'important'. Empty = no filter. ANY of them.
-  let markShow = { flag:true, category:true, time:true, diff:true, size:true, willing:true, urgent:true, important:true, project:true, action:true, tag:true, parent:true };
+  let markShow = { flag:true, category:true, time:true, diff:true, size:true, willing:true, urgent:true, important:true, project:true, action:true, tag:true, parent:true, eta:true };
   let relFilter = { highest:false, lowest:false, related:true };
   const ATTR_TEST = {
     small:     t => t.size==='small',
@@ -4611,8 +4614,9 @@
     const showCat = t.category && markShow.category, showTime = t.timec && markShow.time;
     const showProj = !!t.project && markShow.project;
     const showAction = !isNote(t) && markShow.action && !!t.action;
+    const eta = !isNote(t) && markShow.eta ? normEst(t.estimate) : null;
     const hl=+t.highlight||0;
-    if (hl || showCat || kids || hasParent || t.forgetExempt || showTime || mark || tagMark || noteCount || hasBrain || showProj || showAction){
+    if (eta || hl || showCat || kids || hasParent || t.forgetExempt || showTime || mark || tagMark || noteCount || hasBrain || showProj || showAction){
       const m=document.createElement('div'); m.className='cmeta';
       if (hl){ const s=document.createElement('span'); s.className='star-badge'; s.textContent=hl>=2?'★★':'★'; s.title=hl>=2?'double starred':'starred'; m.append(s); }
       // a built-in wears its emoji; a user category has none, so it wears its initial in
@@ -4631,6 +4635,7 @@
         m.append(s);
       }
       for (const [mk,cls] of [[mark,'cr mk'],[tagMark,'cr mk tg']]) if (mk){ const s=document.createElement('span'); s.className=cls; s.textContent=mk.length>14?mk.slice(0,14)+'…':mk; s.title=mk; m.append(s); }
+      if (eta){ const s=document.createElement('span'); s.className='cr eta'; s.textContent='⏱'+fmtEst(eta); s.title='ETA: '+fmtEst(eta); m.append(s); }
       if (showTime){ const s=document.createElement('span'); s.className='cr'; s.textContent=t.timec==='business'?'BH':'WK'; s.title=t.timec==='business'?'business hours':'weekend'; s.style.color=`var(--time-${t.timec})`; m.append(s); }
       if (noteCount){ const s=document.createElement('span'); s.className='cr note'; s.textContent='📝'+noteCount; s.title=noteCount+' note'+(noteCount>1?'s':''); m.append(s); }
       if (hasBrain){ const s=document.createElement('span'); s.className='cr brain'; s.textContent='🧠'; s.title='Has brainstorm'; m.append(s); }
@@ -21166,10 +21171,10 @@ const SPRITES = {
 
   // ── the Show dropdown: which marks the ticket cards carry. Every mark is on by default. ──
   const SHOW_ITEMS=[['flag','Flag'],['category','Category'],['time','Time'],['diff','Difficulty'],['willing','Willingness'],
-    ['size','Size'],['urgent','Urgent'],['important','Important'],['project','Project'],['action','Action'],['tag','Tag'],['parent','Parent']]
+    ['size','Size'],['eta','ETA'],['urgent','Urgent'],['important','Important'],['project','Project'],['action','Action'],['tag','Tag'],['parent','Parent']]
     .map(([k,label])=>({ label, on:()=>!!markShow[k], flip:()=>{ markShow[k]=!markShow[k]; } }));
   const showDd=checkDropdown($('#mshowdd'), SHOW_ITEMS, ()=>{ syncMarkShow(); renderNoPush(); }, false);
-  // the badge reads "9/12" while some marks are hidden, and is gone when all show
+  // the badge reads "9/13" while some marks are hidden, and is gone when all show
   function syncMarkShow(){
     const n=SHOW_ITEMS.filter(it=>it.on()).length, all=n===SHOW_ITEMS.length;
     const nEl=$('#b-mshow .fltdd-n'); nEl.hidden=all; nEl.textContent=n+'/'+SHOW_ITEMS.length;
@@ -21560,6 +21565,7 @@ const SPRITES = {
           action:s.markShow.action!==false,
           tag:s.markShow.tag!==false,
           parent:s.markShow.parent!==false,
+          eta:s.markShow.eta!==false,
         };
         syncMarkShow();
       }
