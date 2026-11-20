@@ -2258,6 +2258,20 @@
   /* a completed ticket opened from the journal is a permanent record — same panel, nothing writable */
   #detail.ro > .sheet > *:not(.detail-head){ pointer-events:none; opacity:.75; }
   #detail.ro input, #detail.ro textarea{ cursor:default; }
+  /* ── ticket sheet sections: drag ⠿ to reorder, click a label to fold it (layout "Mine") ── */
+  #detail .dsec-head{ position:relative; display:flex; align-items:center; gap:5px; }
+  #detail.dsec-arrange .dsec-head{ cursor:pointer; }
+  #detail .dsec-caret{ display:none; font-size:9px; width:9px; color:var(--muted); }
+  #detail.dsec-arrange .dsec-caret{ display:inline-block; }
+  #detail .dsec-grip{ display:none; margin-left:auto; cursor:grab; padding:2px 6px; font-size:13px; letter-spacing:0; color:var(--muted); touch-action:none; }
+  #detail.dsec-arrange .dsec-grip{ display:inline-block; }
+  #detail .dsec-grip:hover{ color:var(--accent); }
+  #detail .sheet .dsec.folded > :not(.dsec-head){ display:none !important; }
+  #detail .dsec.folded .dsec-head{ margin:5px 2px; opacity:.6; }
+  #detail .dsec.dragging{ opacity:.55; outline:2px dashed var(--accent); outline-offset:3px; border-radius:6px; }
+  #detail .dsec-bar{ display:flex; justify-content:flex-end; align-items:center; gap:4px; margin:6px 2px 0; font-size:10.5px; color:var(--muted); }
+  #detail .dsec-bar button{ cursor:pointer; font:inherit; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:999px; padding:2px 9px; }
+  #detail .dsec-bar button.on{ background:var(--accent); color:var(--on-accent,#1b1b1f); border-color:var(--accent); }
   #detail.ro .meta-done-pick{ pointer-events:auto; align-self:center; }
   #detail.ro #detail-comp-split,
   #detail.ro #detail-del-top{ display:none !important; }
@@ -14983,6 +14997,99 @@
 
   // ── detail ──
   const detail=$('#detail'), detailText=$('#detail-text');
+  // ── ticket sheet layout ──
+  // Each label in the sheet and the controls under it form one section. There are two layouts:
+  // Default (the built-in order, every section open; it never changes) and Mine (saved in this
+  // browser). In Mine you drag a section by its ⠿ handle to move it, or click its label to fold
+  // it down to the label alone. Reset copies Default over Mine.
+  const dsecSheet=detail.querySelector('.sheet');
+  const DSEC_ORDER=[];   // the default order of section keys
+  const dsecs=new Map(); // key → section element
+  (()=>{
+    const kids=[...dsecSheet.children];
+    const first=kids.findIndex(el=>el.matches('.field-label'));
+    let sec=null;
+    for (const el of kids.slice(first)){
+      let head=null;
+      if (el.matches('.field-label, .hist-label')) head=el;
+      else if (el.matches('.actions')){ head=document.createElement('div'); head.className='field-label'; head.textContent='Actions'; }
+      if (head){
+        const name=(head.firstChild?.textContent||head.textContent).trim();
+        const key=name.toLowerCase().replace(/[^a-z]+/g,'-');
+        sec=document.createElement('div'); sec.className='dsec'; sec.dataset.k=key;
+        el.before(sec);
+        if (head!==el) sec.append(head);
+        head.classList.add('dsec-head');
+        const caret=document.createElement('span'); caret.className='dsec-caret'; caret.textContent='▾';
+        head.prepend(caret);
+        const grip=document.createElement('span'); grip.className='dsec-grip'; grip.textContent='⠿'; grip.title='Drag to move this section';
+        head.append(grip);
+        DSEC_ORDER.push(key); dsecs.set(key, sec);
+      }
+      sec.append(el);
+    }
+    // the note on when this ticket is forgotten belongs with Auto-forget
+    const fn=$('#forget-note'), fs=dsecs.get('auto-forget'); if (fn && fs) fs.append(fn);
+  })();
+  const DSEC_KEY='tier-table-sheet-layout';
+  let dsecLayout={ use:'default', mine:{ order:[...DSEC_ORDER], folded:[] } };
+  try{ const v=JSON.parse(localStorage.getItem(DSEC_KEY)||'null');
+    if (v && v.mine && Array.isArray(v.mine.order)) dsecLayout={ use: v.use==='mine'?'mine':'default', mine:{ order:v.mine.order, folded:Array.isArray(v.mine.folded)?v.mine.folded:[] } };
+  }catch(_){ }
+  const dsecSave=()=>{ try{ localStorage.setItem(DSEC_KEY, JSON.stringify(dsecLayout)); }catch(_){ } };
+  function dsecApply(){
+    const mine=dsecLayout.use==='mine';
+    let order = mine ? dsecLayout.mine.order.filter(k=>dsecs.has(k)) : [...DSEC_ORDER];
+    // a section added in a later version goes after the one before it in the default order
+    for (const [i,k] of DSEC_ORDER.entries()) if (!order.includes(k)){ const prev=DSEC_ORDER[i-1]; order.splice(prev ? order.indexOf(prev)+1 : 0, 0, k); }
+    for (const k of order) dsecSheet.append(dsecs.get(k));
+    for (const [k,el] of dsecs) el.classList.toggle('folded', mine && dsecLayout.mine.folded.includes(k));
+    detail.classList.toggle('dsec-arrange', mine);
+    dsecBar.querySelectorAll('[data-l]').forEach(b=>b.classList.toggle('on', b.dataset.l===dsecLayout.use));
+    dsecBar.querySelector('.dsec-reset').hidden=!mine;
+  }
+  const dsecBar=document.createElement('div'); dsecBar.className='dsec-bar';
+  dsecBar.innerHTML='Layout <button data-l="default" title="The built-in layout: every section open, in the usual order">Default</button>'
+    +'<button data-l="mine" title="Your own layout: drag ⠿ to move a section, click a label to fold it">Mine</button>'
+    +'<button class="dsec-reset" title="Make Mine the same as Default again">Reset Mine</button>';
+  $('#detail-titlehist').after(dsecBar);
+  dsecBar.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{ dsecLayout.use=b.dataset.l; dsecSave(); dsecApply(); });
+  dsecBar.querySelector('.dsec-reset').onclick=async ()=>{
+    if (!await askConfirm('Reset your layout?', 'Mine goes back to the default order, with every section open.')) return;
+    dsecLayout.mine={ order:[...DSEC_ORDER], folded:[] }; dsecSave(); dsecApply();
+  };
+  // fold or open a section by clicking its label (not a button inside it, not the handle)
+  dsecSheet.addEventListener('click', e=>{
+    if (dsecLayout.use!=='mine') return;
+    const head=e.target.closest('.dsec-head'); if (!head || e.target.closest('button, .dsec-grip')) return;
+    const k=head.parentElement.dataset.k, f=dsecLayout.mine.folded;
+    dsecLayout.mine.folded = f.includes(k) ? f.filter(x=>x!==k) : [...f, k];
+    dsecSave(); dsecApply();
+  });
+  // drag a section by its handle; it moves among the others as the pointer passes them
+  dsecSheet.addEventListener('pointerdown', e=>{
+    const grip=e.target.closest('.dsec-grip'); if (!grip || e.button!==0 || dsecLayout.use!=='mine') return;
+    e.preventDefault();
+    const sec=grip.closest('.dsec'); sec.classList.add('dragging');
+    const move=ev=>{
+      const others=[...dsecSheet.querySelectorAll(':scope > .dsec')].filter(x=>x!==sec && x.offsetHeight>0);
+      const after=others.find(x=>{ const r=x.getBoundingClientRect(); return ev.clientY < r.top+r.height/2; });
+      if (after){ if (sec.nextElementSibling!==after) after.before(sec); }
+      else dsecSheet.append(sec);
+      // near the top or bottom edge, scroll the sheet
+      const sr=dsecSheet.getBoundingClientRect();
+      if (ev.clientY<sr.top+40) dsecSheet.scrollBy(0,-12); else if (ev.clientY>sr.bottom-40) dsecSheet.scrollBy(0,12);
+    };
+    const up=()=>{
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      sec.classList.remove('dragging');
+      dsecLayout.mine.order=[...dsecSheet.querySelectorAll(':scope > .dsec')].map(x=>x.dataset.k);
+      dsecSave(); dsecApply();
+    };
+    // on the window: moving the section in the page would drop a pointer capture on the handle
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  });
+  dsecApply();
   const detailTitleEl=$('#detail-title');
   // REMNANT: draftKanbanStage and draftPerm (Removability) were drafted here too.
   let editing=null, detailIsNew=false, detailReadonly=false, draftTier, draftKind='task', draftSpecial=[], draftMark='', draftDiff=null, draftSize=null, draftWilling=null, draftCat, draftTime, draftTags=[], draftExempt=false, draftHl=null, draftNoteColor=null, draftEmImportance=null, draftEmUrgency=null, draftProgress=0, draftProject=null, draftAction=null;
