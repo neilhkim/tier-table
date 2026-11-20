@@ -2865,7 +2865,7 @@
   #fam-stage svg{ position:absolute; inset:0; pointer-events:none; overflow:visible; }
   #fam-stage path{ fill:none; stroke:var(--ink-soft); stroke-opacity:.45; stroke-width:1.5; }
   #fam-stage path.ph{ stroke-dasharray:4 4; }
-  .fam-node{ position:absolute; box-sizing:border-box; width:150px; min-height:44px; max-height:64px; overflow:hidden; padding:7px 9px; cursor:context-menu;
+  .fam-node{ position:absolute; box-sizing:border-box; width:150px; min-height:44px; max-height:64px; overflow:hidden; padding:7px 9px; cursor:pointer;
     background:var(--surface-2); border:1px solid var(--line); border-left:4px solid var(--tier-BL); border-radius:9px;
     color:var(--ink); font-weight:600; font-size:12px; line-height:1.25; overflow-wrap:anywhere;
     box-shadow:0 4px 12px rgba(0,0,0,.25); }
@@ -5603,8 +5603,8 @@
     const lbody=document.createElement('div'); lbody.className='tags-listbody';
     let shown=0;
     // Substring hits first, then fuzzy hits (fewest gaps first); no query keeps the list order.
-    const rank=t=>t.tag.includes(q) ? 0 : 1+findFuzzy(t.tag,q);
-    const vis=q ? tags.filter(t=>t.tag.includes(q) || findFuzzy(t.tag,q)>=0).sort((a,b)=>rank(a)-rank(b)) : tags;
+    const rank=t=>fuzzyMatch(t.tag,q).cost;
+    const vis=q ? tags.filter(t=>fuzzyHas(t.tag,q)).sort((a,b)=>rank(a)-rank(b)) : tags;
     for (const { tag, recs } of vis){
       shown++;
       const row=document.createElement('button');
@@ -6129,7 +6129,7 @@
     const q=slQuery.trim().toLowerCase();
     const results=tasks.filter(t=>!isPerm(t) && !isProject(t))
       .filter(t=>slPassesAttrOnly(t) && slPassesCatOnly(t))
-      .filter(t=>!q||(t.text||'').toLowerCase().includes(q))
+      .filter(t=>!q||fuzzyHas(t.text, q))
       .sort((a,b)=>a.order-b.order);
     if (!results.length){ const e=document.createElement('div'); e.className='sl-empty'; e.textContent='No matching tickets.'; rbody.append(e); return; }
     for (const t of results){
@@ -10635,7 +10635,7 @@
     paddList.innerHTML='';
     if (!paddProject) return;
     const q=paddSearch.value.trim().toLowerCase();
-    const hits=tasks.filter(t=>!isPerm(t) && !isProject(t)).filter(t=>!q||(t.text||'').toLowerCase().includes(q)).sort((a,b)=>a.order-b.order);
+    const hits=tasks.filter(t=>!isPerm(t) && !isProject(t)).filter(t=>!q||fuzzyHas(t.text, q)).sort((a,b)=>a.order-b.order);
     if (!hits.length){ paddList.innerHTML='<div class="padd-empty">No matching tickets — use “+ New”.</div>'; return; }
     for (const t of hits.slice(0,80)){
       const mine=(t.project||null)===paddProject;
@@ -10713,7 +10713,7 @@
     // the rail — the same rule projectMembers() already applies.
     const hits=tasks
       .filter(t=>!isPerm(t) && !isProject(t))
-      .filter(t=>!q || (t.text||'').toLowerCase().includes(q) || (t.project||'').toLowerCase().includes(q))
+      .filter(t=>!q || fuzzyHas(t.text, q) || fuzzyHas(t.project, q))
       .sort((a,b)=>a.order-b.order);
     if (!hits.length){ box.innerHTML='<div class="sl-empty">No matching tickets.</div>'; return; }
     for (const t of hits.slice(0,120)){
@@ -12915,18 +12915,7 @@
     if (i===0) return 0;
     return /[\s\-_/([]/.test(s[i-1]) ? 1 : 2;
   }
-  // Fuzzy fallback: the query's letters in order, not too spread out. "rpt" finds "Report".
-  // Returns the number of skipped letters (lower is better), or -1.
-  function findFuzzy(text, q){
-    const s=(text||'').toLowerCase(), qs=q.replace(/\s+/g,'');
-    if (qs.length<2) return -1;
-    let j=0, start=-1, gaps=0;
-    for (let i=0; i<s.length && j<qs.length; i++){
-      if (s[i]===qs[j]){ if(start<0) start=i; j++; }
-      else if (start>=0) gaps++;
-    }
-    return (j===qs.length && gaps<=qs.length*2) ? gaps : -1;
-  }
+  // REMNANT: findFuzzy (letters in order) was replaced by the shared fuzzyMatch.
   // A short piece of text around the hit, for results matched in their body rather than name.
   function findSnippet(text, q){
     const s=String(text||''), i=s.toLowerCase().indexOf(q);
@@ -12946,7 +12935,7 @@
         const hit=texts.find(x=>x && String(x).toLowerCase().includes(q));
         if (hit){ r=3; snip=findSnippet(hit, q); }
       }
-      if (r<0){ const g=findFuzzy(name, q); if (g>=0) r=4+g; }
+      if (r<0){ const m=fuzzyMatch(name, q); if (m) r=4+m.cost; }
       if (r<0) return;
       seen.add(key);
       scored.push({ ...item, r, snip, len:(name||'').length });
@@ -15193,6 +15182,52 @@
     $('#scratch-ta').value=scratchDays[day]||'';
     scratchSyncNav();
   }
+  // ── one fuzzy search for the whole app ──
+  // Each typed word must match the text, in any order: as a substring, with letters missing
+  // ("plmbr" → "plumber"), or with a typo (1 for 4–7 letters, 2 for longer: "defaalt" →
+  // "default"). Lower cost is a closer match. fuzzyMatch also returns the matched letter
+  // positions, for bold. fuzzyHas(text, '') is always true, so an empty search shows all.
+  function fuzzyLev(a, b){
+    let prev=Array.from({length:b.length+1},(_,j)=>j);
+    for (let i=1;i<=a.length;i++){
+      const cur=[i];
+      for (let j=1;j<=b.length;j++) cur[j]=Math.min(prev[j]+1, cur[j-1]+1, prev[j-1]+(a[i-1]===b[j-1]?0:1));
+      prev=cur;
+    }
+    return prev[b.length];
+  }
+  // the closest word in x (or start of one) within the allowed number of typos, or null
+  function fuzzyTypo(w, x){
+    const max = w.length<4 ? 0 : w.length<8 ? 1 : 2; if (!max) return null;
+    let best=null;
+    for (const m of x.matchAll(/\S+/g)){
+      const tw=m[0];
+      if (Math.abs(tw.length-w.length)>max && tw.length<w.length) continue;
+      let d=fuzzyLev(w, tw);
+      for (const k of [-1,0,1]){ const n=w.length+k; if (n>0 && n<tw.length) d=Math.min(d, fuzzyLev(w, tw.slice(0,n))); }
+      if (d<=max && (!best || d<best.d)) best={ d, at:m.index, len:tw.length };
+    }
+    return best;
+  }
+  function fuzzyMatch(text, q){
+    const x=String(text||'').toLowerCase(), words=String(q||'').toLowerCase().split(/\s+/).filter(Boolean);
+    const hit=new Set(); let cost=0;
+    for (const w of words){
+      const c=fuzzyCost(w, x);
+      if (c<0){
+        const t=fuzzyTypo(w, x); if (!t) return null;
+        cost+=20+t.d*10;   // after every match without a typo
+        for (let i=0;i<t.len;i++) hit.add(t.at+i);
+        continue;
+      }
+      cost+=c;
+      const at=x.indexOf(w);
+      if (at>=0) for (let i=0;i<w.length;i++) hit.add(at+i);
+      else for (let i=0,j=0;i<x.length && j<w.length;i++) if (x[i]===w[j]){ hit.add(i); j++; }
+    }
+    return { cost, hit };
+  }
+  function fuzzyHas(text, q){ return !String(q||'').trim() || !!fuzzyMatch(text, q); }
   // Fuzzy: all of the query's characters in order. Lower is better: gaps between matched
   // characters cost, and a straight substring hit costs nothing. -1 = no match.
   function fuzzyCost(q, t){
@@ -15214,7 +15249,7 @@
       let best=null;
       for (const line of [dayLabel(day), ...scratchDays[day].split('\n')]){
         if (!line.trim()) continue;
-        const c=fuzzyCost(q, line.toLowerCase());
+        const m=fuzzyMatch(line, q), c=m ? m.cost : -1;
         if (c>=0 && (!best || c<best.c)) best={ c, line };
       }
       if (best) hits.push({ day, ...best });
@@ -16215,7 +16250,7 @@
     const w=$('#tag-suggest'); w.innerHTML='';
     const q=normTag(tagInput.value);
     let pool=allTagsUsed().filter(t=>!draftTags.includes(t));
-    if (q) pool=pool.filter(t=>t.includes(q));
+    if (q) pool=pool.filter(t=>fuzzyHas(t, q)).sort((a,b)=>fuzzyMatch(a,q).cost-fuzzyMatch(b,q).cost);
     if (!pool.length) return;
     const lbl=document.createElement('span'); lbl.className='lbl'; lbl.textContent=q?'matches':'used before'; w.append(lbl);
     for (const t of pool.slice(0,10)){
@@ -16366,22 +16401,11 @@
     // Fuzzy match: each typed word must appear in the title, whole or with its letters in order
     // and a few gaps (fuzzyCost). e.g. "kchn snk" finds "Fix the kitchen sink". Returns the cost
     // and the matched letter positions (for bold), or null when a word does not match.
-    const fmatch=(text, words)=>{
-      const x=text.toLowerCase(), hit=new Set(); let cost=0;
-      for (const w of words){
-        const c=fuzzyCost(w, x); if (c<0) return null;
-        cost+=c;
-        const at=x.indexOf(w);
-        if (at>=0) for (let i=0;i<w.length;i++) hit.add(at+i);
-        else for (let i=0,j=0;i<x.length && j<w.length;i++) if (x[i]===w[j]){ hit.add(i); j++; }
-      }
-      return { cost, hit };
-    };
     const mark=(text, hit)=>[...text].map((ch,i)=>hit.has(i) ? '<b>'+esc(ch)+'</b>' : esc(ch)).join('').replace(/<\/b><b>/g,'');
     const paint=()=>{
       const q=inp.value.trim(), words=q.toLowerCase().split(/\s+/).filter(Boolean), k=titleKey(q);
       const hits=[];
-      for (const t of pool){ const m=fmatch(t.text, words); if (m) hits.push({ t, ...m }); }
+      for (const t of pool){ const m=fuzzyMatch(t.text, q); if (m) hits.push({ t, ...m }); }
       // exact title first, then the closest match, then the most recently changed
       const rank=h=>titleKey(h.t.text)===k ? -1 : h.cost;
       hits.sort((a,b)=>rank(a)-rank(b) || (b.t.lastTouched||b.t.createdAt||0)-(a.t.lastTouched||a.t.createdAt||0));
@@ -17808,7 +17832,8 @@
   function renderPicker(){
     const q=pickerSearch.value.trim().toLowerCase();
     const base = pickerPool ? pickerPool() : tasks.filter(t=>!isPerm(t) && !isProject(t));
-    const list=base.filter(pickerFilter).filter(t=>!q||(t.text||'').toLowerCase().includes(q));
+    const list=base.filter(pickerFilter).filter(t=>!q||fuzzyHas(t.text, q));
+    if (q) list.sort((a,b)=>fuzzyMatch(a.text,q).cost-fuzzyMatch(b.text,q).cost);
     pickerList.innerHTML='';
     if (!list.length){ pickerList.innerHTML='<div class="list-empty">'+(pickerPool?'No matching RE notes.':'No matching tickets.')+'</div>'; return; }
     for (const t of list.slice(0,60)){
@@ -19500,18 +19525,18 @@ const SPRITES = {
     if (drawerMode==='backlog'||drawerMode==='tier'){
       src=(drawerMode==='tier'
         ?tasks.filter(t=>boardKeyFor(t.tier)===drawerTier&&passesFilter(t))
-        :backlogTasks()).filter(x=>!q||(x.text||'').toLowerCase().includes(q));
+        :backlogTasks()).filter(x=>!q||fuzzyHas(x.text, q));
     } else if (drawerMode==='fading'){
-      src=fadingTasks().filter(x=>!q||(x.text||'').toLowerCase().includes(q));
+      src=fadingTasks().filter(x=>!q||fuzzyHas(x.text, q));
     } else if (drawerMode==='action-defined' || drawerMode==='action-undefined'){
-      src=actionTasks(drawerMode.slice(7)).filter(x=>!q||(x.text||'').toLowerCase().includes(q));
+      src=actionTasks(drawerMode.slice(7)).filter(x=>!q||fuzzyHas(x.text, q));
     } else if (drawerMode==='created'){
-      src=createdItems().filter(x=>!q||(x.text||'').toLowerCase().includes(q));
+      src=createdItems().filter(x=>!q||fuzzyHas(x.text, q));
     } else if (drawerMode==='completed'){
-      src=completedInRange().filter(x=>!q||(x.text||'').toLowerCase().includes(q));
+      src=completedInRange().filter(x=>!q||fuzzyHas(x.text, q));
     } else {
       const L=currentList(); if(!L) return;
-      src=L.filter(x=>!q||(x.text||'').toLowerCase().includes(q));
+      src=L.filter(x=>!q||fuzzyHas(x.text, q));
     }
     const ids=src.map(x=>x.id);
     for (let i=ids.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [ids[i],ids[j]]=[ids[j],ids[i]]; }
@@ -20041,7 +20066,7 @@ const SPRITES = {
     $('#drawer .sheet').classList.toggle('has-cal', hasCal);
     if (!hasCal){ doneCal.innerHTML=''; calPanels.delete(doneCal); }
     if (drawerMode==='linear'){
-      const src=linearSnap.map(id=>findTask(id)).filter(t=>t && (!q || (t.text||'').toLowerCase().includes(q)));
+      const src=linearSnap.map(id=>findTask(id)).filter(t=>t && (!q || fuzzyHas(t.text, q)));
       if (!src.length){ listEl.insertAdjacentHTML('beforeend','<div class="list-empty">No tickets in this view.</div>'); return; }
       src.forEach((x,i)=>{
         const item=document.createElement('div'); item.className='item'; item.dataset.id=x.id;
@@ -20062,7 +20087,7 @@ const SPRITES = {
       const _sorted = (drawerMode==='tier'
           ? tasks.filter(t=>boardKeyFor(t.tier)===drawerTier && passesFilter(t))
           : backlogTasks())
-        .filter(x=>!q||(x.text||'').toLowerCase().includes(q))
+        .filter(x=>!q||fuzzyHas(x.text, q))
         .sort((a,b)=> drawerMode==='tier' ? a.order-b.order
           : (backlogOldestFirst ? a.createdAt-b.createdAt : b.createdAt-a.createdAt));
       let src = applyShuffle(_sorted);
@@ -20128,7 +20153,7 @@ const SPRITES = {
     // resets the timer without making you open the ticket to touch it.
     if (drawerMode==='fading'){
       const forgetsOn=x=>now()+daysLeft(x)*DAY;
-      let src=applyShuffle(fadingTasks().filter(x=>!q||(x.text||'').toLowerCase().includes(q)));
+      let src=applyShuffle(fadingTasks().filter(x=>!q||fuzzyHas(x.text, q)));
       const soonest=src.reduce((m,x)=>Math.min(m, forgetsOn(x)), Infinity);
       calPanelInit(doneCal, Number.isFinite(soonest)?soonest:null, 'Forgets on', { heat:heatFor(src, forgetsOn, 'to forget') });
       src=withListGraph(src, forgetsOn, 'To forget', true);
@@ -20166,7 +20191,7 @@ const SPRITES = {
     // question it is sorted by, so a ticket can be judged from here without opening it.
     if (drawerMode==='action-defined' || drawerMode==='action-undefined'){
       const which=drawerMode.slice(7);
-      const src=applyShuffle(actionTasks(which).filter(x=>!q||(x.text||'').toLowerCase().includes(q)));
+      const src=applyShuffle(actionTasks(which).filter(x=>!q||fuzzyHas(x.text, q)));
       const newest=src.reduce((m,x)=>Math.max(m, x.lastTouched||x.createdAt||0), 0);
       calPanelInit(doneCal, newest||null, 'Last touched');
       if (!src.length){
@@ -20212,7 +20237,7 @@ const SPRITES = {
       // Completed is a permanent, read-only record: no delete, no permanence, no restore —
       // just a clear "when" and, if you want the task again, a fresh ticket built from it.
       const src=applyShuffle(completedInRange()
-        .filter(x=>!q||(x.text||'').toLowerCase().includes(q)||(x.doneNote||'').toLowerCase().includes(q))
+        .filter(x=>!q||fuzzyHas(x.text, q)||fuzzyHas(x.doneNote, q))
         .sort((a,b)=>(b.completedAt||0)-(a.completedAt||0)));
       // calendar (rail) and graph (top of the list) are both always on; they drive the list
       calPanels.delete(doneCal);
@@ -20222,7 +20247,7 @@ const SPRITES = {
       const bar=document.createElement('div'); bar.className='scope-bar';
       const lbl=document.createElement('span');
       lbl.textContent = doneSel ? doneSel.label : doneFiltersActive() ? 'All matching the filters' : periodLabel('month', doneMonth);
-      const projs=projectsDoneInRange().filter(p=>!q||p.name.toLowerCase().includes(q)||(p.note||'').toLowerCase().includes(q));
+      const projs=projectsDoneInRange().filter(p=>!q||fuzzyHas(p.name, q)||fuzzyHas(p.note, q));
       const cnt=document.createElement('span'); cnt.className='n';
       cnt.textContent=src.length+' completed'+(projs.length?' · '+projs.length+' project'+(projs.length>1?'s':''):'');
       bar.append(lbl, cnt);
@@ -20316,7 +20341,7 @@ const SPRITES = {
       return;
     }
     if (drawerMode==='completed-projects'){
-      const src=completedProjects.filter(p=>!q||p.name.toLowerCase().includes(q)||(p.note||'').toLowerCase().includes(q));
+      const src=completedProjects.filter(p=>!q||fuzzyHas(p.name, q)||fuzzyHas(p.note, q));
       const newestCP=src.reduce((m,p)=>Math.max(m, p.completedAt||0), 0);
       calPanelInit(doneCal, newestCP||null, 'Completed');
       if (!src.length){ listEl.innerHTML='<div class="list-empty">'+(q?'No completed projects match that search.':'No completed projects yet — finish one from its column menu in the Projects view.')+'</div>'; return; }
@@ -20357,7 +20382,7 @@ const SPRITES = {
       return;
     }
     if (drawerMode==='forgotten-projects'){
-      const src=forgottenProjects.filter(p=>!q||p.name.toLowerCase().includes(q)||(p.note||'').toLowerCase().includes(q));
+      const src=forgottenProjects.filter(p=>!q||fuzzyHas(p.name, q)||fuzzyHas(p.note, q));
       const newestFP=src.reduce((m,p)=>Math.max(m, p.forgottenAt||0), 0);
       calPanelInit(doneCal, newestFP||null, 'Forgotten');
       if (!src.length){ listEl.innerHTML='<div class="list-empty">No forgotten projects.</div>'; return; }
@@ -20387,7 +20412,7 @@ const SPRITES = {
       return;
     }
     if (drawerMode==='created'){
-      let src=applyShuffle(createdItems().filter(x=>!q||(x.text||'').toLowerCase().includes(q)).sort((a,b)=>b.createdAt-a.createdAt));
+      let src=applyShuffle(createdItems().filter(x=>!q||fuzzyHas(x.text, q)).sort((a,b)=>b.createdAt-a.createdAt));
       calPanelInit(doneCal, src.length?src[0].createdAt:null, 'Created', { heat:heatFor(src, x=>x.createdAt, 'created') });
       src=withListGraph(src, x=>x.createdAt, 'Created');
       const openIt=x=>{ const st=createdStatus(x); if (st==='live'||st==='someday') openDetailFromDrawer(x); else openDetailFromDrawer(x,{readonly:true}); };
@@ -20408,7 +20433,7 @@ const SPRITES = {
       return;
     }
     const L=currentList();
-    let src=applyShuffle(L.filter(x=>!q||(x.text||'').toLowerCase().includes(q)));
+    let src=applyShuffle(L.filter(x=>!q||fuzzyHas(x.text, q)));
     if (drawerMode==='forgotten' && forgottenTier!=='all') src=src.filter(x=>(x.tier?displayKeyFor(x.tier):'BL')===forgottenTier);
     const newestF=src.reduce((m,x)=>Math.max(m, x.forgottenAt||0), 0);
     // hovering a day on the calendar shows only the tickets forgotten that day. The rows are
@@ -22523,7 +22548,7 @@ const SPRITES = {
     const q=kbHelpQ.value.trim().toLowerCase();
     let html='';
     for (const [grp,rows] of KB_HELP){
-      const hit=rows.filter(([keys,what])=>!q || (grp+' '+what+' '+keys.join(' ')).toLowerCase().includes(q));
+      const hit=rows.filter(([keys,what])=>!q || fuzzyHas(grp+' '+what+' '+keys.join(' '), q));
       if (!hit.length) continue;
       html+='<div class="kb-grp"><h4>'+kbEsc(grp)+'</h4>'+hit.map(([keys,what])=>
         '<div class="kb-row"><span class="kb-keys">'+keys.map(k=>'<kbd>'+kbEsc(k)+'</kbd>').join('')+'</span><span class="kb-what">'+kbEsc(what)+'</span></div>').join('')+'</div>';
