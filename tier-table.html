@@ -2119,6 +2119,28 @@
   .vf button{ cursor:pointer; font-weight:600; font-size:11px; line-height:1; letter-spacing:.01em; border:1px solid transparent; background:transparent; color:var(--ink-soft); border-radius:8px; padding:6px 10px; opacity:.6; transition:opacity .14s ease, background .14s ease, color .14s ease; }
   /* "All" = no pick in this group; lit in a quiet outline so it does not read as a filter */
   .vf button.vf-all.on{ opacity:1; background:transparent; color:var(--ink); border-color:var(--line-2); box-shadow:none; }
+  /* the Filter dropdown: check boxes for every filter but Category */
+  .fltdd{ position:relative; display:flex; }
+  #b-fltdd.on{ color:var(--ink); border-color:color-mix(in srgb, var(--accent) 60%, var(--line)); background:color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+  .fltdd-ico{ flex:0 0 auto; }
+  .fltdd-n{ min-width:18px; padding:2px 5px; border-radius:6px; background:var(--accent); color:var(--on-accent); font-size:11px; font-weight:800; text-align:center; }
+  .fltdd-pop{ position:absolute; top:calc(100% + 6px); left:0; z-index:60; width:min(290px, calc(100vw - 24px));
+    background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.3);
+    display:flex; flex-direction:column; overflow:hidden; }
+  .fltdd-search{ display:flex; align-items:center; gap:8px; margin:10px; padding:7px 10px; border:1.5px solid var(--line); border-radius:8px; color:var(--muted); background:var(--surface-2); }
+  .fltdd-search:focus-within{ border-color:var(--accent); }
+  .fltdd-search input{ flex:1; min-width:0; border:0; outline:none; background:transparent; color:var(--ink); font-size:13px; }
+  .fltdd-list{ max-height:min(360px, 60vh); overflow-y:auto; padding:2px 0 6px; }
+  .fltdd-row{ display:flex; align-items:center; gap:10px; padding:7px 14px; cursor:pointer; font-size:13px; color:var(--ink); }
+  .fltdd-row:hover{ background:rgba(128,128,128,.12); box-shadow:inset 3px 0 0 var(--accent); }
+  .fltdd-row input{ width:15px; height:15px; margin:0; accent-color:var(--accent); cursor:pointer; }
+  .fltdd-lbl{ flex:1; }
+  .fltdd-g{ font-size:10.5px; color:var(--muted); }
+  .fltdd-sep{ height:1px; background:var(--line); margin:6px 0; }
+  .fltdd-empty{ padding:10px 14px; font-size:12px; color:var(--muted); }
+  .fltdd-foot{ display:flex; align-items:center; justify-content:space-between; padding:9px 14px; border-top:1px solid var(--line); font-size:12px; color:var(--muted); }
+  #fltdd-clear{ border:0; background:transparent; color:var(--ink-soft); font-weight:600; font-size:12px; cursor:pointer; padding:0; }
+  #fltdd-clear:hover{ color:var(--ink); }
   .vf-and{ align-self:center; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; color:var(--muted); margin:0 -2px; cursor:help; }
   /* lit only while some filter is set */
   #b-clearf.on{ color:var(--accent); border-color:var(--accent); }
@@ -3431,34 +3453,14 @@
     <!-- filled by renderCatFilterButtons(): the set of categories is the user's, not fixed -->
     <button id="b-clearf" class="tbtn bar-keep" title="Release every filter">✕ Filters</button>
     <div id="viewfilter" class="vf bar-keep" title="Category — pick one, or All to show every category"></div>
-    <span class="vf-and" title="Groups combine with AND — a ticket must match every group that has a pick">&amp;</span>
-    <div id="timefilter" class="vf" title="Time — pick one, or All to show every time">
-      <button class="vf-all" title="No time filter — every ticket">All</button>
-      <button data-c="business" title="Business hours only">Business</button>
-      <button data-c="weekend" title="Weekend only">Weekend</button>
-      <!-- REMNANT: <button data-c="none">Anytime</button> — no filter now means "any time" -->
-    </div>
-    <span class="vf-and" title="Groups combine with AND — a ticket must match every group that has a pick">&amp;</span>
-    <div id="flagfilter" class="vf" title="Flags — any number; a ticket matches if it carries ANY selected flag (OR within this group)">
-      <button class="vf-all" title="No flag filter — every ticket">All</button>
-      <button data-f="doing" title="Only tickets flagged Doing">Doing</button>
-      <button data-f="waiting" title="Only tickets flagged Waiting">Waiting</button>
-      <button data-f="researching" title="Only tickets flagged Researching">Researching</button>
-      <button data-f="done" title="Only tickets flagged Done">Done</button>
-    </div>
-    <span class="vf-and" title="Groups combine with AND — a ticket must match every group that has a pick">&amp;</span>
-    <div id="attrfilter" class="vf" title="Attribute — pick one, or All to show everything">
-      <button class="vf-all" title="No attribute filter — every ticket">All</button>
-      <button data-a="small" title="Only small tickets">Small</button>
-      <button data-a="easy" title="Only easy tickets">Easy</button>
-      <button data-a="urgent" title="Only urgent tickets">Urgent</button>
-      <button data-a="important" title="Only important tickets">Important</button>
-    </div>
-    <span class="vf-and" title="Groups combine with AND — a ticket must match every group that has a pick">&amp;</span>
-    <div id="relfilter" class="vf">
-      <button data-r="highest" title="Only tickets with no parent">Highest</button>
-      <button data-r="lowest" title="Only tickets with no daughters">Lowest</button>
-      <button data-r="related" title="Show completed parents, sisters and daughters (grayed) beside their live family">Related</button>
+    <!-- every filter but Category, as check boxes in one dropdown. Filled by renderFltDd(). -->
+    <div id="fltdd" class="fltdd">
+      <button id="b-fltdd" class="tbtn" title="Filter by time, flags, attributes and family. Inside a group a ticket needs ANY checked box; across groups it needs them all."><svg class="fltdd-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>Filter<span class="fltdd-n" id="fltdd-n" hidden></span></button>
+      <div class="fltdd-pop" id="fltdd-pop" hidden>
+        <label class="fltdd-search"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input id="fltdd-q" placeholder="Search filters" autocomplete="off" /></label>
+        <div class="fltdd-list" id="fltdd-list"></div>
+        <div class="fltdd-foot"><button id="fltdd-clear">Clear selection</button><span id="fltdd-count"></span></div>
+      </div>
     </div>
     <div id="markshow" class="mshow">
       <span class="mshow-lbl">Show</span>
@@ -4091,7 +4093,7 @@
     return true;
   }
   let catFilter = null;    // null | a category key
-  let timeFilter = null;   // null | 'business' | 'weekend'
+  let timeFilter = [];     // checked times: 'business' | 'weekend'. Empty = no filter. A ticket needs ANY of them.
   // A ticket's physical action is the concrete thing a body does next. Three states, not two:
   // unset is the default and means the question has not been asked yet, which is a different
   // thing from having asked it and found no action — that is what 'undefined' records.
@@ -4100,7 +4102,7 @@
   // the field existed, so old saves load with every ticket unjudged rather than mislabelled.
   const sanAction = v => (v==='defined'||v==='undefined') ? v : null;
   let flagFilter = { doing:false, waiting:false, researching:false, done:false };  // multi-select, OR
-  let attrFilter = null;   // null | 'small' | 'easy' | 'urgent' | 'important' — one at a time
+  let attrFilter = [];     // checked of 'small' | 'easy' | 'urgent' | 'important'. Empty = no filter. ANY of them.
   let markShow = { flag:true, category:true, time:true, diff:true, size:true, willing:true, urgent:true, important:true, project:true, action:true, tag:true, parent:true };
   let relFilter = { highest:false, lowest:false, related:true };
   const ATTR_TEST = {
@@ -4118,7 +4120,7 @@
   // Everything passesFilterBase tests except the category. The RE Notes view and the Graph
   // filter by category themselves, so they take this form instead of stacking two filters.
   const passesFilterNoCat = t => {
-    if (timeFilter && (t.timec||null)!==timeFilter) return false;
+    if (timeFilter.length && !timeFilter.includes(t.timec||null)) return false;
     // unset never matches either side: a ticket nobody has judged yet belongs in neither list
     if (actionFilter && (t.action||null)!==actionFilter) return false;
     const flagsOn = Object.keys(flagFilter).filter(k=>flagFilter[k]);
@@ -4126,7 +4128,7 @@
       const sp = t.special||[];
       if (!flagsOn.some(f=>sp.includes(f))) return false;
     }
-    if (attrFilter && !ATTR_TEST[attrFilter](t)) return false;
+    if (attrFilter.length && !attrFilter.some(a=>ATTR_TEST[a](t))) return false;
     if (relFilter.highest && t.parentId!=null && !!findTask(t.parentId)) return false;  // highest = no parent
     if (relFilter.lowest && childrenOf(t.id).length) return false;                       // lowest = no daughters
     return true;
@@ -12666,11 +12668,13 @@
     const t = newTask('', tierKey, extra||{});
     // inherit whatever the current filters pin down, so the new ticket can't be born hidden
     if (catFilter && !t.category) t.category = catFilter;
-    if (timeFilter && !t.timec) t.timec = timeFilter;
-    if (attrFilter==='small' && !t.size) t.size='small';
-    if (attrFilter==='easy' && !t.difficulty) t.difficulty='easy';
-    if (attrFilter==='urgent' && !t.emUrgency) t.emUrgency='high';
-    if (attrFilter==='important' && !t.emImportance) t.emImportance='high';
+    // with several boxes checked in a group, matching the first one is enough
+    if (timeFilter.length && !t.timec) t.timec = timeFilter[0];
+    const a0 = attrFilter.some(a=>ATTR_TEST[a](t)) ? null : attrFilter[0];
+    if (a0==='small' && !t.size) t.size='small';
+    if (a0==='easy' && !t.difficulty) t.difficulty='easy';
+    if (a0==='urgent' && !t.emUrgency) t.emUrgency='high';
+    if (a0==='important' && !t.emImportance) t.emImportance='high';
     const flagsOn = Object.keys(flagFilter).filter(k=>flagFilter[k]);
     if (flagsOn.length && !(t.special||[]).length) t.special=[flagsOn[0]];
     t.order = orderForInsert(displayKeyFor(tierKey), beforeId!=null?beforeId:null);
@@ -12770,7 +12774,7 @@
     // A single-select filter can only hide the new ticket one way, so just adopt the filter's value.
     let cat=quickCat, tc=quickTime;
     if (catFilter && cat!==catFilter) cat=catFilter;
-    if (timeFilter && tc!==timeFilter) tc=timeFilter;
+    if (timeFilter.length && !timeFilter.includes(tc)) tc=timeFilter[0];
     const t=newTask(v.trim(), key==='BL'?null:key, { category:cat, timec:tc, mark:$('#quick-mark').value.trim(), difficulty:quickDiff, size:quickSize, brain:$('#quick-brain').value });
     if (quick._emDefaults){ t.emImportance=quick._emDefaults.emImportance||null; t.emUrgency=quick._emDefaults.emUrgency||null; }
     if (quick._subtaskParentId!=null) t.parentId=quick._subtaskParentId;
@@ -12965,7 +12969,7 @@
   // Drops every toolbar filter. Called only when the ticket you asked for by name is hidden
   // behind one — an explicit search beats a filter you set earlier and forgot.
   function clearFindFilters(){
-    catFilter=null; timeFilter=null; attrFilter=null; actionFilter=null;
+    catFilter=null; timeFilter=[]; attrFilter=[]; actionFilter=null;
     flagFilter={ doing:false, waiting:false, researching:false, done:false };
     relFilter={ highest:false, lowest:false, related:relFilter.related };
     afterFilterChange();
@@ -21006,39 +21010,15 @@ const SPRITES = {
     }
     renderViewFilter();
   }
-  const TF_COLORS={ business:'var(--time-business)', weekend:'var(--time-weekend)' };
-  const FF_COLOR='var(--sp)';
-  const AF_COLORS={ defined:'var(--act-def)', undefined:'var(--act-undef)' };
   function renderViewFilter(){
-    // "All" is lit when its group has no pick; the clear button is lit while any group has one
-    const flagsOn=Object.values(flagFilter).some(Boolean);
-    const allOn={ viewfilter:catFilter==null, timefilter:timeFilter==null, flagfilter:!flagsOn, attrfilter:attrFilter==null };
-    for (const g in allOn) $('#'+g+' .vf-all')?.classList.toggle('on', allOn[g]);
-    $('#b-clearf').classList.toggle('on', !(Object.values(allOn).every(Boolean) && !relFilter.highest && !relFilter.lowest));
+    // Category's "All" is lit when no category is picked; the clear button while any filter is on
+    $('#viewfilter .vf-all')?.classList.toggle('on', catFilter==null);
+    $('#b-clearf').classList.toggle('on', catFilter!=null || fltDdCount()>0);
     document.querySelectorAll('#viewfilter button[data-c]').forEach(b=>{
       const on=catFilter===b.dataset.c; b.classList.toggle('on',on);
       b.style.background = on ? catColor(b.dataset.c) : '';
     });
-    document.querySelectorAll('#timefilter button[data-c]').forEach(b=>{
-      const on=timeFilter===b.dataset.c; b.classList.toggle('on',on);
-      b.style.background = on ? TF_COLORS[b.dataset.c] : '';
-    });
-    document.querySelectorAll('#actionfilter button').forEach(b=>{
-      const on=actionFilter===b.dataset.x; b.classList.toggle('on',on);
-      b.style.background = on ? AF_COLORS[b.dataset.x] : '';
-    });
-    document.querySelectorAll('#flagfilter button[data-f]').forEach(b=>{
-      const on=!!flagFilter[b.dataset.f]; b.classList.toggle('on',on);
-      b.style.background = on ? FF_COLOR : '';
-    });
-    document.querySelectorAll('#attrfilter button[data-a]').forEach(b=>{
-      const on=attrFilter===b.dataset.a; b.classList.toggle('on',on);
-      b.style.background = on ? 'var(--accent)' : '';
-    });
-    document.querySelectorAll('#relfilter button').forEach(b=>{
-      const on=!!relFilter[b.dataset.r]; b.classList.toggle('on',on);
-      b.style.background = on ? 'var(--accent)' : '';
-    });
+    renderFltDd();
   }
   // after any filter change: redraw the board, and the drawer if it's showing live tickets
   function afterFilterChange(){
@@ -21047,49 +21027,89 @@ const SPRITES = {
     if(!drawer.hidden&&(drawerMode==='backlog'||drawerMode==='tier'
         ||drawerMode==='action-defined'||drawerMode==='action-undefined')) renderList();
   }
-  function clearFilters(){
-    catFilter=null; timeFilter=null; attrFilter=null;
+  function clearFltDd(){
+    timeFilter=[]; attrFilter=[];
     for (const k in flagFilter) flagFilter[k]=false;
     relFilter.highest=false; relFilter.lowest=false;
-    afterFilterChange();
   }
+  function clearFilters(){ catFilter=null; clearFltDd(); afterFilterChange(); }
   $('#b-clearf').onclick=clearFilters;
-  // each group's All clears that group alone (category's is rebuilt, so delegated)
+  // Category's All clears the category (its buttons are rebuilt, so this is delegated)
   $('#bar').addEventListener('click', e=>{
-    const a=e.target.closest('.vf-all'); if (!a) return;
-    const g=a.parentElement.id;
-    if (g==='viewfilter') catFilter=null; else if (g==='timefilter') timeFilter=null;
-    else if (g==='attrfilter') attrFilter=null; else if (g==='flagfilter') for (const k in flagFilter) flagFilter[k]=false;
-    afterFilterChange();
+    if (!e.target.closest('#viewfilter .vf-all')) return;
+    catFilter=null; afterFilterChange();
   });
-  // Category and Time are single-select — a ticket only ever has one of each, and clicking the
-  // active one clears the filter, which means "show every value, assigned or not".
-  // (Category's buttons are built in renderCatFilterButtons(), which wires its own clicks.)
-  document.querySelectorAll('#timefilter button[data-c]').forEach(b=>{
-    b.onclick=()=>{ timeFilter = (timeFilter===b.dataset.c) ? null : b.dataset.c; afterFilterChange(); };
-  });
-  // Flags stack (a ticket can carry several), so this group is multi-select and matches on ANY.
-  document.querySelectorAll('#flagfilter button[data-f]').forEach(b=>{
-    b.onclick=()=>{ flagFilter[b.dataset.f]=!flagFilter[b.dataset.f]; afterFilterChange(); };
-  });
-  // Single-select like Category and Time: a ticket holds one answer, and clearing the filter
-  // means "show every ticket", including the ones still unset.
-  document.querySelectorAll('#actionfilter button').forEach(b=>{
-    b.onclick=()=>{ actionFilter = (actionFilter===b.dataset.x) ? null : b.dataset.x; afterFilterChange(); };
-  });
-  // Small / Easy / Urgent / Important narrow one axis at a time — at most one can be active.
-  document.querySelectorAll('#attrfilter button[data-a]').forEach(b=>{
-    b.onclick=()=>{ attrFilter = (attrFilter===b.dataset.a) ? null : b.dataset.a; afterFilterChange(); };
-  });
-  document.querySelectorAll('#relfilter button').forEach(b=>{
-    b.onclick=()=>{
-      const key=b.dataset.r, wasOn=relFilter[key];
-      relFilter.highest=false; relFilter.lowest=false; relFilter.related=false;   // only one at a time
-      if (!wasOn) relFilter[key]=true;                    // toggle on only if it was off
-      afterFilterChange();
-      if (editing) renderRelations();
+
+  // ── the Filter dropdown: every filter but Category, as check boxes ──
+  // Inside a group a ticket needs ANY checked box; across groups it needs all of them.
+  // Family is the one exception: Highest, Lowest and Related are one at a time.
+  const listToggle = (arr, v) => arr.includes(v) ? arr.filter(x=>x!==v) : [...arr, v];
+  const setRel = k => { const was=relFilter[k]; relFilter.highest=relFilter.lowest=relFilter.related=false; if (!was) relFilter[k]=true; };
+  const FLTDD_ITEMS = [
+    ...[['business','Business'],['weekend','Weekend']].map(([v,label])=>({ g:'Time', label,
+      on:()=>timeFilter.includes(v), flip:()=>{ timeFilter=listToggle(timeFilter,v); } })),
+    ...[['doing','Doing'],['waiting','Waiting'],['researching','Researching'],['done','Done']].map(([v,label])=>({ g:'Flag', label,
+      on:()=>!!flagFilter[v], flip:()=>{ flagFilter[v]=!flagFilter[v]; } })),
+    ...[['small','Small'],['easy','Easy'],['urgent','Urgent'],['important','Important']].map(([v,label])=>({ g:'Attribute', label,
+      on:()=>attrFilter.includes(v), flip:()=>{ attrFilter=listToggle(attrFilter,v); } })),
+    { g:'Family', label:'Highest', tip:'Only tickets with no parent',
+      on:()=>relFilter.highest, flip:()=>setRel('highest') },
+    { g:'Family', label:'Lowest', tip:'Only tickets with no daughters',
+      on:()=>relFilter.lowest, flip:()=>setRel('lowest') },
+    // a display choice, not a filter, so it is left out of the count on the button
+    { g:'Family', label:'Related', tip:'Show completed parents, sisters and daughters (grayed) beside their live family', show:true,
+      on:()=>relFilter.related, flip:()=>setRel('related') },
+  ];
+  const fltDdCount = () => FLTDD_ITEMS.filter(it=>!it.show && it.on()).length;
+  const fltDdPop=$('#fltdd-pop'), fltDdQ=$('#fltdd-q');
+  // the boxes checked when the dropdown opened go first, and stay put while you click
+  let fltDdTop=new Set();
+  function renderFltDd(){
+    const n=fltDdCount();
+    const nEl=$('#fltdd-n'); nEl.hidden=!n; nEl.textContent=n;
+    $('#b-fltdd').classList.toggle('on', n>0);
+    if (fltDdPop.hidden) return;
+    const q=fltDdQ.value;
+    const shown=FLTDD_ITEMS.filter(it=>fuzzyHas(it.label+' '+it.g, q));
+    const top=shown.filter(it=>fltDdTop.has(it)), rest=shown.filter(it=>!fltDdTop.has(it));
+    const list=$('#fltdd-list'); list.innerHTML='';
+    const row=it=>{
+      const r=document.createElement('label'); r.className='fltdd-row';
+      if (it.tip) r.title=it.tip;
+      const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=it.on();
+      cb.onchange=()=>{ it.flip(); afterFilterChange(); if (editing) renderRelations(); };
+      const l=document.createElement('span'); l.className='fltdd-lbl'; l.textContent=it.label;
+      const g=document.createElement('span'); g.className='fltdd-g'; g.textContent=it.g;
+      r.append(cb,l,g); list.append(r);
     };
+    top.forEach(row);
+    if (top.length && rest.length){ const hr=document.createElement('div'); hr.className='fltdd-sep'; list.append(hr); }
+    rest.forEach(row);
+    if (!shown.length){ const e=document.createElement('div'); e.className='fltdd-empty'; e.textContent='No filter matches'; list.append(e); }
+    $('#fltdd-count').textContent=shown.length+' of '+FLTDD_ITEMS.length;
+  }
+  function openFltDd(){
+    fltDdTop=new Set(FLTDD_ITEMS.filter(it=>it.on()));
+    fltDdPop.hidden=false; fltDdQ.value=''; renderFltDd(); $('#fltdd-list').scrollTop=0;
+    // on a narrow screen, slide it left so its right edge stays on screen
+    fltDdPop.style.left='';
+    const over=fltDdPop.getBoundingClientRect().right-(innerWidth-12);
+    if (over>0) fltDdPop.style.left=(-over)+'px';
+    fltDdQ.focus();
+  }
+  function closeFltDd(){ fltDdPop.hidden=true; }
+  $('#b-fltdd').onclick=()=>{ if (fltDdPop.hidden) openFltDd(); else closeFltDd(); };
+  fltDdQ.oninput=renderFltDd;
+  fltDdQ.onkeydown=e=>{
+    // Enter checks or unchecks the first box in the list
+    if (e.key==='Enter'){ e.preventDefault(); $('#fltdd-list input')?.click(); }
+  };
+  $('#fltdd-clear').onclick=()=>{ clearFltDd(); afterFilterChange(); };
+  // Esc and a click outside close it; Esc here does not also close whatever is behind it
+  $('#fltdd').addEventListener('keydown', e=>{
+    if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); closeFltDd(); $('#b-fltdd').focus(); }
   });
+  document.addEventListener('pointerdown', e=>{ if (!fltDdPop.hidden && !e.target.closest('#fltdd')) closeFltDd(); }, true);
   function syncMarkShow(){ document.querySelectorAll('#markshow input').forEach(c=>{ c.checked=!!markShow[c.dataset.m]; }); }
   document.querySelectorAll('#markshow input').forEach(c=>{
     c.onchange=()=>{ markShow[c.dataset.m]=c.checked; renderNoPush(); };
@@ -21458,10 +21478,11 @@ const SPRITES = {
       // the commonest one instead, so a stale name cannot leave the pane blank
       tagsSelected = (typeof s.tagsSelected==='string' && s.tagsSelected) ? s.tagsSelected : null;
       if (typeof s.imgQuality==='number' && s.imgQuality>=0.5 && s.imgQuality<=1) imgQuality=s.imgQuality;
-      timeFilter = (s.timeFilter==='business'||s.timeFilter==='weekend') ? s.timeFilter : null;
+      // older saves hold one value, newer ones a list
+      timeFilter = [].concat(s.timeFilter??[]).filter(v=>v==='business'||v==='weekend');
       actionFilter = null; // the Action filter buttons are gone, so a saved one would stick with no way to clear it
       flagFilter = { doing:!!(s.flagFilter&&s.flagFilter.doing), waiting:!!(s.flagFilter&&s.flagFilter.waiting), researching:!!(s.flagFilter&&s.flagFilter.researching), done:!!(s.flagFilter&&s.flagFilter.done) };
-      attrFilter = (s.attrFilter && ATTR_TEST[s.attrFilter]) ? s.attrFilter : null;
+      attrFilter = [].concat(s.attrFilter??[]).filter(v=>typeof v==='string' && Object.hasOwn(ATTR_TEST, v));
       if (s.markShow && typeof s.markShow==='object'){
         markShow={
           flag:s.markShow.flag!==false,
