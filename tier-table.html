@@ -3166,6 +3166,7 @@
 
   /* ── keyboard layer: hint labels (f / tap Alt) and the shortcut list (?) ── */
   #kb-hints, #kb-ranks{ position:fixed; inset:0; z-index:2147483000; pointer-events:none; }
+  #kb-hints.peek{ visibility:hidden; }   /* Space held: see what the labels cover */
   /* rank badges (# or a pending count): same chip as a hint, inverted so the two never read alike */
   .kb-hint.kb-rank{ background:var(--ink); color:var(--surface); text-transform:none; }
   .kb-hint{ position:fixed; padding:1px 4px; border-radius:4px; font:700 11px/1.25 ui-monospace,Menlo,Consolas,monospace;
@@ -22771,7 +22772,8 @@ const SPRITES = {
   // ── keyboard layer (vim / Surfingkeys style) ──
   // Sits on top of the app's own keys, which run first and win:
   //  - hints (f, or tap Alt alone): a label on everything clickable; type it to click,
-  //    Shift on the last letter to right-click (a ticket's menu). i = text fields only.
+  //    Shift on the last letter to right-click (a ticket's menu); hold Space to hide the
+  //    labels for a moment. i = text fields only.
   //  - g+letter jumps to a view, [ ] step views, j k h l d u gg G scroll.
   //  - ? lists every shortcut, the app's own included.
   const KB_VIEWS=[['b','board'],['c','tboard'],['x','em'],['l','sl'],['r','race'],['p','proj'],['w','graph'],
@@ -22793,6 +22795,7 @@ const SPRITES = {
       [['f'],'Hints: a label on everything clickable — type it to click'],
       [['Alt'],'Tap Alt alone: hints, even from inside a text field'],
       [['Shift','+ label'],'Right-click instead (a ticket opens its menu)'],
+      [['Space'],'Hold while the labels are up to hide them and see what is underneath'],
       [['i'],'Hints for text fields only — jumps straight in when there is one'],
       [['/'],'Find a ticket'],
       [['\\'],'Scratch pad'],
@@ -22959,6 +22962,8 @@ const SPRITES = {
     kbHints={ ts, typed:'', back: kbTyping(back) ? back : null };
   }
   function kbHintsClose(){ $('#kb-hints')?.remove(); kbHints=null; }
+  const kbHintsPeek = on => $('#kb-hints')?.classList.toggle('peek', on);
+  window.addEventListener('keyup', e=>{ if (kbHints && e.code==='Space'){ e.preventDefault(); kbHintsPeek(false); } }, true);
   function kbHintsPaint(){
     for (const t of kbHints.ts){
       const on=t.label.startsWith(kbHints.typed);
@@ -22995,7 +23000,7 @@ const SPRITES = {
   window.addEventListener('scroll', ()=>{ if (kbHints) kbHintsClose(); }, true);
   window.addEventListener('resize', ()=>{ if (kbHints) kbHintsClose(); });
   window.addEventListener('pointerdown', e=>{ kbAltAlone=false; if (kbHints && e.isTrusted) kbHintsClose(); }, true);
-  window.addEventListener('blur', ()=>{ kbAltAlone=false; });   // Alt+Tab away is not a tap
+  window.addEventListener('blur', ()=>{ kbAltAlone=false; kbHintsPeek(false); });   // Alt+Tab away is not a tap; a held Space is let go
 
   // Registered first of all (top of the script), so while hints are up no other handler
   // sees the keys; also tracks whether Alt was pressed on its own.
@@ -23012,6 +23017,8 @@ const SPRITES = {
       e.preventDefault(); e.stopImmediatePropagation();
       if (e.key==='Escape'){ const b=kbHints.back; kbHintsClose(); b?.focus(); return; }
       if (e.key==='Backspace'){ kbHints.typed=kbHints.typed.slice(0,-1); kbHintsPaint(); return; }
+      // hold Space to hide the labels and see what is under them; letting go brings them back
+      if (e.code==='Space'){ kbHintsPeek(true); return; }
       const m=/^Key([A-Z])$/.exec(e.code); if (!m) return;   // by key position, so Alt/Option can stay held
       const typed=kbHints.typed+m[1].toLowerCase();
       const left=kbHints.ts.filter(t=>t.label.startsWith(typed));
