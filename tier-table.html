@@ -2857,6 +2857,13 @@
   /* guidance, not a field — it should be readable when looked for and invisible otherwise */
   /* longhand on purpose: `font: <weight> <size>/<lh> inherit` is not valid CSS -- `inherit`
      is not a font-family, so the whole shorthand is thrown away and the size never lands. */
+  .fam-mini{ display:inline-flex; align-items:center; cursor:pointer; padding:3px 6px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); }
+  .fam-mini:hover{ border-color:var(--accent); }
+  .fam-mini svg{ display:block; overflow:visible; }
+  .fam-mini path{ fill:none; stroke:var(--muted); stroke-width:1; opacity:.7; }
+  .fam-mini rect{ cursor:pointer; }
+  .fam-mini rect.me{ stroke:var(--ink); stroke-width:1.5; }
+  .fam-mini .fm-alone{ font-size:10.5px; color:var(--muted); padding:0 2px; }
   .rel-nudge{ flex:1 1 100%; margin-top:5px; font-weight:500; font-size:9.5px; line-height:1.35;
     color:var(--muted); opacity:.6; }
   .rel-nudge:hover{ opacity:.95; }
@@ -3533,10 +3540,9 @@
       <textarea id="brain-input" class="brain-input task-only brain-field" rows="3" placeholder="Steps, ideas, sub-thoughts… — can't list the steps? probably split it"></textarea>
       <div id="brain-preview" class="brain-preview task-only brain-field" hidden></div>
       <div id="detail-imgs"></div>
-      <div class="field-label">Parent</div>
+      <div class="field-label">Family</div>
       <div class="rel-box" id="parent-box"></div>
-      <div class="field-label">Daughters</div>
-      <div class="rel-box" id="child-box"></div>
+      <!-- REMNANT: the Daughters section (#child-box). The Family preview and popup show them. -->
       <div class="field-label task-only">Flags</div>
       <div class="seg task-only" id="special-row"></div>
       <div class="field-label task-only" id="action-lbl">Physical action</div>
@@ -16399,23 +16405,59 @@
     }
     // REMNANT: Change parent / Set existing ticket as parent / New parent / New sister /
     // New sisters (collectively) and the sister composer sat here. One Family button replaces them.
-    pb.append(relAdd('⧉ Family…', ()=>openFamily(editing)));
-    const cb=$('#child-box'); cb.innerHTML='';
-    for (const k of childrenOf(editing.id)){
-      const wrap=document.createElement('span'); wrap.className='rel-chip-wrap';
-      const x=document.createElement('button'); x.className='rel-x'; x.textContent='×'; x.title='Remove daughter';
-      x.onclick=()=>{ k.parentId=null; renderRelations(); render(); };
-      const chip=relChip(k);
-      if (freshChildIds.has(k.id)){ chip.classList.add('fresh'); wrap.classList.add('fresh'); }
-      wrap.append(chip, x); cb.append(wrap);
-    }
-    if (relFilter.related) for (const k of doneChildrenOf(editing.id)) cb.append(relChip(k));
-    // REMNANT: Set existing ticket as daughter / New daughters (collectively) / New daughters
-    // window and the daughter composer sat here; the Family button above covers them.
+    pb.append(relAdd('⧉ Family…', ()=>openFamily(editing)), famMini(editing));
+    // REMNANT: the daughter chips (with × to remove) sat here, in a Daughters section. The
+    // Family preview shows them, and the Family popup edits them.
     // resistance nudge: sits right next to the button it recommends
     const nudge=document.createElement('div'); nudge.className='rel-nudge';
     nudge.textContent='Feel resistance starting this? That usually means it is more than one ticket. Add its sisters in ⧉ Family.';
-    cb.append(nudge);
+    pb.append(nudge);
+  }
+  // A tiny picture of the ticket's whole live family (top ancestor down), next to the Family
+  // button: one small block per ticket in its tier colour, this ticket outlined. Hover a block
+  // for its title, click it to open that ticket; click elsewhere on it to open the Family popup.
+  function famMini(t){
+    const box=document.createElement('span'); box.className='fam-mini'; box.title='Open the Family view';
+    box.onclick=()=>openFamily(editing);
+    let top=t, g=0;
+    while (top.parentId!=null && findTask(top.parentId) && g++<2000) top=findTask(top.parentId);
+    const kids=x=>childrenOf(x.id).sort((a,b)=>(a.order||0)-(b.order||0));
+    if (top===t && !kids(t).length){
+      const a=document.createElement('span'); a.className='fm-alone'; a.textContent='no family yet';
+      box.append(a); return box;
+    }
+    const W=16, H=7, GX=4, GY=9, width=new Map(), seen=new Set();
+    const measure=x=>{ seen.add(x.id); const ks=kids(x).filter(k=>!seen.has(k.id)); width.set(x.id, Math.max(W, ks.reduce((a,k)=>a+measure(k),0)+GX*Math.max(0,ks.length-1))); x._fmk=ks; return width.get(x.id); };
+    measure(top);
+    const nodes=[], links=[]; let depth=0;
+    const place=(x,left,d)=>{
+      const w=width.get(x.id), cx=left+w/2; depth=Math.max(depth,d);
+      nodes.push({ t:x, x:cx-W/2, y:d*(H+GY) });
+      let l=left+(w-(x._fmk.reduce((a,k)=>a+width.get(k.id),0)+GX*Math.max(0,x._fmk.length-1)))/2;
+      for (const k of x._fmk){ const kw=width.get(k.id); links.push([cx, d*(H+GY)+H, l+kw/2, (d+1)*(H+GY)]); place(k,l,d+1); l+=kw+GX; }
+      delete x._fmk;
+    };
+    place(top,0,0);
+    const fullW=width.get(top.id), fullH=(depth+1)*(H+GY)-GY;
+    const k=Math.min(1, 240/fullW, 64/fullH);   // a big family shrinks to fit
+    const NS='http://www.w3.org/2000/svg', svg=document.createElementNS(NS,'svg');
+    svg.setAttribute('width', Math.max(1,fullW*k)); svg.setAttribute('height', Math.max(1,fullH*k));
+    svg.setAttribute('viewBox', `0 0 ${fullW} ${fullH}`);
+    for (const [x1,y1,x2,y2] of links){
+      const p=document.createElementNS(NS,'path'), my=(y1+y2)/2;
+      p.setAttribute('d', `M${x1},${y1} V${my} H${x2} V${y2}`); svg.append(p);
+    }
+    for (const n of nodes){
+      const rc=document.createElementNS(NS,'rect');
+      rc.setAttribute('x',n.x); rc.setAttribute('y',n.y); rc.setAttribute('width',W); rc.setAttribute('height',H); rc.setAttribute('rx',2);
+      rc.style.fill=tierVar(n.t.tier);
+      if (n.t===t) rc.classList.add('me');
+      const tt=document.createElementNS(NS,'title'); tt.textContent=(n.t===t ? '(this ticket) ' : '')+(n.t.text||'(untitled)'); rc.append(tt);
+      if (n.t!==t) rc.addEventListener('click', e=>{ e.stopPropagation(); const id=n.t.id; commitDetail(); const x=findTask(id); if (x) openDetail(x); });
+      svg.append(rc);
+    }
+    box.append(svg);
+    return box;
   }
 
   // ── family editor ──
