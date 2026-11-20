@@ -807,6 +807,21 @@
     color:#e6e3ec; text-align:center; text-wrap:balance; white-space:pre-wrap; overflow-wrap:anywhere; padding:4px 0;
     font:600 calc(clamp(22px,3.4vw,38px) * var(--tf-scale,1))/1.25 ui-sans-serif,system-ui,sans-serif; letter-spacing:-.008em; }
   .tf-size{ display:flex; gap:6px; }
+  .tf-nav{ display:flex; gap:8px; }
+  /* brainstorm box: edits the same field as the ticket sheet */
+  #tf-brain{ width:min(640px,100%); min-height:90px; max-height:34vh; resize:vertical; outline:none;
+    padding:10px 12px; border-radius:10px; color:#e6e3ec; background:rgba(255,255,255,.06);
+    border:1px solid rgba(255,255,255,.16); font:400 14px/1.5 ui-sans-serif,system-ui,sans-serif; }
+  #tf-brain:focus{ border-color:var(--accent); background:rgba(255,255,255,.09); }
+  #tf-brain::placeholder{ color:rgba(255,255,255,.3); }
+  #tf-brain[hidden]{ display:none; }
+  .tf-nav button{ cursor:pointer; padding:7px 14px; border-radius:8px; font:700 12px/1 ui-sans-serif,system-ui,sans-serif;
+    color:rgba(255,255,255,.8); background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.2); }
+  .tf-nav button:hover:not(:disabled){ background:rgba(255,255,255,.18); color:#fff; }
+  .tf-nav button:disabled{ opacity:.3; cursor:default; }
+  .tf-nav button[hidden]{ display:none; }
+  #tf-comp{ color:#fff; background:color-mix(in srgb, var(--accent) 55%, transparent); border-color:var(--accent); }
+  #tf-comp:hover{ background:var(--accent); }
   .tf-size button{ cursor:pointer; min-width:34px; padding:5px 9px; border-radius:7px; font:700 12px/1 ui-sans-serif,system-ui,sans-serif;
     color:rgba(255,255,255,.7); background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); }
   .tf-size button:hover{ background:rgba(255,255,255,.18); color:#fff; }
@@ -3541,8 +3556,10 @@
       <span class="tf-kicker">Title</span>
       <div id="tf-text" tabindex="-1"></div>
       <span class="tf-line"></span>
+      <textarea id="tf-brain" rows="4" placeholder="Brainstorm — steps, ideas, sub-thoughts…"></textarea>
+      <span class="tf-nav"><button type="button" id="tf-prev" title="Previous ticket (← or [)">‹ Prev</button><button type="button" id="tf-comp" title="Complete this ticket (C)">✓ Complete</button><button type="button" id="tf-next" title="Next ticket (→ or ])">Next ›</button></span>
       <span class="tf-size"><button type="button" id="tf-smaller" title="Smaller text (−)">A−</button><button type="button" id="tf-reset" title="Default size (0)">A</button><button type="button" id="tf-bigger" title="Bigger text (+)">A+</button></span>
-      <span class="tf-hint"><kbd>Enter</kbd> or <kbd>Esc</kbd> to return · <kbd>+</kbd> <kbd>−</kbd> or Ctrl+wheel for size</span>
+      <span class="tf-hint"><kbd>Enter</kbd> or <kbd>Esc</kbd> to return · <kbd>←</kbd> <kbd>→</kbd> prev/next · <kbd>C</kbd> complete · <kbd>Tab</kbd> brainstorm · <kbd>+</kbd> <kbd>−</kbd> or Ctrl+wheel for size</span>
     </div>
   </div>
   <!-- journal field focus: one field alone on the dimmed screen. Editable for a daily box,
@@ -18334,10 +18351,40 @@
   $('#detail-stop').onclick=()=>{ detailContinuous=null; commitDetail(); };
   // ── title focus ── the title alone, big and read-only; editing stays in the title box
   const tfEl=$('#title-focus'), tfText=$('#tf-text');
-  function openTitleFocus(){
+  // a detail button that the sheet shows right now (CSS hides some for projects, notes, read-only…)
+  const tfShown=sel=>{ const b=$(sel); return !!b && !b.hidden && getComputedStyle(b).display!=='none'; };
+  function syncTitleFocus(){
     tfText.textContent=detailText.value.trim() || '(untitled)';
+    const list=editing ? rowSiblings(editing) : [], i=list.findIndex(x=>x.id===editing?.id);
+    $('#tf-prev').hidden=!tfShown('#detail-prev'); $('#tf-prev').disabled=i<=0;
+    $('#tf-next').hidden=!tfShown('#detail-next'); $('#tf-next').disabled=i<0 || i>=list.length-1;
+    $('#tf-comp').hidden=!tfShown('#detail-comp-split') || draftKind!=='task';
+    const tb=$('#tf-brain'); tb.hidden=!tfShown('#brain-input'); tb.value=$('#brain-input').value;
+  }
+  // typing here writes into the sheet's brainstorm box, so Done / prev / next / complete save it
+  $('#tf-brain').addEventListener('input', ()=>{
+    const ta=$('#brain-input'); ta.value=$('#tf-brain').value;
+    ta.dispatchEvent(new Event('input', { bubbles:true }));
+  });
+  function openTitleFocus(){
+    syncTitleFocus();
     tfEl.hidden=false; tfText.focus();
   }
+  // move to the previous / next ticket and stay in the focus view
+  function tfStepTicket(dir){
+    const b=$(dir<0?'#tf-prev':'#tf-next'); if (b.hidden || b.disabled) return;
+    gotoAdjacent(dir);
+    // gotoAdjacent blurs the title box on the next frame; take focus back after it
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{ syncTitleFocus(); tfText.focus(); }));
+  }
+  // complete closes the sheet, so the focus view closes with it
+  function tfComplete(){
+    if ($('#tf-comp').hidden) return;
+    tfEl.hidden=true; $('#detail-complete').click();
+  }
+  $('#tf-prev').onclick=()=>tfStepTicket(-1);
+  $('#tf-next').onclick=()=>tfStepTicket(1);
+  $('#tf-comp').onclick=tfComplete;
   function closeTitleFocus(){
     if (tfEl.hidden) return;
     tfEl.hidden=true; detailText.focus({ preventScroll:true });
@@ -18362,7 +18409,10 @@
   tfText.addEventListener('keydown', e=>{
     if (e.key==='Escape' || e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); closeTitleFocus(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key==='+' || e.key==='='){ e.preventDefault(); tfStep(1); }
+    if (e.key==='ArrowLeft' || e.key==='[' || e.key==='h'){ e.preventDefault(); tfStepTicket(-1); }
+    else if (e.key==='ArrowRight' || e.key===']' || e.key==='l'){ e.preventDefault(); tfStepTicket(1); }
+    else if (e.key==='c' || e.key==='C'){ e.preventDefault(); e.stopPropagation(); tfComplete(); }
+    else if (e.key==='+' || e.key==='='){ e.preventDefault(); tfStep(1); }
     else if (e.key==='-' || e.key==='_'){ e.preventDefault(); tfStep(-1); }
     else if (e.key==='0'){ e.preventDefault(); setTfScale(1); }
   });
