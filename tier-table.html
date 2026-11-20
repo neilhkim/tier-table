@@ -18369,7 +18369,15 @@
     const ta=$('#brain-input'); ta.value=$('#tf-brain').value;
     ta.dispatchEvent(new Event('input', { bubbles:true }));
   });
+  // focusing a task means working on it: flag it Doing, and lift 0% progress to 5%.
+  // Only the drafts change, so it is saved with the ticket's other edits.
+  function tfMarkDoing(){
+    if (!editing || detailReadonly || draftKind!=='task') return;
+    if (!draftSpecial.includes('doing')){ draftSpecial=[...draftSpecial,'doing']; renderSpecialBtns(); }
+    if (snapPct(draftProgress)===0){ draftProgress=5; renderProgressInput(); }
+  }
   function openTitleFocus(){
+    tfMarkDoing();
     syncTitleFocus();
     tfEl.hidden=false; tfText.focus();
   }
@@ -18378,7 +18386,8 @@
     const b=$(dir<0?'#tf-prev':'#tf-next'); if (b.hidden || b.disabled) return;
     gotoAdjacent(dir);
     // gotoAdjacent blurs the title box on the next frame; take focus back after it
-    requestAnimationFrame(()=>requestAnimationFrame(()=>{ syncTitleFocus(); tfText.focus(); }));
+    tfMarkDoing(); syncTitleFocus();
+    requestAnimationFrame(()=>requestAnimationFrame(()=>tfText.focus()));
   }
   // complete closes the sheet, so the focus view closes with it
   function tfComplete(){
