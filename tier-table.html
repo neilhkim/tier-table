@@ -2238,6 +2238,12 @@
   .seg button{ cursor:pointer; font-weight:700; font-size:12px; line-height:1; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:8px; padding:8px 11px; }
   .seg .tier-btn{ width:34px; height:34px; padding:0; display:grid; place-items:center; font-size:13px; font-weight:800; }
   .seg button.on{ color:#17171a; border-color:transparent; }
+  /* estimated time: preset chips, then a box for any other value */
+  .est-row{ align-items:center; }
+  .est-input{ width:130px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font-weight:700; font-size:12px; line-height:1; border-radius:8px; padding:7px 9px; outline:none; }
+  .est-input:focus{ border-color:var(--accent); }
+  .est-input:focus-visible{ outline:none; }   /* the orange border is the focus mark; the global ring gets clipped here */
+  .est-input.bad{ border-color:var(--danger); }
 
   .forget-note{ font-weight:600; font-size:11.5px; line-height:1.45; color:var(--muted); margin:14px 2px 0; }
   .forget-note b{ color:var(--danger); }
@@ -3552,6 +3558,8 @@
       <div class="meta" id="detail-meta"></div>
       <textarea id="detail-text" data-autogrow="full" placeholder="What's the task?"></textarea>
       <div id="detail-titlehist" class="titlehist" hidden></div>
+      <div class="field-label task-only">Estimated time</div>
+      <div class="seg task-only est-row" id="est-row"></div>
       <div class="field-label task-only brain-field">Brainstorm <button class="speak-btn" id="brain-speak" title="Read the brainstorm aloud (press again to stop)">🔊</button></div>
       <textarea id="brain-input" class="brain-input task-only brain-field" rows="3" placeholder="Steps, ideas, sub-thoughts… — can't list the steps? probably split it"></textarea>
       <div id="brain-preview" class="brain-preview task-only brain-field" hidden></div>
@@ -6375,6 +6383,8 @@
     { key:'size', label:'Size', asc:true,
       get:t=>t.size==='small'?0:t.size==='big'?1:null,
       show:t=>t.size?(t.size==='small'?'Small':'Big'):'—' },
+    { key:'estimate', label:'Estimated time', asc:true,
+      get:t=>normEst(t.estimate), show:t=>normEst(t.estimate)!=null?fmtEst(normEst(t.estimate)):'—' },
     { key:'notes', label:'Notes', asc:false,
       get:t=>(t.notes||[]).length||null, show:t=>String((t.notes||[]).length||'—') },
   ];
@@ -12620,14 +12630,14 @@
     const tr = tier ?? null;
     const task = Object.assign({ id:newId(), text:text||'', tier:tr, order:orderForInsert(displayKeyFor(tr),null),
       kind:'task',
-      kanbanStage:0, special:[], mark:'', difficulty:null, size:null, willing:null, brain:'', category:null, timec:null, action:null, tags:[], parentId:null, forgetExempt:false, highlight:0, noteColor:null, notes:[], imgs:[],
+      kanbanStage:0, special:[], mark:'', difficulty:null, size:null, estimate:null, willing:null, brain:'', category:null, timec:null, action:null, tags:[], parentId:null, forgetExempt:false, highlight:0, noteColor:null, notes:[], imgs:[],
       emImportance:null, emUrgency:null, progress:0, project:null, projectOrder:null,
       lastTouched:now(), createdAt:now(), history:[], cf:1 }, extra||{});
     setTaskKanbanStage(task, task.kanbanStage ?? task.status);
     return task;
   }
   function snapOf(t, extra){
-    const task = Object.assign({ id:t.id, text:t.text, tier:t.tier, kind:t.kind||'task', kanbanStage:getTaskKanbanStage(t), special:[...(t.special||[])], mark:t.mark||'', difficulty:t.difficulty||null, size:t.size||null, willing:t.willing||null, brain:t.brain||'', category:t.category||null, timec:t.timec||null, action:t.action||null,
+    const task = Object.assign({ id:t.id, text:t.text, tier:t.tier, kind:t.kind||'task', kanbanStage:getTaskKanbanStage(t), special:[...(t.special||[])], mark:t.mark||'', difficulty:t.difficulty||null, size:t.size||null, estimate:normEst(t.estimate), willing:t.willing||null, brain:t.brain||'', category:t.category||null, timec:t.timec||null, action:t.action||null,
       tags:t.tags||[], parentId:(t.parentId??null), highlight:t.highlight||0, noteColor:normNoteColor(t.noteColor), forgetExempt:!!t.forgetExempt,
       emImportance:t.emImportance||null, emUrgency:t.emUrgency||null, progress:snapPct(t.progress),
       project:t.project||null, projectOrder:(typeof t.projectOrder==='number'?t.projectOrder:null),
@@ -13436,7 +13446,7 @@
     return base;
   }
   function duplicateTicket(t, openIt){
-    const copy=newTask(uniqueTitle(t.text), t.tier, { kind:isProject(t)?'task':(t.kind||'task'), special:[...(t.special||[])], mark:t.mark||'', difficulty:t.difficulty||null, size:t.size||null, willing:t.willing||null, brain:t.brain||'', category:t.category, timec:t.timec, action:t.action||null, tags:[...(t.tags||[])],
+    const copy=newTask(uniqueTitle(t.text), t.tier, { kind:isProject(t)?'task':(t.kind||'task'), special:[...(t.special||[])], mark:t.mark||'', difficulty:t.difficulty||null, size:t.size||null, estimate:normEst(t.estimate), willing:t.willing||null, brain:t.brain||'', category:t.category, timec:t.timec, action:t.action||null, tags:[...(t.tags||[])],
       emImportance:t.emImportance||null, emUrgency:t.emUrgency||null, progress:snapPct(t.progress),
       project:t.project||null,
       // the copy lands just under the original in its project column
@@ -14443,7 +14453,7 @@
     if ((t.kind||'task')===kind) return;
     t.kind=kind;
     if (kind!=='task'){
-      t.special=[]; t.notes=[]; if (kind!=='perm') t.brain=''; t.difficulty=null; t.size=null; t.willing=null;
+      t.special=[]; t.notes=[]; if (kind!=='perm') t.brain=''; t.difficulty=null; t.size=null; t.estimate=null; t.willing=null;
       t.emImportance=null; t.emUrgency=null; t.forgetExempt=false;
       t.history.push({type:'tag',t:now(),label:kind==='perm'?'Turned into an RE note (RN)':'Turned into a Temp note (TN)'});
       if (kind==='perm') initPerm(t); else t.permSince=null;
@@ -15123,7 +15133,7 @@
   dsecApply();
   const detailTitleEl=$('#detail-title');
   // REMNANT: draftKanbanStage and draftPerm (Removability) were drafted here too.
-  let editing=null, detailIsNew=false, detailReadonly=false, draftTier, draftKind='task', draftSpecial=[], draftMark='', draftDiff=null, draftSize=null, draftWilling=null, draftCat, draftTime, draftTags=[], draftExempt=false, draftHl=null, draftNoteColor=null, draftEmImportance=null, draftEmUrgency=null, draftProgress=0, draftProject=null, draftAction=null;
+  let editing=null, detailIsNew=false, detailReadonly=false, draftTier, draftKind='task', draftSpecial=[], draftMark='', draftDiff=null, draftSize=null, draftEst=null, draftWilling=null, draftCat, draftTime, draftTags=[], draftExempt=false, draftHl=null, draftNoteColor=null, draftEmImportance=null, draftEmUrgency=null, draftProgress=0, draftProject=null, draftAction=null;
 
   function updateDetailTitle(text){
     if (!detailTitleEl) return;
@@ -15955,7 +15965,7 @@
     // a project's category and progress live on its record, and the column may have changed
     // them since this ticket was last open
     if (isProject(t)) pullProjectFields(t);
-    detailText.value=t.text; draftTier=inSomeday(t)?'SD':t.tier; draftKind=t.kind||'task'; draftSpecial=[...(t.special||[])]; draftMark=t.mark||''; draftDiff=t.difficulty||null; draftSize=t.size||null; draftWilling=t.willing||null; draftCat=t.category||null; draftTime=t.timec||null; draftTags=[...(t.tags||[])]; draftExempt=!!t.forgetExempt; draftHl=t.highlight||0; draftNoteColor=normNoteColor(t.noteColor); draftEmImportance=t.emImportance||null; draftEmUrgency=t.emUrgency||null; draftProgress=t.progress||0; draftProject=t.project||null; draftAction=t.action||null;
+    detailText.value=t.text; draftTier=inSomeday(t)?'SD':t.tier; draftKind=t.kind||'task'; draftSpecial=[...(t.special||[])]; draftMark=t.mark||''; draftDiff=t.difficulty||null; draftSize=t.size||null; draftEst=normEst(t.estimate); draftWilling=t.willing||null; draftCat=t.category||null; draftTime=t.timec||null; draftTags=[...(t.tags||[])]; draftExempt=!!t.forgetExempt; draftHl=t.highlight||0; draftNoteColor=normNoteColor(t.noteColor); draftEmImportance=t.emImportance||null; draftEmUrgency=t.emUrgency||null; draftProgress=t.progress||0; draftProject=t.project||null; draftAction=t.action||null;
     updateDetailTitle(t.text);
     detailIsNew = !!(opts&&opts.isNew);
     detailReadonly = !!(opts&&opts.readonly);
@@ -15968,7 +15978,7 @@
     renderBrainPreview();
     renderDetailImages();
     // REMNANT: renderKanbanStageBtns() and renderPermRow() were called here.
-    renderKindRow(); renderTierBtns(); renderEmImportanceRow(); renderEmUrgencyRow(); renderSpecialBtns(); renderProgressInput(); renderCatBtns(); renderProjectRow(); renderActionRow(); renderTimeRow(); renderDiffRow(); renderSizeRow(); renderWillingRow(); renderForgetRow(); renderHlRow(); renderNoteColorRow(); renderTagChips(); renderTagSuggest(); renderRelations(); renderColBtns(); renderNotes(); renderForgetNote(); renderHistory(); renderTitleHistory();
+    renderKindRow(); renderTierBtns(); renderEmImportanceRow(); renderEmUrgencyRow(); renderSpecialBtns(); renderProgressInput(); renderCatBtns(); renderProjectRow(); renderActionRow(); renderTimeRow(); renderDiffRow(); renderSizeRow(); renderEstRow(); renderWillingRow(); renderForgetRow(); renderHlRow(); renderNoteColorRow(); renderTagChips(); renderTagSuggest(); renderRelations(); renderColBtns(); renderNotes(); renderForgetNote(); renderHistory(); renderTitleHistory();
     $('#tag-input').value='';
     let meta='Created '+shortWhen(t.createdAt||now());
     if (isPerm(t)) meta+='   ·   Last read '+(t.lastRead?shortWhen(t.lastRead):'never')
@@ -16028,6 +16038,7 @@
     val('Marker', t.mark, newMark);
     val('Difficulty', t.difficulty, draftDiff);
     val('Size', t.size, draftSize);
+    val('Estimated time', normEst(t.estimate), draftEst, v=>v==null?none:fmtEst(v));
     val('Willingness', t.willing, draftWilling, v=>WILLING_LABELS[v]||none);
     val('Category', t.category, draftCat);
     val('Time', t.timec, draftTime);
@@ -16091,7 +16102,7 @@
     const notesEdited = (t.notes||[]).some(n=>n.edit && ((n._new && n.text.trim()) || (!n._new && n.text!==n._orig)));
     // REMNANT: draftKanbanStage / draftPerm were part of this comparison and written below.
     const changed = newText!==t.text || draftKind!==(t.kind||'task') || newMark!==t.mark
-      || draftDiff!==t.difficulty || draftSize!==t.size || draftWilling!==(t.willing||null) || newBrain!==t.brain
+      || draftDiff!==t.difficulty || draftSize!==t.size || draftEst!==normEst(t.estimate) || draftWilling!==(t.willing||null) || newBrain!==t.brain
       || !sameArr(draftSpecial,t.special) || draftTier!==(inSomeday(t)?'SD':t.tier)
       || (draftCat||null)!==(t.category||null) || (draftTime||null)!==(t.timec||null)
       || (draftAction||null)!==(t.action||null)
@@ -16114,6 +16125,7 @@
     t.difficulty=draftDiff;
     t.willing=draftWilling;
     t.size=draftSize;
+    t.estimate=draftEst;
     t.brain=newBrain;
     t.special=[...draftSpecial]; syncDoneAt(t);
     const toSD = draftTier==='SD', newTier = toSD ? null : draftTier;
@@ -16140,7 +16152,7 @@
     // a Note carries none of the task-shaped fields, so strip them on the way out. A project
     // is not a note: it keeps every one of them. An RE note is the one exception that keeps
     // its brainstorm — thoughts on the thing you keep re-reading are worth holding onto.
-    if (isNote(t)){ t.special=[]; t.notes=[]; if (!isPerm(t)) t.brain=''; t.difficulty=null; t.size=null; t.willing=null; t.emImportance=null; t.emUrgency=null; t.forgetExempt=false; t.progress=0; }
+    if (isNote(t)){ t.special=[]; t.notes=[]; if (!isPerm(t)) t.brain=''; t.difficulty=null; t.size=null; t.estimate=null; t.willing=null; t.emImportance=null; t.emUrgency=null; t.forgetExempt=false; t.progress=0; }
     if (isProject(t)){ t.project=null; t.projectOrder=null; pushProjectFields(t); }
     for (const n of (t.notes||[])){ if (n.edit){ if(!n._new && n.text!==n._orig){ n.history=n.history||[]; n.history.unshift({t:now(),text:n._orig||''}); } delete n._orig; delete n._new; delete n._focus; n.edit=false; } }
     t.notes=(t.notes||[]).filter(n=>n.text.trim());
@@ -18074,6 +18086,53 @@
     const count=appendLinkedText(box,text.trim());
     const previewing = !!(ta.closest('.ta-wrap') && ta.closest('.ta-wrap').querySelector(':scope > .fmt-view'));
     box.hidden=!text.trim() || count===0 || previewing;
+  }
+  // ── estimated time: how long the task takes to finish once you work on it ──
+  // Stored as whole minutes in t.estimate, or null when not set.
+  // (functions here, not consts: the sort list and the loader call them before this line runs)
+  const EST_PRESETS=[5,15,30,60,120,240,480];
+  function normEst(v){ return (typeof v==='number' && isFinite(v) && v>=1 && v<=999*60) ? Math.round(v) : null; }
+  // 45 → "45m", 60 → "1h", 90 → "1h 30m"
+  function fmtEst(min){
+    if (min<60) return min+'m';
+    const h=Math.floor(min/60), m=min%60;
+    return m ? h+'h '+m+'m' : h+'h';
+  }
+  // Reads typed text. A bare number is minutes. Examples: "90", "45m", "1.5h", "1h30m", "1h 30".
+  // Returns null for empty text and NaN for text it can't read.
+  function parseEst(s){
+    s=String(s||'').toLowerCase().replace(/\s+/g,'')
+      .replace(/hours?|hrs?/g,'h').replace(/minutes?|mins?/g,'m');
+    if (!s) return null;
+    const r=s.match(/^(?:(\d*\.?\d+)h)?(?:(\d*\.?\d+)m?)?$/);
+    if (!r || (r[1]==null && r[2]==null)) return NaN;
+    const min=Math.round((r[1]!=null ? +r[1]*60 : 0) + (r[2]!=null ? +r[2] : 0));
+    return normEst(min) ?? NaN;
+  }
+  function renderEstRow(){
+    const w=$('#est-row'); w.innerHTML='';
+    const chips=EST_PRESETS.map(v=>{
+      const b=document.createElement('button'); b.textContent=fmtEst(v);
+      b.onclick=()=>{ draftEst=(draftEst===v?null:v); renderEstRow(); };
+      w.append(b); return [v,b];
+    });
+    const sync=()=>{ for (const [v,b] of chips){ const on=draftEst===v; b.className=on?'on':''; b.style.background=on?'var(--accent)':''; } };
+    // the box shows a value only when no chip shows it
+    const shown=()=> draftEst!=null && !EST_PRESETS.includes(draftEst) ? fmtEst(draftEst) : '';
+    const inp=document.createElement('input');
+    inp.className='est-input'; inp.autocomplete='off'; inp.placeholder='other: 45m, 1h30m';
+    inp.title='Type minutes, or use h and m. Examples: 90, 45m, 1.5h, 1h30m. Clear the box to remove the estimate.';
+    inp.value=shown(); inp.readOnly=detailReadonly;
+    inp.oninput=()=>{
+      const v=parseEst(inp.value);
+      inp.classList.toggle('bad', Number.isNaN(v));
+      if (Number.isNaN(v)) return;   // keep the last good value until the text reads
+      draftEst=v; sync();
+    };
+    inp.onblur=()=>{ inp.classList.remove('bad'); inp.value=shown(); };
+    inp.onkeydown=e=>{ if (e.key==='Enter' && !e.ctrlKey && !e.metaKey){ e.preventDefault(); inp.blur(); } };
+    w.append(inp);
+    sync();
   }
   function renderSizeRow(){
     const w=$('#size-row'); w.innerHTML='';
@@ -20666,7 +20725,7 @@ const SPRITES = {
     drawer.hidden=true;
     createTicketAt(x.tier||'BL', null, {
       text:x.text||'', kind:x.kind||'task', special:[...(x.special||[])], mark:x.mark||'',
-      difficulty:x.difficulty||null, size:x.size||null, brain:x.brain||'',
+      difficulty:x.difficulty||null, size:x.size||null, estimate:normEst(x.estimate), brain:x.brain||'',
       category:x.category||null, timec:x.timec||null, action:x.action||null, tags:[...(x.tags||[])],
       emImportance:x.emImportance||null, emUrgency:x.emUrgency||null,
       // the template keeps its project but starts the work over from zero
@@ -20706,7 +20765,7 @@ const SPRITES = {
     tombstone(x.id,'tasks');
     tasks.push({ id:x.id, text:x.text, tier:tierKey, order:orderForInsert(displayKeyFor(tierKey),null),
       kind:x.kind||'task',
-      special:[...(x.special||[])], mark:x.mark||'', difficulty:x.difficulty||null, size:x.size||null, brain:x.brain||'', category:x.category||null, timec:x.timec||null, action:sanAction(x.action), tags:x.tags||[], parentId:(x.parentId??null),
+      special:[...(x.special||[])], mark:x.mark||'', difficulty:x.difficulty||null, size:x.size||null, estimate:normEst(x.estimate), brain:x.brain||'', category:x.category||null, timec:x.timec||null, action:sanAction(x.action), tags:x.tags||[], parentId:(x.parentId??null),
       forgetExempt:!!x.forgetExempt, highlight:x.highlight||0, notes:x.notes||[],
       emImportance:x.emImportance||null, emUrgency:x.emUrgency||null,
       progress:snapPct(x.progress), project:x.project||null,
@@ -20772,7 +20831,7 @@ const SPRITES = {
       for (const x of pendingF){
         const tier=x.tier??null;
         tasks.push({ id:newId(), text:x.text||'', tier, order:orderForInsert(displayKeyFor(tier),null),
-          kanbanStage:getTaskKanbanStage(x), special:[...(x.special||[])], mark:x.mark||'', difficulty:x.difficulty||null, size:x.size||null, brain:x.brain||'', category:x.category||null, timec:x.timec||null, action:sanAction(x.action), tags:x.tags||[], parentId:null, forgetExempt:true, permanent:!!x.permanent,
+          kanbanStage:getTaskKanbanStage(x), special:[...(x.special||[])], mark:x.mark||'', difficulty:x.difficulty||null, size:x.size||null, estimate:normEst(x.estimate), brain:x.brain||'', category:x.category||null, timec:x.timec||null, action:sanAction(x.action), tags:x.tags||[], parentId:null, forgetExempt:true, permanent:!!x.permanent,
           emImportance:x.emImportance||null, emUrgency:x.emUrgency||null,
           highlight:x.highlight||0, notes:x.notes||[], lastTouched:now(), createdAt:x.createdAt||now(), history:x.history||[], cf:1 });
       }
@@ -21650,7 +21709,7 @@ const SPRITES = {
     function migrateStatus(t){
       setTaskKanbanStage(t, t.kanbanStage ?? t.status);
       if (!Array.isArray(t.special)) t.special=(t.tag==='waiting')?['waiting']:[];
-      delete t.tag; if (typeof t.mark!=='string') t.mark=''; if (!t.difficulty) t.difficulty=null; if (!t.size) t.size=null; if (typeof t.brain!=='string') t.brain='';
+      delete t.tag; if (typeof t.mark!=='string') t.mark=''; if (!t.difficulty) t.difficulty=null; if (!t.size) t.size=null; t.estimate=normEst(t.estimate); if (typeof t.brain!=='string') t.brain='';
       if (typeof t.progress!=='number' || !isFinite(t.progress)) t.progress=0;
       t.progress=snapPct(t.progress);   // older saves stored any integer; the grid is 5% now
       // when the last move happened. A save written before this existed has no stamp: a ticket
