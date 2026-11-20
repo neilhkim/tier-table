@@ -2909,8 +2909,9 @@
   .fam-mini:hover{ border-color:var(--accent); }
   .fam-mini svg{ display:block; overflow:visible; }
   .fam-mini path{ fill:none; stroke:var(--muted); stroke-width:1.5; opacity:.7; }
-  .fam-mini rect{ cursor:pointer; opacity:.5; }
-  .fam-mini rect:hover{ opacity:.85; }
+  .fam-mini rect{ cursor:pointer; }
+  .fam-mini rect:hover{ filter:brightness(1.12); }
+  .fam-mini text{ font:800 11px/1 ui-sans-serif,system-ui,sans-serif; fill:#171719; pointer-events:none; }
   /* the ticket you have open: full colour, an accent ring and a ▼ above it */
   .fam-mini rect.me{ opacity:1; stroke:var(--accent); stroke-width:3.5; paint-order:stroke; }
   .fam-mini path.me-mark{ fill:var(--accent); stroke:none; opacity:1; }
@@ -2942,6 +2943,8 @@
     color:var(--ink); font-weight:600; font-size:12px; line-height:1.25; overflow-wrap:anywhere;
     box-shadow:0 4px 12px rgba(0,0,0,.25); }
   .fam-node:hover{ border-color:var(--accent); }
+  /* --ft is the family's tier colour: a solid left edge and a light tint */
+  .fam-node[style*="--ft"]{ border-left-color:var(--ft); background:color-mix(in srgb, var(--ft) 22%, var(--surface-2)); }
   .fam-node.focus{ outline:2px solid var(--accent); outline-offset:2px; }
   .fam-node.ph{ cursor:pointer; background:transparent; border-style:dashed; color:var(--muted); font-style:italic; font-weight:500; }
   .fam-node.ph.named{ color:var(--ink); font-style:normal; font-weight:600; }
@@ -2961,6 +2964,9 @@
   #fam-pick .fp-sub{ display:block; font-size:10.5px; font-weight:500; color:var(--muted); margin-top:2px; }
   #fam-pick .fp-empty, #fam-pick .fp-hint{ font-size:10.5px; color:var(--muted); padding:2px 6px; }
   .fam-node.picking{ border-color:var(--accent); border-style:solid; }
+  .fam-tier{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .fam-tier-lbl{ font-weight:700; font-size:10px; letter-spacing:.13em; text-transform:uppercase; color:var(--muted); }
+  .fam-tier-note{ font-size:11px; color:var(--muted); }
   .fam-foot{ display:flex; gap:8px; justify-content:flex-end; align-items:center; }
   .fam-foot .btn{ flex:0 0 auto; min-width:90px; }
   .fam-foot .fam-msg{ margin-right:auto; font-size:11px; color:var(--danger); }
@@ -3549,6 +3555,7 @@
     <div class="sheet">
       <h3>Family</h3>
       <div id="fam-help">Click a ticket to add a parent, daughter or sister. Click a dashed box to pick an existing ticket or name a new one. Nothing changes until Done.</div>
+      <div class="fam-tier"><span class="fam-tier-lbl">Tier</span><div class="seg" id="fam-tier-row"></div><span class="fam-tier-note">The whole family moves together</span></div>
       <div id="fam-wrap"><div id="fam-stage"></div></div>
       <div class="fam-foot"><span class="fam-msg" id="fam-msg"></span><button class="btn" id="fam-cancel">Cancel</button><button class="btn primary" id="fam-done">Done</button></div>
     </div>
@@ -16192,13 +16199,13 @@
       const b=document.createElement('button'); b.className='tier-btn'+(on?' on':''); b.textContent=t==='BL'?'—':t;
       b.title=t==='BL'?'Backlog (untiered)':'Tier '+t;
       if (on) b.style.background=tierVar(t);
-      b.onclick=()=>{ draftTier=t==='BL'?null:t; renderTierBtns(); };
+      b.onclick=()=>{ draftTier=t==='BL'?null:t; renderTierBtns(); if (editing) renderRelations(); };
       w.append(b);
     }
     const sd=document.createElement('button'); sd.className='tier-btn'+(draftTier==='SD'?' on':''); sd.textContent='Someday'; sd.style.width='auto'; sd.style.padding='0 10px';
     sd.title='Someday / Distant — kept forever, off the board and out of the Backlog';
     if (draftTier==='SD') sd.style.background='var(--muted)';
-    sd.onclick=()=>{ draftTier='SD'; renderTierBtns(); };
+    sd.onclick=()=>{ draftTier='SD'; renderTierBtns(); if (editing) renderRelations(); };
     w.append(sd);
   }
   // Type: Task or Note. Switching to Note hides (never deletes) every task-shaped field, so
@@ -16475,6 +16482,10 @@
     place(top,0,0);
     const fullW=width.get(top.id), fullH=(depth+1)*(H+GY)-GY;
     const k=Math.min(1, 540/fullW, 170/fullH);   // a big family shrinks to fit
+    // A family shares one tier. When the sheet's tier buttons pick a new one, saving moves the
+    // whole family there, so the preview shows that tier on every block already.
+    const moved = editing===t && draftTier!=='SD' && (draftTier??null)!==(t.tier??null);
+    const tierOf = x => moved ? (draftTier??null) : x.tier;
     const NS='http://www.w3.org/2000/svg', svg=document.createElementNS(NS,'svg');
     svg.setAttribute('width', Math.max(1,fullW*k)); svg.setAttribute('height', Math.max(1,(fullH+12)*k));
     svg.setAttribute('viewBox', `0 -12 ${fullW} ${fullH+12}`);
@@ -16485,7 +16496,7 @@
     for (const n of nodes){
       const rc=document.createElementNS(NS,'rect');
       rc.setAttribute('x',n.x); rc.setAttribute('y',n.y); rc.setAttribute('width',W); rc.setAttribute('height',H); rc.setAttribute('rx',4);
-      rc.style.fill=tierVar(n.t.tier);
+      rc.style.fill=tierVar(tierOf(n.t));
       if (n.t===t){
         rc.classList.add('me');
         const mk=document.createElementNS(NS,'path'); mk.classList.add('me-mark');
@@ -16495,6 +16506,10 @@
       const tt=document.createElementNS(NS,'title'); tt.textContent=(n.t===t ? '(this ticket) ' : '')+(n.t.text||'(untitled)'); rc.append(tt);
       if (n.t!==t) rc.addEventListener('click', e=>{ e.stopPropagation(); const id=n.t.id; commitDetail(); const x=findTask(id); if (x) openDetail(x); });
       svg.append(rc);
+      const lt=document.createElementNS(NS,'text');
+      lt.setAttribute('x', n.x+W/2); lt.setAttribute('y', n.y+H/2); lt.setAttribute('text-anchor','middle'); lt.setAttribute('dominant-baseline','central');
+      lt.textContent=tierOf(n.t)==null ? '—' : String(tierOf(n.t));
+      svg.append(lt);
     }
     box.append(svg);
     return box;
@@ -16507,7 +16522,7 @@
   // (or link the live ticket whose title they match), empty ones are dropped, and parent links
   // are written. e.g. right-click "Fix sink" › Add sister, name it "Buy parts", Done.
   const famEl=$('#fam'), famStage=$('#fam-stage');
-  let fam=null;   // { focusId, nodes: Map(key → {key, t, text, link, parent}), seq, onAfter }
+  let fam=null;   // { focusId, tier, nodes: Map(key → {key, t, text, link, parent}), seq, onAfter }
   const famIsPh = n => !n.t;
   function openFamily(t, onAfter){
     if (!t || !findTask(t.id)) return;
@@ -16520,7 +16535,9 @@
       if (editing===x && !detail.hidden && detailText.value.trim()) nodes.get(x.id).text=detailText.value.trim();
       for (const c of childrenOf(x.id).sort((a,b)=>(b.order||0)-(a.order||0))) stack.push(c);
     }
-    fam={ focusId:t.id, nodes, seq:0, onAfter };
+    // start from the tier picked in the open sheet, if this is that ticket
+    const tier = (editing===t && !detail.hidden && draftTier!=='SD') ? (draftTier??null) : (t.tier??null);
+    fam={ focusId:t.id, tier, nodes, seq:0, onAfter };
     $('#fam-msg').textContent='';
     famEl.hidden=false;
     renderFamily();
@@ -16645,7 +16662,20 @@
   }
   // a press outside the picker closes it
   document.addEventListener('pointerdown', e=>{ if (famPick && !famPick.pop.contains(e.target)) famPickClose(); }, true);
+  // On Done every box (old, new or linked) ends up on the chosen tier, so each shows its colour.
+  function renderFamTier(){
+    const w=$('#fam-tier-row'); w.innerHTML='';
+    for (const k of [...TIER_UNIVERSE,'BL']){
+      const v = k==='BL' ? null : k, on=(fam.tier??null)===v;
+      const b=document.createElement('button'); b.className='tier-btn'+(on?' on':''); b.textContent=k==='BL'?'—':k;
+      b.title=k==='BL'?'Backlog (untiered)':'Tier '+k;
+      if (on) b.style.background=tierVar(v);
+      b.onclick=()=>{ fam.tier=v; renderFamily(); };
+      w.append(b);
+    }
+  }
   function renderFamily(){
+    renderFamTier();
     const W=150, GX=18, H=64, GY=46, PAD=20;
     const all=[...fam.nodes.values()];
     const roots=all.filter(n=>n.parent==null || !fam.nodes.has(n.parent));
@@ -16686,11 +16716,12 @@
         box.classList.add('ph');
         if (n.text){ box.classList.add('named'); box.textContent=n.text; }
         else box.textContent='+ click to name';
-        if (n.link){ const k=document.createElement('span'); k.className='fam-kind'; k.textContent='existing'; box.prepend(k); box.style.borderLeftColor=tierVar(n.link.tier); }
+        if (n.link){ const k=document.createElement('span'); k.className='fam-kind'; k.textContent='existing'; box.prepend(k); }
+        if (n.text) box.style.setProperty('--ft', tierVar(fam.tier));
         box.title='Click to pick a ticket, name it, or add more';
       } else {
         box.textContent=n.text||'(untitled)';
-        box.style.borderLeftColor=tierVar(n.t.tier);
+        box.style.setProperty('--ft', tierVar(fam.tier));
         box.title='Click to add a parent, daughter or sister';
       }
       box.onclick=e=>{ e.stopPropagation(); famMenu(n,e,box); };
@@ -16704,7 +16735,7 @@
   function closeFamily(){ famPickClose(); famEl.hidden=true; fam=null; famStage.innerHTML=''; closeCtx(); }
   function commitFamily(){
     const focus=findTask(fam.focusId);
-    const tier=focus?focus.tier:null;
+    const tier=fam.tier;
     const proj=focus?familyProjectOf(focus):null;
     // an unnamed box is dropped; whoever hung from it hangs from its parent instead
     const real=k=>{ let n=fam.nodes.get(k), g=0; while (n && famIsPh(n) && !n.text && g++<999) n=fam.nodes.get(n.parent); return n||null; };
@@ -16730,7 +16761,16 @@
         touch(t);
       }
     }
-    if (focus) moveFamilyToTier(focus, focus.tier);
+    if (focus){
+      if ((focus.tier??null)!==tier){
+        const nm=v=>v==null?'Backlog':'Tier '+v;
+        focus.history.push({ type:'tag', t:now(), label:'Tier: '+nm(focus.tier)+' → '+nm(tier)+' (in the family editor)' });
+        focus.tier=tier; focus.order=orderForInsert(displayKeyFor(tier),null); touch(focus);
+      }
+      moveFamilyToTier(focus, focus.tier);
+      // an open sheet for one of them would put its old tier back on Done, so it follows too
+      if (editing && !detail.hidden && draftTier!=='SD' && familyOf(focus.id).includes(editing)){ draftTier=editing.tier; renderTierBtns(); }
+    }
     const after=fam.onAfter;
     closeFamily();
     save(); render();
