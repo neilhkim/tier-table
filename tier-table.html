@@ -2588,7 +2588,7 @@
     #search{ font-size:13px; padding:9px 11px; }
     #picker-search{ font-size:13px; padding:9px 11px; }
     .tags-edit input{ font-size:13.5px; }
-    .tagchip, .tag-suggest button, .sheet .rel-add{ font-size:11px; padding:7px 9px; }
+    .tagchip, .sheet .rel-add{ font-size:11px; padding:7px 9px; }
     .rel-chip{ font-size:12px; }
     .pick-item .t1{ font-size:13px; }
     .note .nedit{ font-size:13.5px; }
@@ -2926,18 +2926,13 @@
   .tagchip{ display:inline-flex; align-items:center; gap:5px; background:rgba(128,128,128,.16); color:var(--ink); border-radius:7px; padding:5px 7px; font-weight:700; font-size:12px; line-height:1; }
   .tagchip b{ cursor:pointer; color:var(--muted); }
   .tagchip b:hover{ color:var(--danger); }
-  .tag-suggest{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-  .tag-suggest button{ cursor:pointer; background:transparent; border:1px dashed var(--line); color:var(--ink-soft); border-radius:7px; padding:5px 8px; font-weight:700; font-size:12px; line-height:1; }
-  .tag-suggest button:hover{ color:var(--ink); border-color:var(--accent); }
-  /* reuse rows wear the colour of what they insert: hashtags in the accent, markers in theirs */
-  #tag-suggest button{ color:var(--accent); border-color:color-mix(in srgb, var(--accent) 40%, transparent); }
-  #tag-suggest button:hover{ background:color-mix(in srgb, var(--accent) 14%, transparent); }
-  .mark-suggest button{ color:var(--mark-color); border-color:color-mix(in srgb, var(--mark-color) 40%, transparent); }
-  .mark-suggest button:hover{ background:color-mix(in srgb, var(--mark-color) 14%, transparent); border-color:var(--mark-color); }
-  .mark-suggest:empty{ display:none; }
+  /* the "used before" dropdown under the marker and tag fields: the hashtag autocomplete's look,
+     each entry in the colour of what it inserts */
+  .pick-ac .tag-ac-row:not(.on) .tag-ac-name.mk{ color:var(--mark-color); }
+  .pick-ac .tag-ac-row:not(.on) .tag-ac-name.hash{ color:var(--accent); }
+  .pick-ac .tag-ac-lbl{ font-weight:700; font-size:9px; line-height:1; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); padding:6px 8px 4px; }
   #tag-input::placeholder{ color:var(--accent); opacity:.42; font-weight:700; font-size:14px; }
   #tag-chips .tagchip{ color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); }
-  .tag-suggest .lbl{ font-weight:700; font-size:9px; line-height:1.9; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
 
   /* resistance nudge under the Split button */
   /* guidance, not a field — it should be readable when looked for and invisible otherwise */
@@ -3628,7 +3623,6 @@
       </div>
       <div class="field-label">Marker</div>
       <input id="mark-input" class="mark-input" placeholder="e.g.  call · 15m · @home · waiting" maxlength="40" autocomplete="off" />
-      <div class="tag-suggest mark-suggest" id="mark-suggest"></div>
       <div class="field-label">Category</div>
       <div class="seg" id="cat-row"></div>
       <div class="field-label task-only">Importance</div>
@@ -3672,7 +3666,6 @@
       <div class="seg note-only" id="notecolor-row"></div>
       <div class="field-label">Tags</div>
       <div class="tags-edit" id="tags-edit"><span id="tag-chips"></span><input id="tag-input" placeholder="#home  #errand  #deep-work" autocomplete="off" /></div>
-      <div class="tag-suggest" id="tag-suggest"></div>
       <div class="forget-note task-only" id="forget-note"></div>
       <div class="actions">
         <button class="btn" id="detail-copy">Duplicate</button>
@@ -3721,7 +3714,6 @@
       <div class="seg" id="quick-targets"></div>
       <div class="field-label">Marker</div>
       <input id="quick-mark" class="mark-input" placeholder="e.g.  call · 15m · @home · waiting" maxlength="40" autocomplete="off" />
-      <div class="tag-suggest mark-suggest" id="quick-mark-suggest"></div>
       <div class="actions">
         <button class="btn primary" id="quick-add">Add</button>
         <button class="btn" id="quick-split-finish" hidden>Add as last sister</button>
@@ -12458,9 +12450,6 @@
     for (const [tag, recs] of m) out.set(tag, recs.length);
     return out;
   }
-  // every tag anywhere — chips and prose, tickets and projects and the journal. This is what
-  // the chip row's suggestions and the hashtag autocomplete both offer.
-  function allTagsUsed(){ return [...buildTagIndex().keys()].sort(); }
 
   // ── the hashtag autocomplete ──
   // One delegated listener rather than a binding per field: "tag anywhere" has to mean every
@@ -16458,62 +16447,108 @@
       chip.append(label,x); w.append(chip);
     }
   }
+  // The tag field's "used before" dropdown: every tag in use, most-used first, narrowed as the
+  // field is typed in. Picking one adds it and leaves the list open for the next.
   function renderTagSuggest(){
     renderMarkSuggest();
-    const w=$('#tag-suggest'); w.innerHTML='';
-    const q=normTag(tagInput.value);
-    let pool=allTagsUsed().filter(t=>!draftTags.includes(t));
-    if (q) pool=pool.filter(t=>fuzzyHas(t, q)).sort((a,b)=>fuzzyMatch(a,q).cost-fuzzyMatch(b,q).cost);
-    if (!pool.length) return;
-    const lbl=document.createElement('span'); lbl.className='lbl'; lbl.textContent=q?'matches':'used before'; w.append(lbl);
-    for (const t of pool.slice(0,10)){
-      const b=document.createElement('button'); b.textContent='#'+t;
-      b.onclick=()=>{ if(!draftTags.includes(t)) draftTags.push(t); tagInput.value=''; renderTagChips(); renderTagSuggest(); tagInput.focus(); };
-      w.append(b);
-    }
+    const q=normTag(tagInput.value), counts=tagCounts();
+    let pool=[...counts.entries()].filter(([t])=>!draftTags.includes(t)).sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]));
+    if (q) pool=pool.filter(([t])=>fuzzyHas(t, q)).sort((a,b)=>fuzzyMatch(a[0],q).cost-fuzzyMatch(b[0],q).cost);
+    openPickAC(tagInput, $('#tags-edit'), pool.slice(0,10).map(([t,n])=>({ label:'#'+t, value:t, n, cls:'hash' })),
+      t=>{ if(!draftTags.includes(t)) draftTags.push(t); tagInput.value=''; renderTagChips(); renderTagSuggest(); },
+      q?'matches':'used before');
   }
+  // ── "used before" dropdown ──
+  // The marker and tag fields keep their earlier values out of sight until the field is in use:
+  // focusing it lists them, typing narrows them, ↑/↓ then Enter (or a click) picks one, Esc
+  // closes. Nothing is highlighted until an arrow key moves, so Enter on typed text still means
+  // the typed text. It borrows the hashtag autocomplete's look but is its own popup: that one
+  // completes a #word inside prose, this one fills a whole field.
+  let pickAC=null;   // { el, host, anchor, items, sel, onPick, lbl }
+  function closePickAC(){ if (pickAC){ pickAC.el.remove(); pickAC=null; } }
+  function openPickAC(host, anchor, items, onPick, lbl){
+    // only for the focused field, and never on top of the #word autocomplete in the same box
+    if (document.activeElement!==host || !items.length || (tagAC && tagAC.host===host)){
+      if (pickAC && pickAC.host===host) closePickAC();
+      return;
+    }
+    if (!pickAC || pickAC.host!==host){
+      closePickAC();
+      const el=document.createElement('div'); el.className='tag-ac pick-ac'; document.body.append(el);
+      pickAC={ el, host };
+    }
+    Object.assign(pickAC, { anchor, items, onPick, lbl, sel:-1 });
+    paintPickAC(); placePickAC();
+  }
+  function paintPickAC(){
+    const el=pickAC.el; el.innerHTML='';
+    const h=document.createElement('div'); h.className='tag-ac-lbl'; h.textContent=pickAC.lbl; el.append(h);
+    pickAC.items.forEach((it,i)=>{
+      const row=document.createElement('div'); row.className='tag-ac-row'+(i===pickAC.sel?' on':'');
+      const name=document.createElement('span'); name.className='tag-ac-name '+it.cls; name.textContent=it.label;
+      const n=document.createElement('span'); n.className='tag-ac-n'; n.textContent=it.n+(it.n===1?' use':' uses');
+      row.append(name, n);
+      // pointerdown, not click: the field must keep focus, or the list closes under the pointer
+      row.addEventListener('pointerdown', e=>{ e.preventDefault(); e.stopPropagation(); acceptPickAC(i); });
+      el.append(row);
+    });
+  }
+  function placePickAC(){
+    const r=pickAC.anchor.getBoundingClientRect(), el=pickAC.el;
+    el.style.left=Math.round(r.left)+'px';
+    el.style.minWidth=Math.min(320, Math.max(160, r.width))+'px';
+    const h=el.offsetHeight||120, below=r.bottom+4;
+    el.style.top=(below+h < window.innerHeight ? below : Math.max(4, r.top-h-4))+'px';
+  }
+  function acceptPickAC(i){ const it=pickAC && pickAC.items[i]; if (it) pickAC.onPick(it.value); }
+  // Capture phase, so a pick on Enter happens before the field's own Enter handling (the tag
+  // field's "add what was typed").
+  document.addEventListener('keydown', e=>{
+    if (!pickAC || e.target!==pickAC.host || e.isComposing) return;
+    if (tagAC && tagAC.host===pickAC.host) return;
+    const n=pickAC.items.length;
+    if (e.key==='ArrowDown'){ e.preventDefault(); pickAC.sel=(pickAC.sel+1)%n; paintPickAC(); }
+    else if (e.key==='ArrowUp'){ e.preventDefault(); pickAC.sel=pickAC.sel<=0 ? n-1 : pickAC.sel-1; paintPickAC(); }
+    else if ((e.key==='Enter' || e.key==='Tab') && pickAC.sel>=0){ e.preventDefault(); e.stopPropagation(); acceptPickAC(pickAC.sel); }
+    else if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); closePickAC(); }
+  }, true);
+  document.addEventListener('focusout', e=>{ if (pickAC && e.target===pickAC.host) closePickAC(); }, true);
+  window.addEventListener('scroll', ()=>{ if (pickAC) placePickAC(); }, true);
+  window.addEventListener('resize', ()=>{ if (pickAC) placePickAC(); });
   // ── marker reuse ──
-  // Every marker in use on any ticket, most-used first — so "call" typed once is one click away
-  // from then on. Typing filters the row the way the tag row filters.
+  // Every marker in use on any ticket, with how many carry it, most-used first — so "call" typed
+  // once is a pick away from then on.
   const markInput=$('#mark-input');
   function marksUsed(){
     const n=new Map();
     for (const arr of [tasks, forgotten, completed])
       for (const t of arr){ const m=(t.mark||'').trim(); if (m) n.set(m, (n.get(m)||0)+1); }
-    return [...n.keys()].sort((a,b)=>(n.get(b)-n.get(a)) || a.localeCompare(b));
+    return [...n.entries()].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]));
+  }
+  // The marker dropdown, shared by the detail sheet and the quick-add pad. onPick runs after the
+  // chosen marker is written into the field; a marker is the whole value, so the list closes.
+  function openMarkAC(input, onPick){
+    const cur=input.value.trim();
+    let pool=marksUsed().filter(([m])=>m!==cur);
+    if (cur) pool=pool.filter(([m])=>fuzzyHas(m, cur)).sort((a,b)=>fuzzyMatch(a[0],cur).cost-fuzzyMatch(b[0],cur).cost);
+    openPickAC(input, input, pool.slice(0,10).map(([m,n])=>({ label:m, value:m, n, cls:'mk' })),
+      m=>{ input.value=m; onPick(m); closePickAC(); }, cur?'matches':'used before');
   }
   function renderMarkSuggest(){
     // the empty field says what the card will show: the first #tag when there is one
     const fb=draftTags[0] || (editing && ticketTags(editing)[0]);
     markInput.placeholder = fb ? '#'+fb+'  — from the first tag; type to override' : 'e.g.  call · 15m · @home · waiting';
-    fillMarkSuggest(markInput, $('#mark-suggest'), m=>{ draftMark=m; renderMarkSuggest(); });
-  }
-  // The "used before" row itself, shared by the detail sheet and the quick-add pad: up to ten
-  // earlier markers, narrowed to fuzzy matches once the field has text. onPick runs after the
-  // chosen marker is written into the input.
-  function fillMarkSuggest(input, w, onPick){
-    w.innerHTML='';
-    const cur=input.value.trim();
-    let pool=marksUsed().filter(m=>m!==cur);
-    if (cur) pool=pool.filter(m=>fuzzyHas(m, cur)).sort((a,b)=>fuzzyMatch(a,cur).cost-fuzzyMatch(b,cur).cost);
-    if (!pool.length) return;
-    const lbl=document.createElement('span'); lbl.className='lbl'; lbl.textContent=cur?'matches':'used before'; w.append(lbl);
-    for (const m of pool.slice(0,10)){
-      const b=document.createElement('button'); b.textContent=m; b.title='Use this marker';
-      b.onclick=()=>{ input.value=m; onPick(m); };
-      w.append(b);
-    }
+    openMarkAC(markInput, m=>{ draftMark=m; });
   }
   markInput.addEventListener('input', ()=>{ draftMark=markInput.value; renderMarkSuggest(); });
-  // Quick-add clears its marker from half a dozen places after each add, so rather than chase
-  // every one, the row refreshes whenever focus moves within the pad (each add refocuses the
-  // task box) and as the marker field is typed in.
+  markInput.addEventListener('focus', renderMarkSuggest);
   const quickMarkInput=$('#quick-mark');
-  const renderQuickMarkSuggest=()=>fillMarkSuggest(quickMarkInput, $('#quick-mark-suggest'), renderQuickMarkSuggest);
+  const renderQuickMarkSuggest=()=>openMarkAC(quickMarkInput, ()=>{});
   quickMarkInput.addEventListener('input', renderQuickMarkSuggest);
-  $('#quick').addEventListener('focusin', renderQuickMarkSuggest);
+  quickMarkInput.addEventListener('focus', renderQuickMarkSuggest);
   function addTagFromInput(){ const v=normTag(tagInput.value); if (v && !draftTags.includes(v)) draftTags.push(v); tagInput.value=''; renderTagChips(); renderTagSuggest(); }
   tagInput.addEventListener('input', renderTagSuggest);
+  tagInput.addEventListener('focus', renderTagSuggest);
   tagInput.addEventListener('keydown', e=>{
     if (e.isComposing) return;
     if (e.key==='Enter' || e.key===','){ e.preventDefault(); addTagFromInput(); }
