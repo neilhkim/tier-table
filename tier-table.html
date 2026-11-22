@@ -2702,7 +2702,8 @@
 
   .mark-input{ width:100%; border:1px solid var(--line); background:var(--surface-2); color:var(--mark-color); font-weight:700; font-size:15px; line-height:1; border-radius:9px; padding:10px 11px; outline:none; }
   .mark-input:focus{ border-color:var(--accent); }
-  .mark-input::placeholder{ font-weight:500; font-size:13px; }
+  /* the empty field previews what a marker looks like: the marker's own colour, faint */
+  .mark-input::placeholder{ font-weight:700; font-size:14px; color:var(--mark-color); opacity:.42; }
   .brain-input{ width:100%; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font-weight:400; font-size:13px; line-height:1.5; border-radius:9px; padding:10px 11px; outline:none; resize:vertical; }
   .brain-input:focus{ border-color:var(--accent); }
 
@@ -2928,6 +2929,14 @@
   .tag-suggest{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
   .tag-suggest button{ cursor:pointer; background:transparent; border:1px dashed var(--line); color:var(--ink-soft); border-radius:7px; padding:5px 8px; font-weight:700; font-size:12px; line-height:1; }
   .tag-suggest button:hover{ color:var(--ink); border-color:var(--accent); }
+  /* reuse rows wear the colour of what they insert: hashtags in the accent, markers in theirs */
+  #tag-suggest button{ color:var(--accent); border-color:color-mix(in srgb, var(--accent) 40%, transparent); }
+  #tag-suggest button:hover{ background:color-mix(in srgb, var(--accent) 14%, transparent); }
+  .mark-suggest button{ color:var(--mark-color); border-color:color-mix(in srgb, var(--mark-color) 40%, transparent); }
+  .mark-suggest button:hover{ background:color-mix(in srgb, var(--mark-color) 14%, transparent); border-color:var(--mark-color); }
+  .mark-suggest:empty{ display:none; }
+  #tag-input::placeholder{ color:var(--accent); opacity:.42; font-weight:700; font-size:14px; }
+  #tag-chips .tagchip{ color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); }
   .tag-suggest .lbl{ font-weight:700; font-size:9px; line-height:1.9; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
 
   /* resistance nudge under the Split button */
@@ -3618,7 +3627,8 @@
         <input type="range" id="progress-input" min="0" max="100" step="5" value="0" />
       </div>
       <div class="field-label">Marker</div>
-      <input id="mark-input" class="mark-input" placeholder="Short label shown on the ticket — empty shows the first #tag" maxlength="40" autocomplete="off" />
+      <input id="mark-input" class="mark-input" placeholder="e.g.  call · 15m · @home · waiting" maxlength="40" autocomplete="off" />
+      <div class="tag-suggest mark-suggest" id="mark-suggest"></div>
       <div class="field-label">Category</div>
       <div class="seg" id="cat-row"></div>
       <div class="field-label task-only">Importance</div>
@@ -3661,7 +3671,7 @@
       <div class="field-label note-only" id="notecolor-lbl">Colour</div>
       <div class="seg note-only" id="notecolor-row"></div>
       <div class="field-label">Tags</div>
-      <div class="tags-edit" id="tags-edit"><span id="tag-chips"></span><input id="tag-input" placeholder="#tag" autocomplete="off" /></div>
+      <div class="tags-edit" id="tags-edit"><span id="tag-chips"></span><input id="tag-input" placeholder="#home  #errand  #deep-work" autocomplete="off" /></div>
       <div class="tag-suggest" id="tag-suggest"></div>
       <div class="forget-note task-only" id="forget-note"></div>
       <div class="actions">
@@ -3710,7 +3720,8 @@
       <div class="field-label">Send to</div>
       <div class="seg" id="quick-targets"></div>
       <div class="field-label">Marker</div>
-      <input id="quick-mark" class="mark-input" placeholder="Optional short label" maxlength="40" autocomplete="off" />
+      <input id="quick-mark" class="mark-input" placeholder="e.g.  call · 15m · @home · waiting" maxlength="40" autocomplete="off" />
+      <div class="tag-suggest mark-suggest" id="quick-mark-suggest"></div>
       <div class="actions">
         <button class="btn primary" id="quick-add">Add</button>
         <button class="btn" id="quick-split-finish" hidden>Add as last sister</button>
@@ -13795,7 +13806,7 @@
     t.history.push({ type:'tag', t:now(), label });
     if (editing && editing.id===t.id){
       if (prop==='tags'){ draftTags=[...value]; renderTagChips(); }
-      else if (prop==='mark'){ draftMark=value; $('#mark-input').value=value; }
+      else if (prop==='mark'){ draftMark=value; $('#mark-input').value=value; renderMarkSuggest(); }
       else if (prop==='forgetExempt') draftExempt=value;
     }
     touch(t); render();
@@ -16448,6 +16459,7 @@
     }
   }
   function renderTagSuggest(){
+    renderMarkSuggest();
     const w=$('#tag-suggest'); w.innerHTML='';
     const q=normTag(tagInput.value);
     let pool=allTagsUsed().filter(t=>!draftTags.includes(t));
@@ -16460,6 +16472,46 @@
       w.append(b);
     }
   }
+  // ── marker reuse ──
+  // Every marker in use on any ticket, most-used first — so "call" typed once is one click away
+  // from then on. Typing filters the row the way the tag row filters.
+  const markInput=$('#mark-input');
+  function marksUsed(){
+    const n=new Map();
+    for (const arr of [tasks, forgotten, completed])
+      for (const t of arr){ const m=(t.mark||'').trim(); if (m) n.set(m, (n.get(m)||0)+1); }
+    return [...n.keys()].sort((a,b)=>(n.get(b)-n.get(a)) || a.localeCompare(b));
+  }
+  function renderMarkSuggest(){
+    // the empty field says what the card will show: the first #tag when there is one
+    const fb=draftTags[0] || (editing && ticketTags(editing)[0]);
+    markInput.placeholder = fb ? '#'+fb+'  — from the first tag; type to override' : 'e.g.  call · 15m · @home · waiting';
+    fillMarkSuggest(markInput, $('#mark-suggest'), m=>{ draftMark=m; renderMarkSuggest(); });
+  }
+  // The "used before" row itself, shared by the detail sheet and the quick-add pad: up to ten
+  // earlier markers, narrowed to fuzzy matches once the field has text. onPick runs after the
+  // chosen marker is written into the input.
+  function fillMarkSuggest(input, w, onPick){
+    w.innerHTML='';
+    const cur=input.value.trim();
+    let pool=marksUsed().filter(m=>m!==cur);
+    if (cur) pool=pool.filter(m=>fuzzyHas(m, cur)).sort((a,b)=>fuzzyMatch(a,cur).cost-fuzzyMatch(b,cur).cost);
+    if (!pool.length) return;
+    const lbl=document.createElement('span'); lbl.className='lbl'; lbl.textContent=cur?'matches':'used before'; w.append(lbl);
+    for (const m of pool.slice(0,10)){
+      const b=document.createElement('button'); b.textContent=m; b.title='Use this marker';
+      b.onclick=()=>{ input.value=m; onPick(m); };
+      w.append(b);
+    }
+  }
+  markInput.addEventListener('input', ()=>{ draftMark=markInput.value; renderMarkSuggest(); });
+  // Quick-add clears its marker from half a dozen places after each add, so rather than chase
+  // every one, the row refreshes whenever focus moves within the pad (each add refocuses the
+  // task box) and as the marker field is typed in.
+  const quickMarkInput=$('#quick-mark');
+  const renderQuickMarkSuggest=()=>fillMarkSuggest(quickMarkInput, $('#quick-mark-suggest'), renderQuickMarkSuggest);
+  quickMarkInput.addEventListener('input', renderQuickMarkSuggest);
+  $('#quick').addEventListener('focusin', renderQuickMarkSuggest);
   function addTagFromInput(){ const v=normTag(tagInput.value); if (v && !draftTags.includes(v)) draftTags.push(v); tagInput.value=''; renderTagChips(); renderTagSuggest(); }
   tagInput.addEventListener('input', renderTagSuggest);
   tagInput.addEventListener('keydown', e=>{
