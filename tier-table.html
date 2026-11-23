@@ -1328,7 +1328,7 @@
   .jr-all-d{ margin-bottom:4px; }
   .jr-all-row{ display:grid; grid-template-columns:132px 1fr; gap:10px; align-items:baseline;
     padding:1px 0; }
-  .jr-all-lbl{ font-size:12.5px; line-height:1.45; color:var(--muted); cursor:pointer;
+  .jr-all-lbl{ font-size:12.5px; font-weight:700; line-height:1.45; color:var(--ink-soft); cursor:pointer;
     text-align:right; overflow-wrap:anywhere; }
   .jr-all-lbl:hover{ color:var(--accent); text-decoration:underline; }
   @media (max-width:640px){ .jr-all-row{ grid-template-columns:1fr; gap:0; }
@@ -1514,7 +1514,9 @@
   .jr-only .tl.cur .jr-tl-dot{ box-shadow:0 0 0 4px color-mix(in srgb, var(--dc) 35%, transparent); }
   .jr-tl-body{ min-height:64px; box-sizing:border-box; padding:7px 10px 8px; border-radius:8px;
     background:var(--surface-2); border-left:3px solid var(--dc); }
-  .jr-tl-body .jr-only-d{ margin:0 0 3px; font-size:11px; color:var(--dc); }
+  .jr-tl-body .jr-only-d{ display:none; }   /* the circle already shows the date */
+  .jr-tl-body .jr-all-lbl:hover{ color:var(--accent); }
+  .jr-tl-body .jr-all-lbl{ font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--dc); }
   .jr-tl-body .jr-only-swatch{ display:none; }
 
   /* ── scratch pad ──
@@ -8095,6 +8097,12 @@
     el.append(dot, body);
   }
   const TL_MONTH_HUES=['#e0605f','#ee8a3c','#e9b23a','#9cc44f','#4fbf73','#3fb8b0','#3fa7e0','#4f7fe0','#7a6ae0','#a466d6','#d65fb0','#e06486'];
+  // JList: mark day k on the side calendar (null clears the mark)
+  function jlMarkDay(outer, k){
+    const rail=outer.querySelector('.jr-only-rail'); if (!rail) return;
+    rail.querySelectorAll('.mc-day.sel').forEach(c=>c.classList.remove('sel'));
+    if (k) rail.querySelector('.mc-day[data-day="'+cssEscape(k)+'"]')?.classList.add('sel');
+  }
   function journalOnlyBody(field){
     const outer=document.createElement('div'); outer.className='jr-only-wrap';
     const wrap=document.createElement('div'); wrap.className='jr-only';
@@ -8139,17 +8147,16 @@
         journalOnlyDay=k;
         const mk=monthKeyOf(dayKeyToMs(k));
         const rail=outer.querySelector('.jr-only-rail');
-        if (mk!==(journalOnlyMonth || monthKeyOf(dayKeyToMs(keys[keys.length-1])))){
+        if (rail && mk!==(journalOnlyMonth || monthKeyOf(dayKeyToMs(keys[keys.length-1])))){
           journalOnlyMonth=mk;
-          if (rail){ rail.replaceWith(journalOnlyRail(field, keys, colors)); }
-        } else if (rail){
-          rail.querySelectorAll('.mc-day.sel').forEach(c=>c.classList.remove('sel'));
-          const cell=rail.querySelector('.mc-day[data-day="'+cssEscape(k)+'"]');
-          if (cell) cell.classList.add('sel');
+          rail.replaceWith(journalOnlyRail(field, keys, colors));
         }
+        jlMarkDay(outer, k);
         outer.querySelectorAll('.jr-only-row.cur').forEach(r=>r.classList.remove('cur'));
         row.classList.add('cur');
       };
+      // the calendar marks a day only while the pointer is on its entry
+      row.onmouseleave=()=>jlMarkDay(outer, null);
       row.append(d,v);
       tlDress(row, k, i, keys.length);
       wrap.append(row);
@@ -8220,17 +8227,16 @@
         journalOnlyDay=k;
         const mk=monthKeyOf(dayKeyToMs(k));
         const rail=outer.querySelector('.jr-only-rail');
-        if (mk!==(journalOnlyMonth || monthKeyOf(dayKeyToMs(keys[keys.length-1])))){
+        if (rail && mk!==(journalOnlyMonth || monthKeyOf(dayKeyToMs(keys[keys.length-1])))){
           journalOnlyMonth=mk;
-          if (rail){ rail.replaceWith(journalOnlyRail('all', keys, colors)); }
-        } else if (rail){
-          rail.querySelectorAll('.mc-day.sel').forEach(c=>c.classList.remove('sel'));
-          const cell=rail.querySelector('.mc-day[data-day="'+cssEscape(k)+'"]');
-          if (cell) cell.classList.add('sel');
+          rail.replaceWith(journalOnlyRail('all', keys, colors));
         }
+        jlMarkDay(outer, k);
         outer.querySelectorAll('.jr-all-day.cur').forEach(r=>r.classList.remove('cur'));
         day.classList.add('cur');
       };
+      // the calendar marks a day only while the pointer is on its entry
+      day.onmouseleave=()=>jlMarkDay(outer, null);
       tlDress(day, k, keys.indexOf(k), keys.length);
       wrap.append(day);
     }
@@ -8245,7 +8251,7 @@
     const month=journalOnlyMonth || monthKeyOf(dayKeyToMs(keys[keys.length-1]||todayKey()));
     rail.append(miniCal(month, {
       cellColor: journalCellColor(),
-      highlight: dk => dk===journalOnlyDay ? 'sel' : null,
+      highlight: () => null,   // marked only while an entry is hovered (jlMarkDay)
       onPick: dk => {
         if (!has.has(dk)) return;                      // nothing written that day
         journalOnly=null; persist(); renderJournal(); scrollJournalToDay(dk);
