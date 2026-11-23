@@ -186,14 +186,20 @@
   #float-view.sky .fl-card .tr{ color:var(--tc); opacity:.9; }
   #float-view.sky .fl-hint{ color:rgba(40,60,90,.55); }
   #float-view.sky .fl-scenes button{ color:#234; border-color:rgba(30,60,90,.25); background:rgba(255,255,255,.4); }
-  /* Night: lanterns under the stars */
+  /* Night: a starry sky */
   #float-view.night{ background:radial-gradient(1px 1px at 20% 30%, #fff8, transparent), radial-gradient(1px 1px at 70% 20%, #fff7, transparent),
     radial-gradient(1.5px 1.5px at 45% 60%, #fff6, transparent), radial-gradient(1px 1px at 85% 70%, #fff8, transparent),
     radial-gradient(1px 1px at 10% 80%, #fff6, transparent), radial-gradient(1.2px 1.2px at 60% 85%, #fff7, transparent),
     linear-gradient(180deg,#0b1026 0%,#141a3a 60%,#1d2148 100%); }
   #float-view.night .fl-water{ display:none; }
-  #float-view.night .fl-card{ color:#fff3dc; border-left:0; border-radius:12px; background:linear-gradient(180deg, rgba(255,170,80,.30), rgba(200,90,40,.22));
-    box-shadow:0 0 22px 4px rgba(255,170,80,.22), inset 0 0 12px rgba(255,200,120,.25); }
+  /* Night: shooting stars. The card is the bright head; the tail trails up and to the right,
+     at the angle it falls (--tail-a, set per star in JS). */
+  #float-view.night .fl-card{ overflow:visible; color:#fffbea; border-left:0; border-radius:14px;
+    background:linear-gradient(180deg, rgba(255,250,225,.24), rgba(190,210,255,.14));
+    box-shadow:0 0 22px 5px rgba(255,245,200,.28), inset 0 0 12px rgba(255,255,235,.25); }
+  #float-view.night .fl-card::before{ content:''; position:absolute; left:calc(100% - 14px); top:50%; width:220px; height:3px;
+    transform-origin:left center; transform:rotate(var(--tail-a,-35deg)); border-radius:2px; pointer-events:none;
+    background:linear-gradient(90deg, rgba(255,250,220,.75), rgba(255,250,220,0)); }
   @media (prefers-reduced-motion: reduce){ #float-view .fl-water{ animation:none; } }
   /* REMNANT: body.graphview #board-maxim{ display:none; } — showViewContainer() now hides the
      maxim in every view but the board and the columns, so the graph needs no special case. */
@@ -6580,9 +6586,9 @@
       hint.textContent='Nothing to do here. Just watch them drift by — tap one if it catches your eye.';
       root.append(hint);
       const sc=document.createElement('div'); sc.className='fl-scenes';
-      for (const [k,l] of [['stream','🍃 Stream'],['sky','☁ Sky'],['night','🏮 Night']]){
+      for (const [k,l] of [['stream','🍃 Stream'],['sky','☁ Sky'],['night','🌠 Night']]){
         const b=document.createElement('button'); b.textContent=l; b.dataset.k=k;
-        b.onclick=()=>{ floatScene=k; try{ localStorage.setItem('tier-table-float-scene',k); }catch(_){ } renderFloat(); };
+        b.onclick=()=>{ floatScene=k; try{ localStorage.setItem('tier-table-float-scene',k); }catch(_){ } renderFloat(); floatRefresh(); };
         sc.append(b);
       }
       root.append(sc);
@@ -6628,9 +6634,29 @@
     el.append(tr,tx);
     el.style.zIndex=String(Math.round(d*10));
     root.append(el);
-    const H=root.clientHeight, h=el.offsetHeight||60;
-    const c={ t, el, d, x: x==null ? -el.offsetWidth-20 : x, y: 30+Math.random()*Math.max(10, H-h-90),
+    const W=root.clientWidth, H=root.clientHeight, w=el.offsetWidth||200, h=el.offsetHeight||60;
+    const c={ t, el, d, x: x==null ? -w-20 : x, y: 30+Math.random()*Math.max(10, H-h-90),
       speed: 10+26*d, amp: 6+10*Math.random(), ph: Math.random()*6.3, w: .25+Math.random()*.35, hover:false };
+    if (floatScene==='sky'){
+      // a cloud forms in an open spot (the farthest of a few tries from the others), stays, then fades
+      let best=null, bestGap=-1;
+      for (let i=0;i<8;i++){
+        const px=20+Math.random()*Math.max(10, W-w-40), py=50+Math.random()*Math.max(10, H-h-140);
+        const gap=Math.min(Infinity, ...fl.cards.map(o=>Math.hypot(o.x-px, o.y-py)));
+        if (gap>bestGap){ bestGap=gap; best=[px,py]; }
+      }
+      [c.x, c.y]=best;
+      c.life=12+Math.random()*10;
+      // the first spread starts part-way through, so the clouds do not all fade together
+      c.age = x==null ? 0 : Math.random()*c.life*.7;
+    } else if (floatScene==='night'){
+      // a shooting star: falls down and to the left, along one straight line
+      const a=(28+Math.random()*14)*Math.PI/180, v=(45+70*d);
+      c.vx=-Math.cos(a)*v; c.vy=Math.sin(a)*v;
+      if (x==null){ c.x=W*.25+Math.random()*(W*.85); c.y=-h-30; }
+      else { c.x=Math.random()*W; c.y=Math.random()*(H-h); }
+      el.style.setProperty('--tail-a', (-a*180/Math.PI)+'deg');
+    }
     el.onpointerenter=()=>{ c.hover=true; }; el.onpointerleave=()=>{ if (!c.drag) c.hover=false; };
     floatDraggable(root, c);
     fl.cards.push(c);
@@ -6681,8 +6707,26 @@
     const dt=Math.min(.1, (now-fl.last)/1000); fl.last=now;
     const W=root.clientWidth, s=now/1000;
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? .5 : 1;
+    const H=root.clientHeight;
     for (const c of fl.cards){
       if (c.drag){ c.el.style.transform=`translate(${c.x}px,${c.y}px) scale(1.06)`; c.el.style.opacity='1'; continue; }
+      if (floatScene==='sky'){
+        // in place: fade in for 3s, stay, fade out for the last 3s; hovering holds it
+        if (!c.hover) c.age+=dt*calm;
+        const op=Math.max(0, Math.min(1, c.age/3, (c.life-c.age)/3));
+        c.x += 3*c.d*calm*(c.hover ? 0 : 1)*dt;
+        const sc=(.82+.18*c.d)*(.92+.08*Math.min(1, c.age/4)), y=c.y+Math.sin(s*c.w+c.ph)*3;
+        c.el.style.transform=`translate(${c.x}px,${y}px) scale(${sc})`;
+        c.el.style.opacity=String(op*(.65+.35*c.d));
+        continue;
+      }
+      if (floatScene==='night'){
+        const k=calm*(c.hover ? .1 : 1)*dt;
+        c.x += c.vx*k; c.y += c.vy*k;
+        c.el.style.transform=`translate(${c.x}px,${c.y}px) scale(${.8+.2*c.d})`;
+        c.el.style.opacity=String(Math.max(0, Math.min(1, (c.y+80)/140))*(.6+.4*c.d));
+        continue;
+      }
       c.x += c.speed*calm*(c.hover ? .12 : 1)*dt;
       const y = c.y + Math.sin(s*c.w+c.ph)*c.amp;
       const rot = floatScene==='stream' ? Math.sin(s*c.w*.8+c.ph)*3 : 0;
@@ -6690,8 +6734,10 @@
       c.el.style.transform=`translate(${c.x}px,${y}px) scale(${sc}) rotate(${rot}deg)`;
       c.el.style.opacity=String(Math.max(0, Math.min(1, (.5+.5*c.d)*fade)));
     }
-    // gone past the right edge: let it go
-    fl.cards=fl.cards.filter(c=>{ if (c.x<W+40) return true; c.el.remove(); return false; });
+    // gone (past the right edge, faded away, or fallen off the screen): let it go
+    const gone = c => c.drag ? false : floatScene==='sky' ? c.age>=c.life
+      : floatScene==='night' ? (c.y>H+40 || c.x<-(c.el.offsetWidth+60)) : c.x>=W+40;
+    fl.cards=fl.cards.filter(c=>{ if (!gone(c)) return true; c.el.remove(); return false; });
     // keep a gentle, uneven flow of new ones from the left
     if (fl.cards.length<floatTarget(root) && Math.random()<dt*0.5*floatDensity) floatSpawn(root);   // denser: new ones come sooner
     requestAnimationFrame(floatFrame);
