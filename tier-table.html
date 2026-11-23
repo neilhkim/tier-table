@@ -2406,8 +2406,6 @@
   #detail.ro .meta-done-pick{ pointer-events:auto; align-self:center; }
   #detail.ro #detail-comp-split,
   #detail.ro #detail-del-top{ display:none !important; }
-  /* a completed record keeps Del, so a ticket found by search can still be deleted */
-  #detail.ro.ro-done #detail-del-top{ display:inline-flex !important; }
 
   .actions{ display:flex; gap:8px; margin-top:16px; }
   .btn{ cursor:pointer; font-weight:700; font-size:12px; line-height:1; border-radius:10px; padding:11px 14px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); }
@@ -9210,12 +9208,10 @@
     attachJournalTouchDrag(row, rec);
     row.addEventListener('contextmenu', e=>{
       e.preventDefault(); e.stopPropagation();
-      openCtxMenu(e.clientX, e.clientY, [
-        { label:'Pick a date from a calendar…', fn:()=>openDatePop(rec, e.clientX, e.clientY) },
+      openCompletedMenu(rec, e.clientX, e.clientY, [
         { label:'Move to yesterday', fn:()=>moveCompletedToDay(rec.id, dayKeyOf(dayKeyToMs(key)-DAY)) },
         { label:'Move to tomorrow',  fn:()=>moveCompletedToDay(rec.id, dayKeyOf(dayKeyToMs(key)+DAY)) },
         { label:'Move to today',     fn:()=>moveCompletedToDay(rec.id, todayKey()) },
-        { label:'Delete for good…', danger:true, fn:()=>deleteCompleted(rec) },
       ]);
     });
     return row;
@@ -11372,7 +11368,7 @@
             row.addEventListener('pointerdown', e=>e.stopPropagation());
             attachCalHover(row, x.completedAt, $('#proj-cal'), false, 'Completed');
             row.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation();
-              openCtxMenu(e.clientX, e.clientY, [{ label:'Delete for good…', danger:true, fn:()=>deleteCompleted(x) }]); });
+              openCompletedMenu(x, e.clientX, e.clientY); });
             dl.append(row);
           }
           doneWrap.append(dl);
@@ -13250,7 +13246,22 @@
       }
       b.append(t1,t2);
       b.onmouseenter=()=>{ findCur=i; findList.querySelectorAll('.pick-item').forEach((e,j)=>e.classList.toggle('cur', j===i)); };
-      b.onclick=()=>findGoMatch(m);
+      // one click goes to the match; a double click opens the ticket itself. The click waits a
+      // moment so a double click does not also leave for the match's view.
+      let clickT=null;
+      b.onclick=()=>{ clearTimeout(clickT); clickT=setTimeout(()=>findGoMatch(m), t ? 250 : 0); };
+      if (t){
+        const ro = m.kind==='completed' || m.kind==='forgotten';
+        b.ondblclick=()=>{ clearTimeout(clickT); closeFind(); openDetail(t, ro ? {readonly:true} : undefined); };
+        b.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation();
+          if (m.kind==='completed') openCompletedMenu(t, e.clientX, e.clientY);
+          else if (m.kind==='forgotten') openCtxMenu(e.clientX, e.clientY, [{ label:'Open ticket', fn:()=>{ closeFind(); openDetail(t, {readonly:true}); } }]);
+          else openCtxMenu(e.clientX, e.clientY, [
+            { label:'Open ticket', fn:()=>{ closeFind(); openDetail(t); } },
+            { label:'Go to it', fn:()=>findGoMatch(m) },
+          ]);
+        });
+      }
       findList.append(b);
     });
   }
@@ -14605,6 +14616,24 @@
     if (dayPopKey && !$('#daypop').hidden) renderDayPop();
     return true;
   }
+  // Goes to the day a ticket was completed in the Journal (daily scope) and flashes its row.
+  function showInJournal(rec){
+    closeFind();
+    if (view!=='journal') setView('journal');
+    requestAnimationFrame(()=>revealTicket(rec, 'journal'));
+  }
+  // The right-click menu of a completed ticket, the same wherever it is listed.
+  // `extra` rows go after "Show in Journal" (the Journal adds its day moves there).
+  function openCompletedMenu(rec, x, y, extra){
+    openCtxMenu(x, y, [
+      { label:'Open ticket', fn:()=>{ closeFind(); openDetail(rec, {readonly:true}); } },
+      { label:'Show in Journal', fn:()=>showInJournal(rec) },
+      ...(extra||[]),
+      { label:'Change the completion date…', fn:()=>openDatePop(rec, x, y) },
+      { label:'Use as template', fn:()=>{ closeFind(); templateFromCompleted(rec); } },
+      { label:'Delete for good…', danger:true, fn:()=>deleteCompleted(rec) },
+    ]);
+  }
   // Deletes a completed record for good, after a Y/N check. The tombstone carries the delete
   // to other devices on the next sync.
   async function deleteCompleted(rec){
@@ -14616,6 +14645,7 @@
     if (view==='projects') renderProjects();
     if (!drawer.hidden && drawerMode==='completed') renderList();
     if (dayPopKey && !$('#daypop').hidden) renderDayPop();
+    if (!findEl.hidden) renderFindList();
   }
   // ── logging something that was done without ever being a ticket ───────────────────────
   // The two free-text boxes under "I've done" catch what the tickets miss, but prose is a
@@ -16224,7 +16254,6 @@
     detailIsNew = !!(opts&&opts.isNew);
     detailReadonly = !!(opts&&opts.readonly);
     detail.classList.toggle('ro', detailReadonly);
-    detail.classList.toggle('ro-done', detailReadonly && completed.includes(t));
     // a forgotten ticket gets a Revive button at the top: back to its old tier, sheet closes
     const rv=$('#detail-revive'); rv.hidden=!forgotten.includes(t);
     rv.onclick=()=>{ detail.hidden=true; editing=null; detailReadonly=false; doRestore(forgotten, t, t.tier||null); save(); };
@@ -20049,7 +20078,7 @@ const SPRITES = {
     // a long press must not also complete the ticket when the finger lifts
     comp.addEventListener('click', e=>{ if (held){ held=false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   }
-  $('#detail-del-top').onclick=()=>{ if (!editing) return; if (completed.includes(editing)) deleteCompleted(editing); else deleteTicket(editing); };
+  $('#detail-del-top').onclick=()=>{ if(editing) deleteTicket(editing); };
   $('#detail-copy').onclick=()=>{ if(!editing) return; const id=editing.id; commitDetail(); const orig=findTask(id); if(orig) duplicateTicket(orig, true); };
   // Commit first: the title in the box may be the very name the project is about to take, and
   // commitDetail() is also what discards a ticket left blank — which is why we re-find it after.
@@ -21027,12 +21056,7 @@ const SPRITES = {
         item.title='Click to show the full title, click again to open (read-only)';
         // first click shows the full title; a click on the expanded row opens it
         item.onclick=()=>{ if (item.classList.contains('expanded')) openDetailFromDrawer(x, {readonly:true}); else item.classList.add('expanded'); };
-        item.addEventListener('contextmenu', e=>{ e.preventDefault();
-          openCtxMenu(e.clientX, e.clientY, [
-            { label:'Change the completion date…', fn:()=>openDatePop(x, e.clientX, e.clientY) },
-            { label:'Use as template', fn:()=>templateFromCompleted(x) },
-            { label:'Delete for good…', danger:true, fn:()=>deleteCompleted(x) },
-          ]); });
+        item.addEventListener('contextmenu', e=>{ e.preventDefault(); openCompletedMenu(x, e.clientX, e.clientY); });
         if (x.hardWon){
           item.classList.add('hardwon');
           const hw=document.createElement('span'); hw.className='hw-badge'; hw.textContent='💪 Hard-won'; hw.title='Done even though it was hard — earned double XP';
