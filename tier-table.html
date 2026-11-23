@@ -7606,10 +7606,10 @@
       next.onclick=()=>stepJournalPeriod(1);
       const cur=document.createElement('button'); cur.className='rl-btn';
       cur.textContent='This '+journalScope;
-      cur.title='Back to the '+journalScope+' we are in (t)';
+      cur.title='Back to the '+journalScope+' we are in';
       cur.onclick=()=>{ journalAnchor=null; persist(); renderJournal(); };
       const today=document.createElement('button'); today.className='rl-btn'; today.textContent='Today';
-      today.title='Jump to today in Daily view';
+      today.title='Jump to today in Daily view (t)';
       today.onclick=()=>{ journalScope='day'; journalAnchor=null; journalOnly=null; persist(); renderJournal(); scrollJournalToDay(todayKey()); };
       nav.append(prev,next,cur,today);
       const lbl=document.createElement('span'); lbl.className='jr-scope-label'; lbl.textContent=periodLabel(journalScope,key);
@@ -23119,11 +23119,12 @@ const SPRITES = {
       [[','],'Settings'],
       [['T'],'Theme: Auto → Light → Dark'],
       [['N'],'Feeling lucky: go to something worth doing'],
-      [['t'],'Typing: type your tickets and journal lines for points'],
+      [['t'],'Typing: type your tickets and journal lines for points (in Journal and JList, t goes to today)'],
     ]],
     ['Journal',[
       [['d','w','m','y'],'Daily / weekly / monthly / yearly'],
       [['j','k'],'Next / previous day'],
+      [['t'],'Today (in JList: the latest day)'],
       [['←','→'],'Back / forward a day or period'],
       [['o'],'One-field view ↔ full day'],
     ]],
@@ -23808,7 +23809,13 @@ const SPRITES = {
       case ',': $('#b-settings').click(); break;
       case 'T': $('#b-theme').click(); break;
       case 'N': goNextUp(); break;
-      case 't': openTyping(); break;
+      // t: today in Journal and JList, typing everywhere else
+      case 't':
+        if (view!=='journal'){ openTyping(); break; }
+        if (journalOnly) scrollJournalOnlyToLatest();
+        else if (journalScope==='day') scrollJournalToDay(todayKey());
+        else { journalScope='day'; journalAnchor=null; persist(); renderJournal(); scrollJournalToDay(todayKey()); }
+        break;
       default: return;
     }
     e.preventDefault();
