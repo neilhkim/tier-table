@@ -6098,7 +6098,12 @@
         const n=document.createElement('span'); n.className='n'; n.textContent=(i+1)+'.';
         const t1=document.createElement('span'); t1.className='t1'; t1.textContent=t.text||'(untitled)'; t1.title=t.text||'';
         // a long press has already opened the sheet; the trailing click must not re-render under it
-        t1.onclick=()=>{ if (spotlightClick(t)) return; if (slHeldOpen) return; slSelected=id; if (slLevel===1) openDetail(t); else renderSL(); };
+        // on the whole row (not just the title), so a click anywhere on it — or a keyboard hint,
+        // which lands on the row — opens it; the row's buttons do their own jobs
+        item.addEventListener('click', e=>{
+          if (e.target.closest('button')) return;
+          if (spotlightClick(t)) return; if (slHeldOpen) return; slSelected=id; if (slLevel===1) openDetail(t); else renderSL();
+        });
         appendRowThumb(item, t);
         // ✓ completes the ticket right here (it leaves the list on its own, like any completion)
         const done=document.createElement('button'); done.className='mini sl-done'; done.textContent='✓'; done.title='Complete this ticket';
@@ -23322,7 +23327,7 @@ const SPRITES = {
     }
   }
   function kbActivate(t, right){
-    const el=t.el;
+    let el=t.el;
     if (!el.isConnected){ kbNote('That moved — try again'); return; }
     if (!right && el.matches(KB_FIELD)){
       el.focus();
@@ -23330,6 +23335,10 @@ const SPRITES = {
       else { try{ const n=el.value.length; el.setSelectionRange(n,n); }catch(_){} }
       return;
     }
+    // Press the innermost element at the hint's point, as a real click would, so a handler on
+    // a child (a row's title, say) runs too.
+    const hit=document.elementFromPoint(t.x, t.y);
+    if (hit && el.contains(hit)) el=hit;
     // Replay a whole mouse press: much of the app (the board's cards, for one) acts on
     // pointerdown / pointerup, not on click.
     const o={ bubbles:true, cancelable:true, composed:true, view:window, clientX:t.x, clientY:t.y,
