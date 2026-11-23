@@ -3236,6 +3236,9 @@
     text-transform:uppercase; letter-spacing:.04em; background:var(--accent); color:var(--on-accent);
     box-shadow:0 1px 3px rgba(0,0,0,.45); white-space:nowrap; transform:translate(-6px,-7px); }   /* sit on the corner, off the text */
   .kb-hint b{ opacity:.35; }
+  /* after g: the view key sits right on top of each view button (case matters: F is Shift+F) */
+  .kb-hint.kb-vhint{ z-index:2147483000; pointer-events:none; text-transform:none; font-size:13px; padding:2px 6px;
+    transform:translate(-50%,-50%); }
   #kb-hintbar{ position:fixed; left:50%; bottom:14px; transform:translateX(-50%); max-width:calc(100vw - 32px);
     padding:6px 12px; border-radius:8px; background:var(--surface-2); color:var(--ink-soft); border:1px solid var(--line);
     font-size:12px; box-shadow:0 4px 16px rgba(0,0,0,.35); text-align:center; }
@@ -23096,6 +23099,20 @@ const SPRITES = {
   kbHelp.addEventListener('pointerdown', e=>{ if (e.target===kbHelp) closeKbHelp(); });
 
   // A short note in the corner: the pending 'g', or why nothing happened.
+  // After g, each view button shows its key on top of it, until the next key or KB_G_MS passes.
+  function kbViewHints(on){
+    document.querySelectorAll('.kb-vhint').forEach(n=>n.remove());
+    clearTimeout(kbViewHints.t);
+    if (!on) return;
+    for (const [k,v] of KB_VIEWS){
+      const b=$('#viewswitch button[data-v="'+v+'"]'); if (!b || !b.offsetParent) continue;
+      const r=b.getBoundingClientRect();
+      const h=document.createElement('span'); h.className='kb-hint kb-vhint'; h.textContent=k;
+      h.style.left=(r.left+r.width/2)+'px'; h.style.top=(r.top+r.height/2)+'px';
+      document.body.append(h);
+    }
+    kbViewHints.t=setTimeout(()=>kbViewHints(false), KB_G_MS);
+  }
   function kbNote(txt){
     let n=$('#kb-gpend');
     clearTimeout(kbNote.t);
@@ -23695,7 +23712,7 @@ const SPRITES = {
     // 1–9 start a rank; 0 only continues one (10, 20, …) — on its own it is vim's "far left"
     if (/^[0-9]$/.test(k) && (kbNum || k!=='0')){ e.preventDefault(); kbG=0; kbDigit(k); return; }
     if (kbG && Date.now()-kbG<KB_G_MS){
-      kbG=0; kbNote(null);
+      kbG=0; kbNote(null); kbViewHints(false);
       const hit=KB_VIEWS.find(([key])=>key===k);
       if (k==='g'){ e.preventDefault(); kbScroll('y', -Infinity); }
       else if (hit){ e.preventDefault(); setView(hit[1]); }
@@ -23703,7 +23720,7 @@ const SPRITES = {
     }
     const half=()=>kbScroller('y').clientHeight/2;
     switch (k){
-      case 'g': kbG=Date.now(); kbNote('g …  ( ? lists the views )'); break;
+      case 'g': kbG=Date.now(); kbNote('g …  ( ? lists the views )'); kbViewHints(true); break;
       case 'j': kbScroll('y', 60); break;
       case 'k': kbScroll('y', -60); break;
       // a bigger step than j / k (140 vs 60)
