@@ -2596,6 +2596,7 @@
   #list{ gap:4px; }
   #list > .item{ background:var(--card-bg); border-left:4px solid var(--tier,var(--tier-BL)); border-radius:6px;
     padding:4px 6px 4px 8px; min-height:30px; gap:6px; }
+  #list > .item.kcur, #list .tl-card.kcur{ border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
   #list > .item.proj-done-item{ border-left-color:var(--pc, var(--tag-waiting)); }
   #list > .item > .dot, #list > .item .t2, #list > .item .t-done-ago, #list > .item .t-donenote{ display:none; }
   #list > .item .it{ display:flex; align-items:baseline; gap:8px; }
@@ -20227,6 +20228,7 @@ const SPRITES = {
 
   // ── drawers ──
   const drawer=$('#drawer'), listEl=$('#list'), searchEl=$('#search');
+  let listCur=-1;   // the row ↑ ↓ point at in the open list (see listCurPaint)
   let drawerMode='forgotten';
   // Set right before hiding the drawer to open a ticket's detail panel from within it — closing
   // that panel (X or Escape) then reopens the drawer instead of dropping back to the board.
@@ -20398,6 +20400,7 @@ const SPRITES = {
   let drawerTier=null;
   function openTierList(key){ drawerTier=key; openDrawer('tier'); }
   function openDrawer(m){
+    listCur=-1;
     // Completed always opens on this month's calendar, with no filters
     if (m==='completed'){
       doneRange=null; doneFrom=''; doneTo=''; doneAttr={ imp:'all', diff:'all', size:'all', hl:'all' }; doneProject='all';
@@ -20800,7 +20803,38 @@ const SPRITES = {
     for (const it of listEl.querySelectorAll(':scope > .item')){
       const d=it.querySelector(':scope > .dot'); if (d) it.style.setProperty('--tier', d.style.background);
     }
+    listCurPaint();
   }
+  // ↑ ↓ move a cursor through the open list (Linear, Completed, Forgotten, Created, …) and
+  // Enter opens the row, like the search sheet. The cursor is kept by position, so it
+  // survives the list being redrawn after a ticket is opened and closed again.
+  // rows, or in timeline mode the cards, day by day
+  const listRows = () => [...listEl.querySelectorAll(':scope > .item, .tl-card')];
+  function listCurPaint(scroll){
+    const rows=listRows();
+    if (listCur>=rows.length) listCur=rows.length-1;
+    rows.forEach((r,i)=>r.classList.toggle('kcur', i===listCur));
+    if (scroll && rows[listCur]) rows[listCur].scrollIntoView({ block:'nearest', inline:'nearest' });
+  }
+  window.addEventListener('keydown', e=>{
+    if (drawer.hidden || !detail.hidden || !ctx.hidden || !$('#askc').hidden) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    const a=document.activeElement;
+    if (a && a!==searchEl && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+    const rows=listRows(); if (!rows.length) return;
+    if (e.key==='ArrowDown' || e.key==='ArrowUp'){
+      e.preventDefault(); e.stopPropagation();
+      listCur = listCur<0 ? (e.key==='ArrowDown' ? 0 : rows.length-1)
+              : Math.max(0, Math.min(rows.length-1, listCur+(e.key==='ArrowDown'?1:-1)));
+      listCurPaint(true);
+    } else if (e.key==='Enter' && rows[listCur]){
+      e.preventDefault(); e.stopPropagation();
+      const r=rows[listCur];
+      if (r.classList.contains('done-item')) r.classList.add('expanded');   // a completed row opens on its second click
+      const it=r.querySelector(':scope > .it');
+      (it && it.onclick ? it : r).click();
+    }
+  }, true);
   function renderListRows(){
     const q=searchEl.value.trim().toLowerCase();
     listEl.innerHTML='';
@@ -21370,7 +21404,7 @@ const SPRITES = {
 
   ── end forgotten backup/import remnant ── */
 
-  searchEl.oninput=()=>{ drawerShuffleOrder=null; renderList(); };
+  searchEl.oninput=()=>{ drawerShuffleOrder=null; listCur=-1; renderList(); };
   $('#drawer-x').onclick=()=>drawer.hidden=true;
   drawer.addEventListener('pointerdown',e=>{ if(e.target===drawer) drawer.hidden=true; });
   // REMNANT: $('#b-backlog') opened the Backlog drawer here.
