@@ -1426,7 +1426,8 @@
   .mc-wn.on{ color:var(--on-accent); background:var(--accent); border-radius:4px; border-right-color:transparent; }
   .mc-day{ position:relative; cursor:pointer; font:600 10.5px/1 ui-monospace,monospace; color:var(--ink);
     background:transparent; border:1px solid transparent; border-radius:6px;
-    min-width:22px; height:26px; padding:0 0 5px; font-variant-numeric:tabular-nums; }
+    min-width:22px; height:26px; padding:0 0 5px; font-variant-numeric:tabular-nums;
+    transition:background-color .18s ease, box-shadow .18s ease, transform .18s ease, color .18s ease; }
   .mc-day:hover:not(:disabled){ border-color:var(--accent); }
   .mc-day:disabled{ cursor:default; }
   .mc-day.out{ color:var(--muted); opacity:.42; }
@@ -1434,18 +1435,27 @@
   /* the span being read (a week, a month) versus the one day being pointed at */
   .mc-day.range{ background:color-mix(in srgb, var(--accent) 18%, transparent); }
   .mc-day.sel{ background:var(--accent); color:var(--on-accent); }
-  .mc-day.hov, .mc-wn.hov{ box-shadow:inset 0 0 0 1.5px var(--accent); }
+  /* a day picked out by hovering its row: a thick ring with a gap, so it shows on any paint,
+     and a short pop so the eye finds it */
+  .mc-day.hov, .mc-wn.hov{ box-shadow:0 0 0 2px var(--surface-2), 0 0 0 4px var(--accent); z-index:2;
+    transform:scale(1.1); animation:mc-pop .3s ease-out; }
+  .mc-day.sel{ z-index:1; transform:scale(1.1); animation:mc-pop .3s ease-out; }
+  @keyframes mc-pop{ 0%{ transform:scale(.85); } 60%{ transform:scale(1.2); } 100%{ transform:scale(1.1); } }
+  @media (prefers-reduced-motion:reduce){ .mc-day, .mc-wn{ transition:none; animation:none !important; } }
   /* one dot per finished ticket, plus a hollow one when the day was written in */
   .mc-dots{ position:absolute; left:0; right:0; bottom:2.5px; display:flex; justify-content:center; gap:1.5px; }
   .mc-dots i{ width:3px; height:3px; border-radius:50%; background:var(--ink-soft); opacity:.75; }
   .mc-dots i.wrote{ background:transparent; box-shadow:inset 0 0 0 1px var(--perm); }
   .mc-day.sel .mc-dots i{ background:var(--on-accent); }
   /* a day carrying its entry's own colour — permanent, not a hover state */
-  .mc-day.paint{ color:#fff; text-shadow:0 1px 1.5px rgba(0,0,0,.32); font-weight:700; }
+  .mc-day.paint{ color:#fff; text-shadow:0 0 2px rgba(0,0,0,.75), 0 1px 2px rgba(0,0,0,.6); font-weight:800; }
+  /* a light paint (pale blue, yellow, lilac) takes dark text instead of white */
+  .mc-day.paint.paint-light{ color:#17171c; text-shadow:none; }
+  .mc-day.paint.paint-light .mc-dots i{ background:#17171c; }
   .mc-day.paint.out{ opacity:.5; }
   .mc-day.nofield{ opacity:.3; }
-  .mc-day.paint .mc-dots i{ background:#fff; opacity:.85; }
-  .mc-day.paint.sel{ box-shadow:0 0 0 2px var(--surface-2), 0 0 0 3.5px var(--ink); }
+  .mc-day.paint .mc-dots i{ background:#fff; opacity:.9; }
+  .mc-day.paint.sel{ box-shadow:0 0 0 2px var(--surface-2), 0 0 0 4px var(--ink); transform:scale(1.1); }
   /* frequency heat: a violet square inset in the cell, so the amber selection (cell background
      and ring) still shows around it. e.g. a busy selected day = violet square on amber. */
   .mc-day.heat{ isolation:isolate; }
@@ -1495,12 +1505,12 @@
      stays next to the list instead of at the far edge of a wide window */
   .jr-only-wrap{ display:flex; gap:14px; align-items:flex-start; width:100%; justify-content:center; justify-content:safe center; }
   #journal .jr-only-wrap > .jr-only{ flex:0 1 auto; width:100%; min-width:0; margin-left:0; margin-right:0; }
-  .jr-only-rail{ flex:0 0 auto; position:sticky; top:var(--jr-head-h,0px); display:flex; flex-direction:column; gap:8px; }
+  .jr-only-rail{ flex:0 0 auto; width:262px; position:sticky; top:var(--jr-head-h,0px); display:flex; flex-direction:column; gap:8px; }
   .jr-only-legend{ font-size:10.5px; line-height:1.4; color:var(--muted); max-width:210px; }
   .jr-only-row .jr-only-swatch{ display:inline-block; width:9px; height:9px; border-radius:3px;
     margin-right:6px; vertical-align:baseline; }
   .jr-only-row.cur{ box-shadow:inset 2px 0 0 var(--ink-soft); }
-  @media (max-width:900px){ .jr-only-wrap{ flex-direction:column; } .jr-only-rail{ position:static; } }
+  @media (max-width:900px){ .jr-only-wrap{ flex-direction:column; } .jr-only-rail{ position:static; width:auto; } }
   /* timeline look for JList (Settings toggle): a vertical line on the left, each day as a circle
      on it (month, day, year inside), and a stem from the circle to a card holding the day's text.
      The .tl class is added in JS only while the toggle is on (see tlDress). */
@@ -1706,7 +1716,7 @@
   }
   /* ── daily scope: calendar rail beside the stack of days ── */
   .jr-daily{ display:flex; gap:14px; align-items:flex-start; width:100%; }
-  .jr-rail{ flex:0 0 auto; position:sticky; top:var(--jr-head-h,0px); display:flex; flex-direction:column; gap:9px; }
+  .jr-rail{ flex:0 0 auto; width:262px; position:sticky; top:var(--jr-head-h,0px); display:flex; flex-direction:column; gap:9px; }
   .jr-daily .jr-body{ flex:1 1 auto; min-width:0; max-width:1000px; }
   .jr-daily-weekcol{ flex:0 0 220px; position:sticky; top:var(--jr-head-h,0px); max-width:220px; }
   /* ── a day, in two columns ── */
@@ -1752,7 +1762,7 @@
   }
   @media (max-width:860px), (hover:none) and (pointer:coarse){
     .jr-daily{ flex-direction:column; }
-    .jr-rail{ position:static; flex-direction:row; flex-wrap:wrap; }
+    .jr-rail{ position:static; flex-direction:row; flex-wrap:wrap; width:auto; }
     .jr-daily-weekcol{ position:static; max-width:none; flex:1 1 auto; }
   }
   .jr-foot{ display:flex; justify-content:center; padding:4px 0 8px; }
@@ -7283,6 +7293,12 @@
   //
   // opts: { onPick(dayKey), highlight(dayKey)->'sel'|'range'|null, dots:true, weekClick(weekKey) }
   const WD_LETTERS = ['M','T','W','T','F','S','S'];
+  // true for a pale colour such as '#f0cf5a', where white text is hard to read
+  function isLightHex(c){
+    const m=/^#([0-9a-f]{6})$/i.exec(c||''); if (!m) return false;
+    const n=parseInt(m[1],16), r=n>>16, g=(n>>8)&255, b=n&255;
+    return (0.299*r+0.587*g+0.114*b) > 160;
+  }
   function miniCal(monthKey, opts){
     opts = opts || {};
     const wrap=document.createElement('div'); wrap.className='mc';
@@ -7337,6 +7353,7 @@
         const col = opts.cellColor ? opts.cellColor(dk) : null;
         if (col){
           cell.classList.add('paint');
+          if (isLightHex(col)) cell.classList.add('paint-light');
           cell.style.background=col;
           cell.style.borderColor=col;
         }
