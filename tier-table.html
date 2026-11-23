@@ -2406,6 +2406,8 @@
   #detail.ro .meta-done-pick{ pointer-events:auto; align-self:center; }
   #detail.ro #detail-comp-split,
   #detail.ro #detail-del-top{ display:none !important; }
+  /* a completed record keeps Del, so a ticket found by search can still be deleted */
+  #detail.ro.ro-done #detail-del-top{ display:inline-flex !important; }
 
   .actions{ display:flex; gap:8px; margin-top:16px; }
   .btn{ cursor:pointer; font-weight:700; font-size:12px; line-height:1; border-radius:10px; padding:11px 14px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); }
@@ -16222,6 +16224,7 @@
     detailIsNew = !!(opts&&opts.isNew);
     detailReadonly = !!(opts&&opts.readonly);
     detail.classList.toggle('ro', detailReadonly);
+    detail.classList.toggle('ro-done', detailReadonly && completed.includes(t));
     // a forgotten ticket gets a Revive button at the top: back to its old tier, sheet closes
     const rv=$('#detail-revive'); rv.hidden=!forgotten.includes(t);
     rv.onclick=()=>{ detail.hidden=true; editing=null; detailReadonly=false; doRestore(forgotten, t, t.tier||null); save(); };
@@ -20046,7 +20049,7 @@ const SPRITES = {
     // a long press must not also complete the ticket when the finger lifts
     comp.addEventListener('click', e=>{ if (held){ held=false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   }
-  $('#detail-del-top').onclick=()=>{ if(editing) deleteTicket(editing); };
+  $('#detail-del-top').onclick=()=>{ if (!editing) return; if (completed.includes(editing)) deleteCompleted(editing); else deleteTicket(editing); };
   $('#detail-copy').onclick=()=>{ if(!editing) return; const id=editing.id; commitDetail(); const orig=findTask(id); if(orig) duplicateTicket(orig, true); };
   // Commit first: the title in the box may be the very name the project is about to take, and
   // commitDetail() is also what discards a ticket left blank — which is why we re-find it after.
