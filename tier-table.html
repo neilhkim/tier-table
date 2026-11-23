@@ -1486,19 +1486,24 @@
     margin-right:6px; vertical-align:baseline; }
   .jr-only-row.cur{ box-shadow:inset 2px 0 0 var(--ink-soft); }
   @media (max-width:900px){ .jr-only-wrap{ flex-direction:column; } .jr-only-rail{ position:static; } }
-  /* timeline look for the one-field view (Settings toggle): a vertical line with a dot per day,
-     the date above its entry. The swatch becomes the dot, so it keeps the day's colour. */
-  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row{ grid-template-columns:1fr; gap:2px; position:relative;
-    padding:4px 8px 12px 28px; background:none; border-color:transparent; box-shadow:none; }
-  /* alternating day shading, as in All filled */
-  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row:nth-child(odd){ background:var(--surface-2); }
-  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row::before{ content:''; position:absolute; left:11px; top:0; bottom:0;
-    width:2px; background:var(--line-2); }
-  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row:nth-child(2)::before{ top:10px; }
-  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row:last-child::before{ bottom:auto; height:10px; }
-  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row .jr-only-swatch{ position:absolute; left:7px; top:6px; z-index:1;
-    width:10px; height:10px; margin:0; border-radius:50%; box-shadow:0 0 0 3px var(--bg); }
-  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row.cur .jr-only-swatch{ box-shadow:0 0 0 3px var(--bg), 0 0 0 5px var(--ink-soft); }
+  /* timeline look for the one-field view (Settings toggle): a thick line in each day's colour,
+     a ring dot per day, the year to the left when it changes, and the date and text on the right */
+  .jr-tl-year{ display:none; }
+  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row{ display:block; position:relative; min-height:46px;
+    padding:2px 8px 16px 84px; background:none; border-color:transparent; box-shadow:none; }
+  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row::before{ content:''; position:absolute; left:59px; top:0; bottom:0;
+    width:6px; background:var(--dc, var(--line-2)); opacity:.85; }
+  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row.tl-first::before{ top:8px; border-radius:3px 3px 0 0; }
+  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row.tl-last::before{ border-radius:0 0 3px 3px; }
+  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row .jr-only-swatch{ position:absolute; left:52px; top:3px; z-index:1;
+    width:20px; height:20px; margin:0; box-sizing:border-box; border-radius:50%;
+    border:5px solid var(--dc, var(--ink-soft)); background:var(--bg) !important; box-shadow:0 1px 3px rgba(0,0,0,.25); }
+  body.jr-timeline .jr-only:not(.jr-all) .jr-only-row.cur .jr-only-swatch{
+    box-shadow:0 0 0 3px color-mix(in srgb, var(--dc, var(--ink-soft)) 35%, transparent); }
+  body.jr-timeline .jr-only:not(.jr-all) .jr-tl-year{ display:block; position:absolute; left:0; top:3px; width:46px;
+    text-align:right; font:800 15px/1.2 ui-sans-serif,system-ui,sans-serif; color:var(--dc, var(--ink-soft)); }
+  body.jr-timeline .jr-only:not(.jr-all) .jr-only-d{ margin:2px 0 4px; font-weight:800; font-size:14px; line-height:1.25;
+    letter-spacing:.03em; text-transform:uppercase; color:var(--dc, var(--ink-soft)); }
 
   /* ── scratch pad ──
      A floating pad rather than a panel docked into any one view: it belongs to none of them
@@ -8013,6 +8018,8 @@
     wrap.append(g);
   }
 
+  // timeline look: each month has its own colour (Jan red … Dec pink)
+  const TL_MONTH_HUES=['#e0605f','#ee8a3c','#e9b23a','#9cc44f','#4fbf73','#3fb8b0','#3fa7e0','#4f7fe0','#7a6ae0','#a466d6','#d65fb0','#e06486'];
   function journalOnlyBody(field){
     const outer=document.createElement('div'); outer.className='jr-only-wrap';
     const wrap=document.createElement('div'); wrap.className='jr-only';
@@ -8035,9 +8042,15 @@
       return outer;
     }
     if (!journalOnlyDay || !keys.includes(journalOnlyDay)) journalOnlyDay=keys[keys.length-1];
-    for (const k of keys){
-      const row=document.createElement('div'); row.className='jr-only-row'+(k===journalOnlyDay?' cur':'')+(k===journalPickedDay?' picked':'');
+    keys.forEach((k,i)=>{
+      const row=document.createElement('div'); row.className='jr-only-row'+(k===journalOnlyDay?' cur':'')+(k===journalPickedDay?' picked':'')
+        +(i===0?' tl-first':'')+(i===keys.length-1?' tl-last':'');
       row.dataset.day=k;
+      row.style.setProperty('--dc', TL_MONTH_HUES[+k.slice(5,7)-1]);
+      // timeline look only: the year, shown on the first day of each year
+      if (i===0 || k.slice(0,4)!==keys[i-1].slice(0,4)){
+        const y=document.createElement('div'); y.className='jr-tl-year'; y.textContent=k.slice(0,4); row.append(y);
+      }
       const d=document.createElement('div'); d.className='jr-only-d';
       const sw=document.createElement('span'); sw.className='jr-only-swatch';
       sw.style.background=colors[k];
@@ -8070,7 +8083,7 @@
       };
       row.append(d,v);
       wrap.append(row);
-    }
+    });
     outer.append(wrap, journalOnlyRail(field, keys, colors));
     return outer;
   }
