@@ -2209,6 +2209,10 @@
   /* the hue reaches the resting button only as a tint of its label, never as a fill: thirteen
      filled buttons would be a paint chart, not a toolbar */
   #viewswitch button:hover:not(.on){ opacity:1; color:var(--vh, var(--ink)); background:rgba(128,128,128,.10); }
+  /* dragging a view button to reorder the menu: where it would land */
+  #viewswitch button.vs-dragging{ opacity:.4; }
+  #viewswitch button.vs-before{ box-shadow:inset 3px 0 0 var(--accent); }
+  #viewswitch button.vs-after{ box-shadow:inset -3px 0 0 var(--accent); }
   #viewswitch button[data-v="board"]{ --vh:var(--v-board); }
   #viewswitch button[data-v="tboard"]{ --vh:var(--v-tboard); }
   #viewswitch button[data-v="em"]{ --vh:var(--v-em); }
@@ -13355,6 +13359,52 @@
     renderNoPush();
   }
   document.querySelectorAll('#viewswitch button').forEach(b=>{ b.onclick=()=>setView(b.dataset.v); });
+  // Drag a view button to reorder the view menu. The order is kept in this browser.
+  (()=>{
+    const vs=$('#viewswitch'), KEY='tier-table-view-order';
+    try{
+      const saved=JSON.parse(localStorage.getItem(KEY)||'[]');
+      for (const v of saved){ const b=vs.querySelector('button[data-v="'+v+'"]'); if (b) vs.append(b); }
+      // views that are not in the saved order (added later) go back to the end
+      for (const b of [...vs.querySelectorAll('button')]) if (!saved.includes(b.dataset.v)) vs.append(b);
+    }catch(_){ }
+    // pointer events, not HTML5 drag, so it also works on touch. A press that moves less
+    // than 6px is still a click.
+    const clear=()=>vs.querySelectorAll('.vs-before,.vs-after').forEach(b=>b.classList.remove('vs-before','vs-after'));
+    vs.querySelectorAll('button').forEach(b=>{
+      b.addEventListener('pointerdown', e=>{
+        if (e.button!==0) return;
+        const x0=e.clientX, y0=e.clientY; let moving=false, target=null;
+        const move=ev=>{
+          if (!moving){
+            if (Math.hypot(ev.clientX-x0, ev.clientY-y0)<6) return;
+            moving=true; b.classList.add('vs-dragging');
+          }
+          ev.preventDefault(); clear();
+          target=[...vs.querySelectorAll('button')].find(x=>{ const r=x.getBoundingClientRect();
+            return x!==b && ev.clientX>=r.left && ev.clientX<=r.right && ev.clientY>=r.top-8 && ev.clientY<=r.bottom+8; }) || null;
+          if (target){ const r=target.getBoundingClientRect(); target.classList.add(ev.clientX < r.left+r.width/2 ? 'vs-before' : 'vs-after'); }
+        };
+        const up=()=>{
+          window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', up);
+          if (!moving) return;
+          b.classList.remove('vs-dragging');
+          // the click that follows a drag must not switch the view
+          const eat=ev=>{ ev.stopImmediatePropagation(); ev.preventDefault(); };
+          b.addEventListener('click', eat, true);
+          setTimeout(()=>b.removeEventListener('click', eat, true), 0);
+          if (target){
+            target.classList.contains('vs-after') ? target.after(b) : target.before(b);
+            try{ localStorage.setItem(KEY, JSON.stringify([...vs.querySelectorAll('button')].map(x=>x.dataset.v))); }catch(_){ }
+          }
+          clear();
+        };
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
+      });
+    });
+  })();
   // REMNANT: the "Show Stage 5" toggle (#b-kdone) belonged to the kanban view.
   quick.addEventListener('pointerdown',e=>{ if(e.target===quick) closeQuick(); });
 
@@ -22992,12 +23042,13 @@ const SPRITES = {
   // g then the key; F is Shift+F
   const KB_VIEWS=[['b','board'],['c','tboard'],['m','em'],['h','sl'],['r','race'],['p','proj'],['w','graph'],
     ['n','notes'],['j','journal'],['k','books'],['s','sorts'],['u','recur'],['t','tags'],['F','float']];
-  const KB_VIEW_ORDER=[...document.querySelectorAll('#viewswitch button')].map(b=>b.dataset.v);
+  // read each time, since the view buttons can be dragged into a new order
+  const kbViewOrder = () => [...document.querySelectorAll('#viewswitch button')].map(b=>b.dataset.v);
   // Alt+1 … Alt+9, then Alt+0 for the tenth, open the view tabs in toolbar order (Board, Columns, Matrix, …), from anywhere,
   // even inside a text field. (Ctrl+digit is left to the browser's own tab switching.)
   window.addEventListener('keydown', e=>{
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^Digit[0-9]$/.test(e.code)) return;
-    const d=+e.code.slice(5), v=KB_VIEW_ORDER[d===0 ? 9 : d-1]; if (!v) return;   // Alt+0 is the tenth tab (JList)
+    const d=+e.code.slice(5), v=kbViewOrder()[d===0 ? 9 : d-1]; if (!v) return;   // Alt+0 is the tenth tab
     e.preventDefault(); setView(v);
   });
   const kbViewName = v => ($('#viewswitch button[data-v="'+v+'"]')?.textContent||v).trim();
@@ -23016,7 +23067,7 @@ const SPRITES = {
       [['Esc'],'Close the top sheet, or leave hints'],
     ]],
     ['Views',[...KB_VIEWS.map(([k,v])=>[['g',k],kbViewName(v)]), [['[',']'],'Previous / next view'],
-      [['Alt','1–9, 0'],'The first ten view tabs, in toolbar order: Alt+1 Board, Alt+2 Short List, … Alt+0 the tenth']]],
+      [['Alt','1–9, 0'],'The first ten view tabs, in toolbar order (Alt+0 is the tenth)']]],
     ['Select (Board, Columns, Matrix)',[
       [['Ctrl','click'],'Add or remove one ticket'],
       [['Shift','click'],'Add every ticket from the last picked one to this one (in reading order)'],
@@ -23302,8 +23353,8 @@ const SPRITES = {
   function kbStepView(d){
     // JList runs inside the journal view (view==='journal' with journalOnly set), so name it here
     const cur = view==='journal' && journalOnly ? 'jlist' : view;
-    const n=KB_VIEW_ORDER.length, i=KB_VIEW_ORDER.indexOf(cur);
-    setView(KB_VIEW_ORDER[(i+d+n)%n]);
+    const order=kbViewOrder(), n=order.length, i=order.indexOf(cur);
+    setView(order[(i+d+n)%n]);
   }
 
   // ── open by rank: 1 opens the view's first-ranked item, 2 the second, … ──
