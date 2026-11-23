@@ -3061,6 +3061,10 @@
   /* --ft is the family's tier colour: a solid left edge and a light tint */
   .fam-node[style*="--ft"]{ border-left-color:var(--ft); background:color-mix(in srgb, var(--ft) 22%, var(--surface-2)); }
   .fam-node.focus{ outline:2px solid var(--accent); outline-offset:2px; }
+  /* the family's project: a heavier frame in the project's colour; the drawn-only one takes no clicks */
+  .fam-node.proj{ border:2px solid var(--ft); border-left-width:6px; cursor:default; }
+  .fam-node.proj.live{ cursor:pointer; }
+  .fam-node.proj .fam-kind{ color:var(--ink-soft); }
   .fam-node.ph{ cursor:pointer; background:transparent; border-style:dashed; color:var(--muted); font-style:italic; font-weight:500; }
   .fam-node.ph.named{ color:var(--ink); font-style:normal; font-weight:600; }
   .fam-node .fam-kind{ display:block; font:800 8.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; color:var(--accent); margin-bottom:4px; }
@@ -10793,21 +10797,29 @@
   // column, and what it loses is its place on the board and in every other view. Demoting is
   // the same move backwards. p.origin is kept as provenance — it records the tier the ticket
   // came off, which is where a demoted project lands again.
+  // Resolves to true once converted, false when nothing changed.
   async function ticketToProject(t){
-    if (!t || isNote(t) || isProject(t)) return;  // a note is not work; a project already is one
+    if (!t || isNote(t) || isProject(t)) return false;  // a note is not work; a project already is one
     const base=(t.text||'').trim();
-    if (!base){ alert('Give the ticket a title first — its title becomes the project name.'); return; }
+    if (!base){ alert('Give the ticket a title first — its title becomes the project name.'); return false; }
     const name = projectNameTaken(base) ? uniqueProjectName(base) : base;
     const kids = childrenOf(t.id).sort((a,b)=>a.order-b.order);
+    // the whole family below joins the project, in tree order: daughter, her daughters, next daughter
+    const below=[];
+    const walk=id=>{ for (const c of childrenOf(id).sort((a,b)=>a.order-b.order)){ if (below.includes(c)) continue; below.push(c); walk(c.id); } };
+    walk(t.id);
+    const deeper=below.length-kids.length;
     const mother = t.parentId!=null ? findTask(t.parentId) : null;
     const ok = await askConfirm(
       'Turn "'+(base.length>52?base.slice(0,52)+'…':base)+'" into a project?',
       (name!==base ? 'A project called “'+base+'” already exists, so this one is created as “'+name+'”. ' : '')
       + 'The ticket is not consumed: it becomes the project’s own ticket, keeping its notes, brainstorm, tags, marker and history. It stops appearing on the board and in every other view — from now on it is drawn only as its column, and you open it by clicking that column’s name.'
-      + (kids.length ? ' Its '+kids.length+' daughter'+(kids.length>1?'s become the project’s first tickets':' becomes the project’s first ticket')+', and stay its daughters.' : '')
+      + (kids.length ? ' Its '+kids.length+' daughter'+(kids.length>1?'s become the project’s first tickets, and stay its daughters.':' becomes the project’s first ticket, and stays its daughter.') : '')
+      + (deeper ? (deeper>1 ? ' The '+deeper+' tickets' : ' One more ticket')+' below '+(kids.length>1?'them':'her')+' join'+(deeper>1?'':'s')+' the project too, with '+(deeper>1?'their':'its')+' links kept.' : '')
+      + (t.project ? ' It leaves project “'+t.project+'”, and its family moves with it.' : '')
       + (mother ? ' Its own parent link is dropped: a project sits at the top, not inside a family.' : '')
       + ' You can turn it back into an ordinary ticket at any time.');
-    if (!ok) return;
+    if (!ok) return false;
 
     const p=newProject(name);
     p.ticketId=t.id;
@@ -10823,13 +10835,15 @@
     t.parentId=null;                             // a project has no rank in a family
     t.project=null; t.projectOrder=null;         // and is never inside a project
     t.tier=null;
+    // a Someday ticket leaves that list: a project lives in `tasks` like every other ticket
+    if (inSomeday(t)){ someday=someday.filter(x=>x!==t); tasks.push(t); }
     t.history.push({type:'tag',t:now(),label:'Became project "'+name+'"'});
     touch(t);
 
     let ord=1000;
-    for (const c of kids){
+    for (const c of below){
       c.project=name; c.projectOrder=ord; ord+=1000;
-      c.history.push({type:'tag',t:now(),label:'Its mother became project "'+name+'"'});
+      c.history.push({type:'tag',t:now(),label: c.parentId===t.id ? 'Its mother became project "'+name+'"' : 'Its family became project "'+name+'"'});
       touch(c);
     }
     // it is no longer a board ticket, so it cannot stay in the places only board tickets go
@@ -10838,6 +10852,7 @@
     shortlist=shortlist.filter(id=>id!==t.id);
     graphPos.delete(t.id);
     save(); setView('proj');
+    return true;
   }
   // project → ticket. The mirror image: the column disappears and the ticket it was standing
   // for goes back on the board, with its members hung under it as daughters (their own internal
@@ -12474,7 +12489,7 @@
     if (fam.length<2) return;
     const key = tier==null ? 'BL' : displayKeyFor(tier);
     for (const m of fam){
-      if (m.id===t.id || m.tier===tier) continue;
+      if (m.id===t.id || isProject(m) || m.tier===tier) continue;   // a project has no tier
       const from = m.tier==null ? 'Backlog' : 'Tier '+m.tier;
       m.tier=tier;
       m.order=orderForInsert(key,null);
@@ -16845,14 +16860,18 @@
     box.onclick=()=>openFamily(editing);
     let top=t, g=0;
     while (top.parentId!=null && findTask(top.parentId) && g++<2000) top=findTask(top.parentId);
-    const kids=x=>childrenOf(x.id).sort((a,b)=>(a.order||0)-(b.order||0));
-    if (top===t && !kids(t).length){
+    // a family filed in a project gets the project as one more block on top (V), drawn only
+    const projName = isProject(top) ? (projectOf(top)?.name||null) : (top.project && findProject(top.project) ? top.project : null);
+    const V = projName && !isProject(top) ? { id:'\u0000project' } : null;
+    const kids=x=> x===V ? [top] : childrenOf(x.id).sort((a,b)=>(a.order||0)-(b.order||0));
+    if (top===t && !kids(t).length && !V){
       const a=document.createElement('span'); a.className='fm-alone'; a.textContent='No family yet';
       box.append(a); return box;
     }
     const W=48, H=18, GX=8, GY=18, width=new Map(), seen=new Set();
     const measure=x=>{ seen.add(x.id); const ks=kids(x).filter(k=>!seen.has(k.id)); width.set(x.id, Math.max(W, ks.reduce((a,k)=>a+measure(k),0)+GX*Math.max(0,ks.length-1))); x._fmk=ks; return width.get(x.id); };
-    measure(top);
+    const root=V||top;
+    measure(root);
     const nodes=[], links=[]; let depth=0;
     const place=(x,left,d)=>{
       const w=width.get(x.id), cx=left+w/2; depth=Math.max(depth,d);
@@ -16861,8 +16880,8 @@
       for (const k of x._fmk){ const kw=width.get(k.id); links.push([cx, d*(H+GY)+H, l+kw/2, (d+1)*(H+GY)]); place(k,l,d+1); l+=kw+GX; }
       delete x._fmk;
     };
-    place(top,0,0);
-    const fullW=width.get(top.id), fullH=(depth+1)*(H+GY)-GY;
+    place(root,0,0);
+    const fullW=width.get(root.id), fullH=(depth+1)*(H+GY)-GY;
     const k=Math.min(1, 540/fullW, 170/fullH);   // a big family shrinks to fit
     // A family shares one tier. When the sheet's tier buttons pick a new one, saving moves the
     // whole family there, so the preview shows that tier on every block already.
@@ -16878,7 +16897,18 @@
     for (const n of nodes){
       const rc=document.createElementNS(NS,'rect');
       rc.setAttribute('x',n.x); rc.setAttribute('y',n.y); rc.setAttribute('width',W); rc.setAttribute('height',H); rc.setAttribute('rx',4);
-      rc.style.fill=tierVar(tierOf(n.t));
+      const isP = n.t===V || isProject(n.t);
+      rc.style.fill = isP ? (projectColorOf(projName) || 'var(--accent)') : tierVar(tierOf(n.t));
+      if (isP && n.t!==t){
+        // the project block opens the project
+        const tt=document.createElementNS(NS,'title'); tt.textContent='Project: '+projName; rc.append(tt);
+        rc.addEventListener('click', e=>{ e.stopPropagation(); commitDetail(); if (!editing) openProjectDetail(projName); });
+        svg.append(rc);
+        const lt=document.createElementNS(NS,'text');
+        lt.setAttribute('x', n.x+W/2); lt.setAttribute('y', n.y+H/2); lt.setAttribute('text-anchor','middle'); lt.setAttribute('dominant-baseline','central');
+        lt.textContent='P'; svg.append(lt);
+        continue;
+      }
       if (n.t===t){
         rc.classList.add('me');
         const mk=document.createElementNS(NS,'path'); mk.classList.add('me-mark');
@@ -16890,7 +16920,7 @@
       svg.append(rc);
       const lt=document.createElementNS(NS,'text');
       lt.setAttribute('x', n.x+W/2); lt.setAttribute('y', n.y+H/2); lt.setAttribute('text-anchor','middle'); lt.setAttribute('dominant-baseline','central');
-      lt.textContent=tierOf(n.t)==null ? '—' : String(tierOf(n.t));
+      lt.textContent=isP ? 'P' : tierOf(n.t)==null ? '—' : String(tierOf(n.t));
       svg.append(lt);
     }
     box.append(svg);
@@ -16917,9 +16947,13 @@
       if (editing===x && !detail.hidden && detailText.value.trim()) nodes.get(x.id).text=detailText.value.trim();
       for (const c of childrenOf(x.id).sort((a,b)=>(b.order||0)-(a.order||0))) stack.push(c);
     }
-    // start from the tier picked in the open sheet, if this is that ticket
-    const tier = (editing===t && !detail.hidden && draftTier!=='SD') ? (draftTier??null) : (t.tier??null);
-    fam={ focusId:t.id, tier, nodes, seq:0, onAfter };
+    // start from the tier picked in the open sheet, if this is that ticket. A project has no
+    // tier, so opened on one it starts from the tier of its first ticket.
+    const tierFrom = isProject(t) ? [...nodes.values()].map(n=>n.t).find(x=>!isProject(x)) : t;
+    const tier = (editing===t && !detail.hidden && draftTier!=='SD' && !isProject(t)) ? (draftTier??null) : (tierFrom?.tier??null);
+    // a family filed in a project shows that project above its top ticket
+    const project = !isProject(top) && top.project && findProject(top.project) ? top.project : null;
+    fam={ focusId:t.id, tier, nodes, seq:0, onAfter, project };
     $('#fam-msg').textContent=''; $('#fam-msg').classList.remove('note');
     famEl.hidden=false;
     renderFamily();
@@ -16947,6 +16981,11 @@
   const famKids = key => [...fam.nodes.values()].filter(n=>n.parent===key);
   function famMenu(n, ev, box){
     const items=[];
+    // a project sits at the top: it only takes daughters
+    if (!famIsPh(n) && isProject(n.t)){
+      items.push({ label:'Add daughter', key:'d', fn:()=>{ famAddPh(n.key); renderFamily(); } });
+      openCtxMenu(ev.clientX, ev.clientY, items); return;
+    }
     if (famIsPh(n)) items.push({ label: n.text ? 'Change ticket…' : 'Pick or name a ticket…', key:'n', fn:()=>famEdit(n, box) });
     if (n.parent==null) items.push({ label:'Add parent', key:'p', fn:()=>{ n.parent=famAddPh(null); renderFamily(); } });
     items.push({ label:'Add daughter', key:'d', fn:()=>{ famAddPh(n.key); renderFamily(); } });
@@ -16959,7 +16998,23 @@
       fam.nodes.delete(n.key); renderFamily();
     } });
     else if (n.parent!=null) items.push({ label:'Detach from parent', key:'x', danger:true, fn:()=>{ n.parent=null; renderFamily(); } });
+    // the top ticket can grow into a project that holds the whole family
+    if (!famIsPh(n) && n.parent==null && !isNote(n.t) && !isProject(n.t))
+      items.push({ label:'Turn into a project…', key:'j', fn:()=>famToProject(n.t.id) });
     openCtxMenu(ev.clientX, ev.clientY, items);
+  }
+  // Saves the draft (like Done), then converts. An open sheet saves first too, or its own Done
+  // would later write the old project and tier back. On cancel, the sheet and editor reopen.
+  async function famToProject(id){
+    const focusId=fam.focusId;
+    commitFamily();
+    const sheetId = editing && !detail.hidden ? editing.id : null;
+    if (sheetId!=null){ commitDetail(); if (editing) return; }   // a refused save keeps the sheet open
+    const t=findTask(id);
+    if (!t || await ticketToProject(t)) return;
+    const s=sheetId!=null ? findTask(sheetId) : null;
+    if (s) openDetail(s);
+    openFamily(findTask(focusId) || t);
   }
   // A placeholder's title. The title of a live ticket outside this family links that ticket.
   // Titles are unique, so two new boxes may not share one.
@@ -17082,34 +17137,50 @@
     const W=150, GX=18, H=64, GY=46, PAD=20;
     const all=[...fam.nodes.values()];
     const roots=all.filter(n=>n.parent==null || !fam.nodes.has(n.parent));
+    // the family's project, drawn as one more box above every top ticket. It is not a node:
+    // Done never writes it, since every member already files under it.
+    const PK='\u0000project', projBox = fam.project ? { key:PK } : null;
+    const kidsOf = k => k===PK ? roots : famKids(k);
+    const parentKey = n => roots.includes(n) ? (projBox ? PK : null) : n.parent;
     const width=new Map();
     const span=ks=>ks.reduce((a,k)=>a+width.get(k.key),0)+GX*Math.max(0,ks.length-1);
-    const measure=n=>{ const ks=famKids(n.key); ks.forEach(measure); const w=Math.max(W, span(ks)); width.set(n.key,w); return w; };
-    roots.forEach(measure);
+    const measure=n=>{ const ks=kidsOf(n.key); ks.forEach(measure); const w=Math.max(W, span(ks)); width.set(n.key,w); return w; };
+    const tops = projBox ? [projBox] : roots;
+    tops.forEach(measure);
     const pos=new Map(); let maxDepth=0;
     const place=(n,x,d)=>{
-      const w=width.get(n.key), ks=famKids(n.key);
+      const w=width.get(n.key), ks=kidsOf(n.key);
       pos.set(n.key,{ x:x+w/2-W/2, y:PAD+d*(H+GY) }); maxDepth=Math.max(maxDepth,d);
       let cx=x+(w-span(ks))/2;
       for (const k of ks){ place(k,cx,d+1); cx+=width.get(k.key)+GX; }
     };
     let x0=PAD;
-    for (const r of roots){ place(r,x0,0); x0+=width.get(r.key)+GX*2; }
+    for (const r of tops){ place(r,x0,0); x0+=width.get(r.key)+GX*2; }
     famStage.innerHTML='';
     famStage.style.width=(x0-GX*2+PAD)+'px';
     famStage.style.height=(PAD*2+(maxDepth+1)*(H+GY)-GY)+'px';
     const NS='http://www.w3.org/2000/svg', svg=document.createElementNS(NS,'svg');
     svg.setAttribute('width','100%'); svg.setAttribute('height','100%');
     for (const n of all){
-      if (n.parent==null || !pos.has(n.parent)) continue;
-      const a=pos.get(n.parent), b=pos.get(n.key);
+      const pk=parentKey(n);
+      if (pk==null || !pos.has(pk)) continue;
+      const a=pos.get(pk), b=pos.get(n.key);
       const x1=a.x+W/2, y1=a.y+H, x2=b.x+W/2, y2=b.y, my=(y1+y2)/2;
       const path=document.createElementNS(NS,'path');
       path.setAttribute('d',`M${x1},${y1} V${my} H${x2} V${y2}`);
-      if (famIsPh(n) || famIsPh(fam.nodes.get(n.parent))) path.classList.add('ph');
+      if (famIsPh(n) || (pk!==PK && famIsPh(fam.nodes.get(pk)))) path.classList.add('ph');
       svg.append(path);
     }
     famStage.append(svg);
+    if (projBox){
+      const p=pos.get(PK), box=document.createElement('div'); box.className='fam-node proj';
+      box.style.left=p.x+'px'; box.style.top=p.y+'px';
+      const k=document.createElement('span'); k.className='fam-kind'; k.textContent='Project';
+      box.append(k, fam.project);
+      box.style.setProperty('--ft', projectColorOf(fam.project) || 'var(--accent)');
+      box.title='The project this family is filed in';
+      famStage.append(box);
+    }
     for (const n of all){
       const p=pos.get(n.key); if (!p) continue;
       const box=document.createElement('div'); box.className='fam-node'; box.dataset.key=String(n.key);
@@ -17122,6 +17193,12 @@
         if (n.link){ const k=document.createElement('span'); k.className='fam-kind'; k.textContent='existing'; box.prepend(k); }
         if (n.text) box.style.setProperty('--ft', tierVar(fam.tier));
         box.title='Click to pick a ticket, name it, or add more';
+      } else if (isProject(n.t)){
+        box.classList.add('proj', 'live');
+        const k=document.createElement('span'); k.className='fam-kind'; k.textContent='Project';
+        box.append(k, n.text||'(untitled)');
+        box.style.setProperty('--ft', projectColorOf(projectOf(n.t)?.name) || 'var(--accent)');
+        box.title='Click to add a daughter';
       } else {
         box.textContent=n.text||'(untitled)';
         box.style.setProperty('--ft', tierVar(fam.tier));
@@ -17164,13 +17241,15 @@
         touch(t);
       }
     }
-    if (focus){
-      if ((focus.tier??null)!==tier){
+    // a project has no tier, so its first ticket carries the family's tier instead
+    const anchor = focus && isProject(focus) ? familyOf(focus.id).find(m=>!isProject(m)) : focus;
+    if (anchor){
+      if ((anchor.tier??null)!==tier){
         const nm=v=>v==null?'Backlog':'Tier '+v;
-        focus.history.push({ type:'tag', t:now(), label:'Tier: '+nm(focus.tier)+' → '+nm(tier)+' (in the family editor)' });
-        focus.tier=tier; focus.order=orderForInsert(displayKeyFor(tier),null); touch(focus);
+        anchor.history.push({ type:'tag', t:now(), label:'Tier: '+nm(anchor.tier)+' → '+nm(tier)+' (in the family editor)' });
+        anchor.tier=tier; anchor.order=orderForInsert(displayKeyFor(tier),null); touch(anchor);
       }
-      moveFamilyToTier(focus, focus.tier);
+      moveFamilyToTier(anchor, anchor.tier);
       // an open sheet for one of them would put its old tier back on Done, so it follows too
       if (editing && !detail.hidden && draftTier!=='SD' && familyOf(focus.id).includes(editing)){ draftTier=editing.tier; renderTierBtns(); }
     }
