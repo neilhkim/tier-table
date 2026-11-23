@@ -9183,7 +9183,7 @@
     }
     row.append(it);
     appendRowThumb(row, rec);
-    row.title='Open this ticket (read-only — completed records are permanent)';
+    row.title='Open this ticket (read-only). Right-click to re-date or delete it';
     row.onclick=()=>openDetail(rec, {readonly:true});
     // The calendar is the primary way to re-date: dragging works, but a date three screens away
     // is a bad thing to have to reach by dragging, so this is the button that gets the label.
@@ -9210,6 +9210,7 @@
         { label:'Move to yesterday', fn:()=>moveCompletedToDay(rec.id, dayKeyOf(dayKeyToMs(key)-DAY)) },
         { label:'Move to tomorrow',  fn:()=>moveCompletedToDay(rec.id, dayKeyOf(dayKeyToMs(key)+DAY)) },
         { label:'Move to today',     fn:()=>moveCompletedToDay(rec.id, todayKey()) },
+        { label:'Delete for good…', danger:true, fn:()=>deleteCompleted(rec) },
       ]);
     });
     return row;
@@ -11362,9 +11363,11 @@
             const t1=document.createElement('div'); t1.className='pd-t1'; t1.textContent=x.text||'(untitled)';
             row.append(when,t1);
             row.title=(x.text||'(untitled)')+'\n\nCompleted '+shortWhen(x.completedAt)
-              +' ('+agoWords(x.completedAt)+') — a completed record is permanent and read-only.';
+              +' ('+agoWords(x.completedAt)+'). Right-click to delete it for good.';
             row.addEventListener('pointerdown', e=>e.stopPropagation());
             attachCalHover(row, x.completedAt, $('#proj-cal'), false, 'Completed');
+            row.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation();
+              openCtxMenu(e.clientX, e.clientY, [{ label:'Delete for good…', danger:true, fn:()=>deleteCompleted(x) }]); });
             dl.append(row);
           }
           doneWrap.append(dl);
@@ -14596,6 +14599,18 @@
     // the day overlay may be showing one of the two days that just changed
     if (dayPopKey && !$('#daypop').hidden) renderDayPop();
     return true;
+  }
+  // Deletes a completed record for good, after a Y/N check. The tombstone carries the delete
+  // to other devices on the next sync.
+  async function deleteCompleted(rec){
+    if (!await askConfirm('Delete “'+(rec.text||'(untitled)')+'” for good?', 'It leaves Completed, the Journal and its project. This cannot be undone.')) return;
+    completed=completed.filter(x=>x!==rec); tombstone(rec.id,'gone');
+    if (editing===rec){ detail.hidden=true; editing=null; }
+    save(); render();
+    if (view==='journal') renderJournal();
+    if (view==='projects') renderProjects();
+    if (!drawer.hidden && drawerMode==='completed') renderList();
+    if (dayPopKey && !$('#daypop').hidden) renderDayPop();
   }
   // ── logging something that was done without ever being a ticket ───────────────────────
   // The two free-text boxes under "I've done" catch what the tickets miss, but prose is a
@@ -20909,7 +20924,7 @@ const SPRITES = {
     // REMNANT: a 'doing' branch listed every ticket carrying the Doing flag; Doing is a view
     // toggle in the toolbar now, so the board itself does that job.
     if (drawerMode==='completed'){
-      // Completed is a permanent, read-only record: no delete, no permanence, no restore —
+      // Completed is a read-only record: no restore, and a delete only from the right-click menu —
       // just a clear "when" and, if you want the task again, a fresh ticket built from it.
       const src=applyShuffle(completedInRange()
         .filter(x=>!q||fuzzyHas(x.text, q)||fuzzyHas(x.doneNote, q))
@@ -21006,6 +21021,12 @@ const SPRITES = {
         item.title='Click to show the full title, click again to open (read-only)';
         // first click shows the full title; a click on the expanded row opens it
         item.onclick=()=>{ if (item.classList.contains('expanded')) openDetailFromDrawer(x, {readonly:true}); else item.classList.add('expanded'); };
+        item.addEventListener('contextmenu', e=>{ e.preventDefault();
+          openCtxMenu(e.clientX, e.clientY, [
+            { label:'Change the completion date…', fn:()=>openDatePop(x, e.clientX, e.clientY) },
+            { label:'Use as template', fn:()=>templateFromCompleted(x) },
+            { label:'Delete for good…', danger:true, fn:()=>deleteCompleted(x) },
+          ]); });
         if (x.hardWon){
           item.classList.add('hardwon');
           const hw=document.createElement('span'); hw.className='hw-badge'; hw.textContent='💪 Hard-won'; hw.title='Done even though it was hard — earned double XP';
