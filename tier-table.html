@@ -599,6 +599,12 @@
   .proj-cols::-webkit-scrollbar-thumb{ background:var(--line); border-radius:5px; }
   .proj-cols::-webkit-scrollbar-thumb:hover{ background:var(--ink-soft); }
   .proj-cols::-webkit-scrollbar-track{ background:transparent; }
+  /* on a tall enough screen, projects sit in 2 rows: ranks 1..k on top, the rest below */
+  @media (min-height:760px) and (min-width:701px){
+    .proj-cols.two{ display:grid; grid-template-rows:repeat(2, minmax(0,1fr)); grid-auto-flow:row;
+      grid-template-columns:repeat(var(--pcols), minmax(calc(190px * var(--scale) * var(--card-w,1)), calc(340px * var(--scale)))); }
+    .proj-cols.two .proj-panel{ max-width:none; min-width:0; }
+  }
   /* right rail: search every live ticket and drag one into any panel */
   .proj-side{ flex:0 0 auto; width:min(280px,26vw); display:flex; flex-direction:column; gap:8px; position:sticky; top:0; max-height:calc(100vh - 90px); }
   .proj-side h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
@@ -622,6 +628,10 @@
     .proj-results{ max-height:40vh; }
   }
   .proj-topbar{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:0 0 auto; }
+  /* "+ New project": the main action of this view, so it is big and in the accent colour */
+  .proj-topbar .proj-newbtn{ padding:8px 16px; font-size:14px; font-weight:800; border-radius:9px;
+    background:var(--accent); color:var(--on-accent); border-color:var(--accent); opacity:1; }
+  .proj-topbar .proj-newbtn:hover{ background:var(--accent); color:var(--on-accent); filter:brightness(1.1); }
   .proj-topbar h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
 
   /* one project = one column, sized like a transposed-board tier column */
@@ -912,7 +922,6 @@
   .pd-ago{ font-size:9.5px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
   .pd-t1{ font-size:13px; font-weight:600; line-height:1.3; color:var(--ink); margin-top:2px;
     text-decoration:line-through; text-decoration-color:var(--muted); word-break:break-word; }
-  .pd-t2{ font-size:9.5px; line-height:1.3; color:var(--muted); margin-top:2px; }
   .proj-rename{ flex:1 1 auto; min-width:0; font-weight:700; font-size:13px; line-height:1.2; color:var(--ink); background:var(--surface-2); border:1px solid var(--accent); border-radius:7px; padding:5px 8px; outline:none; }
 
   /* ── race view: every ticket runs its lane toward the 100% finish line ── */
@@ -10871,7 +10880,7 @@
     const top=document.createElement('div'); top.className='proj-topbar';
     top.addEventListener('pointerdown', e=>e.stopPropagation());
     const h=document.createElement('h4'); h.textContent='Projects';
-    const add=document.createElement('button'); add.className='rl-btn'; add.textContent='+ New project'; add.onclick=addProject;
+    const add=document.createElement('button'); add.className='rl-btn proj-newbtn'; add.textContent='+ New project'; add.onclick=addProject;
     const hint=document.createElement('span'); hint.className='phint';
     hint.textContent='leftmost = most important · click a name to open the project as a ticket · drag a column header to re-rank · right-click a header for more · right-click any ticket ▸ “Turn into a project…” to promote it';
     top.append(h,add,hint);
@@ -10923,6 +10932,8 @@
       return;
     }
 
+    cols.classList.toggle('two', shown.length>=2);
+    cols.style.setProperty('--pcols', Math.ceil(shown.length/2));
     for (const proj of shown){
       const name=proj.name;
       const list=projectTasks(name).sort(byProjOrder);
@@ -11221,9 +11232,7 @@
             ago.textContent=agoWords(x.completedAt);
             when.append(ago);
             const t1=document.createElement('div'); t1.className='pd-t1'; t1.textContent=x.text||'(untitled)';
-            const t2=document.createElement('div'); t2.className='pd-t2';
-            t2.textContent=(x.tier?'Tier '+x.tier:'Backlog');
-            row.append(when,t1,t2);
+            row.append(when,t1);
             row.title=(x.text||'(untitled)')+'\n\nCompleted '+shortWhen(x.completedAt)
               +' ('+agoWords(x.completedAt)+') — a completed record is permanent and read-only.';
             row.addEventListener('pointerdown', e=>e.stopPropagation());
