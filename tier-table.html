@@ -23292,6 +23292,7 @@ const SPRITES = {
       [[';',"'"],'Scroll down / up, a bigger step than j / k'],
       [['h','l'],'Scroll left / right'],
       [['d','u'],'Half a page down / up (not in Journal)'],
+      [['Space','Shift','Space'],'A page down / up'],
       [['g','g'],'Top'],
       [['G'],'Bottom'],
       [['0','$'],'Far left / far right'],
@@ -23558,10 +23559,29 @@ const SPRITES = {
     }
     return boardEl;
   }
-  function kbScroll(axis, by, smooth){
-    const el=kbScroller(axis);
-    if (Math.abs(by)===Infinity){ if (axis==='y') el.scrollTop = by>0 ? el.scrollHeight : 0; else el.scrollLeft = by>0 ? el.scrollWidth : 0; return; }
-    el.scrollBy({ [axis==='y'?'top':'left']:by, behavior:smooth?'smooth':'auto' });
+  // Every keyboard scroll glides with a short ease-out: about 0.12s for a small step, up to 0.3s
+  // for a page or a jump to the end. A key pressed mid-glide adds to where the glide was heading.
+  let kbGlide=null;
+  function kbScroll(axis, by){
+    const el=kbScroller(axis), prop = axis==='y' ? 'scrollTop' : 'scrollLeft';
+    const max = axis==='y' ? el.scrollHeight-el.clientHeight : el.scrollWidth-el.clientWidth;
+    const cur=el[prop];
+    // what an unfinished glide on the same scroller still had to go
+    const left = (kbGlide && kbGlide.el===el && kbGlide.prop===prop) ? kbGlide.dist-kbGlide.done : 0;
+    const to = Math.max(0, Math.min(max, Math.abs(by)===Infinity ? (by>0 ? max : 0) : cur+left+by));
+    if (kbGlide) cancelAnimationFrame(kbGlide.raf);
+    kbGlide=null;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches){ el[prop]=to; return; }
+    // moves by steps rather than to fixed positions, so content added above mid-glide
+    // (the Journal loading older days) does not throw it off
+    const dist=to-cur, dur=Math.min(300, 120+Math.abs(dist)*0.2), t0=performance.now();
+    const g={ el, prop, dist, done:0 }; kbGlide=g;
+    const step=t=>{
+      const p=Math.min(1, (t-t0)/dur), want=dist*(1-Math.pow(1-p, 3));
+      el[prop]+=want-g.done; g.done=want;
+      if (p<1) g.raf=requestAnimationFrame(step); else if (kbGlide===g) kbGlide=null;
+    };
+    g.raf=requestAnimationFrame(step);
   }
   function kbStepView(d){
     // JList runs inside the journal view (view==='journal' with journalOnly set), so name it here
@@ -23992,8 +24012,12 @@ const SPRITES = {
       case ';': kbScroll('y', 140); break;
       case 'h': kbScroll('x', -60); break;
       case 'l': kbScroll('x', 60); break;
-      case 'd': kbScroll('y', half(), true); break;
-      case 'u': kbScroll('y', -half(), true); break;
+      case 'd': kbScroll('y', half()); break;
+      case 'u': kbScroll('y', -half()); break;
+      // Space / Shift+Space: a page down / up, less a little so the last lines stay in sight
+      case ' ':
+        if (document.activeElement?.closest?.('button, a, summary, [role="button"]')) return;   // Space presses a focused button
+        kbScroll('y', (e.shiftKey?-1:1)*kbScroller('y').clientHeight*0.85); break;
       case 'G': kbScroll('y', Infinity); break;
       case '0': kbScroll('x', -Infinity); break;
       case '$': kbScroll('x', Infinity); break;
