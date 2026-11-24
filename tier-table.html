@@ -23086,13 +23086,29 @@ const SPRITES = {
     // the day overlay is the one sheet that takes these keys rather than blocking them
     const dayOpen = !$('#daypop').hidden;
     if (overlayOpen) return;
+    // a 'g' was just pressed: this key picks a view (g j, g l, …), so leave it to the bare-key handler
+    if (kbG && Date.now()-kbG<KB_G_MS) return;
 
     const k=e.key.toLowerCase();
+    // JList: j / k scroll (the bare-key handler does it), h / l step through the field buttons
+    if (journalOnly && !dayOpen && journalScope==='day'){
+      if (k==='j' || k==='k') return;
+      if (e.key==='h' || e.key==='l'){
+        e.preventDefault();
+        const order=[ONLY_ALL, ...ONLY_FIELDS], n=order.length;
+        journalOnly=order[(order.indexOf(journalOnly)+(e.key==='l'?1:-1)+n)%n];
+        journalOnlyMonth=null; journalOnlyDay=null; journalOnlyPerson=null;
+        persist(); renderJournal(); scrollJournalOnlyToLatest();
+        return;
+      }
+    }
     if (dayOpen){
       if (k==='j' || e.key==='ArrowRight' || e.key==='ArrowDown'){ e.preventDefault(); stepDayPop(1); }
       else if (k==='k' || e.key==='ArrowLeft' || e.key==='ArrowUp'){ e.preventDefault(); stepDayPop(-1); }
       return;
     }
+    // d is "Daily" only when it changes something; on the daily stack it scrolls half a page
+    if (k==='d' && journalScope==='day') return;
     const scope=SCOPES.find(s=>s.accel===k);
     if (scope){ e.preventDefault(); setJournalScope(scope.key); return; }
     // ← / → are calendar direction everywhere: left goes back a day/period, right goes forward.
@@ -23393,7 +23409,7 @@ const SPRITES = {
   //  - ? lists every shortcut, the app's own included.
   // g then the key; F is Shift+F
   const KB_VIEWS=[['b','board'],['c','tboard'],['m','em'],['h','sl'],['r','race'],['p','proj'],['w','graph'],
-    ['n','notes'],['j','journal'],['k','books'],['s','sorts'],['u','recur'],['t','tags'],['F','float']];
+    ['n','notes'],['j','journal'],['l','jlist'],['k','books'],['s','sorts'],['u','recur'],['t','tags'],['F','float']];
   // read each time, since the view buttons can be dragged into a new order
   const kbViewOrder = () => [...document.querySelectorAll('#viewswitch button')].map(b=>b.dataset.v);
   // Alt+1 … Alt+9, then Alt+0 for the tenth, open the view tabs in toolbar order (Board, Columns, Matrix, …), from anywhere,
@@ -23435,7 +23451,7 @@ const SPRITES = {
       [['j','k'],'Scroll down / up'],
       [[';',"'"],'Scroll down / up, a bigger step than j / k'],
       [['h','l'],'Scroll left / right'],
-      [['d','u'],'Half a page down / up (not in Journal)'],
+      [['d','e'],'Half a page down / up (u also goes up; in Journal, d scrolls once Daily is on)'],
       [['Space','Shift','Space'],'A page down / up'],
       [['g','g'],'Top'],
       [['G'],'Bottom'],
@@ -23458,7 +23474,8 @@ const SPRITES = {
     ]],
     ['Journal',[
       [['d','w','m','y'],'Daily / weekly / monthly / yearly'],
-      [['j','k'],'Next / previous day'],
+      [['j','k'],'Next / previous day (in JList: scroll down / up)'],
+      [['h','l'],'JList: previous / next field'],
       [['t'],'Today (in JList: the latest day)'],
       [['←','→'],'Back / forward a day or period'],
       [['o'],'One-field view ↔ full day'],
@@ -24157,7 +24174,7 @@ const SPRITES = {
       case 'h': kbScroll('x', -60); break;
       case 'l': kbScroll('x', 60); break;
       case 'd': kbScroll('y', half()); break;
-      case 'u': kbScroll('y', -half()); break;
+      case 'u': case 'e': kbScroll('y', -half()); break;   // e as in Surfingkeys
       // Space / Shift+Space: a page down / up, less a little so the last lines stay in sight
       case ' ':
         if (document.activeElement?.closest?.('button, a, summary, [role="button"]')) return;   // Space presses a focused button
