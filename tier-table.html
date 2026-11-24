@@ -23200,11 +23200,28 @@ const SPRITES = {
     lastKeyAt=now();
     armTypingIdle();
   }, true);
+  // A Journal field that was typed in pushes as soon as it is left, not after the 30s quiet.
+  let jrTyped=false;
+  document.addEventListener('input', e=>{ if (e.target.closest?.('#journal')) jrTyped=true; }, true);
+  function pushJournalNow(){
+    if (!pushPending || !ghConfigured()) return;
+    if (autoPushInFlight){ urgentPush=true; scheduleAutoPush(); return; }
+    clearAutoPushTimer();
+    urgentPush=false;
+    cloudSave({ auto:true, urgent:true });
+  }
   // leaving the field is the clearest "done typing" signal there is
   document.addEventListener('focusout', e=>{
     if (!isTypingTarget(e.target)) return;
+    const fromJr = !!e.target.closest('#journal');
     // let focus land first: tabbing between two inputs is still typing
-    setTimeout(()=>{ if (!isTyping()) runDeferredPull(); }, 0);
+    setTimeout(()=>{
+      if (isTyping()) return;
+      // a waiting pull merges and then pushes on its own, so it goes first
+      const pulling=!!deferredPull;
+      runDeferredPull();
+      if (fromJr && jrTyped){ jrTyped=false; if (!pulling) pushJournalNow(); }
+    }, 0);
   }, true);
 
   // ── Someday / Distant ──
