@@ -928,6 +928,11 @@
   .proj-done-row .pd-when{ order:2; flex:0 0 auto; font-size:10px; color:var(--muted); }
   .proj-done-row .pd-ago{ display:none; }
   .proj-done-row:hover{ background:var(--surface); }
+  .proj-pj .proj-done-lbl{ position:relative; }
+  .proj-pj .pj-add{ margin-left:auto; padding:2px 7px; font-size:10px; letter-spacing:0; text-transform:none; }
+  .proj-pj .proj-done-row{ border-left-color:var(--sp); cursor:pointer; align-items:flex-start; }
+  .proj-pj .pj-t1{ white-space:normal; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .pj-empty{ font-size:10.5px; color:var(--muted); padding:2px 2px; }
   .pd-when{ display:flex; align-items:baseline; gap:5px; font-size:10.5px; font-weight:700; line-height:1.2;
     color:var(--ink-soft); font-variant-numeric:tabular-nums; }
   .pd-ago{ font-size:9.5px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
@@ -2378,6 +2383,8 @@
   /* Notes of either kind carry only a title, tier, marker, category, time and highlight —
      every task-shaped field is hidden rather than removed, so switching type back restores it. */
   #detail.kind-note .task-only{ display:none !important; }
+  /* a PJ note lives in its project's panel, not in a tier row */
+  #detail.kind-pjnote #tier-lbl, #detail.kind-pjnote #tier-row{ display:none !important; }
   /* the mirror of task-only: a field that means something for an RE note and nothing else */
   #detail .note-only{ display:none !important; }
   #detail.kind-perm .note-only{ display:block !important; }
@@ -2536,6 +2543,7 @@
   .item .dot{ width:8px; height:8px; border-radius:50%; flex:0 0 auto; }
   .item .it{ flex:1; min-width:0; }
   .item .t1{ font-size:13px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cp-line{ font:600 10.5px/1.35 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); white-space:normal; overflow-wrap:anywhere; }
   .item .t2{ font:600 9px/1.3 ui-monospace,monospace; color:var(--muted); margin-top:3px; letter-spacing:.03em; white-space:normal; word-break:break-word; }
   /* ── the standing calendar panel (Completed drawer + Projects sidebar) ── */
   .calp{ flex:0 0 auto; border:1px solid var(--line); border-radius:10px; background:var(--surface-2);
@@ -4073,7 +4081,15 @@
   // reading/review bookkeeping (lastRead, srsStep, srsDue) that ordinary tickets have no use
   // for. The stored kind strings stay 'note' and 'perm' so older saves load unchanged.
   const isPerm = t => t && t.kind==='perm';
-  const isNote = t => t && (t.kind==='note' || t.kind==='perm');
+  const isNote = t => t && (t.kind==='note' || t.kind==='perm' || t.kind==='pjnote');
+  // A PJ NOTE (kind 'pjnote') is a note that belongs to one project (t.project) and lives only
+  // in that project's panel in the Projects view: off the board, out of the tier rows and out
+  // of the RE Notes view. It is a note in every other respect (never expires, no task fields).
+  // When its project is completed it is archived INTO the completed-project record
+  // (p.pjNotes) and leaves `tasks` entirely; reopening the project puts it back.
+  const isPJ = t => t && t.kind==='pjnote';
+  const pjNotesOf = name => tasks.filter(t=>isPJ(t) && (t.project||null)===name)
+    .sort((a,b)=>(a.projectOrder||0)-(b.projectOrder||0) || (a.createdAt||0)-(b.createdAt||0));
   //
   // A PROJECT TICKET (kind 'project') is the project itself. A project IS a ticket: it carries
   // the same parent/daughter relations, notes, brainstorm, marker, tags, flags and history every
@@ -4271,7 +4287,7 @@
     if (relFilter.lowest && childrenOf(t.id).length) return false;                       // lowest = no daughters
     return true;
   };
-  const passesFilter = t => !isPerm(t) && !isProject(t) && passesFilterBase(t);
+  const passesFilter = t => !isPerm(t) && !isProject(t) && !isPJ(t) && passesFilterBase(t);
 
   const $ = s => document.querySelector(s);
   const rowsEl = $('#rows'), boardEl = $('#board');
@@ -6329,7 +6345,7 @@
     const rbody=$('#sl-results'); if(!rbody) return;
     rbody.innerHTML='';
     const q=slQuery.trim().toLowerCase();
-    const results=tasks.filter(t=>!isPerm(t) && !isProject(t))
+    const results=tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t))
       .filter(t=>slPassesAttrOnly(t) && slPassesCatOnly(t))
       .filter(t=>!q||fuzzyHas(t.text, q))
       .sort((a,b)=>a.order-b.order);
@@ -6589,7 +6605,7 @@
   const floatTierKey = t => t.tier ? displayKeyFor(t.tier) : 'BL';
   // Only Float's own filters apply. The toolbar filters (e.g. Work) do not reach in here.
   function floatPool(){
-    return tasks.filter(t=>(t.text||'').trim() && (!t.kind || t.kind==='task') && !isPerm(t) && !isProject(t)
+    return tasks.filter(t=>(t.text||'').trim() && (!t.kind || t.kind==='task') && !isPerm(t) && !isProject(t) && !isPJ(t)
       && (!floatTiers || floatTiers.has(floatTierKey(t))) && (!floatCat || t.category===floatCat));
   }
   // Refresh: let every drifting ticket go and start again from a new random spread
@@ -10333,7 +10349,7 @@
   // Membership ignores the view filters — a filtered-out ticket is still IN the project, and
   // must not make it look empty to the forget sweep.
   // RE notes are excluded, so one parked on a project can't keep an empty panel alive
-  const projectMembers = name => tasks.filter(t=>!isPerm(t) && !isProject(t) && (t.project||null)===name);
+  const projectMembers = name => tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t) && (t.project||null)===name);
   const projectTasks = name => tasks.filter(t=>passesFilter(t) && (t.project||null)===name);
   const projectNames = () => projects.map(p=>p.name);
   const findProject = name => projects.find(p=>p.name===name);
@@ -10342,6 +10358,26 @@
     const taken=new Set([...projectNames(), ...forgottenProjects.map(p=>p.name), ...completedProjects.map(p=>p.name)]);
     while (taken.has(name)) name=base+' '+(n++);
     return name;
+  }
+  // PJ notes travel with their project into the forgotten / completed drawers: they leave
+  // `tasks` (so they are nowhere else) and ride inside the record. Restoring puts them back.
+  function parkPJNotes(name){
+    const list=pjNotesOf(name);
+    for (const n of list){
+      detachChildrenOf(n.id); tombstone(n.id,'gone');
+      if (editing && editing.id===n.id){ detail.hidden=true; editing=null; }
+    }
+    tasks=tasks.filter(x=>!list.includes(x));
+    return list;
+  }
+  function restorePJNotes(p, name){
+    for (const n of (p.pjNotes||[])){
+      n.kind='pjnote'; n.project=name; n.history||=[]; n.notes||=[]; n.tags||=[];
+      n.history.push({type:'tag',t:now(),label:'Restored with project "'+name+'"'});
+      n.lastTouched=now();   // newer than its tombstone, so a sync does not delete it again
+      if (!findTask(n.id)) tasks.push(n);
+    }
+    delete p.pjNotes;
   }
   const projDaysLeft = p => p.emptySince==null ? Infinity : forgetDaysProj - (now()-p.emptySince)/DAY;
   // ── project due dates ──
@@ -10573,6 +10609,7 @@
     const wanted = clash ? uniqueProjectName(title) : title;
     p.name=wanted;
     for (const x of tasks) if ((x.project||null)===old) x.project=wanted;
+    for (const x of completed) if ((x.project||null)===old) x.project=wanted;
     if (projCollapsed[old]){ projCollapsed[wanted]=true; delete projCollapsed[old]; }
     if (wanted!==title) t.text=wanted;
     t.history.push({type:'tag',t:now(),label:'Project renamed: "'+old+'" → "'+wanted+'"'});
@@ -10655,6 +10692,7 @@
     const p=findProject(oldName); if(!p) return;
     p.name=name;
     for (const t of tasks) if ((t.project||null)===oldName) t.project=name;
+    for (const x of completed) if ((x.project||null)===oldName) x.project=name;   // its finished work follows the name
     if (projCollapsed[oldName]){ projCollapsed[name]=true; delete projCollapsed[oldName]; }
     ensureProjectTickets();   // the project's own ticket is titled with the name it just lost
     save(); render();   // tickets carry the name too, so the whole board must redraw
@@ -10666,6 +10704,8 @@
     if (!confirm(msg)) return;
     const p=findProject(name);
     projects=projects.filter(x=>x.name!==name);
+    // a PJ note has no home once its project is gone, so it is released as an ordinary temp note
+    for (const t of tasks) if (isPJ(t) && (t.project||null)===name){ t.kind='note'; t.history.push({type:'tag',t:now(),label:'Project "'+name+'" deleted — turned into a Temp note (TN)'}); }
     for (const t of tasks) if ((t.project||null)===name){ t.project=null; t.projectOrder=null; }
     // the ticket WAS the project, so there is nothing left for it to stand for
     const pt=projectTicketOf(p);
@@ -10686,7 +10726,7 @@
     // notes, brainstorm and history that were on it rather than a blank stand-in
     const pt=projectTicketOf(p);
     if (pt){ detachChildrenOf(pt.id); tasks=tasks.filter(x=>x.id!==pt.id); }
-    forgottenProjects.unshift({ ...p, ticket:pt||null, forgottenAt:now() });
+    forgottenProjects.unshift({ ...p, ticket:pt||null, pjNotes:parkPJNotes(name), forgottenAt:now() });
     delete projCollapsed[name];
   }
   function reviveProject(name){
@@ -10701,7 +10741,8 @@
     delete p.forgottenAt;
     const pt=p.ticket||null; delete p.ticket;
     // the clock restarts on revive, so a project brought back doesn't vanish again immediately
-    const rec={ ...p, name:target, emptySince:now() };
+    restorePJNotes(p, target);
+    const rec={ ...p, name:target, emptySince:now(), pjNotes:[] };
     if (pt){ pt.kind='project'; pt.text=target; if(!findTask(pt.id)) tasks.push(pt); rec.ticketId=pt.id; }
     projects.push(rec);
     ensureProjectTickets();   // a project forgotten before this change has no ticket to bring back
@@ -10750,11 +10791,68 @@
       tasks=tasks.filter(x=>x.id!==pt.id);
       if (editing && editing.id===pt.id){ detail.hidden=true; editing=null; }
     }
+    // Archive: the project's PJ notes leave `tasks` and ride inside the record, and the ids of
+    // every ticket it finished (now including the ones just completed above) are pinned to it.
+    // Those tickets stay in `completed` — they are permanent records and XP is derived from
+    // them — but they now carry this project's name and are listed under it in the archive.
+    const pjArchived=parkPJNotes(name);
+    const doneIds=projectCompleted(name).map(x=>x.id);
     // a finished project reads as 100% however its slider was left
-    completedProjects.unshift({ ...p, progress:100, progressAt:stamp, ticket:pt||null, completedAt:stamp, memberCount:members.length });
+    completedProjects.unshift({ ...p, progress:100, progressAt:stamp, ticket:pt||null, completedAt:stamp, memberCount:members.length, pjNotes:pjArchived, doneIds });
     delete projCollapsed[name];
     save(); render();
     if (!drawer.hidden && drawerMode==='completed-projects') renderList();
+  }
+  // What an archived project finished: the tickets pinned to it by id plus any that still carry
+  // its name. They live in `completed` (permanent records, XP is derived from them).
+  const archivedDone = p => {
+    const ids=new Set((p.doneIds||[]).map(String));
+    return completed.filter(x=>x.completedAt && ((x.project||null)===p.name || ids.has(String(x.id))))
+      .sort((a,b)=>(b.completedAt||0)-(a.completedAt||0));
+  };
+  const cpOpen=new Set();   // which archived projects are unfolded in the drawer (view state)
+  // Taking a PJ note OUT of an archive is a deliberate act: it becomes a live note of the chosen
+  // kind with no project, and leaves the record.
+  function extractArchivedPJNote(p, n, kind){
+    p.pjNotes=(p.pjNotes||[]).filter(x=>x!==n);
+    n.kind=kind; n.project=null; n.projectOrder=null; n.history||=[]; n.notes||=[]; n.tags||=[];
+    n.history.push({type:'tag',t:now(),label:'Taken out of archived project "'+p.name+'" as '+(kind==='perm'?'an RE note (RN)':'a Temp note (TN)')});
+    if (kind==='perm') initPerm(n); else n.permSince=null;
+    touch(n); tasks.push(n);
+    save(); render(); renderList();
+  }
+  function archiveContentsEl(p, doneTix){
+    const box=document.createElement('div'); box.className='cp-contents';
+    box.style.cssText='margin-top:6px;display:flex;flex-direction:column;gap:4px;';
+    const head=txt=>{ const h=document.createElement('div'); h.className='cp-line'; h.style.cssText='font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:9.5px;margin-top:4px;'; h.textContent=txt; return h; };
+    const pjn=p.pjNotes||[];
+    if (pjn.length){
+      box.append(head('PJ notes ('+pjn.length+')'));
+      for (const n of pjn){
+        const row=document.createElement('div'); row.className='cp-line';
+        row.style.cssText='display:flex;gap:6px;align-items:baseline;border-left:3px solid var(--sp);padding-left:6px;';
+        const tx=document.createElement('span'); tx.style.cssText='flex:1 1 auto;min-width:0;cursor:pointer;white-space:pre-wrap;';
+        tx.textContent=(n.text||'(empty note)'); tx.title='Open (read-only)';
+        tx.onclick=e=>{ e.stopPropagation(); openDetail(n,{readonly:true}); };
+        const mk=(label,title,kind)=>{ const b=document.createElement('button'); b.className='mini restore'; b.textContent=label; b.title=title;
+          b.onclick=e=>{ e.stopPropagation(); extractArchivedPJNote(p,n,kind); }; return b; };
+        row.append(tx, mk('→ TN','Take this note out of the archive as a Temp note','note'), mk('→ RN','Take this note out of the archive as an RE note','perm'));
+        box.append(row);
+      }
+    }
+    if (doneTix.length){
+      box.append(head('Completed tickets ('+doneTix.length+')'));
+      for (const x of doneTix){
+        const row=document.createElement('div'); row.className='cp-line';
+        row.style.cssText='display:flex;gap:6px;align-items:baseline;border-left:3px solid '+tierVar(x.tier)+';padding-left:6px;cursor:pointer;';
+        const tx=document.createElement('span'); tx.style.cssText='flex:1 1 auto;min-width:0;'; tx.textContent=x.text||'(untitled)';
+        const dt=document.createElement('span'); dt.textContent=dayStamp(x.completedAt);
+        row.append(tx,dt);
+        row.onclick=e=>{ e.stopPropagation(); openDetail(x,{readonly:true}); };
+        box.append(row);
+      }
+    }
+    return box;
   }
   // The mirror of reviveProject: a completed project goes back to the Projects view. Its
   // tickets are NOT un-completed — they are permanent records now — so it comes back empty and
@@ -10769,7 +10867,10 @@
     }
     delete p.completedAt; delete p.memberCount;
     const pt=p.ticket||null; delete p.ticket;
-    const rec={ ...p, name:target, emptySince:now() };
+    // the tickets it finished stay completed, but keep pointing at the project by its new name
+    if (target!==p.name) for (const x of completed) if ((x.project||null)===p.name) x.project=target;
+    restorePJNotes(p, target); delete p.doneIds;
+    const rec={ ...p, name:target, emptySince:now(), pjNotes:[], doneIds:[] };
     if (pt){ pt.kind='project'; pt.text=target; if(!findTask(pt.id)) tasks.push(pt); rec.ticketId=pt.id; }
     projects.push(rec);
     ensureProjectTickets();
@@ -10876,8 +10977,11 @@
       'Turn project "'+(name.length>52?name.slice(0,52)+'…':name)+'" back into a ticket?',
       'The column disappears and the project’s own ticket becomes an ordinary one, back on the board with everything already on it.'
       + (members.length ? ' Its '+members.length+' ticket'+(members.length>1?'s become daughters':' becomes a daughter')+' of it, and the whole family lands on one tier.' : '')
-      + ' The project’s note pad and definition of done are appended to its brainstorm.');
+      + ' The project’s note pad and definition of done are appended to its brainstorm.'
+      + (pjNotesOf(name).length ? ' Its '+pjNotesOf(name).length+' PJ note'+(pjNotesOf(name).length>1?'s become Temp notes':' becomes a Temp note')+'.' : ''));
     if (!ok) return;
+    // a PJ note has no panel to live in once the project is a ticket, so it is released as a temp note
+    for (const n of pjNotesOf(name)){ n.kind='note'; n.project=null; n.projectOrder=null; n.history.push({type:'tag',t:now(),label:'Project "'+name+'" became a ticket — turned into a Temp note (TN)'}); touch(n); }
 
     const brainBits=[];
     if ((t.brain||'').trim()) brainBits.push(t.brain.trim());
@@ -10931,7 +11035,7 @@
     paddList.innerHTML='';
     if (!paddProject) return;
     const q=paddSearch.value.trim().toLowerCase();
-    const hits=tasks.filter(t=>!isPerm(t) && !isProject(t)).filter(t=>!q||fuzzyHas(t.text, q)).sort((a,b)=>a.order-b.order);
+    const hits=tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t)).filter(t=>!q||fuzzyHas(t.text, q)).sort((a,b)=>a.order-b.order);
     if (!hits.length){ paddList.innerHTML='<div class="padd-empty">No matching tickets — use “+ New”.</div>'; return; }
     for (const t of hits.slice(0,80)){
       const mine=(t.project||null)===paddProject;
@@ -11008,7 +11112,7 @@
     // RE notes are not project work and cannot be filed into a column, so they stay out of
     // the rail — the same rule projectMembers() already applies.
     const hits=tasks
-      .filter(t=>!isPerm(t) && !isProject(t))
+      .filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t))
       .filter(t=>!q || fuzzyHas(t.text, q) || fuzzyHas(t.project, q))
       .sort((a,b)=>a.order-b.order);
     if (!hits.length){ box.innerHTML='<div class="sl-empty">No matching tickets.</div>'; return; }
@@ -11046,6 +11150,23 @@
   // place to see what a project has actually shipped. They are snapshots in `completed`, so
   // they are read-only here and folded away by default: the live column is the working view.
   const projDoneOpen={};
+  const projPjOpen={};   // view state only, like projDoneOpen: folded by default when empty
+  const pjNextOrder = name => Math.max(0, ...pjNotesOf(name).map(x=>x.projectOrder||0)) + 1000;
+  // Right-click on a PJ note row: the conversions out of (and within) the PJ kind live here.
+  function openPJNoteMenu(n, x, y){
+    const after=fn=>()=>{ fn(); };
+    openCtxMenu(x,y,[
+      { label:'Open', fn:()=>openDetail(n) },
+      { label:'Move to another project ▸', fn:()=>pickProjectMenu(x,y,name=>{
+          if (name===n.project) return;
+          n.history.push({type:'tag',t:now(),label:'Moved from project "'+n.project+'" to "'+name+'"'});
+          n.project=name; n.projectOrder=pjNextOrder(name); touch(n); render(); }) },
+      { label:'Turn into a task (stays in this project)', key:'k', fn:after(()=>setTicketKind(n,'task')) },
+      { label:'Turn into a Temp note (TN)', key:'t', fn:after(()=>{ const p=n.project; setTicketKind(n,'note'); n.project=null; n.projectOrder=null; n.history.push({type:'tag',t:now(),label:'Left project "'+p+'"'}); touch(n); render(); }) },
+      { label:'Turn into an RE note (RN)', key:'r', fn:after(()=>{ const p=n.project; setTicketKind(n,'perm'); n.project=null; n.projectOrder=null; n.history.push({type:'tag',t:now(),label:'Left project "'+p+'"'}); touch(n); render(); }) },
+      { label:'Delete', danger:true, key:'d', fn:()=>deleteTicket(n) },
+    ]);
+  }
   const projectCompleted = name => completed
     .filter(x=>x.completedAt && (x.project||null)===name)
     .sort((a,b)=>(b.completedAt||0)-(a.completedAt||0));
@@ -11426,7 +11547,44 @@
           doneWrap.append(dl);
         }
       }
-      panel.append(head,props,noteWrap,doneWrap,body);
+      // ── PJ notes: notes that belong to this project and to nothing else ──
+      const pjList=pjNotesOf(name);
+      const pjWrap=document.createElement('div'); pjWrap.className='proj-done proj-pj';
+      const pjOpen=projPjOpen[name] ?? pjList.length>0;
+      const pjLbl=document.createElement('div'); pjLbl.className='proj-done-lbl'+(pjOpen?'':' closed');
+      const pjFold=document.createElement('span'); pjFold.className='fold'; pjFold.textContent='▼';
+      const pjTxt=document.createElement('span'); pjTxt.className='pd-lead'; pjTxt.textContent='PJ notes ('+pjList.length+')';
+      const pjAdd=document.createElement('button'); pjAdd.className='rl-btn pj-add'; pjAdd.textContent='+ note';
+      pjAdd.title='Add a PJ note — it lives in this project only, and is archived with it when the project is completed';
+      pjAdd.addEventListener('pointerdown', e=>e.stopPropagation());
+      pjAdd.onclick=e=>{ e.stopPropagation(); projPjOpen[name]=true;
+        createTicketAt(null, null, { kind:'pjnote', project:name, projectOrder:pjNextOrder(name) }); };
+      pjLbl.append(pjFold,pjTxt,pjAdd);
+      pjLbl.title='Notes kept with this project — click to show/hide';
+      pjLbl.addEventListener('pointerdown', e=>e.stopPropagation());
+      pjLbl.onclick=e=>{ e.stopPropagation(); projPjOpen[name]=!pjOpen; renderProjects(); };
+      pjWrap.append(pjLbl);
+      if (pjOpen){
+        const pl=document.createElement('div'); pl.className='proj-done-list pj-list';
+        if (!pjList.length){
+          const em=document.createElement('div'); em.className='pj-empty'; em.textContent='No PJ notes yet — “+ note”, or right-click any ticket ▸ Turn into note ▸ PJ note.';
+          pl.append(em);
+        }
+        for (const n of pjList){
+          const row=document.createElement('div'); row.className='proj-done-row pj-row';
+          if (n.noteColor){ const c=NOTE_COLORS.find(x=>x.key===normNoteColor(n.noteColor)); if (c) row.style.borderLeftColor=c.hex; }
+          const t1=document.createElement('div'); t1.className='pd-t1 pj-t1'; t1.textContent=n.text||'(empty note)';
+          const when=document.createElement('div'); when.className='pd-when'; when.textContent=dayStamp(n.createdAt||now());
+          row.append(t1,when);
+          row.title=(n.text||'')+'\n\nPJ note of “'+name+'” · click to open, right-click to convert or delete.';
+          row.addEventListener('pointerdown', e=>e.stopPropagation());
+          row.onclick=e=>{ e.stopPropagation(); openDetail(n); };
+          row.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openPJNoteMenu(n, e.clientX, e.clientY); });
+          pl.append(row);
+        }
+        pjWrap.append(pl);
+      }
+      panel.append(head,props,noteWrap,pjWrap,doneWrap,body);
       cols.append(panel);
     }
 
@@ -13120,7 +13278,7 @@
   // to show it would be throwing away the view you were working in. These rails ignore the
   // toolbar filters, because they are their own listing with their own search box.
   function findPoolSide(v){
-    if (v==='sl' || v==='proj') return tasks.filter(t=>!isPerm(t) && !isProject(t));
+    if (v==='sl' || v==='proj') return tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t));
     // A note hidden only by this view's own Work/Home scope is still this view's note — the
     // scope is a filter you set, not a statement that the note belongs elsewhere. Picking it
     // widens the scope rather than sending you to the Graph (or back to the list).
@@ -13186,7 +13344,7 @@
   // kind of thing, so this only speaks for the views built on passesFilter().
   const FILTERED_VIEWS=new Set(['board','tboard','em','race','proj','sl','sorts']);
   function findFilterHidden(v, rec){
-    if (!FILTERED_VIEWS.has(v) || isPerm(rec) || isProject(rec)) return false;
+    if (!FILTERED_VIEWS.has(v) || isPerm(rec) || isProject(rec) || isPJ(rec)) return false;
     if (passesFilterBase(rec)) return false;          // not the filters' doing
     return tasks.some(t=>String(t.id)===String(rec.id));   // a live ticket, merely filtered out
   }
@@ -13281,7 +13439,7 @@
       else if (m.kind==='period') bits=[m.sc.toUpperCase()+' NOTE'];
       else {
         bits=[ m.kind==='completed'?'COMPLETED' : m.kind==='forgotten'?'FORGOTTEN'
-             : isPerm(t)?'RN' : isNote(t)?'TN' : isProject(t)?'PROJECT' : (t.tier?'TIER '+t.tier:'BACKLOG') ];
+             : isPerm(t)?'RN' : isPJ(t)?'PJ NOTE' : isNote(t)?'TN' : isProject(t)?'PROJECT' : (t.tier?'TIER '+t.tier:'BACKLOG') ];
         if (t.project) bits.push(t.project);
         if (t.category) bits.push(t.category);
       }
@@ -13992,7 +14150,19 @@
     openCtxMenu(x,y,[
       { label:'Temp note (TN)', key:'t', active:isNote(t) && !isPerm(t), fn:()=>{ setTicketKind(t,'note'); if(onAfter) onAfter(); } },
       { label:'RE note (RN)', key:'r', active:isPerm(t), fn:()=>{ setTicketKind(t,'perm'); if(onAfter) onAfter(); } },
+      { label:'PJ note (project) ▸', key:'p', active:isPJ(t), fn:()=>{
+          // a PJ note belongs to a project: use the ticket's own, or ask which one
+          if (t.project && findProject(t.project)){ setTicketKind(t,'pjnote'); if(onAfter) onAfter(); return; }
+          pickProjectMenu(x,y,name=>{ t.project=name; t.projectOrder=projOrderForInsert(name,null,t.id); setTicketKind(t,'pjnote'); if(onAfter) onAfter(); });
+        } },
     ]);
+  }
+  // A small "which project?" chooser, for the places that need a project name and have none yet.
+  function pickProjectMenu(x,y,cb){
+    if (!projects.length){ alert('There are no projects yet — create one in the Projects view first.'); return; }
+    if (x==null || y==null){ x=Math.max(8,innerWidth/2-90); y=Math.max(8,innerHeight/3); }
+    ctxNextPos=null;
+    openCtxMenu(x,y,projects.map(p=>({ label:p.name, fn:()=>cb(p.name) })));
   }
   function setTicketUrgency(t, value, onAfter){
     const prev=t.emUrgency||null;
@@ -14789,12 +14959,15 @@
   // other way strips the fields a Note can't have, so the card can't display stale data.
   function setTicketKind(t, kind){
     if ((t.kind||'task')===kind) return;
+    if (kind==='pjnote' && !(t.project && findProject(t.project))) return;   // a PJ note needs a live project
     t.kind=kind;
     if (kind!=='task'){
       t.special=[]; t.notes=[]; if (kind!=='perm') t.brain=''; t.difficulty=null; t.size=null; t.estimate=null; t.willing=null;
       t.emImportance=null; t.emUrgency=null; t.forgetExempt=false;
-      t.history.push({type:'tag',t:now(),label:kind==='perm'?'Turned into an RE note (RN)':'Turned into a Temp note (TN)'});
+      t.history.push({type:'tag',t:now(),label:kind==='perm'?'Turned into an RE note (RN)'
+        : kind==='pjnote'?'Turned into a PJ note of project "'+t.project+'"':'Turned into a Temp note (TN)'});
       if (kind==='perm') initPerm(t); else t.permSince=null;
+      if (kind==='pjnote' && typeof t.projectOrder!=='number') t.projectOrder=projOrderForInsert(t.project,null,t.id);
     } else {
       t.history.push({type:'tag',t:now(),label:'Turned back into a task'});
       // it is not a note any more; a later conversion back should date from that return
@@ -16451,8 +16624,10 @@
       || (draftEmImportance||null)!==(t.emImportance||null) || (draftEmUrgency||null)!==(t.emUrgency||null);
     if (t.text && newText!==t.text) t.history.push({type:'text',t:now(),text:t.text});
     t.text=newText;
+    if (draftKind==='pjnote' && !(draftProject && findProject(draftProject))) draftKind='note';   // its project is gone
     if (draftKind!==(t.kind||'task')) t.history.push({type:'tag',t:now(),
       label: draftKind==='perm' ? 'Turned into an RE note (RN)'
+           : draftKind==='pjnote' ? 'Turned into a PJ note of project "'+draftProject+'"'
            : draftKind==='note' ? 'Turned into a Temp note (TN)' : 'Turned back into a task'});
     t.kind=draftKind;
     if (t.kind==='perm') initPerm(t);
@@ -16539,11 +16714,20 @@
       ['task','Task','A thing to do'],
       ['note','TN — Temp note','A reference card that sits in the tier rows beside the tickets — not work to be done, and it goes when they go'],
       ['perm','RN — RE note','The kind that remains: kept only in the RE Notes view and the Graph, invisible on the board, and its reading is tracked'],
+      ['pjnote','PJ — Project note','A note that belongs to one project: kept in that project’s panel in the Projects view and nowhere else, and archived with the project when it is completed'],
     ]){
       const on=draftKind===val;
       const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label; b.title=title;
-      if (on) b.style.background = val==='perm' ? 'var(--perm)' : val==='note' ? 'var(--muted)' : 'var(--accent)';
-      b.onclick=()=>{ draftKind=val; renderKindRow(); applyKindVisibility(); renderForgetNote(); };
+      if (on) b.style.background = val==='perm' ? 'var(--perm)' : val==='note' ? 'var(--muted)' : val==='pjnote' ? 'var(--sp)' : 'var(--accent)';
+      b.onclick=()=>{
+        if (val==='pjnote' && !(draftProject && findProject(draftProject))){
+          // needs a project: ask which one, then convert. The Project row below stays in step.
+          const r=b.getBoundingClientRect();
+          pickProjectMenu(r.left, r.bottom+4, name=>{ draftProject=name; draftKind='pjnote'; renderKindRow(); renderProjectRow(); applyKindVisibility(); renderForgetNote(); });
+          return;
+        }
+        draftKind=val; renderKindRow(); renderProjectRow(); applyKindVisibility(); renderForgetNote();
+      };
       w.append(b);
     }
     // The fourth type is Project, and it is not a plain draft change like the other three: a
@@ -16565,14 +16749,15 @@
   function applyKindVisibility(){
     const proj = draftKind==='project';
     // a project keeps every task-shaped field; only a note sheds them
-    const noteish = draftKind==='note' || draftKind==='perm';
+    const noteish = draftKind==='note' || draftKind==='perm' || draftKind==='pjnote';
+    detail.classList.toggle('kind-pjnote', draftKind==='pjnote');
     detail.classList.toggle('kind-note', noteish);
     detail.classList.toggle('kind-project', proj);
     detail.classList.toggle('kind-perm', draftKind==='perm');
-    const word = draftKind==='perm' ? 'RE note' : draftKind==='note' ? 'temp note' : proj ? 'project' : null;
+    const word = draftKind==='perm' ? 'RE note' : draftKind==='note' ? 'temp note' : draftKind==='pjnote' ? 'PJ note' : proj ? 'project' : null;
     $('#detail-kicker').textContent = detailIsNew
       ? (word ? 'New '+word : 'New ticket')
-      : (draftKind==='perm' ? 'RE note (RN)' : draftKind==='note' ? 'Temp note (TN)' : proj ? 'Project' : 'Ticket');
+      : (draftKind==='perm' ? 'RE note (RN)' : draftKind==='note' ? 'Temp note (TN)' : draftKind==='pjnote' ? 'PJ note — '+(draftProject||'') : proj ? 'Project' : 'Ticket');
     detailText.placeholder = proj ? 'What is this project?' : noteish ? 'What should this note say?' : "What’s the next physical action?";
   }
   /* ── REMNANT: the Kanban Stage picker ──
@@ -16655,10 +16840,10 @@
       const on=(draftProject||null)===val;
       const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label;
       if (on) b.style.background='var(--sp)';
-      b.onclick=()=>{ draftProject=val; renderProjectRow(); };
+      b.onclick=()=>{ draftProject=val; renderProjectRow(); if (draftKind==='pjnote') applyKindVisibility(); };
       w.append(b);
     };
-    mk(null,'None');
+    if (draftKind!=='pjnote') mk(null,'None');   // a PJ note cannot exist outside a project
     for (const p of projects) mk(p.name,p.name);
     const add=document.createElement('button'); add.textContent='✚ New…';
     add.onclick=()=>{
@@ -17066,7 +17251,7 @@
     // tickets already in this family (as boxes or as other picks) are not offered
     const taken=new Set();
     for (const m of fam.nodes.values()){ if (m.t) taken.add(m.t.id); if (m!==n && m.link) taken.add(m.link.id); }
-    const pool=tasks.filter(t=>(t.text||'').trim() && !isPerm(t) && !isProject(t) && !taken.has(t.id));
+    const pool=tasks.filter(t=>(t.text||'').trim() && !isPerm(t) && !isProject(t) && !isPJ(t) && !taken.has(t.id));
     famPick={ n, pop, inp, list, rows:[], cur:0, box };
     const esc=x=>x.replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
     // Fuzzy match: each typed word must appear in the title, whole or with its letters in order
@@ -18555,7 +18740,7 @@
   }
   function renderPicker(){
     const q=pickerSearch.value.trim().toLowerCase();
-    const base = pickerPool ? pickerPool() : tasks.filter(t=>!isPerm(t) && !isProject(t));
+    const base = pickerPool ? pickerPool() : tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t));
     const list=base.filter(pickerFilter).filter(t=>!q||fuzzyHas(t.text, q));
     if (q) list.sort((a,b)=>fuzzyMatch(a.text,q).cost-fuzzyMatch(b.text,q).cost);
     pickerList.innerHTML='';
@@ -20793,7 +20978,7 @@ const SPRITES = {
       // a record, like Completed — the only destructive act is removing a single entry
       mk('Remove all','danger',()=>{
         if (!completedProjects.length){ alert('No completed projects.'); return; }
-        if (!confirm(`Remove all ${completedProjects.length} completed project record(s)? Their notes are lost — this cannot be undone.\n\nThe tickets they completed are not affected.`)) return;
+        if (!confirm(`Remove all ${completedProjects.length} completed project record(s)? Their notes (PJ notes included) are lost — this cannot be undone.\n\nThe tickets they completed are not affected.`)) return;
         completedProjects=[]; save(); renderList(); render();
       },'Delete every completed-project record, permanently');
     }
@@ -21237,7 +21422,7 @@ const SPRITES = {
       return;
     }
     if (drawerMode==='completed-projects'){
-      const src=completedProjects.filter(p=>!q||fuzzyHas(p.name, q)||fuzzyHas(p.note, q));
+      const src=completedProjects.filter(p=>!q||fuzzyHas(p.name, q)||fuzzyHas(p.note, q)||(p.pjNotes||[]).some(n=>fuzzyHas(n.text, q)));
       const newestCP=src.reduce((m,p)=>Math.max(m, p.completedAt||0), 0);
       calPanelInit(doneCal, newestCP||null, 'Completed');
       if (!src.length){ listEl.innerHTML='<div class="list-empty">'+(q?'No completed projects match that search.':'No completed projects yet — finish one from its column menu in the Projects view.')+'</div>'; return; }
@@ -21259,15 +21444,28 @@ const SPRITES = {
         bits.push((p.memberCount||0)+' ticket'+((p.memberCount||0)===1?'':'s'));
         if ((p.note||'').trim()) bits.push('note kept');
         if ((p.dod||'').trim()) bits.push('definition of done kept');
+        const doneTix=archivedDone(p), pjn=(p.pjNotes||[]);
+        if (doneTix.length) bits.push(doneTix.length+' completed');
+        if (pjn.length) bits.push(pjn.length+' PJ note'+(pjn.length===1?'':'s'));
         t2.textContent=bits.join(' · ');
         it.append(t1,tdone,t2);
+        // the archive's contents: PJ notes and the completed history, folded under the title
+        if (doneTix.length || pjn.length){
+          const open=cpOpen.has(p.name);
+          const tg=document.createElement('div'); tg.className='cp-line cp-toggle'; tg.style.cursor='pointer';
+          tg.textContent=(open?'▾ ':'▸ ')+'Archive contents ('+doneTix.length+' completed · '+pjn.length+' PJ note'+(pjn.length===1?'':'s')+')';
+          tg.title='PJ notes and completed tickets filed under this project';
+          tg.onclick=e=>{ e.stopPropagation(); if(open) cpOpen.delete(p.name); else cpOpen.add(p.name); renderList(); };
+          it.append(tg);
+          if (open) it.append(archiveContentsEl(p, doneTix));
+        }
         const reopen=document.createElement('button'); reopen.className='mini restore'; reopen.textContent='Reopen';
         reopen.title='Bring this project back to the Projects view — its completed tickets stay completed';
         reopen.onclick=()=>reopenProject(p.name);
         const kill=document.createElement('button'); kill.className='mini kill'; kill.textContent='Delete';
         kill.title='Delete this completed project record for good';
         kill.onclick=()=>{
-          if (!confirm('Delete the record of completed project "'+p.name+'" for good? Its note and definition of done are lost — this cannot be undone.\n\nThe tickets it completed are not affected.')) return;
+          if (!confirm('Delete the record of completed project "'+p.name+'" for good? Its note, definition of done'+((p.pjNotes||[]).length?' and '+(p.pjNotes||[]).length+' PJ note(s)':'')+' are lost — this cannot be undone.\n\nThe tickets it completed are not affected.')) return;
           completedProjects=completedProjects.filter(x=>x!==p); save(); renderList(); render();
         };
         const btns=document.createElement('div'); btns.className='item-btns'; btns.append(reopen,kill);
@@ -22339,7 +22537,7 @@ const SPRITES = {
       // also carry category / progress / dod. REMNANT: `aligned` chose between the free canvas
       // and a list — both the flag and the canvas are gone, so it is simply dropped here.
       const toProject = p => typeof p==='string'
-        ? { name:p, note:'', emptySince:null, category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:null, origin:null, ticketId:null, ticket:null }
+        ? { name:p, note:'', emptySince:null, category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:null, origin:null, ticketId:null, ticket:null, pjNotes:[], doneIds:[] }
         : { name:String(p.name||'').trim(), note:typeof p.note==='string'?p.note:'',
             emptySince:typeof p.emptySince==='number'?p.emptySince:null,
             category:(typeof p.category==='string' && p.category)?p.category:null,
@@ -22362,7 +22560,12 @@ const SPRITES = {
             // no link, and ensureProjectTickets() builds one for it. `ticket` is the parked
             // ticket of a FORGOTTEN project — it is not in `tasks` while it waits in the drawer.
             ticketId:(p.ticketId!=null)?p.ticketId:null,
-            ticket:(p.ticket && typeof p.ticket==='object')?p.ticket:null };
+            ticket:(p.ticket && typeof p.ticket==='object')?p.ticket:null,
+            // PJ notes parked with a forgotten / completed project (they are not in `tasks`
+            // while it waits in a drawer), and the ids of the tickets a completed project
+            // finished — the link from the archive back to the completed history
+            pjNotes:Array.isArray(p.pjNotes)?p.pjNotes.filter(n=>n && typeof n==='object' && n.id!=null):[],
+            doneIds:Array.isArray(p.doneIds)?p.doneIds.filter(x=>x!=null):[] };
       if (Array.isArray(s.projects)) projects=s.projects.map(toProject).filter(p=>p.name);
       forgottenProjects = Array.isArray(s.forgottenProjects)
         ? s.forgottenProjects.map(p=>({ ...toProject(p), forgottenAt:(typeof p.forgottenAt==='number'?p.forgottenAt:now()) })).filter(p=>p.name)
@@ -22439,7 +22642,8 @@ const SPRITES = {
     // anything still parked there stays out of sight and the list is simply emptied.
     deleted=[];
     for (const t of tasks){ t.history||=[]; t.cf||=1; t.tags||=[]; t.notes||=[]; t.forgetExempt=!!t.forgetExempt; t.highlight=(t.highlight===true?1:(+t.highlight||0));
-      t.kind = (t.kind==='note'||t.kind==='perm'||t.kind==='project') ? t.kind : 'task'; delete t.permanent;
+      t.kind = (t.kind==='note'||t.kind==='perm'||t.kind==='project'||t.kind==='pjnote') ? t.kind : 'task'; delete t.permanent;
+      if (t.kind==='pjnote' && !(typeof t.project==='string' && t.project.trim())) t.kind='note';   // a PJ note with no project is just a note
       if (t.kind==='perm') initPerm(t);
       migrateStatus(t);
       if (t.category===undefined) t.category=null; if (t.timec===undefined) t.timec=null; if (t.parentId===undefined) t.parentId=null; if (typeof t.lastTouched!=='number') t.lastTouched=now(); if (typeof t.createdAt!=='number') t.createdAt=t.lastTouched;
