@@ -9043,6 +9043,10 @@
     const isToday = key===todayKey();
     const sec=document.createElement('section'); sec.className='jr-day'+(isToday?' today':'')+(key===journalPickedDay?' picked':'');
     sec.dataset.day=key;
+    // pointing at a day rings it on the rail (ring and pop), like the week and month cards do
+    const railCells=()=>document.querySelectorAll('#journal .jr-rail .mc-day[data-day="'+cssEscape(key)+'"]');
+    sec.addEventListener('mouseenter', ()=>railCells().forEach(c=>c.classList.add('hov')));
+    sec.addEventListener('mouseleave', ()=>railCells().forEach(c=>c.classList.remove('hov')));
 
     const dh=document.createElement('div'); dh.className='jr-day-head';
     const dl=document.createElement('span'); dl.className='jr-date'; dl.textContent=dayLabel(key);
@@ -11026,6 +11030,8 @@
       row.addEventListener('dragend', ()=>row.classList.remove('dragging'));
       row.addEventListener('dblclick', ()=>openDetail(t));
       row.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(t, e.clientX, e.clientY, ()=>renderProjects()); });
+      // the side calendar sits next to this list; on the first fill the list is not in the page yet
+      attachCalHover(row, t.createdAt, box.parentElement?.querySelector('#proj-cal') || $('#proj-cal'), false, 'Created');
       box.append(row);
     }
   }
@@ -20441,14 +20447,24 @@ const SPRITES = {
   // Hovering a timeline day moves the side calendar to that month and marks the day; leaving puts it back.
   // Completed draws its own calendar (renderDoneCal), so it borrows doneMonth / doneAnchor for the hover.
   let tlHoverSaved=null;
+  // a Completed list row rings its day on the calendar, the same way a timeline column does
+  function tlHoverRow(el, ms){
+    if (!ms) return;
+    el.addEventListener('pointerenter', e=>{ if (e.pointerType!=='touch') tlCalHover(ms); });
+    el.addEventListener('pointerleave', e=>{ if (e.pointerType!=='touch') tlCalHover(null); });
+  }
   function tlCalHover(ms){
     const host=$('#done-cal');
     if (drawerMode!=='completed'){ calPanelShow(host, ms, ''); return; }
+    // the hovered day rides in tlHoverSaved.day and is drawn 'sel' (ring and pop); the clicked
+    // anchor is left alone, so hovering never changes what a later click compares against
     if (ms){
-      if (!tlHoverSaved) tlHoverSaved={ month:doneMonth, anchor:doneAnchor };
-      doneMonth=monthKeyOf(ms); doneAnchor=dayKeyOf(ms);
+      const dk=dayKeyOf(ms);
+      if (tlHoverSaved && tlHoverSaved.day===dk) return;   // same day: do not replay the pop
+      if (!tlHoverSaved) tlHoverSaved={ month:doneMonth };
+      tlHoverSaved.day=dk; doneMonth=monthKeyOf(ms);
     } else if (tlHoverSaved){
-      doneMonth=tlHoverSaved.month; doneAnchor=tlHoverSaved.anchor; tlHoverSaved=null;
+      doneMonth=tlHoverSaved.month; tlHoverSaved=null;
     } else return;
     renderDoneCal(host, completedFiltered());
   }
@@ -20629,7 +20645,7 @@ const SPRITES = {
     host.append(miniCal(doneMonth, {
       dots:false,
       anchor: doneAnchor,
-      highlight: dk => inSel(dk) ? 'range' : null,
+      highlight: dk => tlHoverSaved && tlHoverSaved.day===dk ? 'sel' : inSel(dk) ? 'range' : null,
       heat: dk => { const n=perDay.get(dk)||0; return { lvl:heatLevel(n,max), title:dayLabel(dk)+' — '+(n?n+' completed':'nothing completed') }; },
       onStep: n => {
         doneMonth=periodStep('month', doneMonth, n);
@@ -21159,6 +21175,7 @@ const SPRITES = {
         pick.title='Change the completion date — pick it off a calendar';
         pick.onclick=e=>{ e.stopPropagation(); const r=pick.getBoundingClientRect(); pickProjectDate(p, r.left, r.bottom); };
         const btns=document.createElement('div'); btns.className='item-btns'; btns.append(pick);
+        tlHoverRow(item, p.completedAt);
         item.title='Project completed — click to see it in Completed projects';
         item.onclick=()=>openDrawer('completed-projects');
         item.append(badge,it,btns);
@@ -21206,6 +21223,7 @@ const SPRITES = {
         // first click shows the full title; a click on the expanded row opens it
         item.onclick=()=>{ if (item.classList.contains('expanded')) openDetailFromDrawer(x, {readonly:true}); else item.classList.add('expanded'); };
         item.addEventListener('contextmenu', e=>{ e.preventDefault(); openCompletedMenu(x, e.clientX, e.clientY); });
+        tlHoverRow(item, x.completedAt);
         if (x.hardWon){
           item.classList.add('hardwon');
           const hw=document.createElement('span'); hw.className='hw-badge'; hw.textContent='💪 Hard-won'; hw.title='Done even though it was hard — earned double XP';
