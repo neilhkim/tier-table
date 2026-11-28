@@ -1335,22 +1335,24 @@
   #detail-stop:hover{ background:var(--danger); border-color:transparent; color:#fff; }
   #detail.continuous :is(#detail-prev,#detail-next,#detail-comp-split){ display:none; }
   .jr-only-empty{ color:var(--muted); font-style:italic; }
-  .jr-only-bar{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:2px 2px 8px;
+  .jr-only-bar{ display:flex; align-items:center; gap:5px; flex-wrap:wrap; padding:2px 2px 8px;
     position:sticky; top:var(--jr-head-h,0px); z-index:3; background:var(--bg); }
   .jr-only-bar .jr-only-lbl{ font-weight:600; font-size:10px; line-height:1; letter-spacing:.08em;
     text-transform:uppercase; color:var(--muted); margin-right:2px; cursor:pointer;
-    border:0; background:none; padding:6px 4px; }
-  .jr-only-bar.collapsed > :not(.jr-only-lbl):not(.jr-only-count):not(.jr-only-full){ display:none; }
-  /* the way out: outlined in the accent, and it stays when the bar is collapsed */
-  .jr-only-pick.jr-only-full{ color:var(--accent); border:1.5px solid var(--accent); background:transparent; font-weight:700; }
-  .jr-only-pick.jr-only-full:hover{ background:var(--accent); color:#fff; }
-  .jr-only-pick{ cursor:pointer; font-weight:600; font-size:13.5px; line-height:1.1; color:var(--ink-soft);
-    border:1px solid var(--line); background:var(--surface-2); border-radius:999px; padding:5px 12px; }
+    border:0; background:none; padding:4px 3px; }
+  .jr-only-bar.collapsed > :not(.jr-only-lbl):not(.jr-only-count){ display:none; }
+  .jr-only-pick{ cursor:pointer; font-weight:600; font-size:11px; line-height:1.1; color:var(--ink-soft);
+    border:1px solid var(--line); background:var(--surface-2); border-radius:999px; padding:3px 8px; }
+  /* who, beside People: the same pill, with the browser's own arrow */
+  .jr-only-sel{ cursor:pointer; font:600 11px/1.1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft);
+    border:1px solid var(--line); background:var(--surface-2); border-radius:999px; padding:2px 4px 2px 7px; margin-left:-3px; max-width:140px; }
+  .jr-only-sel:hover{ color:var(--ink); border-color:var(--accent); }
+  .jr-only-sel.on{ border-color:var(--accent); color:var(--ink); }
   .jr-only-pick:hover{ color:var(--ink); border-color:var(--accent); }
   .jr-only-pick.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
   .jr-only-fs{ display:flex; align-items:center; gap:2px; margin-left:6px; }
-  .jr-only-fs button{ cursor:pointer; font-weight:700; font-size:12px; line-height:1; color:var(--muted);
-    border:1px solid var(--line); background:var(--surface-2); border-radius:6px; width:22px; height:22px;
+  .jr-only-fs button{ cursor:pointer; font-weight:700; font-size:10px; line-height:1; color:var(--muted);
+    border:1px solid var(--line); background:var(--surface-2); border-radius:5px; width:18px; height:18px;
     display:inline-flex; align-items:center; justify-content:center; }
   .jr-only-fs button:hover{ color:var(--ink); border-color:var(--accent); }
   .jr-only-fs .jr-only-fs-val{ font-size:10.5px; color:var(--muted); min-width:32px; text-align:center; }
@@ -1373,7 +1375,6 @@
   .jr-all-lbl:hover{ color:var(--accent); text-decoration:underline; }
   @media (max-width:640px){ .jr-all-row{ grid-template-columns:1fr; gap:0; }
     .jr-all-lbl{ text-align:left; } }
-  .jr-only-people{ padding-top:0; }
   .jr-only-person-note+.jr-only-person-note{ margin-top:6px; }
   .jr-only-person-name{ font-weight:600; color:var(--ink-soft); }
   /* the unsent letter: a salutation line above the letter itself */
@@ -8311,13 +8312,9 @@
         journalOnlyPerson=null;
         persist(); renderJournal(); if (journalOnly) scrollJournalOnlyToLatest(); else boardEl.scrollTop=0; };
       bar.append(b);
+      if (k==='people'){ const sel=journalOnlyPersonSelect(); if (sel) bar.append(sel); }
     }
-    const back=document.createElement('button');
-    back.className='jr-only-pick jr-only-full';
-    back.textContent='⤴ Full day';
-    back.title='Back to the whole day';
-    back.onclick=()=>{ journalOnly=null; journalOnlyPerson=null; persist(); renderJournal(); };
-    bar.append(back);
+    // REMNANT: a "⤴ Full day" button closed the view here; the Journal tab (or o) does that
     // font size: +/- rather than a slider, since this is a small, frequent nudge, not a setting
     // dialed in once and left. Applied via CSS var, so no re-render is needed to see it move.
     const fs=document.createElement('div'); fs.className='jr-only-fs';
@@ -8329,34 +8326,32 @@
     bar.append(fs);
     // display:contents so the sticky bar is positioned against the whole column, not this wrapper
     const wrap=document.createElement('div'); wrap.style.display='contents'; wrap.append(bar);
-    if (journalOnly==='people') wrap.append(journalOnlyPersonBar());
     return wrap;
   }
 
-  // Every name that has ever been given to a people-note, so "People" can be narrowed to one
-  // thread the same way the calendar rail narrows a month.
-  function journalOnlyPersonBar(){
-    const bar=document.createElement('div'); bar.className='jr-only-bar jr-only-people';
+  // Who the People thread is about: a dropdown beside the People button, listing every name ever
+  // given to a people-note. Picking one (or Everyone) also switches to People.
+  // REMNANT: this was a second row of name buttons under the bar. Both rows were sticky at the
+  // same height, so the names covered the field buttons.
+  function journalOnlyPersonSelect(){
     const names=new Set();
     for (const k of Object.keys(journal)){
       for (const p of (journal[k]?.people||[])) if ((p.name||'').trim()) names.add(p.name.trim());
     }
-    const sorted=[...names].sort((a,b)=>a.localeCompare(b));
-    const all=document.createElement('button');
-    all.className='jr-only-pick'+(journalOnlyPerson?'':' on');
-    all.textContent='Everyone';
-    all.onclick=()=>{ journalOnlyPerson=null; journalOnlyMonth=null; journalOnlyDay=null; persist(); renderJournal(); scrollJournalOnlyToLatest(); };
-    bar.append(all);
-    for (const name of sorted){
-      const b=document.createElement('button');
-      b.className='jr-only-pick'+(journalOnlyPerson===name?' on':'');
-      b.textContent=name;
-      b.title='Read notes about '+name+' across every day';
-      b.onclick=()=>{ journalOnlyPerson=(journalOnlyPerson===name)?null:name;
-        journalOnlyMonth=null; journalOnlyDay=null; persist(); renderJournal(); scrollJournalOnlyToLatest(); };
-      bar.append(b);
-    }
-    return bar;
+    if (!names.size) return null;
+    const sel=document.createElement('select'); sel.className='jr-only-sel';
+    sel.title='Whose notes to read';
+    const opt=(v,t)=>{ const o=document.createElement('option'); o.value=v; o.textContent=t; sel.append(o); };
+    opt('', 'Everyone');
+    for (const name of [...names].sort((a,b)=>a.localeCompare(b))) opt(name, name);
+    sel.value = journalOnly==='people' ? (journalOnlyPerson||'') : '';
+    if (journalOnly==='people') sel.classList.add('on');
+    sel.onchange=()=>{
+      journalOnly='people'; journalOnlyPerson=sel.value||null;
+      journalOnlyMonth=null; journalOnlyDay=null;
+      persist(); renderJournal(); scrollJournalOnlyToLatest();
+    };
+    return sel;
   }
 
   const MOOD_COLORS = {'-2':'#33318f','-1':'#5f6fc4','0':'#a3a6ad','1':'#f0cf5a','2':'#f2a900'};
