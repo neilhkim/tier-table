@@ -2214,6 +2214,28 @@
     background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.3);
     display:flex; flex-direction:column; overflow:hidden; }
   .fltdd-pop[hidden]{ display:none; }
+  /* ── Projects popup ── */
+  .projpop-pop{ width:min(360px, calc(100vw - 24px)); max-height:min(70vh, 560px); }
+  .pp-head{ padding:10px 12px 6px; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .pp-list{ overflow-y:auto; padding:0 6px 6px; display:flex; flex-direction:column; gap:2px; }
+  .pp-row{ display:flex; align-items:center; gap:8px; width:100%; text-align:left; padding:7px 8px; border:1px solid transparent;
+    border-radius:8px; background:transparent; color:var(--ink); cursor:pointer; font:inherit; font-size:13px; }
+  .pp-row:hover, .pp-row:focus-visible{ background:var(--surface-2); outline:none; }
+  .pp-row.on{ border-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+  .pp-row.sub .pp-name{ font-weight:700; }
+  .pp-dot{ flex:0 0 auto; width:10px; height:10px; border-radius:50%; background:var(--highlight); }
+  .pp-dot.none{ background:transparent; border:1px dashed var(--line); }
+  .pp-main{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .pp-name{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pp-na{ font-size:11.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pp-na b{ color:var(--accent); font-weight:800; margin-right:4px; }
+  .pp-na.missing{ color:var(--tier-S); }
+  .pp-n{ flex:0 0 auto; min-width:22px; text-align:right; font-size:12px; font-weight:700; color:var(--muted); }
+  .pp-open{ flex:0 0 auto; padding:0 4px; color:var(--muted); border-radius:4px; }
+  .pp-open:hover{ color:var(--ink); background:var(--line); }
+  .pp-empty{ padding:8px; font-size:12.5px; color:var(--muted); }
+  #b-projpop.on{ color:var(--ink); border-color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+  #b-projpop-lbl{ display:inline-block; max-width:14ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
   .fltdd-search{ display:flex; align-items:center; gap:8px; margin:10px; padding:7px 10px; border:1.5px solid var(--line); border-radius:8px; color:var(--muted); background:var(--surface-2); }
   .fltdd-search:focus-within{ border-color:var(--accent); }
   .fltdd-search input{ flex:1; min-width:0; border:0; outline:none; background:transparent; color:var(--ink); font-size:13px; }
@@ -3605,6 +3627,11 @@
     <!-- filled by renderCatFilterButtons(): the set of categories is the user's, not fixed -->
     <button id="b-clearf" class="tbtn bar-keep" title="Release every filter">✕ Filters</button>
     <div id="viewfilter" class="vf bar-keep" title="Category — pick one, or All to show every category"></div>
+    <!-- the Projects popup: every project, its ticket count and next action; picking one filters to it -->
+    <div id="projpop" class="fltdd">
+      <button id="b-projpop" class="tbtn" title="Projects — see every project and its next action; pick one to show only its tickets  ( shift+P )">▤ <span id="b-projpop-lbl">Projects</span></button>
+      <div class="fltdd-pop projpop-pop" id="projpop-pop" hidden></div>
+    </div>
     <!-- every filter but Category, as check boxes in one dropdown. Filled by renderFltDd(). -->
     <div id="fltdd" class="fltdd">
       <button id="b-fltdd" class="tbtn" title="Filter by time, flags, attributes and family. Inside a group a ticket needs ANY checked box; across groups it needs them all."><svg class="fltdd-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>Filter<span class="fltdd-n" id="fltdd-n" hidden></span></button>
@@ -4280,8 +4307,15 @@
   };
   // passesFilterBase applies the toolbar filters only. passesFilter adds the rule that a
   // RE note is never part of any ordinary view — the RE Notes view calls passesFilterNoCat.
+  // Project filter, set from the Projects popup: null = off, a project's name = only its
+  // tickets, PF_NONE = only tickets that belong to no project (GTD: loose actions).
+  const PF_NONE = '\u0000none';
+  let projFilter = null;
+  const passesProjFilter = t => projFilter==null ? true
+    : projFilter===PF_NONE ? !t.project : (t.project||null)===projFilter;
   const passesFilterBase = t => {
     if (catFilter && (t.category||null)!==catFilter) return false;
+    if (!passesProjFilter(t)) return false;
     return passesFilterNoCat(t);
   };
   // Everything passesFilterBase tests except the category. The RE Notes view and the Graph
@@ -4800,7 +4834,10 @@
       if (hasParent && !markShow.parent){ const s=document.createElement('span'); s.className='cr'; s.textContent='↳'; s.title='daughter of another ticket'; m.append(s); }
       if (kids){ const s=document.createElement('span'); s.className='cr'; s.textContent='⊃'+kids; s.title=kids+' daughter'+(kids>1?'s':''); m.append(s); }
       if (showProj){
-        const s=document.createElement('span'); s.className='cr proj'; s.textContent='▤'; s.title='Project: '+t.project;
+        // the project's name, not just a glyph: "which project is this?" should not need a hover
+        const s=document.createElement('span'); s.className='cr proj';
+        const pn=t.project; s.textContent='▤ '+(pn.length>12 ? pn.slice(0,12)+'…' : pn);
+        s.title='Project: '+t.project;
         // the chip is the one place a card already names its project, so that is where the
         // project's colour belongs — the tier keeps the card's left border
         const pc=projectColorOf(t.project);
@@ -5006,6 +5043,8 @@
   function render(){
     Object.keys(shuffleOrders).forEach(k=>delete shuffleOrders[k]); // revert shuffles on any user action
     syncProjectEmptiness();
+    // a project completed, forgotten or deleted takes its filter with it
+    if (projFilter!=null && projFilter!==PF_NONE && !findProject(projFilter)){ projFilter=null; renderViewFilter(); }
     syncViewSwitch();
     const focused=captureFocus();
     // REMNANT: if (view==='kanban') renderKanban(); else …
@@ -10624,6 +10663,7 @@
     for (const x of tasks) if ((x.project||null)===old) x.project=wanted;
     for (const x of completed) if ((x.project||null)===old) x.project=wanted;
     if (projCollapsed[old]){ projCollapsed[wanted]=true; delete projCollapsed[old]; }
+    if (projFilter===old) projFilter=wanted;   // a filter on the project follows its name
     if (wanted!==title) t.text=wanted;
     t.history.push({type:'tag',t:now(),label:'Project renamed: "'+old+'" → "'+wanted+'"'});
   }
@@ -10707,6 +10747,7 @@
     for (const t of tasks) if ((t.project||null)===oldName) t.project=name;
     for (const x of completed) if ((x.project||null)===oldName) x.project=name;   // its finished work follows the name
     if (projCollapsed[oldName]){ projCollapsed[name]=true; delete projCollapsed[oldName]; }
+    if (projFilter===oldName) projFilter=name;   // a filter on the project follows its name
     ensureProjectTickets();   // the project's own ticket is titled with the name it just lost
     save(); render();   // tickets carry the name too, so the whole board must redraw
   }
@@ -11240,7 +11281,8 @@
 
     // The toolbar's category filter applies to project columns too, or filtering to Work
     // would leave a row of Life columns standing empty. An uncategorised project always shows.
-    const shown=projects.filter(p=>!catFilter || !p.category || p.category===catFilter);
+    const shown=projects.filter(p=>(!catFilter || !p.category || p.category===catFilter)
+      && (projFilter==null || projFilter===p.name));   // filtered to one project: only its column
     if (!shown.length){
       const e=document.createElement('div'); e.className='race-empty';
       e.textContent='Every project is filtered out by the category filter — clear it in the toolbar.';
@@ -13375,7 +13417,7 @@
   // Drops every toolbar filter. Called only when the ticket you asked for by name is hidden
   // behind one — an explicit search beats a filter you set earlier and forgot.
   function clearFindFilters(){
-    catFilter=null; timeFilter=[]; attrFilter=[]; actionFilter=null;
+    catFilter=null; projFilter=null; timeFilter=[]; attrFilter=[]; actionFilter=null;
     flagFilter={ doing:false, waiting:false, researching:false, done:false };
     relFilter={ highest:false, lowest:false, related:relFilter.related };
     afterFilterChange();
@@ -21945,7 +21987,8 @@ const SPRITES = {
   function renderViewFilter(){
     // Category's "All" is lit when no category is picked; the clear button while any filter is on
     $('#viewfilter .vf-all')?.classList.toggle('on', catFilter==null);
-    $('#b-clearf').classList.toggle('on', catFilter!=null || fltDdCount()>0);
+    $('#b-clearf').classList.toggle('on', catFilter!=null || projFilter!=null || fltDdCount()>0);
+    renderProjPopBtn();
     document.querySelectorAll('#viewfilter button[data-c]').forEach(b=>{
       const on=catFilter===b.dataset.c; b.classList.toggle('on',on);
       b.style.background = on ? catColor(b.dataset.c) : '';
@@ -21964,8 +22007,112 @@ const SPRITES = {
     for (const k in flagFilter) flagFilter[k]=false;
     relFilter.highest=false; relFilter.lowest=false;
   }
-  function clearFilters(){ catFilter=null; clearFltDd(); afterFilterChange(); }
+  function clearFilters(){ catFilter=null; projFilter=null; clearFltDd(); afterFilterChange(); }
   $('#b-clearf').onclick=clearFilters;
+
+  // ── the Projects popup ──
+  // Available from every view: which projects exist, how many live tickets each holds, and
+  // (GTD) what each one's next action is. Picking a row filters every ticket list down to that
+  // project's tickets; picking it again, or "All tickets", lets go.
+  const projPopEl=$('#projpop-pop');
+  // the tickets a project holds that are actions, not reference: no notes of any kind
+  const projectActions = name => projectMembers(name).filter(t=>!isNote(t));
+  function renderProjPopBtn(){
+    const b=$('#b-projpop'); if(!b) return;
+    const on=projFilter!=null;
+    b.classList.toggle('on', on);
+    $('#b-projpop-lbl').textContent = projFilter===PF_NONE ? 'No project' : (on ? projFilter : 'Projects');
+    const pc = on && projFilter!==PF_NONE ? projectColorOf(projFilter) : null;
+    b.style.borderColor = pc || '';
+  }
+  function setProjFilter(v){
+    projFilter = (v==null || projFilter===v) ? null : v;
+    closeProjPop(); persist(); afterFilterChange();
+  }
+  function closeProjPop(){ projPopEl.hidden=true; }
+  function openProjPop(){
+    if (!projPopEl.hidden){ closeProjPop(); return; }
+    renderProjPop(); projPopEl.hidden=false;
+    projPopEl.querySelector('.pp-row.on, .pp-row')?.focus();
+  }
+  function renderProjPop(){
+    const w=projPopEl; w.innerHTML='';
+    const head=document.createElement('div'); head.className='pp-head';
+    head.textContent='Projects'; w.append(head);
+    const list=document.createElement('div'); list.className='pp-list'; w.append(list);
+    const row=(label, count, value, opts)=>{
+      const o=opts||{};
+      const r=document.createElement('button'); r.className='pp-row'+(o.sub?' sub':'')+((value===null ? projFilter==null : projFilter===value)?' on':'');
+      const dot=document.createElement('span'); dot.className='pp-dot';
+      if (o.color) dot.style.background=o.color; else dot.classList.add('none');
+      const main=document.createElement('span'); main.className='pp-main';
+      const nm=document.createElement('span'); nm.className='pp-name'; nm.textContent=label;
+      main.append(nm);
+      if (o.line) main.append(o.line);
+      const n=document.createElement('span'); n.className='pp-n'; n.textContent=count;
+      r.append(dot, main, n);
+      if (o.open){
+        const op=document.createElement('span'); op.className='pp-open'; op.textContent='↗';
+        op.title='Open this project as a ticket';
+        op.onclick=e=>{ e.stopPropagation(); closeProjPop(); o.open(); };
+        r.append(op);
+      }
+      r.title=o.title||'';
+      r.onclick=()=>setProjFilter(value);
+      if (o.menu) r.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); o.menu(e); });
+      list.append(r);
+      return r;
+    };
+    const live=tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t) && !isNote(t));
+    row('All tickets', live.length, null, { title:'No project filter' });
+    row('No project', live.filter(t=>!t.project).length, PF_NONE, { title:'Only tickets that belong to no project' });
+    if (!projects.length){
+      const e=document.createElement('div'); e.className='pp-empty';
+      e.textContent='No projects yet — open the Projects view and use “+ New project”.';
+      list.append(e);
+    }
+    projects.forEach((p,i)=>{
+      const acts=projectActions(p.name);
+      row('#'+(i+1)+'  '+p.name, acts.length, p.name, {
+        color:projectColorCss(p.color), sub:true,
+        line:projPopLine(p),
+        title:'Show only the tickets of “'+p.name+'”'+(projFilter===p.name?' — click again to show everything':''),
+        open:()=>openProjectDetail(p.name),
+        menu:e=>projPopMenu(p, e),
+      });
+    });
+    const foot=document.createElement('div'); foot.className='fltdd-foot';
+    const go=document.createElement('button'); go.className='fltdd-act'; go.textContent='Projects view';
+    go.onclick=()=>{ closeProjPop(); setView('proj'); };
+    const hint=document.createElement('span'); hint.className='fltdd-count'; hint.textContent='click = filter';
+    foot.append(go, hint); w.append(foot);
+  }
+  // second line under a project's name in the popup (filled in by the next-action code)
+  function projPopLine(p){ return null; }
+  function projPopMenu(p, e){
+    openCtxMenu(e.clientX, e.clientY, [
+      { label:'Show only its tickets', fn:()=>setProjFilter(p.name) },
+      { label:'Open as ticket…', fn:()=>{ closeProjPop(); openProjectDetail(p.name); } },
+    ]);
+  }
+  $('#b-projpop').onclick=e=>{ e.stopPropagation(); openProjPop(); };
+  document.addEventListener('pointerdown', e=>{
+    if (projPopEl.hidden) return;
+    if (e.target.closest('#projpop, #ctx, #ctx-sub')) return;
+    closeProjPop();
+  }, true);
+  window.addEventListener('keydown', e=>{
+    if (projPopEl.hidden) return;
+    if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); closeProjPop(); return; }
+    // j / k and the arrows walk the rows; Enter (a focused button) picks one
+    if (['ArrowDown','ArrowUp','j','k'].includes(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey){
+      const rows=[...projPopEl.querySelectorAll('.pp-row')]; if(!rows.length) return;
+      const i=rows.indexOf(document.activeElement);
+      const d=(e.key==='ArrowDown'||e.key==='j')?1:-1;
+      rows[(i<0?0:(i+d+rows.length)%rows.length)].focus();
+      e.preventDefault(); e.stopPropagation();
+    }
+  }, true);
   // Category's All clears the category (its buttons are rebuilt, so this is delegated)
   $('#bar').addEventListener('click', e=>{
     if (!e.target.closest('#viewfilter .vf-all')) return;
@@ -22337,7 +22484,7 @@ const SPRITES = {
     clearAutoPushTimer();
   }
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, tierOverflow, noteCols,
-    catFilter, timeFilter, actionFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
+    catFilter, projFilter, timeFilter, actionFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, hero, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts, recurring,
@@ -22646,6 +22793,9 @@ const SPRITES = {
             pjNotes:Array.isArray(p.pjNotes)?p.pjNotes.filter(n=>n && typeof n==='object' && n.id!=null):[],
             doneIds:Array.isArray(p.doneIds)?p.doneIds.filter(x=>x!=null):[] };
       if (Array.isArray(s.projects)) projects=s.projects.map(toProject).filter(p=>p.name);
+      // loads after the projects, so a filter on a project that has since gone is dropped
+      projFilter = s.projFilter===PF_NONE ? PF_NONE
+        : (typeof s.projFilter==='string' && projects.some(p=>p.name===s.projFilter)) ? s.projFilter : null;
       forgottenProjects = Array.isArray(s.forgottenProjects)
         ? s.forgottenProjects.map(p=>({ ...toProject(p), forgottenAt:(typeof p.forgottenAt==='number'?p.forgottenAt:now()) })).filter(p=>p.name)
         : [];
@@ -23770,6 +23920,7 @@ const SPRITES = {
       [[','],'Settings'],
       [['D'],'Theme: Auto → Light → Dark'],
       [['N'],'Feeling lucky: go to something worth doing'],
+      [['P'],'Projects popup: every project and its next action; pick one to show only its tickets'],
       [['T'],'Typing: type your tickets and journal lines for points'],
     ]],
     ['Journal',[
@@ -24489,6 +24640,7 @@ const SPRITES = {
       case ',': $('#b-settings').click(); break;
       case 'D': $('#b-theme').click(); break;
       case 'N': goNextUp(); break;
+      case 'P': openProjPop(); break;
       case 'T': openTyping(); break;
       // t: today in Journal and JList; nothing elsewhere
       case 't':
