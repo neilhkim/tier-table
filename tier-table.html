@@ -2214,6 +2214,17 @@
     background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.3);
     display:flex; flex-direction:column; overflow:hidden; }
   .fltdd-pop[hidden]{ display:none; }
+  /* ── next action (GTD) ── */
+  .card .cr.proj.na{ color:var(--accent); border-color:var(--accent); font-weight:800; }
+  .proj-na-btn{ flex:1 1 auto; min-width:0; text-align:left; padding:4px 8px; border-radius:6px; border:1px solid var(--line);
+    background:var(--surface-2); color:var(--ink); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .proj-na-btn:disabled{ cursor:default; }
+  .proj-na:not(.missing):not(.none) .proj-na-btn{ border-color:color-mix(in srgb, var(--accent) 60%, var(--line)); color:var(--accent); }
+  .proj-na.missing .proj-na-btn{ border-style:dashed; border-color:var(--tier-S); color:var(--tier-S); }
+  .proj-na.none .proj-na-btn{ color:var(--muted); font-weight:500; }
+  .proj-next-tag{ font-size:11px; font-weight:800; letter-spacing:.04em; color:var(--accent); margin:4px 0 -2px 2px; }
+  .card.proj-next{ outline:2px solid var(--accent); outline-offset:1px; }
   /* ── Projects popup ── */
   .projpop-pop{ width:min(360px, calc(100vw - 24px)); max-height:min(70vh, 560px); }
   .pp-head{ padding:10px 12px 6px; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
@@ -4838,6 +4849,8 @@
         const s=document.createElement('span'); s.className='cr proj';
         const pn=t.project; s.textContent='▤ '+(pn.length>12 ? pn.slice(0,12)+'…' : pn);
         s.title='Project: '+t.project;
+        // the project's next action says so on the chip, in every view
+        if (isNextAction(t)){ s.textContent='➜ '+s.textContent; s.classList.add('na'); s.title='Next action of project “'+t.project+'”'; }
         // the chip is the one place a card already names its project, so that is where the
         // project's colour belongs — the tier keeps the card's left border
         const pc=projectColorOf(t.project);
@@ -10564,7 +10577,37 @@
     const p=findProject(name);
     return p ? projectColorCss(p.color) : null;
   }
-  function newProject(name){ return { name, note:'', emptySince:now(), category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:null, origin:null, ticketId:null }; }
+  function newProject(name){ return { name, note:'', emptySince:now(), category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:null, origin:null, ticketId:null, nextId:null }; }
+  // ── next action (GTD) ──
+  // Every live project should know the one physical thing to do next. With a single action
+  // ticket there is nothing to choose, so that one IS the next action. With several, the
+  // project names one (p.nextId); if that ticket has left the project — completed, moved,
+  // forgotten — the choice simply lapses and the project shows that it needs a new one.
+  // Notes are reference, not actions, so they never count.
+  function projectNextAction(p){
+    if (!p) return null;
+    const acts=projectMembers(p.name).filter(t=>!isNote(t));
+    if (acts.length===1) return acts[0];
+    if (p.nextId==null) return null;
+    return acts.find(t=>String(t.id)===String(p.nextId)) || null;
+  }
+  const isNextAction = t => !!(t && t.project && !isNote(t) && projectNextAction(findProject(t.project))===t);
+  function setProjectNext(p, t){
+    if (!p) return;
+    p.nextId = t ? t.id : null;
+    if (t){ t.history.push({ type:'tag', t:now(), label:'Next action of project "'+p.name+'"' }); touch(t); }
+    save(); render();
+    if (!$('#projpop-pop').hidden) renderProjPop();
+  }
+  // a menu of the project's action tickets to pick its next action from
+  function projectNextMenuItems(p){
+    const acts=projectMembers(p.name).filter(t=>!isNote(t)).sort(byProjOrder);
+    const cur=projectNextAction(p);
+    if (!acts.length) return [{ label:'No action tickets in this project yet', fn:()=>{} }];
+    const items=acts.map(t=>({ label:(t.text||'(untitled)').split('\n')[0].slice(0,60), active:t===cur, fn:()=>setProjectNext(p,t) }));
+    if (acts.length>1 && p.nextId!=null) items.push({ label:'Clear the choice', danger:true, fn:()=>setProjectNext(p,null) });
+    return items;
+  }
   // -- a project and its ticket --
   // Two halves of one thing: the record above holds what belongs to the column (name, colour,
   // definition of done, the pad) and the ticket holds everything a ticket holds. These are the
@@ -11455,6 +11498,24 @@
         promptTitle:'Progress for “'+name+'” (0–100, snapped to 5%):',
       }));
 
+      // next action (GTD): the one thing to do next in this project. One action ticket is its
+      // own next action; with several, this row is where the choice is made or changed.
+      const nextT=projectNextAction(proj);
+      const nActs=projectMembers(name).filter(t=>!isNote(t)).length;
+      const naRow=document.createElement('div'); naRow.className='proj-prow proj-na'+(nextT?'':(nActs?' missing':' none'));
+      const naLbl=document.createElement('span'); naLbl.className='proj-pri-lbl'; naLbl.textContent='Next';
+      const naBtn=document.createElement('button'); naBtn.className='proj-na-btn';
+      naBtn.textContent = nextT ? '➜ '+(nextT.text||'(untitled)').split('\n')[0]
+        : nActs ? 'Choose the next action…' : 'No action tickets yet';
+      naBtn.title = nextT
+        ? (nActs===1 ? 'The only action ticket here, so it is the next action automatically' : 'Next action — click to choose a different one')
+        : nActs ? 'This project has '+nActs+' action tickets and none is named the next one — click to choose' : 'Add a ticket to this project; a lone ticket is its next action';
+      naBtn.disabled = nActs<2;
+      naBtn.addEventListener('pointerdown', e=>e.stopPropagation());
+      naBtn.onclick=e=>{ e.stopPropagation(); const r=naBtn.getBoundingClientRect(); openCtxMenu(r.left, r.bottom+4, projectNextMenuItems(proj)); };
+      naRow.append(naLbl, naBtn);
+      props.append(naRow);
+
       // definition of done: the standing answer to "how do we know this project is finished?"
       const open=dodIsOpen(proj);
       const dodLbl=document.createElement('div');
@@ -11547,6 +11608,11 @@
       }
       for (const t of list){
         const card=cardEl(t); card.dataset.projCard='1';
+        if (t===nextT){
+          card.classList.add('proj-next');
+          const tag=document.createElement('div'); tag.className='proj-next-tag'; tag.textContent='➜ Next action';
+          body.append(tag);
+        }
         // a live card has no completion date, so it shows when it was created instead
         attachCalHover(card, t.createdAt, $('#proj-cal'), false, 'Created');
         body.append(card);
@@ -14054,6 +14120,14 @@
     if (!isProject(t)) items.push({ label:inShortlist(t)?'Remove from short list':'Short list',
       active:inShortlist(t), fn:after(()=>{ toggleShortlist(t); render(); }) });
     items.push({ label:t.project?('Assign project: '+t.project+' ▸'):'Assign project ▸', fn:()=>openProjectMenu(t,null,null,onAfter) });
+    // GTD: in a project with several actions, any of them can be named the next one
+    if (t.project && !isNote(t) && findProject(t.project)){
+      const p=findProject(t.project), next=isNextAction(t);
+      const alone=projectMembers(p.name).filter(x=>!isNote(x)).length===1;
+      items.push({ label: next ? (alone ? '➜ Next action of “'+p.name+'” (its only ticket)' : '➜ Next action of “'+p.name+'”')
+                              : 'Make next action of “'+p.name+'”',
+        active:next, fn:()=>{ if (!next) setProjectNext(p,t); if(onAfter) onAfter(); } });
+    }
     items.push({ label:'Family ▸', fn:()=>openParentSubtaskMenu(t,null,null,onAfter) });
     items.push({ label:'Delete', danger:true, key:'d', fn:async ()=>{
       const name=(t.text||'').trim();
@@ -22087,11 +22161,20 @@ const SPRITES = {
     const hint=document.createElement('span'); hint.className='fltdd-count'; hint.textContent='click = filter';
     foot.append(go, hint); w.append(foot);
   }
-  // second line under a project's name in the popup (filled in by the next-action code)
-  function projPopLine(p){ return null; }
+  // second line under a project's name: its next action, or that it still needs one
+  function projPopLine(p){
+    const d=document.createElement('span'); d.className='pp-na';
+    const n=projectActions(p.name).length, na=projectNextAction(p);
+    if (na){ const b=document.createElement('b'); b.textContent='➜'; d.append(b, (na.text||'(untitled)').split('\n')[0]); d.title='Next action: '+na.text; }
+    else if (n){ d.classList.add('missing'); d.textContent='No next action — right-click to choose'; }
+    else d.textContent='No action tickets';
+    return d;
+  }
   function projPopMenu(p, e){
-    openCtxMenu(e.clientX, e.clientY, [
+    const x=e.clientX, y=e.clientY;
+    openCtxMenu(x, y, [
       { label:'Show only its tickets', fn:()=>setProjFilter(p.name) },
+      { label:'Choose next action ▸', fn:()=>openCtxMenu(null, null, projectNextMenuItems(p)) },
       { label:'Open as ticket…', fn:()=>{ closeProjPop(); openProjectDetail(p.name); } },
     ]);
   }
@@ -22791,7 +22874,9 @@ const SPRITES = {
             // while it waits in a drawer), and the ids of the tickets a completed project
             // finished — the link from the archive back to the completed history
             pjNotes:Array.isArray(p.pjNotes)?p.pjNotes.filter(n=>n && typeof n==='object' && n.id!=null):[],
-            doneIds:Array.isArray(p.doneIds)?p.doneIds.filter(x=>x!=null):[] };
+            doneIds:Array.isArray(p.doneIds)?p.doneIds.filter(x=>x!=null):[],
+            // the ticket chosen as this project's next action (GTD); null = not chosen
+            nextId:(p.nextId!=null)?p.nextId:null };
       if (Array.isArray(s.projects)) projects=s.projects.map(toProject).filter(p=>p.name);
       // loads after the projects, so a filter on a project that has since gone is dropped
       projFilter = s.projFilter===PF_NONE ? PF_NONE
