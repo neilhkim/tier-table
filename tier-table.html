@@ -2194,8 +2194,26 @@
   #doing{ position:fixed; left:16px; bottom:16px; z-index:35; width:min(300px, calc(100vw - 32px));
     display:flex; flex-direction:column; gap:6px; padding:7px; box-sizing:border-box;
     background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:11px;
-    box-shadow:0 6px 24px rgba(0,0,0,.35); max-height:calc(100vh - 120px); overflow:auto; }
+    box-shadow:0 6px 24px rgba(0,0,0,.35); max-height:calc(100vh - 120px); }
   #doing[hidden]{ display:none; }
+  #doing-list{ display:flex; flex-direction:column; gap:6px; min-height:0; flex:1 1 auto; overflow:auto; }
+  #doing.folded #doing-list{ display:none; }
+  #doing.folded{ height:auto !important; }
+  #doing.fpanel-sized{ max-height:none; }
+  /* a resized Doing box: the brainstorm boxes share the height instead of stopping at 8 lines */
+  #doing.fpanel-sized .dg-card{ flex:1 1 0; min-height:70px; }
+  #doing.fpanel-sized .dg-brain{ flex:1 1 auto; max-height:none; height:auto !important; }
+  /* floating panels (Doing, Scratch): drag the header to move, the corner grip to resize */
+  #doing-head, #scratch-head{ touch-action:none; cursor:move; }
+  .fpanel-moving, .fpanel-moving *{ user-select:none !important; }
+  .fpanel-grip{ position:absolute; right:1px; bottom:1px; width:16px; height:16px; cursor:nwse-resize; touch-action:none; z-index:1;
+    border-radius:0 0 10px 0; opacity:.55;
+    background:linear-gradient(135deg, transparent 0 55%, var(--muted) 55% 62%, transparent 62% 72%, var(--muted) 72% 79%, transparent 79%); }
+  .fpanel-grip:hover{ opacity:1; }
+  #doing.folded .fpanel-grip{ display:none; }
+  #doing.folded{ width:auto !important; }
+  #scratch.fpanel-sized{ max-height:none; }
+  #scratch.fpanel-sized #scratch-ta, #scratch.fpanel-sized #scratch-res, #scratch.fpanel-sized #scratch-jw{ height:auto !important; flex:1 1 0; min-height:50px; resize:none; }
   #doing-head{ display:flex; align-items:center; gap:6px; cursor:pointer; user-select:none;
     font:700 11px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
   #doing-head .dg-dot{ width:7px; height:7px; border-radius:50%; background:var(--sp, var(--accent)); }
@@ -3800,7 +3818,7 @@
     <button id="type-btn" class="tbtn" title="Typing: type your tickets and journal lines for points  ( Shift+T )">⌨</button>
     <input id="load-file" type="file" accept="application/json,.json" hidden />
   </div></div>
-  <div id="doing" hidden><div id="doing-head" title="Fold / unfold"><span class="dg-dot"></span><span class="dg-n">Doing</span><span class="dg-fold">▾</span></div></div>
+  <div id="doing" hidden><div id="doing-head" title="Fold / unfold"><span class="dg-dot"></span><span class="dg-n">Doing</span><span class="dg-fold">▾</span></div><div id="doing-list"></div></div>
   <div id="nextup"><button id="b-scratch" class="tbtn" title="Scratch pad — one rough note per day, shared by every view, with search. Local to this device, never synced  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button><button id="nextup-go" class="tbtn" title="Feeling lucky  ( N )" aria-label="Feeling lucky">🎲</button><span id="nextup-said" hidden></span><button id="nextup-said-x" class="tbtn" title="Dismiss" aria-label="Dismiss" hidden>✕</button><button id="nextup-fold" class="tbtn" title="Fold this bar out of the way ( \ and N still work )" aria-label="Fold">▾</button></div>
 
   <!-- detail modal -->
@@ -5246,8 +5264,9 @@
     box.querySelector('.dg-fold').textContent=doingFolded ? '▴' : '▾';
     // cards are keyed by ticket and reused, so a render while typing keeps the caret where it is
     const keep=new Set(list.map(t=>String(t.id)));
+    const listEl=box.querySelector('#doing-list');
     box.querySelectorAll('.dg-card').forEach(c=>{ if (!keep.has(c.dataset.id)) c.remove(); });
-    let prev=box.querySelector('#doing-head');
+    let prev=null;
     for (const t of list){
       let c=box.querySelector('.dg-card[data-id="'+cssEscape(String(t.id))+'"]');
       if (!c){
@@ -5290,7 +5309,7 @@
         c.append(top, tog, ta);
       }
       // list order, moving a card only when it is out of place: moving a node blurs the field in it
-      if (prev.nextElementSibling!==c) prev.after(c);
+      if (prev ? prev.nextElementSibling!==c : listEl.firstElementChild!==c){ if (prev) prev.after(c); else listEl.prepend(c); }
       prev=c;
       c.style.setProperty('--tier', tierVar(t.tier));
       c.querySelector('.dg-title').textContent=(t.text||'').split('\n')[0]||'(untitled)';
@@ -24288,14 +24307,82 @@ const SPRITES = {
   // presses inside the dock are the dock's, not the board's (no pan, no click-to-add)
   $('#doing').addEventListener('pointerdown', e=>e.stopPropagation());
   renderDoing();
-  $('#doing-head').onclick=()=>{
-    doingFolded=!doingFolded;
-    try{ localStorage.setItem('tier-table-doing-folded', doingFolded ? '1' : ''); }catch(_){ }
-    renderDoing();
-  };
-  // presses inside the dock are the dock's, not the board's (no pan, no click-to-add)
-  $('#doing').addEventListener('pointerdown', e=>e.stopPropagation());
-  renderDoing();
+  // Move a floating panel by dragging its header (not its buttons), resize it from the ◢ grip
+  // in its bottom-right corner. Double-click the grip to put it back where and how big it was.
+  // Pointer events, so touch works too. Place and size are kept on this device.
+  function floatPanel(el, handle, key){
+    const grip=document.createElement('div'); grip.className='fpanel-grip'; grip.title='Drag to resize · double-click to reset';
+    el.append(grip);
+    let st={};
+    try{ st=JSON.parse(localStorage.getItem(key)||'{}')||{}; }catch(_){ }
+    const store=()=>{ try{ localStorage.setItem(key, JSON.stringify(st)); }catch(_){ } };
+    const apply=()=>{
+      el.style.width = st.w ? st.w+'px' : '';
+      el.style.height = st.h ? st.h+'px' : '';
+      el.classList.toggle('fpanel-sized', !!st.h);
+      if (st.x!=null){ el.style.left=st.x+'px'; el.style.top=st.y+'px'; el.style.right='auto'; el.style.bottom='auto'; }
+      else { el.style.left=el.style.top=el.style.right=el.style.bottom=''; }
+    };
+    // keep at least the header on screen, also after the window shrinks
+    const fit=()=>{
+      if (el.hidden || st.x==null) return;
+      const r=el.getBoundingClientRect();
+      st.x=clamp(st.x, 8-r.width+60, innerWidth-60);
+      st.y=clamp(st.y, 0, innerHeight-40);
+      apply();
+    };
+    apply();
+    addEventListener('resize', fit);
+    new MutationObserver(()=>{ if (!el.hidden) fit(); }).observe(el, { attributes:true, attributeFilter:['hidden'] });
+    const drag=(e, onMove)=>{
+      e.preventDefault(); e.stopPropagation();
+      const r=el.getBoundingClientRect(), x0=e.clientX, y0=e.clientY;
+      let moved=false;
+      const mv=ev=>{
+        if (!moved && Math.hypot(ev.clientX-x0, ev.clientY-y0)<4) return;
+        moved=true; onMove(r, ev.clientX-x0, ev.clientY-y0); apply();
+      };
+      const up=()=>{
+        removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+        el.classList.remove('fpanel-moving');
+        if (!moved) return;
+        fit(); store();
+        // the click that ends a drag must not also fold the panel or press a button
+        const eat=ev=>{ ev.stopImmediatePropagation(); ev.preventDefault(); };
+        addEventListener('click', eat, true); setTimeout(()=>removeEventListener('click', eat, true), 0);
+      };
+      el.classList.add('fpanel-moving');
+      addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    };
+    handle.addEventListener('pointerdown', e=>{
+      if (e.button!==0 || e.target.closest('button:not(#doing-head), input, textarea, select, a')) return;
+      // a plain press on the Doing header is still a click (it folds); only a drag moves
+      const r=el.getBoundingClientRect(), x0=e.clientX, y0=e.clientY;
+      const mv=ev=>{
+        if (Math.hypot(ev.clientX-x0, ev.clientY-y0)<4) return;
+        removeEventListener('pointermove', mv); removeEventListener('pointerup', cancel);
+        // pinned by its left edge from now on, so it keeps the width it had (a phone's
+        // full-width Scratch would otherwise shrink to fit its content)
+        if (!st.w && !el.classList.contains('folded')) st.w=Math.round(r.width);
+        drag(e, (r0,dx,dy)=>{ st.x=Math.round(r.left+dx); st.y=Math.round(r.top+dy); });
+      };
+      const cancel=()=>{ removeEventListener('pointermove', mv); removeEventListener('pointerup', cancel); };
+      addEventListener('pointermove', mv); addEventListener('pointerup', cancel);
+    });
+    grip.addEventListener('pointerdown', e=>{
+      if (e.button!==0) return;
+      const r=el.getBoundingClientRect();
+      drag(e, (r0,dx,dy)=>{
+        // resizing pins the panel by its top-left corner, so it grows toward the grip
+        st.x=Math.round(r.left); st.y=Math.round(r.top);
+        st.w=Math.round(clamp(r.width+dx, 220, innerWidth-r.left-4));
+        st.h=Math.round(clamp(r.height+dy, 110, innerHeight-r.top-4));
+      });
+    });
+    grip.addEventListener('dblclick', e=>{ e.stopPropagation(); st={}; store(); apply(); });
+  }
+  floatPanel($('#doing'), $('#doing-head'), 'tier-table-doing-box');
+  floatPanel($('#scratch'), $('#scratch-head'), 'tier-table-scratch-box');
   $('#nextup-fold').onclick=()=>setNextupFolded(!$('#nextup').classList.contains('folded'));
   try{ if (localStorage.getItem('tier-table-nextup-folded')) setNextupFolded(true); }catch(_){ }
 
