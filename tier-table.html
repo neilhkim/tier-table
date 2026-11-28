@@ -2016,15 +2016,11 @@
   .sl-item .mini{ flex:0 0 auto; cursor:pointer; font-weight:700; font-size:9px; line-height:1; letter-spacing:.05em; text-transform:uppercase; border-radius:5px; padding:5px 6px; border:0; white-space:nowrap; background:rgba(128,128,128,.16); color:var(--ink-soft); }
   .sl-item .mini:hover{ background:rgba(224,96,95,.2); color:#ffb0b0; }
   /* the two reorder arrows are not destructive, so they must not wear the Remove hover */
-  .sl-item .mini.slmove{ padding:5px 7px; font-size:10px; }
-  .sl-item .mini.slmove:hover{ background:rgba(128,128,128,.3); color:var(--ink); }
-  .sl-item .mini.slmove:disabled{ cursor:default; background:rgba(128,128,128,.1); }
   /* compact rows, the same height as the Sorts and Race lists */
   #sl .sl-body, #sl #sl-results{ gap:5px; }
   #sl .sl-item{ padding:4px 10px; gap:6px; border-radius:8px; }
   #sl .sl-item .t1{ font-size:12px; line-height:1.15; }
   #sl .sl-item .mini{ padding:3px 5px; font-size:8.5px; }
-  #sl .sl-item .mini.slmove{ padding:3px 6px; font-size:9.5px; }
   #sl .sl-item img, #sl .sl-item .row-thumb{ max-height:20px; }
   /* the Short List header stays one row: title, level switch and buttons never wrap inside */
   .sl-head h4{ white-space:nowrap; }
@@ -6912,26 +6908,9 @@
         done.onclick=e=>{ e.stopPropagation(); slDo('Complete', ()=>completeTicket(t)); };
         const rm=document.createElement('button'); rm.className='mini'; rm.textContent='Remove';
         rm.onclick=()=>slDo('Remove', ()=>{ shortlist=shortlist.filter(x=>x!==id); if(slSelected===id) slSelected=null; });
-        // Reordering used to be HTML5 drag-and-drop only, which touch never fires at all — so
-        // on a phone the sequence, the one thing this view is for, could not be changed. These
-        // two do the same job with a tap.
-        const mkMove=(glyph,delta,title,disabled)=>{
-          const b=document.createElement('button'); b.className='mini slmove'; b.textContent=glyph; b.title=title;
-          if (disabled){ b.disabled=true; b.style.opacity='.25'; }
-          b.addEventListener('pointerdown', e=>e.stopPropagation());
-          b.onclick=e=>{
-            e.stopPropagation();
-            if (disabled) return;
-            const j=i+delta;
-            shortlist.splice(j,0,...shortlist.splice(i,1));
-            save(); renderSL();
-          };
-          return b;
-        };
-        item.append(n,t1,
-          mkMove('▲',-1,'Move up in the sequence', i===0),
-          mkMove('▼', 1,'Move down in the sequence', i===shortlist.length-1),
-          done, rm);
+        // REMNANT: ▲ / ▼ buttons used to move a row one place up or down (added because touch
+        // never fires HTML5 drag-and-drop). Removed on request: dragging a row is the way.
+        item.append(n,t1, done, rm);
         // Single click selects (the brainstorm pane follows it). Double-click or a long press
         // opens the full detail sheet instead, which is where the title can be edited.
         const openFull=()=>{ slSelected=id; openDetail(t); requestAnimationFrame(()=>{ detailText.focus(); detailText.select(); }); };
