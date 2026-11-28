@@ -3448,6 +3448,17 @@
   .dc-create:disabled{ opacity:.4; cursor:default; }
   .dc-hint{ flex:1 1 100%; font-weight:500; font-size:10.5px; line-height:1.45; color:var(--muted); opacity:.85; }
   .dc-warn{ flex:1 1 100%; font-weight:700; font-size:10.5px; line-height:1.45; color:var(--danger); }
+  /* forgotten look-alikes under a title being typed */
+  .fsug{ margin:6px 0 2px; border:1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius:8px; background:var(--surface-2); padding:6px 7px; display:flex; flex-direction:column; gap:3px; }
+  .fsug[hidden]{ display:none; }
+  .fsug-head{ font-size:10.5px; font-weight:700; letter-spacing:.03em; color:var(--muted); margin:0 2px 2px; }
+  .fsug-row{ display:flex; align-items:center; gap:8px; padding:3px 2px; border-radius:6px; }
+  .fsug-row:hover{ background:rgba(128,128,128,.10); }
+  .fsug-t{ flex:1 1 auto; min-width:0; font-size:12.5px; color:var(--ink-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fsug-t b{ color:var(--ink); font-weight:800; }
+  .fsug-ago{ flex:0 0 auto; font-size:10.5px; color:var(--muted); white-space:nowrap; }
+  .fsug-rv{ flex:0 0 auto; cursor:pointer; font:700 10.5px/1 ui-sans-serif,system-ui,sans-serif; border:1px solid var(--line); background:var(--surface); color:var(--ink-soft); border-radius:6px; padding:5px 8px; }
+  .fsug-rv:hover{ color:var(--ink); border-color:var(--accent); }
   .rel-add .rel-ico{ display:inline-block; vertical-align:-2px; margin-right:5px; color:#4fb3a9; }
   .rel-add .rel-ico svg{ width:13px; height:13px; display:block; }
   .rel-add{ cursor:pointer; background:rgba(128,128,128,.10); border:1px dashed var(--line); color:var(--ink-soft); border-radius:8px; padding:8px 11px; font-weight:700; font-size:12px; line-height:1; }
@@ -13738,7 +13749,7 @@
     quickTarget = key || 'BL'; quickCat=null; quickTime=null; quickDiff=null; quickSize=null;
     quick._project=null;
     quickText.value=''; $('#quick-mark').value=''; $('#quick-brain').value=''; quickFeed.textContent=''; quickFeed.classList.remove('ok');
-    renderQuickTargets(); renderQuickCat(); renderQuickTime(); renderQuickDiff(); renderQuickSize(); autosizeQuick();
+    renderQuickTargets(); renderQuickCat(); renderQuickTime(); renderQuickDiff(); renderQuickSize(); autosizeQuick(); fsugRefreshAll();
     quick._beforeId = (beforeId!=null) ? beforeId : null;
     quick._emDefaults = emDefaults || null;
     quick._returnToDetailId=null; quick.hidden=false; syncAllPins(); quickText.focus();
@@ -17511,7 +17522,7 @@
         done.after(n);
       }
     }
-    detail.hidden=false; renderNoPush(); dsecMarks();
+    detail.hidden=false; renderNoPush(); dsecMarks(); fsugRefreshAll();
     // must run after the panel is visible — a hidden element measures scrollHeight as 0
     delete detailText.dataset.userSized; delete $('#brain-input').dataset.userSized;
     autoGrow(detailText); autoGrow($('#brain-input'));
@@ -22739,6 +22750,87 @@ const SPRITES = {
   // C+dt from the Forgotten drawer: the work did get done, it just was never ticked off. The
   // record moves straight from forgotten to completed, dated on the picked day (time of day is
   // the moment of the click, as with C+dt in the detail panel).
+  // ── forgotten look-alikes while a title is typed ──
+  // As a new ticket's title is typed (the quick-add pad, or a new ticket's own sheet), forgotten
+  // tickets that share a keyword with it — very loosely: any word of 2+ letters (3+ in Latin
+  // script), in any order, by substring, letters missing or a typo — are listed under the field,
+  // so an old ticket can be revived instead of written again. Best first: the most words shared,
+  // then the closest matches, then the most recently forgotten.
+  var FSUG_LIST=[];
+  const FSUG_STOP=new Set('the and for with from into onto that this then than are was were has have had not but you your our its about to of in on at by an or as be is it do'.split(' '));
+  function fsugWords(text){
+    const out=[];
+    for (const w of String(text||'').toLowerCase().split(/[\s\p{P}\p{S}]+/u)){
+      if (!w || FSUG_STOP.has(w)) continue;
+      if (w.length < (/^[a-z0-9]+$/.test(w) ? 3 : 2)) continue;
+      if (!out.includes(w)) out.push(w);
+    }
+    return out;
+  }
+  function forgottenLookalikes(text, max){
+    const words=fsugWords(text); if (!words.length) return [];
+    const hits=[];
+    for (const x of forgotten){
+      if (!(x.text||'').trim()) continue;
+      let n=0, cost=0; const hit=new Set();
+      for (const w of words){ const m=fuzzyMatch(x.text, w); if (m){ n++; cost+=m.cost; m.hit.forEach(i=>hit.add(i)); } }
+      if (n) hits.push({ x, n, cost, hit });
+    }
+    hits.sort((a,b)=> b.n-a.n || a.cost-b.cost || (b.x.forgottenAt||0)-(a.x.forgottenAt||0));
+    return hits.slice(0, max||4);
+  }
+  // field: the textarea to watch; active(): whether to suggest right now; revive(x): what Revive does
+  function forgottenSuggester(field, active, revive){
+    const box=document.createElement('div'); box.className='fsug'; box.hidden=true;
+    (field.closest('.ta-wrap')||field).after(box);
+    let tm=0;
+    const update=()=>{
+      const list = active() ? forgottenLookalikes(field.value) : [];
+      box.hidden=!list.length; box.innerHTML='';
+      if (!list.length) return;
+      const head=document.createElement('div'); head.className='fsug-head';
+      head.textContent='Forgotten tickets like this — revive one instead?';
+      box.append(head);
+      for (const {x, hit} of list){
+        const row=document.createElement('div'); row.className='fsug-row';
+        const t=document.createElement('span'); t.className='fsug-t'; t.title=x.text;
+        // matched letters in bold, as the other fuzzy searches show them
+        const txt=x.text; let run='', on=false;
+        const flush=()=>{ if (!run) return; if (on){ const b=document.createElement('b'); b.textContent=run; t.append(b); } else t.append(run); run=''; };
+        for (let i=0;i<txt.length;i++){ const h=hit.has(i); if (h!==on){ flush(); on=h; } run+=txt[i]; }
+        flush();
+        const ago=document.createElement('span'); ago.className='fsug-ago';
+        ago.textContent=(x.tier?'Tier '+x.tier:'Backlog')+' · forgotten '+(x.forgottenAt?agoWords(x.forgottenAt):'');
+        const b=document.createElement('button'); b.className='fsug-rv'; b.textContent='↺ Revive';
+        b.title='Bring this forgotten ticket back instead of making a new one';
+        b.onmousedown=e=>e.preventDefault();   // keep the caret in the field until the click lands
+        b.onclick=()=>{ box.hidden=true; revive(x); };
+        row.append(t, ago, b); box.append(row);
+      }
+    };
+    const soon=()=>{ clearTimeout(tm); tm=setTimeout(update, 120); };
+    ['input','keyup','focus'].forEach(ev=>field.addEventListener(ev, soon));
+    const api={ update }; FSUG_LIST.push(api); return api;
+  }
+  function fsugRefreshAll(){ for (const s of (FSUG_LIST||[])) s.update(); }
+  // a forgotten ticket revived in place of the new one goes to the tier being added to, when
+  // that is a tier; otherwise back where it was
+  const fsugTier = (want, x) => TIER_UNIVERSE.includes(want) ? want : (x.tier||null);
+  forgottenSuggester(quickText, ()=>!quick.hidden, x=>{
+    doRestore(forgotten, x, fsugTier(quickTarget, x)); save();
+    quickText.value=''; autosizeQuick();
+    quickFeed.textContent='↺ Revived "'+(x.text||'').trim()+'"'; quickFeed.classList.add('ok');
+    quickText.focus(); fsugRefreshAll();
+  });
+  forgottenSuggester(detailText, ()=>!detail.hidden && detailIsNew && !detailReadonly && !!editing, x=>{
+    // the new ticket was never made: drop it, as an untitled one is dropped, and open the revived one
+    const old=editing, tier=fsugTier(draftTier, x);
+    detachChildrenOf(old.id);
+    tasks=tasks.filter(y=>y!==old); someday=someday.filter(y=>y!==old);
+    editing=null; detail.hidden=true;
+    doRestore(forgotten, x, tier); save();
+    const back=findTask(x.id); if (back) openDetail(back);
+  });
   function completeForgottenOn(x, px, py){
     openDatePop({ text:x.text, completedAt:now() }, px, py, dk=>{
       const i=forgotten.findIndex(y=>y.id===x.id); if (i<0) return;
