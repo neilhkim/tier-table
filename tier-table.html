@@ -22750,12 +22750,13 @@ const SPRITES = {
   // C+dt from the Forgotten drawer: the work did get done, it just was never ticked off. The
   // record moves straight from forgotten to completed, dated on the picked day (time of day is
   // the moment of the click, as with C+dt in the detail panel).
-  // ── forgotten look-alikes while a title is typed ──
-  // As a new ticket's title is typed (the quick-add pad, or a new ticket's own sheet), forgotten
-  // tickets that share a keyword with it — very loosely: any word of 2+ letters (3+ in Latin
-  // script), in any order, by substring, letters missing or a typo — are listed under the field,
-  // so an old ticket can be revived instead of written again. Best first: the most words shared,
-  // then the closest matches, then the most recently forgotten.
+  // ── look-alikes while a title is typed ──
+  // As a new ticket's title is typed (the quick-add pad, or a new ticket's own sheet), tickets
+  // that share a keyword with it — very loosely: any word of 2+ letters (3+ in Latin script), in
+  // any order, by substring, letters missing or a typo — are listed under the field: live ones
+  // to Open instead of writing a second copy, forgotten ones to Revive. Best first: the most
+  // words shared, then the closest matches; on a tie a live ticket before a forgotten one, and
+  // the more recently forgotten before the older.
   var FSUG_LIST=[];
   const FSUG_STOP=new Set('the and for with from into onto that this then than are was were has have had not but you your our its about to of in on at by an or as be is it do'.split(' '));
   function fsugWords(text){
@@ -22767,45 +22768,51 @@ const SPRITES = {
     }
     return out;
   }
-  function forgottenLookalikes(text, max){
+  function titleLookalikes(text, exceptId, max){
     const words=fsugWords(text); if (!words.length) return [];
     const hits=[];
-    for (const x of forgotten){
-      if (!(x.text||'').trim()) continue;
+    const test=(x, live)=>{
+      if (!(x.text||'').trim() || x.id===exceptId) return;
       let n=0, cost=0; const hit=new Set();
       for (const w of words){ const m=fuzzyMatch(x.text, w); if (m){ n++; cost+=m.cost; m.hit.forEach(i=>hit.add(i)); } }
-      if (n) hits.push({ x, n, cost, hit });
-    }
-    hits.sort((a,b)=> b.n-a.n || a.cost-b.cost || (b.x.forgottenAt||0)-(a.x.forgottenAt||0));
-    return hits.slice(0, max||4);
+      if (n) hits.push({ x, live, n, cost, hit });
+    };
+    for (const x of tasks) test(x, true);
+    for (const x of someday) test(x, true);
+    for (const x of forgotten) test(x, false);
+    hits.sort((a,b)=> b.n-a.n || a.cost-b.cost || (b.live-a.live) || (b.x.forgottenAt||0)-(a.x.forgottenAt||0));
+    return hits.slice(0, max||5);
   }
-  // field: the textarea to watch; active(): whether to suggest right now; revive(x): what Revive does
-  function forgottenSuggester(field, active, revive){
+  // field: the textarea to watch; active(): whether to suggest now; exceptId(): the ticket being
+  // written, never suggested to itself; open(t) / revive(x): what Open and Revive do
+  function titleSuggester(field, active, exceptId, open, revive){
     const box=document.createElement('div'); box.className='fsug'; box.hidden=true;
     (field.closest('.ta-wrap')||field).after(box);
     let tm=0;
     const update=()=>{
-      const list = active() ? forgottenLookalikes(field.value) : [];
+      const list = active() ? titleLookalikes(field.value, exceptId()) : [];
       box.hidden=!list.length; box.innerHTML='';
       if (!list.length) return;
       const head=document.createElement('div'); head.className='fsug-head';
-      head.textContent='Forgotten tickets like this — revive one instead?';
+      head.textContent='Similar tickets — open or revive one instead?';
       box.append(head);
-      for (const {x, hit} of list){
-        const row=document.createElement('div'); row.className='fsug-row';
+      for (const {x, live, hit} of list){
+        const row=document.createElement('div'); row.className='fsug-row'+(live?' live':'');
         const t=document.createElement('span'); t.className='fsug-t'; t.title=x.text;
         // matched letters in bold, as the other fuzzy searches show them
         const txt=x.text; let run='', on=false;
         const flush=()=>{ if (!run) return; if (on){ const b=document.createElement('b'); b.textContent=run; t.append(b); } else t.append(run); run=''; };
         for (let i=0;i<txt.length;i++){ const h=hit.has(i); if (h!==on){ flush(); on=h; } run+=txt[i]; }
         flush();
-        const ago=document.createElement('span'); ago.className='fsug-ago';
-        ago.textContent=(x.tier?'Tier '+x.tier:'Backlog')+' · forgotten '+(x.forgottenAt?agoWords(x.forgottenAt):'');
-        const b=document.createElement('button'); b.className='fsug-rv'; b.textContent='↺ Revive';
-        b.title='Bring this forgotten ticket back instead of making a new one';
+        const where=document.createElement('span'); where.className='fsug-ago';
+        const place = live ? (inSomeday(x) ? 'Someday' : x.tier ? 'Tier '+x.tier : 'Backlog') : (x.tier ? 'Tier '+x.tier : 'Backlog');
+        where.textContent = live ? place : place+' · forgotten '+(x.forgottenAt?agoWords(x.forgottenAt):'');
+        const b=document.createElement('button'); b.className='fsug-rv';
+        b.textContent = live ? '↗ Open' : '↺ Revive';
+        b.title = live ? 'Open this ticket instead of making a new one' : 'Bring this forgotten ticket back instead of making a new one';
         b.onmousedown=e=>e.preventDefault();   // keep the caret in the field until the click lands
-        b.onclick=()=>{ box.hidden=true; revive(x); };
-        row.append(t, ago, b); box.append(row);
+        b.onclick=()=>{ box.hidden=true; live ? open(x) : revive(x); };
+        row.append(t, where, b); box.append(row);
       }
     };
     const soon=()=>{ clearTimeout(tm); tm=setTimeout(update, 120); };
@@ -22816,21 +22823,29 @@ const SPRITES = {
   // a forgotten ticket revived in place of the new one goes to the tier being added to, when
   // that is a tier; otherwise back where it was
   const fsugTier = (want, x) => TIER_UNIVERSE.includes(want) ? want : (x.tier||null);
-  forgottenSuggester(quickText, ()=>!quick.hidden, x=>{
-    doRestore(forgotten, x, fsugTier(quickTarget, x)); save();
-    quickText.value=''; autosizeQuick();
-    quickFeed.textContent='↺ Revived "'+(x.text||'').trim()+'"'; quickFeed.classList.add('ok');
-    quickText.focus(); fsugRefreshAll();
-  });
-  forgottenSuggester(detailText, ()=>!detail.hidden && detailIsNew && !detailReadonly && !!editing, x=>{
-    // the new ticket was never made: drop it, as an untitled one is dropped, and open the revived one
-    const old=editing, tier=fsugTier(draftTier, x);
+  titleSuggester(quickText, ()=>!quick.hidden, ()=>null,
+    t=>{ quickText.value=''; quick._returnToDetailId=null; closeQuickOnly(); openDetail(t); },
+    x=>{
+      doRestore(forgotten, x, fsugTier(quickTarget, x)); save();
+      quickText.value=''; autosizeQuick();
+      quickFeed.textContent='↺ Revived "'+(x.text||'').trim()+'"'; quickFeed.classList.add('ok');
+      quickText.focus(); fsugRefreshAll();
+    });
+  // the new ticket was never made: drop it, as an untitled one is dropped
+  function fsugDropDraft(){
+    const old=editing; if (!old) return;
     detachChildrenOf(old.id);
     tasks=tasks.filter(y=>y!==old); someday=someday.filter(y=>y!==old);
     editing=null; detail.hidden=true;
-    doRestore(forgotten, x, tier); save();
-    const back=findTask(x.id); if (back) openDetail(back);
-  });
+  }
+  titleSuggester(detailText, ()=>!detail.hidden && detailIsNew && !detailReadonly && !!editing, ()=>editing&&editing.id,
+    t=>{ fsugDropDraft(); save(); render(); openDetail(t); },
+    x=>{
+      const tier=fsugTier(draftTier, x);
+      fsugDropDraft();
+      doRestore(forgotten, x, tier); save();
+      const back=findTask(x.id); if (back) openDetail(back);
+    });
   function completeForgottenOn(x, px, py){
     openDatePop({ text:x.text, completedAt:now() }, px, py, dk=>{
       const i=forgotten.findIndex(y=>y.id===x.id); if (i<0) return;
