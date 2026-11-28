@@ -2627,6 +2627,10 @@
   #detail .dsec-bar{ display:flex; justify-content:flex-end; align-items:center; gap:4px; margin:6px 2px 0; font-size:11px; font-weight:600; color:var(--muted); }
   #detail .dsec-bar button{ cursor:pointer; font:inherit; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:999px; padding:2px 9px; }
   #detail .dsec-bar button.on{ background:var(--accent); color:var(--on-accent,#1b1b1f); border-color:var(--accent); }
+  #detail .dsec-bar .dsec-sep{ width:1px; height:14px; background:var(--line); margin:0 3px; }
+  /* filled (●, in the section colour) or nothing chosen (○, dim) — beside every field label */
+  #detail .dsec-mark{ font-size:8px; line-height:1; letter-spacing:0; color:var(--muted); opacity:.55; margin-left:2px; }
+  #detail .dsec-mark.on{ color:var(--sc); opacity:1; }
   #detail.ro .meta-done-pick{ pointer-events:auto; align-self:center; }
   #detail.ro #detail-comp-split,
   #detail.ro #detail-del-top{ display:none !important; }
@@ -16497,8 +16501,18 @@
   const dsecBar=document.createElement('div'); dsecBar.className='dsec-bar';
   dsecBar.innerHTML='Layout <button data-l="default" title="The built-in layout: every section open, in the usual order">Default</button>'
     +'<button data-l="mine" title="Your own layout: drag ⠿ to move a section, click a label to fold it">Mine</button>'
-    +'<button class="dsec-reset" title="Make Mine the same as Default again">Reset Mine</button>';
+    +'<button class="dsec-reset" title="Make Mine the same as Default again">Reset Mine</button>'
+    +'<span class="dsec-sep"></span>'
+    +'<button class="dsec-all" data-fold="1" title="Fold every section down to its label (switches to Mine, where sections fold)">Collapse all</button>'
+    +'<button class="dsec-all" data-fold="0" title="Open every section">Expand all</button>';
   $('#detail-titlehist').after(dsecBar);
+  dsecBar.querySelectorAll('.dsec-all').forEach(b=>b.onclick=()=>{
+    const fold=b.dataset.fold==='1';
+    if (!fold && dsecLayout.use!=='mine') return;   // Default already has every section open
+    dsecLayout.use='mine';
+    dsecLayout.mine.folded = fold ? [...dsecs.keys()] : [];
+    dsecSave(); dsecApply();
+  });
   dsecBar.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{ dsecLayout.use=b.dataset.l; dsecSave(); dsecApply(); });
   dsecBar.querySelector('.dsec-reset').onclick=async ()=>{
     if (!await askConfirm('Reset your layout?', 'Mine goes back to the default order, with every section open.')) return;
@@ -16536,6 +16550,47 @@
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   });
   dsecApply();
+  // ● on a section's label when it holds a value, ○ when nothing is filled in or selected, so a
+  // folded sheet still shows at a glance what this ticket has. Sections that always hold a value
+  // (Type, Tier, Auto-forget) or are not fields (Actions, History) get no mark.
+  const DSEC_FILLED={
+    'estimated-time': ()=>draftEst!=null,
+    brainstorm: ()=>!!$('#brain-input').value.trim(),
+    family: ()=>(editing.parentId!=null && !!findTask(editing.parentId)) || childrenOf(editing.id).length>0,
+    flags: ()=>draftSpecial.length>0,
+    'physical-action': ()=>!!draftAction,
+    progress: ()=>(+draftProgress||0)>0,
+    marker: ()=>!!$('#mark-input').value.trim(),
+    category: ()=>!!draftCat,
+    importance: ()=>!!draftEmImportance,
+    urgency: ()=>!!draftEmUrgency,
+    project: ()=>!!draftProject,
+    notes: ()=>(editing.notes||[]).length>0,
+    time: ()=>!!draftTime,
+    difficulty: ()=>!!draftDiff,
+    size: ()=>!!draftSize,
+    willingness: ()=>!!draftWilling,
+    highlight: ()=>(+draftHl||0)>0,
+    colour: ()=>!!draftNoteColor,
+    tags: ()=>draftTags.length>0,
+  };
+  function dsecMarks(){
+    if (!editing || detail.hidden) return;
+    for (const [k,sec] of dsecs){
+      const test=DSEC_FILLED[k]; if (!test) continue;
+      const head=sec.querySelector(':scope > .dsec-head'); if (!head) continue;
+      let m=head.querySelector(':scope > .dsec-mark');
+      if (!m){ m=document.createElement('span'); m.className='dsec-mark'; const g=head.querySelector(':scope > .dsec-grip'); g ? g.before(m) : head.append(m); }
+      let on=false; try{ on=!!test(); }catch(_){ }
+      m.classList.toggle('on', on);
+      m.textContent = on ? '●' : '○';
+      m.title = on ? 'Filled in' : 'Nothing selected';
+    }
+  }
+  // the sheet's controls re-render on click and write on input; re-mark after either settles
+  let dsecMarkT=0;
+  const dsecMarkSoon=()=>{ clearTimeout(dsecMarkT); dsecMarkT=setTimeout(dsecMarks, 0); };
+  ['click','input','change','keyup'].forEach(ev=>dsecSheet.addEventListener(ev, dsecMarkSoon, true));
   const detailTitleEl=$('#detail-title');
   // REMNANT: draftKanbanStage and draftPerm (Removability) were drafted here too.
   let editing=null, detailIsNew=false, detailReadonly=false, draftTier, draftKind='task', draftSpecial=[], draftWaitingOn='', draftMark='', draftDiff=null, draftSize=null, draftEst=null, draftWilling=null, draftCat, draftTime, draftTags=[], draftExempt=false, draftHl=null, draftNoteColor=null, draftEmImportance=null, draftEmUrgency=null, draftProgress=0, draftProject=null, draftAction=null;
@@ -17440,7 +17495,7 @@
         done.after(n);
       }
     }
-    detail.hidden=false; renderNoPush();
+    detail.hidden=false; renderNoPush(); dsecMarks();
     // must run after the panel is visible — a hidden element measures scrollHeight as 0
     delete detailText.dataset.userSized; delete $('#brain-input').dataset.userSized;
     autoGrow(detailText); autoGrow($('#brain-input'));
@@ -17990,7 +18045,7 @@
   }
   function relAdd(label,fn,cls){ const b=document.createElement('button'); b.className='rel-add'+(cls?' '+cls:''); b.textContent=label; b.onclick=fn; return b; }
   function renderRelations(){
-    const pb=$('#parent-box'); pb.innerHTML='';
+    const pb=$('#parent-box'); pb.innerHTML=''; dsecMarkSoon();
     // REMNANT: the parent chip (with × to remove it) and completed parent / sister chips sat here.
     // The Family preview shows the parent; the Family popup detaches it.
     // REMNANT: Change parent / Set existing ticket as parent / New parent / New sister /
@@ -19534,7 +19589,7 @@
     }
     el.append(w);
   }
-  function renderNotes(){ renderNotesInto(notesGrid, editing); }
+  function renderNotes(){ renderNotesInto(notesGrid, editing); dsecMarkSoon(); }
   function okNote(task,grid,n){
     // an image with no caption is still a note worth keeping
     if (!n.text.trim() && !(n.imgs && n.imgs.length)){ task.notes=task.notes.filter(x=>x!==n); renderNotesInto(grid,task); save(); return; }
