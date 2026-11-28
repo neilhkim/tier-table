@@ -2261,15 +2261,23 @@
   /* definition of done above the list: one line until expanded */
   .proj-dod{ flex:0 0 auto; padding:5px 9px; border-bottom:1px solid var(--line-2); display:flex; flex-direction:column; gap:5px; }
   .proj-dod .proj-dod-lbl{ min-width:0; }
-  .proj-dod-peek{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-    font-size:11.5px; font-weight:600; letter-spacing:0; text-transform:none; color:var(--ink); }
+  .proj-dod-peek{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer;
+    font-size:11.5px; font-weight:600; line-height:1.35; color:var(--ink); padding-left:13px; }
+  .proj-dod-peek.empty{ color:var(--muted); font-weight:500; font-style:italic; }
+  .proj-dod-peek:hover{ color:var(--accent); }
   .proj-dod .proj-dod-input{ margin:0; }
-  /* project notes, between the list and the rest; scrolls when long */
-  .proj-panel > .proj-pj{ flex:0 1 auto; max-height:35%; overflow-y:auto; border-top:1px solid var(--line-2); scrollbar-width:thin; }
   /* everything else about the project, under the list; scrolls on its own */
-  .proj-more{ flex:0 1 auto; max-height:45%; overflow-y:auto; border-top:1px solid var(--line-2); scrollbar-width:thin; }
+  /* The list is as tall as its tickets and no taller (it scrolls once it outgrows the panel);
+     the section after it takes all the height that is left, so a short list leaves no gap. */
+  .proj-panel > .proj-body{ flex:0 1 auto; min-height:calc(60px * var(--scale)); }
+  .proj-more{ flex:1 1 0; min-height:calc(90px * var(--scale)); overflow-y:auto; border-top:1px solid var(--line-2); scrollbar-width:thin; }
   .proj-more .proj-props{ border-bottom:0; }
-  .proj-body{ min-height:calc(90px * var(--scale)); }
+  .proj-more > .proj-pj{ border-bottom:1px solid var(--line-2); }
+  /* category, under priority + colour */
+  .proj-catrow{ flex:0 0 auto; padding:4px 8px; border-bottom:1px solid var(--line-2); }
+  /* small section titles: Progress, Brainstorm */
+  .proj-sec-lbl{ font-weight:700; font-size:8.5px; line-height:1; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); margin-bottom:-1px; }
+  .proj-note .proj-sec-lbl{ margin:2px 0 5px; }
   /* ── Projects popup ── */
   .projpop-pop{ width:min(360px, calc(100vw - 24px)); max-height:min(70vh, 560px); }
   .pp-head{ padding:10px 12px 6px; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
@@ -11552,7 +11560,7 @@
         catBox.append(b);
       }
       catRow.append(catBox);
-      props.append(catRow);
+      catRow.classList.add('proj-catrow');   // drawn above the definition of done, not in props
 
       // priority: High / Medium / Low, same "click the active one to clear it" rule the
       // category buttons follow. It is what the Race view orders projects by.
@@ -11597,6 +11605,8 @@
       topRow.append(swatches);
 
       // progress: scrub the bar, or click the number to type an exact value
+      const progLbl=document.createElement('div'); progLbl.className='proj-sec-lbl'; progLbl.textContent='Progress';
+      props.append(progLbl);
       props.append(pctScrubRow(projProgress(proj), v=>setProjectProgress(proj, v), {
         barTitle:'Project progress — drag to set (5% steps)',
         promptTitle:'Progress for “'+name+'” (0–100, snapped to 5%):',
@@ -11617,16 +11627,22 @@
       dodLbl.className='proj-dod-lbl'+(open?'':' closed')+(dodText?' filled':'');
       const fold=document.createElement('span'); fold.className='fold'; fold.textContent='▼';
       const dot=document.createElement('span'); dot.className='dot';
-      const lblTxt=document.createElement('span'); lblTxt.textContent=open||!dodText ? 'Definition of done' : 'Done when';
+      const lblTxt=document.createElement('span'); lblTxt.textContent='Definition of done';
       dodLbl.append(fold,dot,lblTxt);
-      if (!open && dodText){
-        const peek=document.createElement('span'); peek.className='proj-dod-peek'; peek.textContent=dodText.split('\n')[0];
-        dodLbl.append(peek);
+      // folded, one line of the entry still shows under the label (or an invitation to write one)
+      let peek=null;
+      if (!open){
+        peek=document.createElement('div'); peek.className='proj-dod-peek'+(dodText?'':' empty');
+        peek.textContent = dodText ? dodText.split('\n')[0] : 'This project is done when… — click to write';
+        peek.title=dodLbl.title||'';
+        peek.addEventListener('pointerdown', e=>e.stopPropagation());
+        peek.onclick=e=>{ e.stopPropagation(); projDodOpen[name]=true; renderProjects(); };
       }
       dodLbl.title=dodText ? dodText+'\n\nClick to '+(open?'fold':'expand and edit') : 'No definition of done yet — click to write one';
       dodLbl.addEventListener('pointerdown', e=>e.stopPropagation());
       dodLbl.onclick=e=>{ e.stopPropagation(); projDodOpen[name]=!open; renderProjects(); };
       dodWrap.append(dodLbl);
+      if (peek) dodWrap.append(peek);
       if (open){
         const dta=document.createElement('textarea');
         dta.className='proj-note-input proj-dod-input'; dta.rows=2;
@@ -11645,6 +11661,8 @@
       // any text an old save left in it is folded into the brainstorm once, below.
       const pticket=projectTicketOf(proj);
       const noteWrap=document.createElement('div'); noteWrap.className='proj-note';
+      const noteLbl=document.createElement('div'); noteLbl.className='proj-sec-lbl'; noteLbl.textContent='Brainstorm';
+      noteWrap.append(noteLbl);
       const nta=document.createElement('textarea');
       nta.className='proj-note-input fx'; nta.rows=2;
       nta.placeholder='Brainstorm — steps, ideas, sub-thoughts…';
@@ -11819,13 +11837,14 @@
         }
         pjWrap.append(pl);
       }
-      // Top to bottom: header, priority + colour, definition of done (one line until expanded),
-      // the tickets — front and centre — then the project notes. Category, progress, brainstorm
-      // and the completed record sit last, in a section that scrolls on its own, so they never
-      // push the list out of sight.
+      // Top to bottom: header, priority + colour, category, definition of done (one line until
+      // expanded), the tickets — front and centre — then project notes, progress, brainstorm and
+      // the completed record. The list takes only the height its tickets need (scrolling when
+      // they outgrow the panel); the section after it fills whatever is left, so a short list
+      // leaves no gap — the notes simply come up under it.
       const more=document.createElement('div'); more.className='proj-more';
-      more.append(props,noteWrap,doneWrap);
-      panel.append(head,topRow,dodWrap,body,pjWrap,more);
+      more.append(pjWrap,props,noteWrap,doneWrap);
+      panel.append(head,topRow,catRow,dodWrap,body,more);
       cols.append(panel);
     }
 
