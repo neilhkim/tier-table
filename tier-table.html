@@ -2994,6 +2994,9 @@
   .catman-name:focus{ border-color:var(--accent); background:var(--surface); }
   .catman-label{ flex:1 1 auto; min-width:0; font-weight:600; font-size:13px; color:var(--ink); padding:3px 6px; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .catman-tag{ margin-left:6px; font:600 9px/1 ui-monospace,monospace; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:1px 4px; vertical-align:middle; }
+  .catman-bar{ flex:0 0 auto; cursor:pointer; border:1px solid var(--line); background:transparent; color:var(--muted); border-radius:9px; padding:2px 7px; font-family:inherit; font-weight:600; font-size:10.5px; line-height:1.2; white-space:nowrap; }
+  .catman-bar.on{ color:var(--accent); border-color:color-mix(in srgb, var(--accent) 55%, var(--line)); background:color-mix(in srgb, var(--accent) 10%, transparent); }
+  #viewfilter .vf-more{ font-weight:800; }
   .catman-n{ flex:0 0 auto; font:700 10.5px/1 ui-monospace,monospace; color:var(--muted); background:rgba(128,128,128,.14); border-radius:9px; padding:3px 7px; }
   .catman-del{ flex:0 0 auto; border:0; background:transparent; color:var(--muted); cursor:pointer; font-weight:800; padding:3px 6px; border-radius:5px; }
   .catman-del:hover{ color:#e0605f; background:rgba(224,96,95,.14); }
@@ -4534,9 +4537,13 @@
   function removeCategory(key){
     if (BUILTIN_CATS.some(c=>c.key===key)) return false;
     userCats=userCats.filter(c=>c.key!==key);
+    catBarHidden=catBarHidden.filter(k=>k!==key);
     if (catFilter===key) catFilter=null;
     return true;
   }
+  // Categories left off the toolbar's row of buttons (keys). They stay one click away in its
+  // ▾ dropdown; which ones sit on the bar is set in the Categories manager.
+  let catBarHidden = [];
   let catFilter = null;    // null | a category key
   let timeFilter = [];     // checked times: 'business' | 'weekend'. Empty = no filter. A ticket needs ANY of them.
   // A ticket's physical action is the concrete thing a body does next. Three states, not two:
@@ -22861,14 +22868,31 @@ const SPRITES = {
     box.innerHTML='';
     const all=document.createElement('button'); all.className='vf-all'; all.textContent='All'; all.title='No category filter — every ticket';
     box.append(all);
+    const hiddenCats=allCats().filter(c=>catBarHidden.includes(c.key));
     for (const c of allCats()){
+      // a hidden category still gets its button while it is the active filter, so the bar
+      // always says what it is filtering on
+      if (catBarHidden.includes(c.key) && catFilter!==c.key) continue;
       const b=document.createElement('button');
       b.dataset.c=c.key;
       b.textContent=c.glyph || c.label;
-      b.title=c.label+' only';
+      b.title=c.label+' only'+(catBarHidden.includes(c.key)?' (normally in the ▾ list)':'')+'\nRight-click to edit categories';
       b.onclick=()=>{ catFilter = (catFilter===c.key) ? null : c.key; afterFilterChange(); };
       b.addEventListener('contextmenu', e=>{ e.preventDefault(); openCatManager(c.key); });
       box.append(b);
+    }
+    if (hiddenCats.length){
+      const more=document.createElement('button'); more.className='vf-more'; more.textContent='▾';
+      more.title=hiddenCats.length+' more categor'+(hiddenCats.length===1?'y':'ies')+': '+hiddenCats.map(c=>c.label).join(', ');
+      more.onclick=()=>{
+        const r=more.getBoundingClientRect();
+        openCtxMenu(r.left, r.bottom+4, [
+          ...hiddenCats.map(c=>({ label:(c.glyph?c.glyph+' ':'')+c.label, swatch:c.color, active:catFilter===c.key,
+            fn:()=>{ catFilter = (catFilter===c.key) ? null : c.key; afterFilterChange(); } })),
+          { label:'Edit categories…', icon:'✎', iconColor:'#9782d6', cls:'ctx-customize', fn:()=>openCatManager() },
+        ]);
+      };
+      box.append(more);
     }
     const ed=document.createElement('button'); ed.className='vf-edit'; ed.textContent='✎';
     ed.title='Categories — add, rename, recolour, delete, and see the tickets in each';
@@ -22977,6 +23001,19 @@ const SPRITES = {
         nm.onclick=()=>fold.onclick();
         head.append(nm);
       }
+      // whether it sits on the toolbar as a button or waits in the ▾ dropdown
+      if (c){
+        const onBar=!catBarHidden.includes(c.key);
+        const bar=document.createElement('button'); bar.className='catman-bar'+(onBar?' on':'');
+        bar.textContent=onBar?'◉ On bar':'○ In ▾';
+        bar.title=onBar?'Shown as a button on the toolbar — click to move it into the ▾ dropdown'
+                       :'Kept in the toolbar’s ▾ dropdown — click to show it as a button';
+        bar.onclick=()=>{
+          catBarHidden = onBar ? [...catBarHidden, c.key] : catBarHidden.filter(k=>k!==c.key);
+          save(); renderCatFilterButtons(); renderCatManager();
+        };
+        head.append(bar);
+      }
       const n=document.createElement('span'); n.className='catman-n'; n.textContent=items.length; n.title=items.length+' live ticket'+(items.length===1?'':'s');
       head.append(n);
       if (c && !c.builtin){
@@ -23042,7 +23079,8 @@ const SPRITES = {
   }
   // after any filter change: redraw the board, and the drawer if it's showing live tickets
   function afterFilterChange(){
-    renderViewFilter(); renderNoPush();
+    // rebuilt, not just restyled: a category kept off the bar shows its button only while it is the filter
+    renderCatFilterButtons(); renderNoPush();
     // the action lists honour the toolbar filters too, so they restate themselves on a change
     if(!drawer.hidden&&(drawerMode==='backlog'||drawerMode==='tier'
         ||drawerMode==='action-defined'||drawerMode==='action-undefined')) renderList();
@@ -23541,7 +23579,7 @@ const SPRITES = {
   }
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, tierOverflow, noteCols,
     catFilter, projFilter, timeFilter, actionFilter, flagFilter, startedFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
-    notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
+    notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesScope, graphScope, sortsKey, sortsAsc, userCats, catBarHidden, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, hero, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, projRows, projPanelSize, forgetDaysProj, graphOpts, recurring,
     cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks:tasks.filter(keepTicket), forgotten, completed, deleted, graveyard, shortlist, someday:someday.filter(keepTicket) });
@@ -23630,6 +23668,7 @@ const SPRITES = {
                     .map(c=>({ key:c.key, label:typeof c.label==='string'&&c.label?c.label:c.key,
                                color:typeof c.color==='string'&&c.color?c.color:'var(--cat-none)' }))
         : [];
+      catBarHidden = Array.isArray(s.catBarHidden) ? s.catBarHidden.filter(k=>typeof k==='string' && catByKey(k)) : [];
       catFilter  = (typeof s.catFilter==='string' && catByKey(s.catFilter)) ? s.catFilter : null;
       // the tag being read is remembered; if it has since gone out of use the view picks
       // the commonest one instead, so a stale name cannot leave the pane blank
