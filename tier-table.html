@@ -13064,6 +13064,11 @@
   // ticket is created empty and opened in the detail editor itself, so every field (parent,
   // daughter, urgency, importance, auto-forget, highlight, type…) is available at creation time.
   // commitDetail() already discards a ticket whose text is left blank, so cancelling is free.
+  // A ticket with no title is not a ticket. A new one sits in `tasks` untitled while its sheet is
+  // open, so it is kept out of every save and push, and out of every load, until it has a name.
+  // A project ticket is exempt: its record would only rebuild it.
+  const hasTitle = t => !!(t && String(t.text||'').trim());
+  const keepTicket = t => hasTitle(t) || isProject(t);
   function createTicketAt(key, beforeId, extra){
     const tierKey = (!key || key==='BL') ? null : key;
     const t = newTask('', tierKey, extra||{});
@@ -16501,6 +16506,12 @@
     if (!quick.hidden) closeQuick();
     Object.keys(shuffleOrders).forEach(k=>delete shuffleOrders[k]); // revert shuffle on ticket open
     detailContinuous=null;   // set again right after by createTicketContinuous(), if that's who called
+    // a new ticket still untitled when another one is opened over it was never made: drop it,
+    // the way commitDetail() would have
+    if (editing && editing!==t && !hasTitle(editing) && !isProject(editing)){
+      const old=editing; detachChildrenOf(old.id);
+      tasks=tasks.filter(x=>x!==old); someday=someday.filter(x=>x!==old);
+    }
     editing=t; touch(t); syncCompLabel(); estAskFor=null;
     // the panel is about to be refilled by assignment, which fires no event: drop any preview
     // still standing over the ticket that was open
@@ -16619,6 +16630,18 @@
         : 'Brainstorm: edited');
     }
   }
+  // Asked by commitDetail() when the title is empty but the ticket holds something else.
+  // Yes discards (runs the commit again with the question already answered); No goes back to
+  // the title so a name can be typed.
+  let blankDiscardOk=false;
+  async function confirmBlankDiscard(t){
+    const yes=await askConfirm('This ticket has no title. Discard it?',
+      detailIsNew ? 'You filled in other fields. If you discard the ticket, you lose them. Choose No to go back and type a title.'
+                  : 'You erased the title of an existing ticket. If you discard it, the ticket and all its fields are deleted. Choose No to go back and type a title.');
+    if (editing!==t) return;   // the sheet moved on while the question was up
+    if (yes){ blankDiscardOk=true; try{ commitDetail(); } finally{ blankDiscardOk=false; } }
+    else { detailText.focus(); }
+  }
   function commitDetail(){
     if (!editing) return;
     // Continuous entry needs no modifier: once it's on (via the "+ keeps adding" button),
@@ -16659,6 +16682,14 @@
       || (draftHl||0)!==(t.highlight||0) || (draftNoteColor||null)!==(normNoteColor(t.noteColor)) || notesEdited
       || snapPct(draftProgress)!==snapPct(t.progress) || (draftProject||null)!==(t.project||null)
       || (draftEmImportance||null)!==(t.emImportance||null) || (draftEmUrgency||null)!==(t.emUrgency||null);
+    // No title means no ticket — but if anything else was filled in (or this is an existing
+    // ticket whose title was erased), that is work, so ask before throwing it away. The sheet
+    // stays open meanwhile: `editing` stays set, which every caller reads as "not closed".
+    // A new project starts under a placeholder title, so its title alone does not count.
+    if (!newText.trim() && !blankDiscardOk){
+      const input = !detailIsNew || changed || (t.imgs||[]).length>0 || dcFilled().length>0 || scFilled().length>0;
+      if (input && !(isProject(t) && detailIsNew)){ confirmBlankDiscard(t); return; }
+    }
     if (t.text && newText!==t.text) t.history.push({type:'text',t:now(),text:t.text});
     t.text=newText;
     if (draftKind==='pjnote' && !(draftProject && findProject(draftProject))) draftKind='note';   // its project is gone
@@ -22310,7 +22341,7 @@ const SPRITES = {
     notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, hero, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, forgetDaysProj, graphOpts, recurring,
-    cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks, forgotten, completed, deleted, graveyard, shortlist, someday });
+    cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks:tasks.filter(keepTicket), forgotten, completed, deleted, graveyard, shortlist, someday:someday.filter(keepTicket) });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
   // save(): persists AND marks a real ticket-data change, which triggers the auto-push.
   //
@@ -22356,7 +22387,7 @@ const SPRITES = {
       for (const arr of [tasks, forgotten, completed]) for (const t of arr) if (t) t.action=sanAction(t.action);
       nextId=Math.max(nextId,(s.nextId||1)+shift);
     } else {
-      tasks=s.tasks||[]; forgotten=s.forgotten||[]; completed=s.completed||[]; deleted=s.deleted||[]; someday=Array.isArray(s.someday)?s.someday:[];
+      tasks=(s.tasks||[]).filter(keepTicket); forgotten=s.forgotten||[]; completed=s.completed||[]; deleted=s.deleted||[]; someday=(Array.isArray(s.someday)?s.someday:[]).filter(keepTicket);
       // Tombstones outlive the tickets they describe, so they are restored even on a full replace.
       graveyard = Array.isArray(s.graveyard)
         ? s.graveyard.filter(g=>g && g.id!=null && typeof g.at==='number')
