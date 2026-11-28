@@ -2634,6 +2634,9 @@
   .titlehist .th-when{ flex:0 0 auto; font:9px/1.5 ui-monospace,monospace; color:var(--muted); }
   .titlehist .th-text{ flex:1 1 auto; color:var(--ink-soft); text-decoration:line-through;
     text-decoration-color:var(--line-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .titlehist .th-restore{ flex:0 0 auto; align-self:center; font:700 11px/1 ui-sans-serif,system-ui,sans-serif; padding:2px 6px;
+    border-radius:5px; cursor:pointer; background:transparent; color:var(--muted); border:1px solid var(--line-2); }
+  .titlehist .th-restore:hover{ color:var(--accent); border-color:var(--accent); }
 
   .field-label{ font-weight:700; font-size:10px; line-height:1; letter-spacing:.13em; text-transform:uppercase; color:var(--muted); margin:16px 2px 8px; }
   .seg{ display:flex; gap:6px; flex-wrap:wrap; }
@@ -2762,6 +2765,18 @@
   .hist-item .when{ font:700 9px/1 ui-monospace,monospace; letter-spacing:.04em; color:var(--muted); margin-bottom:3px; }
   .hist-item .prev{ white-space:pre-wrap; word-break:break-word; max-height:80px; overflow:auto; }
   .hist-empty{ font-size:12px; color:var(--muted); }
+  /* before → after, word by word: red struck = taken out, green = put in */
+  .hist-diff{ white-space:pre-wrap; word-break:break-word; max-height:240px; overflow:auto; line-height:1.5; color:var(--ink); }
+  .hist-diff del{ background:color-mix(in srgb, #e0605f 24%, transparent); color:color-mix(in srgb, #e0605f 70%, var(--ink));
+    text-decoration:line-through; text-decoration-thickness:1px; border-radius:3px; padding:0 1px; }
+  .hist-diff ins{ background:color-mix(in srgb, #3fae74 26%, transparent); color:color-mix(in srgb, #3fae74 55%, var(--ink));
+    text-decoration:none; border-radius:3px; padding:0 1px; }
+  .hist-diff .gap{ color:var(--muted); font-weight:700; }
+  .hist-diff:has(.gap), .hist-diff.full{ cursor:pointer; }
+  .hist-diff.full{ max-height:none; }
+  .hist-restore{ margin-top:6px; font:700 11px/1 ui-sans-serif,system-ui,sans-serif; padding:5px 9px; border-radius:7px; cursor:pointer;
+    background:var(--surface); color:var(--ink-soft); border:1px solid var(--line-2); }
+  .hist-restore:hover{ color:var(--accent); border-color:var(--accent); }
 
   .setting{ display:grid; grid-template-columns:1fr auto; gap:3px 8px; align-items:center; margin-bottom:14px; }
   .theme-settings-gap{ height:8px; }
@@ -5763,6 +5778,7 @@
           // the sheet open on this ticket saves its own brainstorm box on Done, so keep that in step
           if (editing && editing.id===x.id){ const bi=$('#brain-input'); if (bi && document.activeElement!==bi) bi.value=ta.value; }
         };
+        trackBrainEdits(ta, ()=>findTask(t.id));
         ta.onblur=()=>save();
         ta.addEventListener('keydown', e=>{ e.stopPropagation(); if (e.key==='Escape') ta.blur(); });
         // the brainstorm starts folded to one line (its first line, if any); click to write
@@ -7049,6 +7065,7 @@
       // named after the ticket, not its place in the column: a sync can reorder the short list
       ta.dataset.fkey='sl-brain:'+selT.id;
       ta.oninput=()=>{ selT.brain=ta.value; touch(selT); persist(); };
+      trackBrainEdits(ta, ()=>selT);
       ta.onblur=()=>{ save(); };
       const openBtn=document.createElement('button'); openBtn.className='rl-btn'; openBtn.textContent='Open full ticket'; openBtn.style.alignSelf='flex-start';
       openBtn.onclick=()=>openDetail(selT);
@@ -12586,6 +12603,7 @@
       nta.value=pticket?(pticket.brain||''):'';
       if (!pticket) nta.disabled=true;
       nta.oninput=()=>{ if(pticket){ pticket.brain=nta.value; touch(pticket); persist(); } };
+      if (pticket) trackBrainEdits(nta, ()=>pticket);
       nta.onblur=()=>{ save(); };
       // clicks inside the pad must not start a card drag or pan the board
       nta.addEventListener('pointerdown', e=>e.stopPropagation());
@@ -12786,9 +12804,13 @@
   // what changed in a note, and when: its own history, then its sub-notes' edits; oldest first
   const pjNoteHist = n => {
     const hist=[];
-    for (const h of (n.history||[])) hist.push(h.type==='text'
-      ? { at:h.t, what:'Title changed — was:', prev:h.text||'(empty)' }
-      : { at:h.t, what:h.label||'Changed' });
+    for (const h of (n.history||[])){
+      if (h.type==='note') continue;   // the sub-note's own history below already has it
+      hist.push(h.type==='text'
+        ? { at:h.t, what:'Title changed — was:', prev:h.text||'(empty)' }
+        : h.type==='brain' ? { at:h.t, what:'Brainstorm edited — was:', prev:h.from||'(empty)' }
+        : { at:h.t, what:h.label||'Changed' });
+    }
     for (const sn of (n.notes||[])) for (const h of (sn.history||[]))
       hist.push({ at:h.t, what:'Note edited — was:', prev:h.text||'(empty)' });
     return hist.filter(h=>h.at).sort((a,b)=>a.at-b.at);
@@ -18191,7 +18213,7 @@
     if (act==='forgotten') for (const t of forgotten) if (on(t.forgottenAt)) rows.push(['', name(t), t, t.forgottenAt]);
     if (act==='deleted') for (const g of graveyard) if (g.list==='gone' && on(g.at)) rows.push(['', 'Ticket #'+g.id, null, g.at]);
     if (act==='activity') for (const t of all) for (const h of (t.history||[])) if (on(h.t))
-      rows.push([name(t), h.label || (h.type==='text' ? 'Edited' : h.type||'Changed'), t, h.t]);
+      rows.push([name(t), h.label || ({ text:'Edited', brain:'Brainstorm edited', note:'Note edited' }[h.type] || h.type || 'Changed'), t, h.t]);
     return rows.sort((a,b)=>a[3]-b[3]);
   }
   const SCRATCH_ACT_NAMES={ created:'created', completed:'completed', forgotten:'forgotten', deleted:'deleted', activity:'activity' };
@@ -18824,12 +18846,27 @@
     setDiff('Work status', t.special, draftSpecial, k=>SPECIALS[k]?SPECIALS[k].abbr:k);
     setDiff('Tags', t.tags, draftTags, x=>'#'+x);
 
-    // brainstorm text is long; log that it changed rather than dumping both versions
-    if ((newBrain||'')!==(t.brain||'')){
-      add(!(t.brain||'').trim() ? 'Brainstorm: added'
-        : !(newBrain||'').trim() ? 'Brainstorm: cleared'
-        : 'Brainstorm: edited');
-    }
+    // the brainstorm keeps both versions, so History can show exactly what changed
+    logBrainEdit(t, t.brain, newBrain);
+  }
+  // A brainstorm or note edit, kept as before-and-after text so the History section can show a
+  // word-by-word comparison (the way Jira's ticket history does), not just "edited".
+  function logBrainEdit(t, from, to){
+    from=from||''; to=to||'';
+    if (from===to || !t) return;
+    (t.history ||= []).push({ type:'brain', t:now(), from, to });
+  }
+  function logNoteEdit(t, from, to){
+    from=from||''; to=to||'';
+    if (from===to || !t) return;
+    (t.history ||= []).push({ type:'note', t:now(), from, to });
+  }
+  // A brainstorm box that writes into the ticket as you type (the Doing panel, the Short List,
+  // a project's pad) logs one edit per visit: the text as it was on focus against the text on blur.
+  function trackBrainEdits(ta, getTask){
+    let from=null;
+    ta.addEventListener('focus', ()=>{ from=getTask()?.brain||''; });
+    ta.addEventListener('blur', ()=>{ const t=getTask(); if (t && from!=null) logBrainEdit(t, from, t.brain); from=null; });
   }
   // Asked by commitDetail() when the title is empty but the ticket holds something else.
   // Yes discards (runs the commit again with the question already answered); No goes back to
@@ -18938,7 +18975,7 @@
     // its brainstorm — thoughts on the thing you keep re-reading are worth holding onto.
     if (isNote(t)){ t.special=[]; t.notes=[]; if (!isPerm(t)) t.brain=''; t.difficulty=null; t.size=null; t.estimate=null; t.willing=null; t.emImportance=null; t.emUrgency=null; t.forgetExempt=false; t.progress=0; }
     if (isProject(t)){ t.project=null; t.projectOrder=null; pushProjectFields(t); }
-    for (const n of (t.notes||[])){ if (n.edit){ if(!n._new && n.text!==n._orig){ n.history=n.history||[]; n.history.unshift({t:now(),text:n._orig||''}); } delete n._orig; delete n._new; delete n._focus; n.edit=false; } }
+    for (const n of (t.notes||[])){ if (n.edit){ if(!n._new && n.text!==n._orig){ n.history=n.history||[]; n.history.unshift({t:now(),text:n._orig||''}); logNoteEdit(t, n._orig, n.text); } delete n._orig; delete n._new; delete n._focus; n.edit=false; } }
     t.notes=(t.notes||[]).filter(n=>n.text.trim());
     if (changed) touch(t);
     // discard empties — and a project abandoned before it was named takes its record with it
@@ -20888,7 +20925,7 @@
   function okNote(task,grid,n){
     // an image with no caption is still a note worth keeping
     if (!n.text.trim() && !(n.imgs && n.imgs.length)){ task.notes=task.notes.filter(x=>x!==n); renderNotesInto(grid,task); save(); return; }
-    if (!n._new && n.text!==n._orig){ n.history=n.history||[]; n.history.unshift({t:now(), text:n._orig||''}); }
+    if (!n._new && n.text!==n._orig){ n.history=n.history||[]; n.history.unshift({t:now(), text:n._orig||''}); logNoteEdit(task, n._orig, n.text); }
     delete n._orig; delete n._new; n.edit=false; n.expanded=true; renderNotesInto(grid,task); save();
   }
   function cancelNote(task,grid,n){
@@ -20899,12 +20936,28 @@
   function openNoteHistory(task,grid,n){
     const w=$('#nhist-list'); w.innerHTML=''; const h=n.history||[];
     if (!h.length){ w.innerHTML='<div class="hist-empty">No previous versions.</div>'; }
-    else for (const e of h){
+    // newest first: each old version against the one that replaced it (the first, against the note now)
+    else h.forEach((e,i)=>{
       const d=document.createElement('div'); d.className='hist-item text';
-      d.innerHTML=`<div class="when">${shortWhen(e.t)} · was</div><div class="prev"></div>`;
-      d.querySelector('.prev').textContent=e.text||'(empty)';
+      const when=document.createElement('div'); when.className='when'; when.textContent=shortWhen(e.t)+' · changed from this';
+      const after = i===0 ? (n.edit && n._orig!==undefined ? n._orig : n.text) : h[i-1].text;
+      const r=document.createElement('button'); r.className='hist-restore'; r.textContent='↩ Restore this version';
+      r.title='Make this the note’s text again — what it says now is kept as a version';
+      r.onclick=()=>{
+        if (n.edit){ n.text=e.text||''; }   // mid-edit: it lands in the edit box, saved with OK
+        else {
+          const cur=n.text;
+          n.history.unshift({ t:now(), text:cur });
+          n.text=e.text||'';
+          logNoteEdit(task, cur, n.text); touch(task);
+        }
+        $('#nhist').hidden=true;
+        renderNotesInto(grid,task); save();
+        if (editing && editing.id===task.id) renderHistory();
+      };
+      d.append(when, diffBlock(e.text||'', after||''), r);
       w.append(d);
-    }
+    });
     $('#nhist').hidden=false;
   }
   $('#nhist-x').onclick=()=>$('#nhist').hidden=true;
@@ -21328,19 +21381,103 @@
       const when=document.createElement('span'); when.className='th-when'; when.textContent=shortWhen(h.t);
       const txt=document.createElement('span'); txt.className='th-text';
       txt.textContent=h.text||'(empty)'; txt.title=h.text||'(empty)';
-      row.append(when,txt); w.append(row);
+      const r=document.createElement('button'); r.className='th-restore'; r.textContent='↩';
+      r.title='Restore this title — saved when you close the ticket';
+      r.onclick=e=>{ e.stopPropagation(); restoreTitle(h.text); };
+      row.append(when,txt,r); w.append(row);
     }
+  }
+  // Puts an old title back in the title box. Like any typing there, it is saved when the ticket
+  // closes, and the title it replaces goes into History, so a restore can itself be undone.
+  function restoreTitle(text){
+    detailText.value=text||'';
+    detailText.dispatchEvent(new Event('input', { bubbles:true }));
+    autoGrow(detailText);
+    detailText.focus();
+  }
+  // ── before/after comparison for History ──
+  // Word by word: the text is cut into words and the runs of space between them, the longest
+  // common run is kept, and what remains is what was taken out and what was put in. A shared
+  // start and end are set aside first, so a small edit in a long brainstorm stays cheap; past a
+  // size where the full comparison would be slow, the changed middle is shown as one swap.
+  function wordDiff(a, b){
+    const tok=s=>(s||'').split(/(\s+)/).filter(x=>x!=='');
+    const A=tok(a), B=tok(b);
+    let p=0; while (p<A.length && p<B.length && A[p]===B[p]) p++;
+    let s=0; while (s<A.length-p && s<B.length-p && A[A.length-1-s]===B[B.length-1-s]) s++;
+    const a2=A.slice(p, A.length-s), b2=B.slice(p, B.length-s);
+    const out=[];
+    const put=(op, str)=>{ if (!str) return; const l=out[out.length-1]; if (l && l[0]===op) l[1]+=str; else out.push([op,str]); };
+    put('=', A.slice(0,p).join(''));
+    const n=a2.length, m=b2.length;
+    if (n*m > 400000){ put('-', a2.join('')); put('+', b2.join('')); }
+    else {
+      // L[i][j] = longest common run of a2[i..] and b2[j..], in one flat array
+      const W=m+1, L=new Uint32Array((n+1)*W);
+      for (let i=n-1;i>=0;i--) for (let j=m-1;j>=0;j--)
+        L[i*W+j] = a2[i]===b2[j] ? L[(i+1)*W+j+1]+1 : Math.max(L[(i+1)*W+j], L[i*W+j+1]);
+      let i=0, j=0;
+      while (i<n && j<m){
+        if (a2[i]===b2[j]){ put('=', a2[i]); i++; j++; }
+        else if (L[(i+1)*W+j] >= L[i*W+j+1]) put('-', a2[i++]);
+        else put('+', b2[j++]);
+      }
+      while (i<n) put('-', a2[i++]);
+      while (j<m) put('+', b2[j++]);
+    }
+    put('=', A.slice(A.length-s).join(''));
+    return out;
+  }
+  // The comparison as a block: taken-out text struck through in red, put-in text in green.
+  // Long unchanged stretches fold to their ends with a "…" — click the block to see it whole.
+  function diffBlock(from, to){
+    const box=document.createElement('div'); box.className='hist-diff';
+    const ops=wordDiff(from, to);
+    const draw=full=>{
+      box.innerHTML='';
+      ops.forEach(([op,str],k)=>{
+        if (op==='='){
+          const first=k===0, last=k===ops.length-1, KEEP=70;
+          if (full || str.length<=KEEP*2+20){ box.append(str); return; }
+          const head=first?'':str.slice(0,KEEP), tail=last?'':str.slice(-KEEP);
+          if (head) box.append(head);
+          const g=document.createElement('span'); g.className='gap'; g.textContent=' … '; box.append(g);
+          if (tail) box.append(tail);
+          return;
+        }
+        const el=document.createElement(op==='-'?'del':'ins'); el.textContent=str; box.append(el);
+      });
+      box.classList.toggle('full', full);
+      box.title = box.querySelector('.gap') ? 'Click to show the unchanged text too' : (full ? 'Click to fold the unchanged text' : '');
+    };
+    let full=false; draw(full);
+    box.addEventListener('click', ()=>{ if (!box.querySelector('.gap') && !full) return; full=!full; draw(full); });
+    return box;
   }
   function renderHistory(){
     const w=$('#hist'); w.innerHTML='';
-    if (!editing.history.length){ w.innerHTML='<div class="hist-empty">No changes yet.</div>'; return; }
-    for (let i=editing.history.length-1;i>=0;i--){
-      const h=editing.history[i]; const d=document.createElement('div'); d.className='hist-item '+h.type;
+    const H=editing.history;
+    if (!H.length){ w.innerHTML='<div class="hist-empty">No changes yet.</div>'; return; }
+    // a title entry holds only the title before the change; the one after is the next title
+    // entry's, or the ticket's title as it stands
+    const titleAfter = i => { for (let j=i+1;j<H.length;j++) if (H[j].type==='text') return H[j].text||''; return editing.text||''; };
+    for (let i=H.length-1;i>=0;i--){
+      const h=H[i]; const d=document.createElement('div'); d.className='hist-item '+h.type;
+      const when=document.createElement('div'); when.className='when'; d.append(when);
       if (h.type==='text'){
-        d.innerHTML=`<div class="when">${shortWhen(h.t)} · title was</div><div class="prev"></div>`;
-        d.querySelector('.prev').textContent=h.text||'(empty)';
+        when.textContent=shortWhen(h.t)+' · title changed';
+        d.append(diffBlock(h.text||'', titleAfter(i)));
+        const r=document.createElement('button'); r.className='hist-restore'; r.textContent='↩ Restore this title';
+        r.title='Put this title back in the title box — it is saved when you close the ticket, and the current title goes into History';
+        r.onclick=()=>{ restoreTitle(h.text); r.textContent='✓ Restored — saved when you close the ticket'; };
+        d.append(r);
       }
-      else { d.innerHTML=`<div class="when">${shortWhen(h.t)}</div><div>${h.label}</div>`; }
+      else if (h.type==='brain' || h.type==='note'){
+        const what = h.type==='brain' ? 'Brainstorm' : 'Note';
+        when.textContent=shortWhen(h.t)+' · '+(!h.from.trim() ? what+' added' : !h.to.trim() ? what+' cleared' : what+' edited');
+        d.append(diffBlock(h.from, h.to));
+      }
+      else { when.textContent=shortWhen(h.t); const l=document.createElement('div'); l.innerHTML=h.label; d.append(l); }
       w.append(d);
     }
   }
