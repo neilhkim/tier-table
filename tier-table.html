@@ -543,8 +543,11 @@
   /* ETA: a small outlined pill, e.g. "⏱1h 30m" */
   .card .cr.eta{ color:var(--ink); border:1px solid var(--line); border-radius:4px;
     padding:1px calc(3px * var(--scale)); background:color-mix(in srgb, var(--accent) 12%, transparent); }
-  .card .card-prog{ position:absolute; left:0; right:0; bottom:0; height:calc(3px * var(--scale)); background:rgba(128,128,128,.22); }
-  .card .card-prog-fill{ height:100%; border-radius:0 2px 2px 0; }
+  /* thick enough to read at a glance, with a bright tick where the progress ends */
+  .card .card-prog{ position:absolute; left:0; right:0; bottom:0; height:calc(6px * var(--scale)); background:rgba(128,128,128,.28); }
+  .card .card-prog-fill{ position:relative; height:100%; border-radius:0 3px 3px 0; box-shadow:0 0 6px rgba(255,255,255,.18); }
+  .card .card-prog-fill::after{ content:''; position:absolute; right:-1px; bottom:0; width:calc(3px * var(--scale)); height:calc(9px * var(--scale));
+    border-radius:2px 2px 0 0; background:var(--ink); box-shadow:0 0 0 1px var(--card-bg, var(--surface)); }
 
   /* ── Temp note (TN): a reference card that lives in the tier rows, not a task ──
      Flat gray + diagonal hatch so it reads as "information", never as work to be done. */
@@ -4428,6 +4431,10 @@
   // the field existed, so old saves load with every ticket unjudged rather than mislabelled.
   const sanAction = v => (v==='defined'||v==='undefined') ? v : null;
   let flagFilter = { doing:false, waiting:false, researching:false, done:false };  // multi-select, OR
+  // Started: the ticket has moved (progress above 0%) or has been flagged Doing at some point
+  // (t.doingAt, stamped the first time). Its own group, so it ANDs with the others.
+  let startedFilter = false;
+  const isStarted = t => snapPct(t.progress)>0 || !!t.doingAt || (t.special||[]).includes('doing');
   let attrFilter = [];     // checked of 'small' | 'easy' | 'urgent' | 'important'. Empty = no filter. ANY of them.
   let markShow = { flag:true, category:true, time:true, diff:true, size:true, willing:true, urgent:true, important:true, project:true, action:true, tag:true, parent:true, eta:true };
   let relFilter = { highest:false, lowest:false, related:true };
@@ -4462,6 +4469,7 @@
       if (!flagsOn.some(f=>sp.includes(f))) return false;
     }
     if (attrFilter.length && !attrFilter.some(a=>ATTR_TEST[a](t))) return false;
+    if (startedFilter && !isStarted(t)) return false;
     if (relFilter.highest && t.parentId!=null && !!findTask(t.parentId)) return false;  // highest = no parent
     if (relFilter.lowest && childrenOf(t.id).length) return false;                       // lowest = no daughters
     return true;
@@ -5207,6 +5215,8 @@
     $('#n-cprojects').textContent=completedProjects.length;
     $('#n-done').textContent=completed.length;
     renderXp();
+    // the first time a ticket is flagged Doing, however that happened, is stamped for the Started filter
+    for (const t of tasks) if (!t.doingAt && (t.special||[]).includes('doing')) t.doingAt=now();
     renderDoing();
     persist();
     if (suppressPush) suppressPush=false; else markPushPending();
@@ -13858,7 +13868,7 @@
   // behind one — an explicit search beats a filter you set earlier and forgot.
   function clearFindFilters(){
     catFilter=null; projFilter=null; timeFilter=[]; attrFilter=[]; actionFilter=null;
-    flagFilter={ doing:false, waiting:false, researching:false, done:false };
+    flagFilter={ doing:false, waiting:false, researching:false, done:false }; startedFilter=false;
     relFilter={ highest:false, lowest:false, related:relFilter.related };
     afterFilterChange();
   }
@@ -22493,7 +22503,7 @@ const SPRITES = {
         ||drawerMode==='action-defined'||drawerMode==='action-undefined')) renderList();
   }
   function clearFltDd(){
-    timeFilter=[]; attrFilter=[];
+    timeFilter=[]; attrFilter=[]; startedFilter=false;
     for (const k in flagFilter) flagFilter[k]=false;
     relFilter.highest=false; relFilter.lowest=false;
   }
@@ -22630,6 +22640,8 @@ const SPRITES = {
       on:()=>!!flagFilter[v], flip:()=>{ flagFilter[v]=!flagFilter[v]; } })),
     ...[['small','Small'],['easy','Easy'],['urgent','Urgent'],['important','Important']].map(([v,label])=>({ g:'Attribute', label,
       on:()=>attrFilter.includes(v), flip:()=>{ attrFilter=listToggle(attrFilter,v); } })),
+    { g:'Progress', label:'Started', tip:'Only tickets past 0%, or flagged Doing at some point',
+      on:()=>startedFilter, flip:()=>{ startedFilter=!startedFilter; } },
     { g:'Family', label:'Highest', tip:'Only tickets with no parent',
       on:()=>relFilter.highest, flip:()=>setRel('highest') },
     { g:'Family', label:'Lowest', tip:'Only tickets with no daughters',
@@ -22983,7 +22995,7 @@ const SPRITES = {
     clearAutoPushTimer();
   }
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, tierOverflow, noteCols,
-    catFilter, projFilter, timeFilter, actionFilter, flagFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
+    catFilter, projFilter, timeFilter, actionFilter, flagFilter, startedFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesScope, graphScope, sortsKey, sortsAsc, userCats, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, hero, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, projRows, projPanelSize, forgetDaysProj, graphOpts, recurring,
@@ -23082,6 +23094,7 @@ const SPRITES = {
       timeFilter = [].concat(s.timeFilter??[]).filter(v=>v==='business'||v==='weekend');
       actionFilter = null; // the Action filter buttons are gone, so a saved one would stick with no way to clear it
       flagFilter = { doing:!!(s.flagFilter&&s.flagFilter.doing), waiting:!!(s.flagFilter&&s.flagFilter.waiting), researching:!!(s.flagFilter&&s.flagFilter.researching), done:!!(s.flagFilter&&s.flagFilter.done) };
+      startedFilter = !!s.startedFilter;
       attrFilter = [].concat(s.attrFilter??[]).filter(v=>typeof v==='string' && Object.hasOwn(ATTR_TEST, v));
       if (s.markShow && typeof s.markShow==='object'){
         markShow={
