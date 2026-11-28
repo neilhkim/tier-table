@@ -2607,6 +2607,7 @@
   #detail .dsec-bar{ display:flex; justify-content:flex-end; align-items:center; gap:4px; margin:6px 2px 0; font-size:11px; font-weight:600; color:var(--muted); }
   #detail .dsec-bar button{ cursor:pointer; font:inherit; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:999px; padding:2px 9px; }
   #detail .dsec-bar button.on{ background:var(--accent); color:var(--on-accent,#1b1b1f); border-color:var(--accent); }
+  #detail .sheet .dsec.fo-hide{ display:none !important; }
   #detail .dsec-bar .dsec-sep{ width:1px; height:14px; background:var(--line); margin:0 3px; }
   /* filled (●, in the section colour) or nothing chosen (○, dim) — beside every field label */
   #detail .dsec-mark{ font-size:8px; line-height:1; letter-spacing:0; color:var(--muted); opacity:.55; margin-left:2px; }
@@ -16486,7 +16487,8 @@
     // a section added in a later version goes after the one before it in the default order
     for (const [i,k] of DSEC_ORDER.entries()) if (!order.includes(k)){ const prev=DSEC_ORDER[i-1]; order.splice(prev ? order.indexOf(prev)+1 : 0, 0, k); }
     for (const k of order) dsecSheet.append(dsecs.get(k));
-    for (const [k,el] of dsecs) el.classList.toggle('folded', mine && dsecLayout.mine.folded.includes(k));
+    // Filled only / Empty only open every section they show, whatever Mine has folded
+    for (const [k,el] of dsecs) el.classList.toggle('folded', mine && !dsecShowOnly && dsecLayout.mine.folded.includes(k));
     detail.classList.toggle('dsec-arrange', mine);
     dsecBar.querySelectorAll('[data-l]').forEach(b=>b.classList.toggle('on', b.dataset.l===dsecLayout.use));
     dsecBar.querySelector('.dsec-reset').hidden=!mine;
@@ -16497,7 +16499,9 @@
     +'<button class="dsec-reset" title="Make Mine the same as Default again">Reset Mine</button>'
     +'<span class="dsec-sep"></span>'
     +'<button class="dsec-all" data-fold="1" title="Fold every section down to its label (switches to Mine, where sections fold)">Collapse all</button>'
-    +'<button class="dsec-all" data-fold="0" title="Open every section">Expand all</button>';
+    +'<button class="dsec-all" data-fold="0" title="Open every section">Expand all</button>'
+    +'<button class="dsec-only" data-only="filled" title="Show only the fields this ticket has filled in or selected, all open — press again to show every field">Filled only</button>'
+    +'<button class="dsec-only" data-only="empty" title="Show only the fields this ticket has left empty, all open — press again to show every field">Empty only</button>';
   $('#detail-titlehist').after(dsecBar);
   dsecBar.querySelectorAll('.dsec-all').forEach(b=>b.onclick=()=>{
     const fold=b.dataset.fold==='1';
@@ -16567,6 +16571,36 @@
     colour: ()=>!!draftNoteColor,
     tags: ()=>draftTags.length>0,
   };
+  // ── Filled only / Empty only ── show just the fields this ticket has filled in or selected,
+  // or just the ones it has left empty, every one of them open. Actions and History are not
+  // fields and hide in both; Type, Tier and Auto-forget always hold a value, so they count as
+  // filled. Which sections show is worked out when a button is pressed and when a ticket opens —
+  // not on every edit, so a field does not vanish from under the cursor the moment it is filled
+  // or cleared. Stays on from ticket to ticket until switched off; Collapse all / Expand all
+  // switch it off.
+  var dsecShowOnly=null;   // null | 'filled' | 'empty'
+  const DSEC_NONFIELD=new Set(['actions','history']);
+  function dsecOnlyApply(){
+    for (const [k,sec] of dsecs){
+      let show=true;
+      if (dsecShowOnly && editing){
+        if (DSEC_NONFIELD.has(k)) show=false;
+        else {
+          let filled=true;
+          if (DSEC_FILLED[k]){ try{ filled=!!DSEC_FILLED[k](); }catch(_){ } }
+          show = dsecShowOnly==='filled' ? filled : !filled;
+        }
+      }
+      sec.classList.toggle('fo-hide', !show);
+    }
+    dsecBar.querySelectorAll('.dsec-only').forEach(b=>b.classList.toggle('on', b.dataset.only===dsecShowOnly));
+    dsecApply();
+  }
+  dsecBar.querySelectorAll('.dsec-only').forEach(b=>b.onclick=()=>{
+    dsecShowOnly = dsecShowOnly===b.dataset.only ? null : b.dataset.only;
+    dsecOnlyApply();
+  });
+  dsecBar.querySelectorAll('.dsec-all').forEach(b=>b.addEventListener('click', ()=>{ if (dsecShowOnly){ dsecShowOnly=null; dsecOnlyApply(); } }));
   function dsecMarks(){
     if (!editing || detail.hidden) return;
     for (const [k,sec] of dsecs){
@@ -17449,7 +17483,7 @@
         done.after(n);
       }
     }
-    detail.hidden=false; renderNoPush(); dsecMarks(); fsugRefreshAll();
+    detail.hidden=false; renderNoPush(); dsecMarks(); dsecOnlyApply(); fsugRefreshAll();
     // must run after the panel is visible — a hidden element measures scrollHeight as 0
     delete detailText.dataset.userSized; delete $('#brain-input').dataset.userSized;
     autoGrow(detailText); autoGrow($('#brain-input'));
