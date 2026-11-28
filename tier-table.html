@@ -674,7 +674,11 @@
   .ptl-item{ background:var(--surface-2); border:1px solid var(--line-2); border-left:3px solid var(--muted);
     border-radius:6px; padding:4px 7px; font-size:12.5px; color:var(--ink); }
   .ptl-item.note{ border-left-color:var(--sp); }
-  .ptl-item.note .ptl-line{ cursor:pointer; }
+  .ptl-item.note .ptl-line, .ptl-item.edit .ptl-line{ cursor:pointer; }
+  .ptl-item.edit{ border-left-style:dashed; border-left-color:var(--sp); background:transparent; }
+  .ptl-item.edit .ptl-tx{ color:var(--ink-soft); }
+  .ptl-item.edit .ptl-line:hover .ptl-tx{ color:var(--accent); }
+  .ptl-ewhat{ margin-top:2px; font-size:11px; color:var(--ink-soft); }
   .ptl-item.note .ptl-line:hover .ptl-tx{ color:var(--accent); }
   .ptl-line{ display:flex; align-items:baseline; gap:6px; min-width:0; }
   .ptl-time{ flex:0 0 auto; font:700 10px/1 ui-monospace,monospace; color:var(--muted); font-variant-numeric:tabular-nums; }
@@ -12293,19 +12297,33 @@
   // ── a project's timeline ──
   // The JList timeline's look (a line, a circle per day, a stem to the day's card), applied to
   // one project: the tickets it completed and the project notes made on each day, each with
-  // its time. A note's own history (title changes and other edits, oldest first) folds out
-  // under it, so "what did this note say before" is answered in place.
+  // its time. Each edit to a note also stands on the day it was made (↻), and the note's whole
+  // history folds out under it, so "what did this note say before" is answered in place.
   const projTlHistOpen=new Set();   // note ids whose history is unfolded — view state only
+  // what changed in a note, and when: its own history, then its sub-notes' edits; oldest first
+  const pjNoteHist = n => {
+    const hist=[];
+    for (const h of (n.history||[])) hist.push(h.type==='text'
+      ? { at:h.t, what:'Title changed — was:', prev:h.text||'(empty)' }
+      : { at:h.t, what:h.label||'Changed' });
+    for (const sn of (n.notes||[])) for (const h of (sn.history||[]))
+      hist.push({ at:h.t, what:'Note edited — was:', prev:h.text||'(empty)' });
+    return hist.filter(h=>h.at).sort((a,b)=>a.at-b.at);
+  };
   const hhmm = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return p(d.getHours())+':'+p(d.getMinutes()); };
   function buildProjTimeline(name){
     const wrap=document.createElement('div'); wrap.className='ptl';
     wrap.addEventListener('pointerdown', e=>e.stopPropagation());
     const ev=[];
     for (const x of projectCompleted(name)) ev.push({ at:x.completedAt, kind:'done', x });
-    for (const n of pjNotesOf(name)) ev.push({ at:n.createdAt||0, kind:'note', x:n });
+    for (const n of pjNotesOf(name)){
+      ev.push({ at:n.createdAt||0, kind:'note', x:n });
+      // every edit also stands on the day it was made
+      for (const h of pjNoteHist(n)) ev.push({ at:h.at, kind:'edit', x:n, h });
+    }
     if (!ev.length){
       const e=document.createElement('div'); e.className='proj-empty';
-      e.textContent='Nothing yet — completed tickets and project notes appear here, by day.';
+      e.textContent='Nothing yet — completed tickets, project notes and their edits appear here, by day.';
       wrap.append(e); return wrap;
     }
     ev.sort((a,b)=>b.at-a.at);   // newest first, like the Completed list
@@ -12324,7 +12342,7 @@
       for (const e of d.items){
         const it=document.createElement('div'); it.className='ptl-item '+e.kind;
         const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmm(e.at);
-        const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent= e.kind==='done' ? '✓' : '✎';
+        const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent= e.kind==='done' ? '✓' : e.kind==='edit' ? '↻' : '✎';
         const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=e.x.text||(e.kind==='note'?'(empty note)':'(untitled)');
         const line=document.createElement('div'); line.className='ptl-line'; line.append(tm,ic,tx);
         it.append(line);
@@ -12332,6 +12350,14 @@
           it.style.borderLeftColor=tierVar(e.x.tier);
           it.title=(e.x.text||'(untitled)')+'\n\nCompleted '+shortWhen(e.at)+' ('+agoWords(e.at)+'). Right-click to delete it for good.';
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openCompletedMenu(e.x, ev2.clientX, ev2.clientY); });
+        } else if (e.kind==='edit'){
+          const n=e.x;
+          const what=document.createElement('div'); what.className='ptl-ewhat'; what.textContent=e.h.what;
+          it.append(what);
+          if (e.h.prev!=null){ const pv=document.createElement('div'); pv.className='ptl-hprev'; pv.textContent=e.h.prev; it.append(pv); }
+          it.title='Project note edited '+shortWhen(e.at)+' — click to open the note';
+          line.onclick=ev2=>{ ev2.stopPropagation(); openDetail(n); };
+          it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openPJNoteMenu(n, ev2.clientX, ev2.clientY); });
         } else {
           const n=e.x;
           if (n.noteColor){ const c=NOTE_COLORS.find(x=>x.key===normNoteColor(n.noteColor)); if (c) it.style.borderLeftColor=c.hex; }
@@ -12339,13 +12365,7 @@
           line.onclick=ev2=>{ ev2.stopPropagation(); openDetail(n); };
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openPJNoteMenu(n, ev2.clientX, ev2.clientY); });
           // what changed, and when: the note's own history, then its sub-notes' edits
-          const hist=[];
-          for (const h of (n.history||[])) hist.push(h.type==='text'
-            ? { at:h.t, what:'Title changed — was:', prev:h.text||'(empty)' }
-            : { at:h.t, what:h.label||'Changed' });
-          for (const sn of (n.notes||[])) for (const h of (sn.history||[]))
-            hist.push({ at:h.t, what:'Note edited — was:', prev:h.text||'(empty)' });
-          hist.sort((a,b)=>a.at-b.at);
+          const hist=pjNoteHist(n);
           if (hist.length){
             const open=projTlHistOpen.has(n.id);
             const hb=document.createElement('button'); hb.className='ptl-hbtn';
