@@ -2347,6 +2347,12 @@
   .vf button.on{ opacity:1; color:#171719; border-color:transparent; box-shadow:0 1px 3px rgba(0,0,0,.2); }
   /* view buttons: the same text size as the other toolbar buttons, full strength at rest */
   #viewswitch button{ opacity:1; }
+  /* at rest each label carries a little of its view's hue, so the views read apart at a glance */
+  #viewswitch button:not(.on){ color:color-mix(in srgb, var(--vh, var(--ink)) 60%, var(--ink)); }
+  /* views put away from the bar (right-click it, or ⋯). The one you are in still shows. */
+  #viewswitch button[hidden]{ display:none !important; }
+  #b-vs-edit{ padding-left:7px; padding-right:7px; color:var(--muted); }
+  #b-vs-edit:hover{ color:var(--ink); }
   #viewswitch button.on{
     color:var(--v-ink); background:var(--vh, var(--accent));
     box-shadow:0 1px 3px rgba(0,0,0,.2), 0 0 0 1px rgba(255,255,255,.07) inset;
@@ -3707,6 +3713,7 @@
       <button data-v="recur" title="Recurring — standing orders for chores that come back: each one creates its own numbered ticket on its own schedule">Recurring</button>
       <button data-v="tags" title="Tags — every hashtag in use and everything carrying it: tickets, projects, notes and journal days in one list">#Tags</button>
     </div>
+    <button id="b-vs-edit" class="tbtn bar-keep" title="Choose which views show up here (or right-click the views)" aria-label="Choose views">⋯</button>
     <!-- REMNANT: <button id="b-kdone" class="tbtn" hidden>Show Stage 5</button> — kanban-only toggle -->
     <!-- filled by renderCatFilterButtons(): the set of categories is the user's, not fixed -->
     <button id="b-clearf" class="tbtn bar-keep" title="Release every filter">✕ Filters</button>
@@ -14001,10 +14008,16 @@
       .forEach(e=>e.classList.add('found-flash'));
   }
 
+  // Views put away from the bar. Still reachable by g+key and the menu below; the view you are
+  // in keeps its button while you are there, so the bar always says where you are.
+  const VS_HIDDEN_KEY='tier-table-view-hidden';
+  let vsHidden=new Set();
+  try{ vsHidden=new Set(JSON.parse(localStorage.getItem(VS_HIDDEN_KEY)||'[]')); }catch(_){ }
   function syncViewSwitch(){
     document.querySelectorAll('#viewswitch button').forEach(b=>{
       const on=b.dataset.v===(view==='journal' && journalOnly && journalScope==='day' ? 'jlist' : view);
       b.classList.toggle('on', on);
+      b.hidden=vsHidden.has(b.dataset.v) && !on;
       // The fill is the view's own hue now, chosen in CSS from data-v. Setting it here would
       // paint every view the same accent and win on specificity, so the old inline colour is
       // cleared rather than replaced.
@@ -14044,6 +14057,32 @@
     renderNoPush();
   }
   document.querySelectorAll('#viewswitch button').forEach(b=>{ b.onclick=()=>setView(b.dataset.v); });
+  // Tick which views sit on the bar. The menu reopens after each tick so several can be changed
+  // in one go; Esc or a click elsewhere closes it. At least one view always stays.
+  function openViewChooser(x, y){
+    const btns=[...document.querySelectorAll('#viewswitch button')];
+    const items=btns.map(b=>({
+      label:b.textContent.trim(), active:!vsHidden.has(b.dataset.v),
+      fn:()=>{
+        const v=b.dataset.v;
+        if (vsHidden.has(v)) vsHidden.delete(v);
+        else if (btns.filter(x=>!vsHidden.has(x.dataset.v)).length>1) vsHidden.add(v);
+        try{ localStorage.setItem(VS_HIDDEN_KEY, JSON.stringify([...vsHidden])); }catch(_){ }
+        syncViewSwitch();
+        openViewChooser(x, y);
+      },
+    }));
+    if (vsHidden.size) items.push({ label:'Show all', key:'a', fn:()=>{
+      vsHidden.clear();
+      try{ localStorage.setItem(VS_HIDDEN_KEY, '[]'); }catch(_){ }
+      syncViewSwitch();
+    } });
+    openCtxMenu(x, y, items);
+  }
+  $('#b-vs-edit').onclick=e=>{ const r=e.currentTarget.getBoundingClientRect(); openViewChooser(r.left, r.bottom+4); };
+  $('#viewswitch').addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openViewChooser(e.clientX, e.clientY); });
+  // first paint: syncViewSwitch() cannot run this early (journalScope is declared further down)
+  document.querySelectorAll('#viewswitch button').forEach(b=>{ b.hidden=vsHidden.has(b.dataset.v) && !b.classList.contains('on'); });
   // Drag a view button to reorder the view menu. The order is kept in this browser.
   (()=>{
     const vs=$('#viewswitch'), KEY='tier-table-view-order';
@@ -24211,7 +24250,8 @@ const SPRITES = {
   const KB_VIEWS=[['b','board'],['c','tboard'],['m','em'],['h','sl'],['r','race'],['p','proj'],['w','graph'],
     ['n','notes'],['j','journal'],['l','jlist'],['k','books'],['s','sorts'],['u','recur'],['t','tags'],['F','float']];
   // read each time, since the view buttons can be dragged into a new order
-  const kbViewOrder = () => [...document.querySelectorAll('#viewswitch button')].map(b=>b.dataset.v);
+  // views put away from the bar are skipped (Alt+digit counts what you see; [ ] steps through it)
+  const kbViewOrder = () => [...document.querySelectorAll('#viewswitch button')].filter(b=>!b.hidden).map(b=>b.dataset.v);
   // Alt+1 … Alt+9, then Alt+0 for the tenth, open the view tabs in toolbar order (Board, Columns, Matrix, …), from anywhere,
   // even inside a text field. (Ctrl+digit is left to the browser's own tab switching.)
   window.addEventListener('keydown', e=>{
