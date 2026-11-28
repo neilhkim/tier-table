@@ -4041,9 +4041,9 @@
     <button id="b-spotlight" class="tbtn">Spotlight <span class="n" id="n-spotlight">0</span><span class="spotlight-sl" id="b-spotlight-sl" title="Send the spotlighted tickets to the short list" hidden>→ List</span><span class="spotlight-x" id="b-spotlight-x" title="Clear all spotlighted tickets">✕</span></button>
     <button id="b-find" class="tbtn bar-keep" title="Find a ticket by name in this view  ( / )" aria-label="Find">🔍<span class="bar-lbl"> Find</span></button>
     <button id="b-nextup" class="tbtn bar-keep" title="Go somewhere worth going — press again for another  ( N )">🎲</button>
-    <!-- About to forget and Forgotten sit up here beside the dice; a collapsed bar puts them away -->
-    <button id="b-fading" class="tbtn key" title="Tickets whose auto-forget timer is nearly up — the ones the countdown badge is warning about">About to forget <span class="n" id="n-fading">0</span></button>
-    <button id="b-forgotten" class="tbtn key">Forgotten <span class="n" id="n-forgotten">0</span></button>
+    <!-- Near-forget (a filter, like a category) and Forgotten sit up here beside the dice; a collapsed bar puts them away -->
+    <button id="b-fading" class="tbtn key" title="Near forget — show only the tickets whose auto-forget timer is nearly up (a filter, like a category; click again to let go)" aria-label="Near forget">⏳<span class="bar-lbl"> Near</span> <span class="n" id="n-fading">0</span></button>
+    <button id="b-forgotten" class="tbtn key" title="Forgotten — choose tickets or projects">Forgotten ▾ <span class="n" id="n-forgotten">0</span></button>
     <button id="b-linear" class="tbtn bar-keep" hidden title="Linear — every ticket in this view as one numbered list, in the order the view reads (highest tier first, left to right)">☰ Linear</button>
     <div id="viewswitch" class="vf bar-keep">
       <!-- most used first (Board, Sorts, Short List, Reference Notes, Journal), then Float, then the rest -->
@@ -4095,9 +4095,8 @@
     <!-- REMNANT: the Backlog button (#b-backlog). The Backlog row on the board shows the same tickets. -->
     <!-- REMNANT: <button id="b-deleted" class="tbtn">Deleted <span class="n" id="n-deleted">0</span></button> — deletion is now permanent, so there is no Deleted list -->
     <!-- REMNANT: <button id="b-doing" class="tbtn">Doing <span class="n" id="n-doing">0</span></button> — Doing is a view toggle now -->
-    <button id="b-fprojects" class="tbtn">Forgotten (proj) <span class="n" id="n-fprojects">0</span></button>
-    <button id="b-cprojects" class="tbtn">Completed (proj) <span class="n" id="n-cprojects">0</span></button>
-    <button id="b-done" class="tbtn key">Completed <span class="n" id="n-done">0</span></button>
+    <!-- REMNANT: Forgotten (proj) / Completed (proj) buttons — each is now an entry in the Forgotten ▾ / Completed ▾ menu -->
+    <button id="b-done" class="tbtn key" title="Completed — choose tickets or projects">Completed ▾ <span class="n" id="n-done">0</span></button>
     <button id="b-created" class="tbtn" title="Created — every ticket by the day it was made (live, completed and forgotten)">Created</button>
     <button id="b-someday" class="tbtn" title="Someday / Distant — kept forever, never shown or counted elsewhere">Someday</button>
     <!-- REMNANT: <button id="b-update" class="tbtn">Forget</button> — the sweep runs on its own every minute -->
@@ -4724,6 +4723,10 @@
   // ▾ dropdown; which ones sit on the bar is set in the Categories manager.
   let catBarHidden = [];
   let catFilter = null;    // null | a category key
+  // Near forget (⏳ on the bar): like a category, a filter every view honours — only the live
+  // tickets whose auto-forget timer is nearly up. Replaced the "About to forget" drawer.
+  let nearForgetFilter = false;
+  const isNearForget = t => !isNote(t) && !t.forgetExempt && daysLeft(t)<=WARN_DAYS;
   let timeFilter = [];     // checked times: 'business' | 'weekend'. Empty = no filter. A ticket needs ANY of them.
   // A ticket's physical action is the concrete thing a body does next. Three states, not two:
   // unset is the default and means the question has not been asked yet, which is a different
@@ -4756,6 +4759,7 @@
     : projFilter===PF_NONE ? !t.project : (t.project||null)===projFilter;
   const passesFilterBase = t => {
     if (catFilter && (t.category||null)!==catFilter) return false;
+    if (nearForgetFilter && !isNearForget(t)) return false;
     if (!passesProjFilter(t)) return false;
     return passesFilterNoCat(t);
   };
@@ -5515,8 +5519,6 @@
     lastRenderAt=now();
     $('#n-fading').textContent=fadingTasks().length;
     $('#n-forgotten').textContent=forgotten.length;
-    $('#n-fprojects').textContent=forgottenProjects.length;
-    $('#n-cprojects').textContent=completedProjects.length;
     $('#n-done').textContent=completed.length;
     renderXp();
     // the first time a ticket is flagged Doing, however that happened, is stamped for the Started filter
@@ -23877,12 +23879,14 @@ const SPRITES = {
   $('#drawer-x').onclick=()=>drawer.hidden=true;
   drawer.addEventListener('pointerdown',e=>{ if(e.target===drawer) drawer.hidden=true; });
   // REMNANT: $('#b-backlog') opened the Backlog drawer here.
-  $('#b-fading').onclick=()=>openDrawer('fading');
-  $('#b-forgotten').onclick=()=>openDrawer('forgotten');
-  $('#b-fprojects').onclick=()=>openDrawer('forgotten-projects');
-  $('#b-cprojects').onclick=()=>openDrawer('completed-projects');
+  // REMNANT: #b-fading opened the "About to forget" drawer; it is the Near-forget filter now
+  $('#b-fading').onclick=()=>{ nearForgetFilter=!nearForgetFilter; afterFilterChange(); };
+  // Forgotten ▾ and Completed ▾: one button each, a menu picks tickets or projects
+  const drawerPick=(btn, items)=>{ const r=btn.getBoundingClientRect();
+    openCtxMenu(r.left, r.bottom+4, items.map(([label,n,m])=>({ label:label+"  ("+n+")", fn:()=>openDrawer(m) }))); };
+  $('#b-forgotten').onclick=e=>drawerPick(e.currentTarget, [['Tickets', forgotten.length, 'forgotten'], ['Projects', forgottenProjects.length, 'forgotten-projects']]);
   // REMNANT: $('#b-deleted').onclick=()=>openDrawer('deleted');  and  $('#b-doing').onclick=()=>openDrawer('doing');
-  $('#b-done').onclick=()=>openDrawer('completed');
+  $('#b-done').onclick=e=>drawerPick(e.currentTarget, [['Tickets', completed.length, 'completed'], ['Projects', completedProjects.length, 'completed-projects']]);
   $('#b-created').onclick=()=>openDrawer('created');
   $('#b-linear').onclick=()=>{ DRAWER_TITLE.linear='Linear — '+(LINEAR_NAME[view]||'')+' order'; openDrawer('linear'); };
   // ── the toolbar handle ──
@@ -24215,7 +24219,8 @@ const SPRITES = {
   function renderViewFilter(){
     // Category's "All" is lit when no category is picked; the clear button while any filter is on
     $('#viewfilter .vf-all')?.classList.toggle('on', catFilter==null);
-    $('#b-clearf').classList.toggle('on', catFilter!=null || projFilter!=null || fltDdCount()>0);
+    $('#b-clearf').classList.toggle('on', catFilter!=null || projFilter!=null || nearForgetFilter || fltDdCount()>0);
+    $('#b-fading').classList.toggle('on', nearForgetFilter);
     renderProjPopBtn();
     document.querySelectorAll('#viewfilter button[data-c]').forEach(b=>{
       const on=catFilter===b.dataset.c; b.classList.toggle('on',on);
@@ -24236,7 +24241,7 @@ const SPRITES = {
     for (const k in flagFilter) flagFilter[k]=false;
     relFilter.highest=false; relFilter.lowest=false;
   }
-  function clearFilters(){ catFilter=null; projFilter=null; clearFltDd(); afterFilterChange(); }
+  function clearFilters(){ catFilter=null; projFilter=null; nearForgetFilter=false; clearFltDd(); afterFilterChange(); }
   $('#b-clearf').onclick=clearFilters;
 
   // ── the Projects popup ──
