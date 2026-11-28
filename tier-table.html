@@ -1110,6 +1110,9 @@
   #sorts-view .nv-it .t1{ font-size:12px; line-height:1.15; flex:0 1 auto; }
   #sorts-view .nv-it .t2{ flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #sorts-view .st-val{ padding:3px 7px; }
+  #sorts-view .st-search{ margin-left:auto; width:min(220px,45vw); padding:4px 9px; font:inherit; font-size:12px;
+    border:1px solid var(--line, #8884); border-radius:6px; background:transparent; color:inherit; }
+  #sorts-view .nv-item[hidden]{ display:none; }
   .st-empty{ color:var(--muted); font-size:12.5px; font-style:italic; padding:18px 2px; }
 
   /* ── Recurring view ── */
@@ -6942,6 +6945,7 @@
   // The old shape is still read from disk: {work:true,home:false} becomes {only:['work']}.
   // Sorts view: which single field orders the flat list, and which way it points.
   let sortsKey='tier', sortsAsc=true;
+  let sortsQuery='';   // Sorts search text — this session only, survives re-renders
   let notesScope={ only:[] };
   let graphScope={ only:[] };
   const inScope = (t, sc) => !sc.only.length || sc.only.includes(t.category||null);
@@ -7574,7 +7578,21 @@
     const head=document.createElement('div'); head.className='nv-head';
     const h=document.createElement('h4'); h.textContent='Sorts';
     const cnt=document.createElement('span'); cnt.className='nv-count'; cnt.textContent=pool.length;
-    head.append(h,cnt); main.append(head);
+    // search narrows the rows in place (no re-render, so typing keeps focus); each row keeps
+    // its rank in the full ordering, so a match still says where it stands
+    const q=document.createElement('input'); q.className='st-search'; q.type='search';
+    q.placeholder='Search…'; q.autocomplete='off'; q.value=sortsQuery;
+    q.title='Show only tickets whose title, tier, project, category or mark contains this';
+    const applyQuery=()=>{
+      sortsQuery=q.value; const needle=sortsQuery.trim().toLowerCase(); let n=0;
+      main.querySelectorAll('.nv-body .nv-item').forEach(r=>{
+        const hit=!needle || r.dataset.hay.includes(needle); r.hidden=!hit; if (hit) n++;
+      });
+      cnt.textContent = needle ? n+' / '+pool.length : pool.length;
+    };
+    q.addEventListener('input', applyQuery);
+    q.addEventListener('keydown', e=>{ if (e.key==='Escape' && q.value){ e.stopPropagation(); q.value=''; applyQuery(); } });
+    head.append(h,cnt,q); main.append(head);
 
     const keys=document.createElement('div'); keys.className='st-keys';
     for (const d of SORT_KEYS){
@@ -7631,6 +7649,7 @@
       const mk=markOf(t); if (mk) bits.push(mk);
       t2.textContent=bits.join(' · ');
       it.append(t1,t2);
+      row.dataset.hay=((t.text||'')+' '+bits.join(' ')).toLowerCase();
 
       const val=document.createElement('div');
       const txt=def.show(t);
@@ -7644,6 +7663,7 @@
       row.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(t, e.clientX, e.clientY); });
       body.append(row);
     });
+    if (sortsQuery) applyQuery();
   }
 
   function renderNotesView(){
