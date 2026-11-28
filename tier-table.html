@@ -1416,6 +1416,9 @@
      label column matches the date column of the single-field rows, so switching between the
      two readings does not move the text. */
   .jr-all{ gap:8px; }
+  /* JList draws every day at once; days far from the screen skip layout and paint until near */
+  .jr-all-day{ content-visibility:auto; contain-intrinsic-size:auto 110px; }
+  .jr-only-row{ content-visibility:auto; contain-intrinsic-size:auto 40px; }
   .jr-all-day{ border:1px solid transparent; border-radius:8px; padding:6px 8px; }
   .jr-all-day:nth-child(odd){ background:var(--surface-2); }
   .jr-all-day:hover{ border-color:var(--line-2); }
@@ -2773,9 +2776,14 @@
   #search{ width:100%; margin-bottom:10px; padding:10px 12px; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; color:var(--ink); font-size:14px; line-height:1; outline:none; }
   #search:focus{ border-color:var(--accent); }
   #list{ display:flex; flex-direction:column; gap:7px; }
+  /* long drawer lists: rows far below the fold skip layout and paint until scrolled near */
+  #list > .item{ content-visibility:auto; contain-intrinsic-size:auto 46px; }
   .item[hidden]{ display:none; }
   /* timeline: days run left to right (oldest first), the tickets of one day stack upward over its tick */
   .tl{ display:flex; align-items:flex-end; gap:6px; overflow:auto; padding:6px 2px 0; min-height:220px; max-height:62vh; }
+  /* a day far along the strip skips layout and paint until scrolled near — Created and
+     Completed can run to hundreds of days and thousands of cards */
+  .tl-day{ content-visibility:auto; contain-intrinsic-size:auto 150px auto 160px; }
   .tl-day{ flex:0 0 auto; width:150px; display:flex; flex-direction:column; justify-content:flex-end; gap:4px; }
   .tl-gap{ flex:0 0 auto; align-self:stretch; width:14px; display:flex; align-items:flex-end; justify-content:center;
     color:var(--muted); font-size:11px; padding-bottom:20px; }
@@ -8265,7 +8273,14 @@
   // The list of days the daily scope is currently drawing, oldest first. Held between renders
   // so the prev/next controls can step through exactly what is on screen.
   let journalDayKeys=[];
+  // Journal redraws that do not come through render() (growing the window of days, folding,
+  // stepping) get the same per-redraw lookup indexes render() sets up — see memoIdx().
   function renderJournal(){
+    if (renderMemo) return renderJournalBody();
+    renderMemo={};
+    try{ return renderJournalBody(); } finally { renderMemo=null; }
+  }
+  function renderJournalBody(){
     showViewContainer('journal');
     syncViewSwitch();   // Journal and JList share this renderer; light whichever one is showing
     const root=$('#journal'); root.innerHTML='';
@@ -8484,6 +8499,17 @@
     // marks `key` as the day being read and suppresses this scroll's own echo, which could
     // otherwise measure mid-settle and mark a neighbouring day instead
     scrollBoardTo(boardEl.scrollTop + sec.getBoundingClientRect().top - boardTop - journalTopInset(), key);
+    // Days far off screen carry only an estimated height (content-visibility), so once the
+    // ones around the target are really laid out it can drift from the top. Re-snap for a few
+    // frames — and give up the moment the reader scrolls on their own.
+    let tries=0, setTop=boardEl.scrollTop;
+    const resnap=()=>{
+      if (!sec.isConnected || Math.abs(boardEl.scrollTop-setTop)>2) return;
+      const off=sec.getBoundingClientRect().top - boardEl.getBoundingClientRect().top - journalTopInset();
+      if (Math.abs(off)>2){ scrollBoardTo(boardEl.scrollTop+off, key); setTop=boardEl.scrollTop; }
+      if (++tries<6) requestAnimationFrame(resnap);
+    };
+    requestAnimationFrame(resnap);
     sec.classList.remove('flash'); void sec.offsetWidth; sec.classList.add('flash');
     // REMNANT: selecting a day used to put the caret in "Letter to myself"; no field is focused now.
     return true;
@@ -8586,7 +8612,16 @@
   // The thread reads oldest → newest, so "the top of the thread" is the bottom of the scroller:
   // entering the view, or switching field/person, should land on today, not on the first entry.
   function scrollJournalOnlyToLatest(){
-    requestAnimationFrame(()=>{ boardEl.scrollTop=boardEl.scrollHeight; });
+    // The rows far from the screen only have an estimated height (content-visibility), so the
+    // bottom moves once the rows near it are really laid out. Keep going a few frames until
+    // the scroller is actually at its end.
+    let tries=0;
+    const go=()=>{
+      boardEl.scrollTop=boardEl.scrollHeight;
+      if (++tries<8 && boardEl.scrollTop+boardEl.clientHeight < boardEl.scrollHeight-2) requestAnimationFrame(go);
+      else if (tries<8) requestAnimationFrame(()=>{ if (boardEl.scrollTop+boardEl.clientHeight < boardEl.scrollHeight-2) go(); });
+    };
+    requestAnimationFrame(go);
   }
   // The fields worth reading as a single thread: the ones that hold writing, plus the Ok
   // scale (which is the one field whose whole point is the shape it makes over time).
@@ -10540,9 +10575,11 @@
   const jrIsFolded = (day, f) => jrFoldOv.has(day+'|'+f) ? jrFoldOv.get(day+'|'+f) : jrFoldAll;
   // Whether a field of a day has anything in it — the heading lights up when it does, the same
   // ● / ○ the ticket sheet puts beside its field labels.
-  function jrFieldFilled(day, f){
+  // `textOnly` skips the day's completed tickets: they cannot change while you type, and
+  // looking them up scans every completed record — too much to do on each keystroke.
+  function jrFieldFilled(day, f, textOnly){
     const e=journal[day];
-    if (f==='tickets') return completedOn(day).length>0 || projectsCompletedOn(day).length>0
+    if (f==='tickets') return (!textOnly && (completedOn(day).length>0 || projectsCompletedOn(day).length>0))
       || JOURNAL_DONE_FIELDS.some(s=>!!(e && (e[s.key]||'').trim()));
     if (!e) return false;
     if (f==='remember' || f==='lookout') return (e[f]||[]).length>0;
@@ -10558,10 +10595,15 @@
   function jrFoldable(wrap, lbl, day, f){
     const mark=document.createElement('span'); mark.className='jr-mark';
     lbl.insertBefore(mark, lbl.querySelector('.jr-hint'));
-    const refresh=()=>{ const on=jrFieldFilled(day, f); mark.textContent=on?'●':'○'; lbl.classList.toggle('jr-filled', on); };
-    refresh();
-    wrap.addEventListener('input', ()=>requestAnimationFrame(refresh));
-    wrap.addEventListener('change', ()=>requestAnimationFrame(refresh));
+    const paint=on=>{ mark.textContent=on?'●':'○'; lbl.classList.toggle('jr-filled', on); };
+    // the ticket half of "I've done" is judged once, when the day is drawn
+    const ticketsDone = f==='tickets' && (completedOn(day).length>0 || projectsCompletedOn(day).length>0);
+    paint(ticketsDone || jrFieldFilled(day, f, true));
+    let queued=false;
+    const refresh=()=>{ if (queued) return; queued=true;
+      requestAnimationFrame(()=>{ queued=false; paint(ticketsDone || jrFieldFilled(day, f, true)); }); };
+    wrap.addEventListener('input', refresh);
+    wrap.addEventListener('change', refresh);
     const fold=document.createElement('span'); fold.className='jr-chev'; fold.textContent='▼';
     lbl.prepend(fold);
     lbl.classList.add('jr-foldable');
@@ -22810,7 +22852,19 @@ const SPRITES = {
   function createdItems(){
     return [...tasks, ...someday, ...completed, ...forgotten].filter(x=>x.createdAt && x.kind!=='project');
   }
-  const createdStatus = x => completed.includes(x) ? 'completed' : forgotten.includes(x) ? 'forgotten' : someday.includes(x) ? 'someday' : 'live';
+  // Which list a record lives in. The Created drawer asks this of every card it draws, and
+  // three .includes() over thousands of records per card was most of the cost of opening it,
+  // so the lists are turned into Sets once — rebuilt whenever one is replaced or changes length.
+  let createdStatusSets=null;
+  const createdStatus = x => {
+    const c=createdStatusSets;
+    if (!c || c.c!==completed || c.cl!==completed.length || c.f!==forgotten || c.fl!==forgotten.length || c.s!==someday || c.sl!==someday.length){
+      createdStatusSets={ c:completed, cl:completed.length, f:forgotten, fl:forgotten.length, s:someday, sl:someday.length,
+        cs:new Set(completed), fs:new Set(forgotten), ss:new Set(someday) };
+    }
+    const k=createdStatusSets;
+    return k.cs.has(x) ? 'completed' : k.fs.has(x) ? 'forgotten' : k.ss.has(x) ? 'someday' : 'live';
+  };
   const currentList=()=> drawerMode==='forgotten'?forgotten : drawerMode==='completed'?completed : null;
   const backlogTasks=()=> tasks.filter(t=>boardKeyFor(t.tier)==='BL' && passesFilter(t));
   // The live tickets the countdown badge is warning about — the same test the card draws from,
