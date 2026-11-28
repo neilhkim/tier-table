@@ -2972,6 +2972,39 @@
     color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:1px 3px; }
   #ctx button:hover .ctx-key, #ctx-sub button:hover .ctx-key{ color:var(--ink-soft); }
   #ctx button.ctx-customize{ margin-top:3px; border-top:1px solid var(--line); border-radius:0 0 6px 6px; color:var(--muted); font-weight:500; font-size:11px; }
+  /* Categories manager: one folding group per category, its live tickets listed compactly */
+  #viewfilter .vf-edit{ opacity:.6; }
+  #viewfilter .vf-edit:hover{ opacity:1; }
+  #catman .sheet{ width:min(520px, calc(100% - 16px)); display:flex; flex-direction:column; }
+  .catman-new{ display:flex; gap:6px; margin-bottom:6px; }
+  .catman-new input{ flex:1 1 auto; min-width:0; padding:7px 9px; background:var(--surface-2); border:1px solid var(--line); border-radius:8px; color:var(--ink); font-size:14px; outline:none; }
+  .catman-new input:focus{ border-color:var(--accent); }
+  .catman-new .btn{ flex:0 0 auto; }
+  .catman-tools{ display:flex; gap:6px; margin-bottom:8px; }
+  .catman-tools .btn{ padding:3px 8px; font-size:11px; }
+  #catman-list{ display:flex; flex-direction:column; gap:4px; max-height:64vh; overflow-y:auto; overscroll-behavior:contain; }
+  .catman-group{ border:1px solid var(--line); border-radius:8px; background:var(--surface-2); }
+  .catman-head{ display:flex; align-items:center; gap:7px; padding:4px 6px; min-height:28px; }
+  .catman-fold{ border:0; background:transparent; color:var(--muted); cursor:pointer; width:16px; padding:0; font-size:11px; }
+  .catman-sw{ position:relative; flex:0 0 14px; width:14px; height:14px; border-radius:4px; border:1px solid var(--line); cursor:pointer; overflow:hidden; }
+  .catman-sw.none{ border-style:dashed; cursor:default; }
+  .catman-sw input{ position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; height:100%; padding:0; border:0; }
+  .catman-name{ flex:1 1 auto; min-width:0; background:transparent; border:1px solid transparent; border-radius:5px; color:var(--ink); font-family:inherit; font-weight:600; font-size:13px; line-height:1.2; padding:3px 5px; outline:none; }
+  .catman-name:hover{ border-color:var(--line); }
+  .catman-name:focus{ border-color:var(--accent); background:var(--surface); }
+  .catman-label{ flex:1 1 auto; min-width:0; font-weight:600; font-size:13px; color:var(--ink); padding:3px 6px; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .catman-tag{ margin-left:6px; font:600 9px/1 ui-monospace,monospace; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:1px 4px; vertical-align:middle; }
+  .catman-n{ flex:0 0 auto; font:700 10.5px/1 ui-monospace,monospace; color:var(--muted); background:rgba(128,128,128,.14); border-radius:9px; padding:3px 7px; }
+  .catman-del{ flex:0 0 auto; border:0; background:transparent; color:var(--muted); cursor:pointer; font-weight:800; padding:3px 6px; border-radius:5px; }
+  .catman-del:hover{ color:#e0605f; background:rgba(224,96,95,.14); }
+  .catman-mini{ padding:2px 7px; font-size:11px; }
+  .catman-body{ display:flex; flex-direction:column; gap:1px; padding:0 6px 6px 29px; }
+  .catman-empty{ font-size:11.5px; color:var(--muted); font-style:italic; padding:2px 0; }
+  .catman-t{ display:flex; align-items:center; gap:7px; text-align:left; cursor:pointer; background:var(--surface); border:1px solid transparent; border-left:3px solid var(--line); border-radius:5px; padding:3px 7px; color:var(--ink); font-size:12px; line-height:1.25; min-width:0; }
+  .catman-t:hover{ border-color:var(--line); }
+  .catman-tier{ flex:0 0 auto; min-width:18px; font:800 9.5px/1 ui-monospace,monospace; color:var(--muted); }
+  .catman-title{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .catman-proj{ flex:0 1 auto; max-width:35%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10.5px; color:var(--muted); }
   /* Customize menu…: tick to show, drag ⠿ to reorder */
   #ctxcust{ z-index:220; }
   #ctxcust .sheet{ width:min(380px, calc(100% - 16px)); display:flex; flex-direction:column; }
@@ -15024,7 +15057,8 @@
         if (!c) return;
         setTicketProp(t,'category',c.key,onAfter);
         save(); renderCatFilterButtons();
-      }}],
+      }},
+      { label:'Edit categories…', icon:'✎', iconColor:'#9782d6', fn:()=>openCatManager(t.category||undefined) }],
     });
   }
   // Tag, Marker and Never forget from the right-click menu. Keeps an open detail sheet's
@@ -22833,9 +22867,167 @@ const SPRITES = {
       b.textContent=c.glyph || c.label;
       b.title=c.label+' only';
       b.onclick=()=>{ catFilter = (catFilter===c.key) ? null : c.key; afterFilterChange(); };
+      b.addEventListener('contextmenu', e=>{ e.preventDefault(); openCatManager(c.key); });
       box.append(b);
     }
+    const ed=document.createElement('button'); ed.className='vf-edit'; ed.textContent='✎';
+    ed.title='Categories — add, rename, recolour, delete, and see the tickets in each';
+    ed.onclick=()=>openCatManager();
+    box.append(ed);
     renderViewFilter();
+  }
+
+  // ── Categories manager ──
+  // One place to add, rename, recolour and delete categories, with every live ticket filed
+  // under each listed compactly beneath it. Work and Life are built in (the board assumes
+  // them), so they can be browsed here but not renamed or deleted.
+  //
+  // A ticket whose category was deleted with "keep" still carries the old key; those keys show
+  // up as their own groups so they can be restored or cleared instead of lingering unseen.
+  const catOpen = new Set(['__all']);   // which groups are unfolded ('__all' = first open shows all)
+  function catTicketsOf(key){
+    return tasks.filter(t=>(t.category||null)===key)
+      .sort((a,b)=>tierRankOf(a)-tierRankOf(b) || String(a.text||'').localeCompare(String(b.text||'')));
+  }
+  function tierRankOf(t){ const i='SABCDE'.indexOf(t.tier||''); return isPerm(t)?20:isNote(t)?10:(i<0?7:i); }
+  function afterCatChange(){
+    save(); renderCatFilterButtons(); render();
+    if (editing && typeof renderCatBtns==='function') renderCatBtns();
+    renderCatManager();
+  }
+  function openCatManager(focusKey){
+    let ov=document.getElementById('catman');
+    if (!ov){
+      ov=document.createElement('div'); ov.id='catman'; ov.className='overlay';
+      ov.innerHTML='<div class="sheet"><h3><span>Categories</span><span class="x" id="catman-x">×</span></h3>'
+        +'<div class="catman-new"><input id="catman-name" placeholder="New category name…" autocomplete="off"><button class="btn primary" id="catman-add">Add</button></div>'
+        +'<div class="catman-tools"><button class="btn" id="catman-unfold">Unfold all</button><button class="btn" id="catman-fold">Fold all</button></div>'
+        +'<div id="catman-list"></div></div>';
+      document.body.append(ov);
+      ov.addEventListener('pointerdown', e=>{ if (e.target===ov) ov.hidden=true; });
+      ov.querySelector('#catman-x').onclick=()=>ov.hidden=true;
+      const name=ov.querySelector('#catman-name');
+      const add=()=>{
+        const raw=name.value.trim(); if (!raw) return;
+        const had=allCats().find(c=>c.label.toLowerCase()===raw.toLowerCase());
+        if (had){ alert('“'+had.label+'” already exists.'); return; }
+        const c=addCategory(raw); if (!c) return;
+        name.value=''; catOpen.add(c.key); afterCatChange();
+      };
+      ov.querySelector('#catman-add').onclick=add;
+      name.addEventListener('keydown', e=>{ if (e.key==='Enter'){ e.preventDefault(); add(); } if (e.key==='Escape') ov.hidden=true; });
+      ov.querySelector('#catman-unfold').onclick=()=>{ catGroupKeys().forEach(k=>catOpen.add(k)); renderCatManager(); };
+      ov.querySelector('#catman-fold').onclick=()=>{ catOpen.clear(); renderCatManager(); };
+    }
+    if (catOpen.has('__all')){ catOpen.delete('__all'); catGroupKeys().forEach(k=>{ if (k!=null) catOpen.add(k); }); }
+    if (focusKey){ catOpen.add(focusKey); }
+    renderCatManager();
+    ov.hidden=false;
+    if (focusKey) requestAnimationFrame(()=>ov.querySelector('.catman-group[data-k="'+cssEscape(focusKey)+'"]')?.scrollIntoView({ block:'nearest' }));
+  }
+  // every group the manager shows: the categories, then keys left behind by deleted ones, then Unfiled
+  function catGroupKeys(){
+    const known=new Set(allCats().map(c=>c.key));
+    const orphans=[...new Set(tasks.map(t=>t.category).filter(k=>k && !known.has(k)))].sort();
+    return [...allCats().map(c=>c.key), ...orphans, null];
+  }
+  function renderCatManager(){
+    const list=document.getElementById('catman-list'); if (!list) return;
+    const keep=list.scrollTop;
+    list.innerHTML='';
+    for (const key of catGroupKeys()){
+      const c=key==null ? null : catByKey(key);
+      const orphan=key!=null && !c;
+      const items=catTicketsOf(key);
+      const g=document.createElement('div'); g.className='catman-group'+(catOpen.has(key)?' open':''); g.dataset.k=key??'';
+      const head=document.createElement('div'); head.className='catman-head';
+      const fold=document.createElement('button'); fold.className='catman-fold'; fold.textContent=catOpen.has(key)?'▾':'▸';
+      fold.title=catOpen.has(key)?'Fold':'Show its tickets';
+      fold.onclick=()=>{ catOpen.has(key)?catOpen.delete(key):catOpen.add(key); renderCatManager(); };
+      head.append(fold);
+      // colour: a swatch that opens the colour picker (user categories only)
+      const sw=document.createElement('label'); sw.className='catman-sw';
+      sw.style.background = key==null ? 'transparent' : orphan ? 'var(--cat-none)' : c.color;
+      if (c && !c.builtin){
+        const pick=document.createElement('input'); pick.type='color';
+        pick.value=/^#[0-9a-f]{6}$/i.test(c.color)?c.color:'#888888';
+        pick.oninput=()=>{ sw.style.background=pick.value; };
+        pick.onchange=()=>{ c.color=pick.value; afterCatChange(); };
+        sw.append(pick); sw.title='Change colour';
+      } else if (key==null) sw.classList.add('none');
+      head.append(sw);
+      // name: editable in place for user categories
+      if (c && !c.builtin){
+        const inp=document.createElement('input'); inp.className='catman-name'; inp.value=c.label; inp.title='Rename — Enter to save';
+        const commit=()=>{
+          const v=inp.value.trim();
+          if (!v || v===c.label){ inp.value=c.label; return; }
+          if (allCats().some(o=>o!==c && o.label.toLowerCase()===v.toLowerCase())){ alert('“'+v+'” already exists.'); inp.value=c.label; return; }
+          // the key stays, so every ticket filed under it follows the rename
+          c.label=v; afterCatChange();
+        };
+        inp.addEventListener('keydown', e=>{ if (e.key==='Enter'){ e.preventDefault(); inp.blur(); } if (e.key==='Escape'){ inp.value=c.label; inp.blur(); } });
+        inp.addEventListener('blur', commit);
+        head.append(inp);
+      } else {
+        const nm=document.createElement('span'); nm.className='catman-label';
+        nm.textContent = key==null ? 'Unfiled' : orphan ? key : ((c.glyph?c.glyph+' ':'')+c.label);
+        if (orphan){ const tag=document.createElement('span'); tag.className='catman-tag'; tag.textContent='deleted'; nm.append(tag); }
+        if (c && c.builtin){ const tag=document.createElement('span'); tag.className='catman-tag'; tag.textContent='built in'; nm.append(tag); }
+        nm.onclick=()=>fold.onclick();
+        head.append(nm);
+      }
+      const n=document.createElement('span'); n.className='catman-n'; n.textContent=items.length; n.title=items.length+' live ticket'+(items.length===1?'':'s');
+      head.append(n);
+      if (c && !c.builtin){
+        const del=document.createElement('button'); del.className='catman-del'; del.textContent='✕'; del.title='Delete this category';
+        del.onclick=e=>{
+          const r=del.getBoundingClientRect();
+          const opts=[];
+          if (items.length) opts.push(
+            { label:'Delete, and unfile its '+items.length+' ticket'+(items.length===1?'':'s'), danger:true, fn:()=>{
+                for (const t of items){ t.category=null; t.history.push({ type:'tag', t:now(), label:'Category: '+c.label+' → — (category deleted)' }); touch(t); }
+                removeCategory(c.key); catOpen.delete(c.key); afterCatChange(); } },
+            { label:'Delete, tickets keep it (restorable)', icon:'✕', iconColor:'#e0605f', fn:()=>{ removeCategory(c.key); afterCatChange(); } });
+          else opts.push({ label:'Delete “'+c.label+'”', danger:true, fn:()=>{ removeCategory(c.key); catOpen.delete(c.key); afterCatChange(); } });
+          opts.push({ label:'Cancel', icon:'↩', fn:()=>{} });
+          openCtxMenu(r.left, r.bottom+4, opts);
+        };
+        head.append(del);
+      }
+      if (orphan){
+        const rs=document.createElement('button'); rs.className='btn catman-mini'; rs.textContent='Restore';
+        rs.title='Bring this category back, with its tickets';
+        rs.onclick=()=>{ userCats.push({ key, label:key, color:CAT_PALETTE[userCats.length % CAT_PALETTE.length] }); afterCatChange(); };
+        const cl=document.createElement('button'); cl.className='btn catman-mini'; cl.textContent='Unfile';
+        cl.title='Clear it from these tickets';
+        cl.onclick=()=>{ if (!confirm('Unfile '+items.length+' ticket'+(items.length===1?'':'s')+' from “'+key+'”?')) return;
+          for (const t of items){ t.category=null; t.history.push({ type:'tag', t:now(), label:'Category: '+key+' → —' }); touch(t); }
+          afterCatChange(); };
+        head.append(rs, cl);
+      }
+      g.append(head);
+      if (catOpen.has(key)){
+        const body=document.createElement('div'); body.className='catman-body';
+        if (!items.length){ const e=document.createElement('div'); e.className='catman-empty'; e.textContent='No live tickets.'; body.append(e); }
+        for (const t of items){
+          const row=document.createElement('button'); row.className='catman-t';
+          row.style.borderLeftColor = isPerm(t) ? 'var(--perm)' : t.tier ? tierVar(t.tier) : 'var(--line)';
+          const tier=document.createElement('span'); tier.className='catman-tier';
+          tier.textContent = isPerm(t) ? 'RN' : isNote(t) ? 'TN' : (t.tier || 'BL');
+          const ti=document.createElement('span'); ti.className='catman-title'; ti.textContent=t.text||'(untitled)';
+          row.append(tier, ti);
+          if (t.project){ const p=document.createElement('span'); p.className='catman-proj'; p.textContent=t.project; row.append(p); }
+          row.title='Open — right-click for the ticket menu';
+          row.onclick=()=>{ document.getElementById('catman').hidden=true; openDetail(t); };
+          row.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(t, e.clientX, e.clientY, ()=>renderCatManager()); });
+          body.append(row);
+        }
+        g.append(body);
+      }
+      list.append(g);
+    }
+    list.scrollTop=keep;
   }
   function renderViewFilter(){
     // Category's "All" is lit when no category is picked; the clear button while any filter is on
