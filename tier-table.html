@@ -2185,6 +2185,13 @@
   @media (prefers-reduced-motion: reduce){ .moved-blink{ animation-name:moved-glow; } }
   @keyframes moved-glow{ 0%,55%{ box-shadow:0 0 0 3px var(--accent); } to{ box-shadow:0 0 0 3px transparent; } }
   #nextup-said[hidden], #nextup-said-x[hidden]{ display:none; }
+  /* folded: only a small tab at the bottom edge stays, so the bar stops covering what is under it */
+  #nextup-fold{ padding-left:7px; padding-right:7px; opacity:.6; }
+  #nextup-fold:hover{ opacity:1; }
+  #nextup.folded{ bottom:0; padding:2px 4px; border-bottom:0; border-radius:8px 8px 0 0; box-shadow:0 -2px 10px rgba(0,0,0,.25); opacity:.7; }
+  #nextup.folded:hover{ opacity:1; }
+  #nextup.folded > :not(#nextup-fold){ display:none !important; }
+  #nextup.folded #nextup-fold{ padding:1px 12px; font-size:11px; line-height:1; min-height:0; opacity:1; }
   #nextup-said{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   @keyframes spot{ 0%,40%{ box-shadow:0 0 0 3px var(--accent); } to{ box-shadow:0 0 0 3px transparent; } }
   /* Unpushed work is the normal state of a table being written in, not a warning: a tinted
@@ -3741,7 +3748,7 @@
     <button id="type-btn" class="tbtn bar-keep" title="Typing: type your tickets and journal lines for points  ( Shift+T )">⌨</button>
     <input id="load-file" type="file" accept="application/json,.json" hidden />
   </div></div>
-  <div id="nextup"><button id="b-scratch" class="tbtn" title="Scratch pad — one rough note per day, shared by every view, with search. Local to this device, never synced  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button><button id="nextup-go" class="tbtn" title="Feeling lucky  ( N )" aria-label="Feeling lucky">🎲</button><span id="nextup-said" hidden></span><button id="nextup-said-x" class="tbtn" title="Dismiss" aria-label="Dismiss" hidden>✕</button></div>
+  <div id="nextup"><button id="b-scratch" class="tbtn" title="Scratch pad — one rough note per day, shared by every view, with search. Local to this device, never synced  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button><button id="nextup-go" class="tbtn" title="Feeling lucky  ( N )" aria-label="Feeling lucky">🎲</button><span id="nextup-said" hidden></span><button id="nextup-said-x" class="tbtn" title="Dismiss" aria-label="Dismiss" hidden>✕</button><button id="nextup-fold" class="tbtn" title="Fold this bar out of the way ( \ and N still work )" aria-label="Fold">▾</button></div>
 
   <!-- detail modal -->
   <!-- image lightbox: one full-screen viewer shared by every pasted image in the table -->
@@ -24083,6 +24090,17 @@ const SPRITES = {
   $('#nextup-go').onclick=goNextUp;
   $('#b-nextup').onclick=goNextUp;
   $('#nextup-said-x').onclick=()=>showSaid(false);
+  // Fold the Scratch / 🎲 bar down to a small tab when it sits over something. Kept on this device.
+  function setNextupFolded(on){
+    $('#nextup').classList.toggle('folded', on);
+    const b=$('#nextup-fold');
+    b.textContent=on ? '▴' : '▾';
+    b.title=on ? 'Show Scratch and 🎲' : 'Fold this bar out of the way ( \\ and N still work )';
+    b.setAttribute('aria-label', on ? 'Unfold' : 'Fold');
+    try{ localStorage.setItem('tier-table-nextup-folded', on ? '1' : ''); }catch(_){ }
+  }
+  $('#nextup-fold').onclick=()=>setNextupFolded(!$('#nextup').classList.contains('folded'));
+  try{ if (localStorage.getItem('tier-table-nextup-folded')) setNextupFolded(true); }catch(_){ }
 
   // ── staying current ──
   // Pushing alone is not sync. A device that never pulls keeps an increasingly stale picture,
