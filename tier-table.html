@@ -393,37 +393,8 @@
   #rows.has-focus .card:not(.focused){ opacity:.25; transition:opacity .2s ease; }
   #rows.has-focus .card.focused{ transition:opacity .2s ease; }
 
-  /* ── spotlight mode: dim every card except the spotlit selection ── */
-  body.spotlight-active .card{ filter:saturate(.15) brightness(.62); opacity:.55; transition:filter .18s ease, opacity .18s ease, box-shadow .18s ease; }
-  body.spotlight-active .card.spotlit{
-    filter:none; opacity:1;
-    box-shadow:0 0 0 3px var(--accent), 0 0 24px 4px rgba(240,198,116,.5), 0 6px 20px rgba(0,0,0,.4);
-    z-index:2;
-  }
-
-  /* The board dims cards; the other views dim whatever they use for a row instead — a
-     short-list line, a race lane, a Reference note. Same two states, so a spotlit set reads the
-     same way whichever view you are looking at it in. */
-  body.spotlight-active .sl-item,
-  body.spotlight-active .sl-rail-item,
-  body.spotlight-active .race-lane,
-  body.spotlight-active .nv-item{
-    filter:saturate(.15) brightness(.72); opacity:.5;
-    transition:filter .18s ease, opacity .18s ease, box-shadow .18s ease;
-  }
-  body.spotlight-active .sl-item.spotlit,
-  body.spotlight-active .sl-rail-item.spotlit,
-  body.spotlight-active .race-lane.spotlit,
-  body.spotlight-active .nv-item.spotlit{
-    filter:none; opacity:1;
-    box-shadow:0 0 0 2px var(--accent), 0 0 18px 3px rgba(240,198,116,.42);
-    z-index:2;
-  }
-  /* while picking, a row says it is a target rather than a link */
-  body.spotlight-picking .sl-item,
-  body.spotlight-picking .sl-rail-item,
-  body.spotlight-picking .race-lane,
-  body.spotlight-picking .nv-item{ cursor:copy; }
+  /* REMNANT: spotlight mode (dim every card but a picked set) — removed; Shrink does its job
+     the other way round: shrink everything but the selection. */
 
   /* ── card ── */
   .card{
@@ -1991,12 +1962,10 @@
     font-size:13.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   /* the star is the row's importance mark: it does not shrink, and it never scrolls away */
   .nv-title{ min-width:0; overflow:hidden; text-overflow:ellipsis; }
-  .nv-star{ flex:0 0 auto; font-size:11px; line-height:1; letter-spacing:-.5px; color:var(--highlight); }
-  .nv-star.two{ color:var(--highlight-strong); text-shadow:0 0 8px var(--hl2-glow); }
+  .nv-star{ flex:0 0 auto; font-size:11px; line-height:1; letter-spacing:-.5px; color:var(--highlight-strong); text-shadow:0 0 8px var(--hl2-glow); }
   /* a starred row is lifted off the page the same way a starred card is — an inset edge for
      one star, and the glow as well for two, so importance reads at a glance down the list */
-  .nv-item.hl1{ box-shadow:0 0 0 1px var(--highlight) inset; }
-  .nv-item.hl2{ box-shadow:0 0 0 1px var(--highlight-strong) inset, 0 0 12px var(--hl2-glow); }
+  .nv-item.hl1, .nv-item.hl2{ box-shadow:0 0 0 1px var(--highlight-strong) inset, 0 0 12px var(--hl2-glow); }
   .nv-it .t2{ font:11px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
   .nv-btns{ display:flex; gap:6px; flex:0 0 auto; }
   /* the row's picture sits between the text and the buttons — last thing before the text,
@@ -2205,7 +2174,7 @@
   body.bar-collapsed #b-collapse{ border-radius:0 0 10px 10px; }
   /* Collapsing used to take the whole bar away, which on a phone meant losing the view switch
      too — the one control you cannot work without. Collapsed now means "put the filters and the
-     list buttons away": the essentials (Muted, Spotlight, Find, the view switch, Settings) stay
+     list buttons away": the essentials (Muted, Find, the view switch, Settings) stay
      where they are, in the same order, and only the rest is hidden. */
   body.bar-collapsed #bar > *:not(.bar-keep){ display:none; }
   /* collapsed, Settings / TTS / Find shrink to their icons */
@@ -2375,13 +2344,6 @@
   .cloud-ind.off{ color:var(--muted); opacity:.6; }
   .tbtn .n{ font-weight:800; opacity:.75; font-variant-numeric:tabular-nums; }
   .tbtn.picking{ border-style:dashed; border-color:var(--ink-soft); }
-  /* only present while something is spotlit, so it never reads as an action with no object */
-  .spotlight-sl{ margin-left:6px; font-weight:700; font-size:10px; letter-spacing:.02em;
-    opacity:.6; padding:1px 4px; border-radius:5px; border:1px solid var(--line-2); }
-  .spotlight-sl:hover{ opacity:1; color:var(--accent); border-color:var(--accent); }
-  .spotlight-sl.sent{ opacity:1; color:var(--tag-started); border-color:var(--tag-started); }
-  .spotlight-x{ margin-left:6px; opacity:.55; }
-  .spotlight-x:hover{ opacity:1; color:var(--danger); }
   /* ⤢ All (unshrink all): how many are shrunk and when the last comes back. Only there while any are, and
      kept on a collapsed toolbar (bar-keep), so it is never more than one click away. */
   #b-shrunk[hidden]{ display:none !important; }   /* the toolbar's button display would otherwise win over [hidden] */
@@ -3048,20 +3010,14 @@
   .item .open:hover{ color:var(--ink); }
 
   /* starred: the card body itself is tinted, plus a glow bloom spreading out from behind it.
-     A left bar and a ★ / ★★ badge carry the state even where the tint is hard to read. */
+     A left bar and a ★ badge carry the state even where the tint is hard to read. */
   .card.hl1, .card.hl2{ z-index:1; }
-  .card.hl1{
-    background:linear-gradient(135deg, color-mix(in srgb, var(--highlight) 42%, var(--card-bg)), color-mix(in srgb, var(--highlight) 22%, var(--card-bg)));
-    border-left:calc(3px * var(--scale)) solid var(--highlight);
-    box-shadow:0 0 14px 3px color-mix(in srgb, var(--highlight) 40%, transparent), 0 2px 8px rgba(0,0,0,.24); }
-  .card.hl1:hover{
-    background:linear-gradient(135deg, color-mix(in srgb, var(--highlight) 52%, var(--card-bg)), color-mix(in srgb, var(--highlight) 30%, var(--card-bg)));
-    box-shadow:0 0 20px 5px color-mix(in srgb, var(--highlight) 52%, transparent), 0 5px 16px rgba(0,0,0,.3); }
-  .card.hl2{
+  /* one star level: a starred card wears the strong colour and glow (what ★★ used to) */
+  .card.hl1, .card.hl2{
     background:linear-gradient(135deg, color-mix(in srgb, var(--highlight-strong) 62%, var(--card-bg)), color-mix(in srgb, var(--highlight-strong) 34%, var(--card-bg)));
     border-left:calc(4px * var(--scale)) solid var(--highlight-strong);
     box-shadow:0 0 12px 2px color-mix(in srgb, var(--highlight-strong) 58%, transparent), 0 0 34px 10px var(--hl2-glow), 0 3px 12px rgba(0,0,0,.34); }
-  .card.hl2:hover{
+  .card.hl1:hover, .card.hl2:hover{
     background:linear-gradient(135deg, color-mix(in srgb, var(--highlight-strong) 72%, var(--card-bg)), color-mix(in srgb, var(--highlight-strong) 44%, var(--card-bg)));
     box-shadow:0 0 16px 3px color-mix(in srgb, var(--highlight-strong) 70%, transparent), 0 0 46px 14px var(--hl2-glow), 0 5px 18px rgba(0,0,0,.4); }
   /* the tinted body darkens the card — force the text back to full contrast over it */
@@ -3747,11 +3703,9 @@
   .notes-grid{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:start; }
   .notes-empty{ grid-column:1 / -1; font-size:12px; color:var(--muted); font-style:italic; }
   .note{ position:relative; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; padding:9px 10px; cursor:pointer; overflow:hidden; }
-  .note.hl1{ box-shadow:0 0 0 2px var(--highlight) inset; }
-  .note.hl2{ box-shadow:0 0 0 2px var(--highlight-strong) inset, 0 0 12px var(--hl2-glow); }
+  .note.hl1, .note.hl2{ box-shadow:0 0 0 2px var(--highlight-strong) inset, 0 0 12px var(--hl2-glow); }
   .note.ncolor{ background:color-mix(in srgb, var(--nc) 16%, var(--surface-2)); border-color:color-mix(in srgb, var(--nc) 45%, var(--line)); }
-  .note.ncolor.hl1{ box-shadow:0 0 0 2px var(--nc) inset; }
-  .note.ncolor.hl2{ box-shadow:0 0 0 2px var(--nc) inset, 0 0 12px color-mix(in srgb, var(--nc) 45%, transparent); }
+  .note.ncolor.hl1, .note.ncolor.hl2{ box-shadow:0 0 0 2px var(--nc) inset, 0 0 12px color-mix(in srgb, var(--nc) 45%, transparent); }
   .note .ntxt{ font-size:12.5px; line-height:1.35; color:var(--ink); white-space:pre-wrap; word-break:break-word; }
   .note.collapsed{ touch-action:none; }
   /* note drag, like a ticket drag: the original dims in place, a ghost follows the pointer, and
@@ -4096,7 +4050,7 @@
     <!-- REMNANT: <button id="b-add" class="tbtn">+ Ticket</button> — removed; add via a tier row, its label, or the + hint -->
     <button id="b-tts" class="tbtn bar-keep" title="TTS mode — while on, clicking a ticket reads its title aloud instead of opening it" aria-label="TTS">🔊<span class="bar-lbl"> TTS</span></button>
     <button id="b-gray" class="tbtn">Muted</button>
-    <button id="b-spotlight" class="tbtn">Spotlight <span class="n" id="n-spotlight">0</span><span class="spotlight-sl" id="b-spotlight-sl" title="Send the spotlighted tickets to the short list" hidden>→ List</span><span class="spotlight-sl" id="b-spotlight-shrink" title="Shrink every other ticket for a while, so only the spotlighted ones stay full size" hidden>⤡ rest</span><span class="spotlight-x" id="b-spotlight-x" title="Clear all spotlighted tickets">✕</span></button>
+    <!-- REMNANT: <button id="b-spotlight"> (Spotlight, → List, ⤡ rest, ✕) — removed with spotlight mode -->
     <button id="b-shrunk" class="tbtn bar-keep" hidden>⤢ All <span class="n" id="n-shrunk">0</span><span class="shrunk-left" id="shrunk-left"></span></button>
     <button id="b-find" class="tbtn bar-keep" title="Find a ticket by name in this view  ( / )" aria-label="Find">🔍<span class="bar-lbl"> Find</span></button>
     <button id="b-nextup" class="tbtn bar-keep" title="Go somewhere worth going — press again for another  ( N )">🎲</button>
@@ -5226,7 +5180,6 @@
   // ── render ──
   function cardEl(t){
     const el=document.createElement('div'); el.className='card'; el.dataset.id=t.id;
-    if (spotlightOn && spotlightIds.has(t.id)) el.classList.add('spotlit');
     if (selIds.has(t.id)) el.classList.add('sel');
     if (vMode && selCursor!=null && String(selCursor)===String(t.id)) el.classList.add('vcursor');
     el.style.setProperty('--tier',tierVar(t.tier));
@@ -5314,7 +5267,7 @@
     const hl=+t.highlight||0;
     if (eta || hl || showCat || kids || hasParent || t.forgetExempt || showTime || mark || tagMark || noteCount || hasBrain || showProj || showAction){
       const m=document.createElement('div'); m.className='cmeta';
-      if (hl){ const s=document.createElement('span'); s.className='star-badge'; s.textContent=hl>=2?'★★':'★'; s.title=hl>=2?'double starred':'starred'; m.append(s); }
+      if (hl){ const s=document.createElement('span'); s.className='star-badge'; s.textContent='★'; s.title='starred'; m.append(s); }
       // a built-in wears its emoji; a user category has none, so it wears its initial in
       // its own colour — enough to tell two apart at card size without a legend
       if (showCat){
@@ -5361,101 +5314,16 @@
   // 'tboard' is the board transposed — same rows, tiers as columns. REMNANT: 'kanban' was a view too.
   let view='board';   // 'board' | 'tboard' | 'em' | 'sl' | 'race' | 'proj' | 'graph' | 'notes' | 'journal'
   const VIEWS = new Set(['board','tboard','em','sl','race','proj','graph','notes','journal','tags','books','sorts','recur','float','track']);
-  // ── spotlight mode: dim every card except the picked selection; selection is in-memory only ──
-  // spotlightOn: the dimmed overlay is showing · spotlightPicking: clicking a ticket toggles it in/out
-  let spotlightOn=false, spotlightPicking=false, spotlightIds=new Set();
+  // REMNANT: spotlight mode (spotlightOn / spotlightPicking / spotlightIds) — removed. Picking the few
+  // to focus on is now Shrink's "all but selected": the rest is squeezed out of the way instead of dimmed.
   // ── multi-select (Board, Columns, Matrix, Short List): see the "multi-select" section further down ──
   let selIds=new Set(), selAnchor=null, selCursor=null, vMode=null, vBase=null;
   const SEL_VIEWS=['board','tboard','em','sl'];
-  function syncSpotlightBtn(){
-    document.body.classList.toggle('spotlight-active', spotlightOn);
-    document.body.classList.toggle('spotlight-picking', spotlightPicking);
-    const b=$('#b-spotlight');
-    b.classList.toggle('picking', spotlightPicking);
-    b.classList.toggle('on', spotlightIds.size>0);
-    $('#n-spotlight').textContent=spotlightIds.size;
-    // while the send confirmation is showing, the button is saying something of its own —
-    // a render in the middle of that must not wipe it
-    const sl=$('#b-spotlight-sl');
-    if (!sl.classList.contains('sent')) sl.hidden = spotlightIds.size===0;
-    $('#b-spotlight-shrink').hidden = spotlightIds.size===0;
-  }
-  // Spotlight picks a set out of whatever view is in front of you; the short list is where a set
-  // is put in an order and worked through. Sending one to the other is the step between, and it
-  // was the one thing spotlight could not do — the set had to be re-picked a ticket at a time.
-  // Appended in board order (tier, then position in the tier) rather than the order they were
-  // clicked, because that is the order the set was read in when it was picked.
-  function spotlightToShortlist(){
-    const picked=tasks.filter(t=>spotlightIds.has(t.id));
-    if (!picked.length) return;
-    const rank=t=>{ const i=TIER_UNIVERSE.indexOf(displayKeyFor(t.tier)); return i<0 ? TIER_UNIVERSE.length : i; };
-    picked.sort((a,b)=>rank(a)-rank(b) || (a.order||0)-(b.order||0));
-    // already-listed tickets keep the place they have — this adds to the sequence, never reorders it
-    const added=picked.filter(t=>!inShortlist(t));
-    for (const t of added) shortlist.push(t.id);
-    save();
-    render();
-    // Nothing visibly happens on the board when the short list grows — and staying put is the
-    // point, since jumping to the Short List would throw away the view the picking was done in.
-    // So the button itself says what it did, for a moment, and then goes back to being a button.
-    flashSpotlightSend(added.length
-      ? '✓ '+added.length+(added.length<picked.length ? ' (+'+(picked.length-added.length)+' already)' : '')
-      : 'already listed');
-  }
-  let spotlightSendTimer=null;
-  function flashSpotlightSend(msg){
-    const el=$('#b-spotlight-sl'); if (!el) return;
-    clearTimeout(spotlightSendTimer);
-    el.hidden=false;
-    el.textContent=msg;
-    el.classList.add('sent');
-    spotlightSendTimer=setTimeout(()=>{
-      el.classList.remove('sent');
-      el.textContent='→ List';
-      // the set may have been cleared while the message was up; syncing restores the right state
-      syncSpotlightBtn();
-    }, 1600);
-  }
-  // Spotlight began as a board gesture and stayed one, so every other view showed the picked
-  // set as though nothing had been picked. The dimming is pure CSS keyed off one class, so a
-  // view joins in by marking its own rows: whatever element stands for a ticket gets 'spotlit'
-  // when that ticket is in the set. `t` may be null — the race lays out project lanes too, and
-  // a lane that is not a ticket simply never lights up.
-  function markSpotlit(el, t){
-    if (el && t && spotlightOn && spotlightIds.has(t.id)) el.classList.add('spotlit');
-    return el;
-  }
-  // Picking is a board gesture too — elsewhere a row is a link, not a target — so a view that
-  // lists rows opts in through this: while picking, a click chooses instead of opening.
-  // Returns true when the click was spent on picking and the caller should do nothing more.
-  function spotlightClick(t){
-    if (!spotlightPicking || !t) return false;
-    toggleSpotlightFor(t);
-    return true;
-  }
-  function toggleSpotlightPicking(){
-    if (!spotlightOn){ spotlightOn=true; spotlightPicking=true; }
-    else { spotlightPicking=!spotlightPicking; }
-    syncSpotlightBtn();
-  }
-  function toggleSpotlightFor(t){
-    if (!spotlightOn) spotlightOn=true;
-    if (spotlightIds.has(t.id)) spotlightIds.delete(t.id); else spotlightIds.add(t.id);
-    renderNoPush(); syncSpotlightBtn();
-  }
-  function exitSpotlight(){
-    spotlightOn=false; spotlightPicking=false; spotlightIds=new Set();
-    renderNoPush(); syncSpotlightBtn();
-  }
-  // Spotlight persists until it is explicitly dismissed — the ✕ on the Spotlight button, Escape,
-  // or clearing the selection. Clicking the board, row labels, headers or the "+" hints never
-  // drops it, so a spotlit set survives browsing, adding and editing tickets.
-  // REMNANT: a capture-phase pointerdown listener used to exit spotlight on any click-away.
 
   // ── shrink: tuck tickets out of the way for a while ──
-  // Spotlight's opposite: rather than picking the few to look at, pick the clutter and squeeze it
-  // to a sliver in its own place. Rows keep their shape and order (the number keys and Shift+click
-  // ranges still read the same), and nothing jumps when it comes back. Side-by-side slivers merge
+  // Pick the clutter and squeeze it to a sliver in its own place — or pick the few that matter
+  // and shrink everything else (this replaced spotlight's dimming). Rows keep their shape and
+  // order (the number keys and Shift+click ranges still read the same), and nothing jumps when it comes back. Side-by-side slivers merge
   // into one with a count. Temporary by design: a ticket comes back by itself when its time is
   // up, or as soon as it is edited (a change means it matters again), and the toolbar's ⤢ All
   // brings everything back at once. Kept in this browser only — never synced, never part of a
@@ -5520,18 +5388,24 @@
       +'\nClick to bring them all back now';
   }
   // the ticket menu's row: shrink this one (or the selection it is part of), or bring it back
-  function shrinkMenuItem(t, after){
-    if (isShrunk(t.id)) return { mid:'shrink', label:'↩ Unshrink', fn:after(()=>unshrink([t.id])) };
+  // the ticket menu's rows: shrink this one (or the selection it is part of), or shrink everything
+  // else and keep just it (or them); a shrunk ticket offers to come back instead
+  function shrinkMenuItems(t, after){
+    if (isShrunk(t.id)) return [{ mid:'shrink', label:'↩ Unshrink', fn:after(()=>unshrink([t.id])) }];
     const group = selHas(t.id) && selIds.size>1 ? selTickets() : [t];
-    return { mid:'shrink', label:'⤡ Shrink'+(group.length>1 ? ' '+group.length+' selected' : '')+' for an hour',
-      fn:after(()=>shrinkTickets(group)) };
+    const many = group.length>1 ? ' '+group.length+' selected' : '';
+    return [
+      { mid:'shrink', label:'⤡ Shrink'+many+' for an hour', fn:after(()=>shrinkTickets(group)) },
+      { mid:'shrinkrest', label:'⤡ Shrink all but '+(many ? 'these'+many.replace(' selected','') : 'this'), fn:after(()=>{ shrinkAllBut(group.map(x=>x.id)); selClear(); }) },
+    ];
   }
-  // Spotlight picked the few; this tucks away everything else the view would show
-  function spotlightShrinkRest(){
-    const rest=tasks.filter(t=>!spotlightIds.has(t.id) && passesFilter(t));
-    spotlightOn=false; spotlightPicking=false; spotlightIds=new Set();
-    syncSpotlightBtn();
+  // The few that matter stay; everything else the view would show is shrunk. Takes the ids to keep.
+  function shrinkAllBut(keepIds){
+    const keep=new Set([...keepIds].map(String));
+    const rest=tasks.filter(t=>!keep.has(String(t.id)) && passesFilter(t) && !isShrunk(t.id));
+    for (const id of keepIds) shrunk.delete(String(id));   // a kept ticket that was shrunk comes back
     shrinkTickets(rest);
+    return rest.length;
   }
   // After a view has drawn its cards: each run of shrunk cards side by side becomes one sliver.
   // The sliver is not a .card, so dragging, ranking and selecting all pass it by.
@@ -6852,7 +6726,6 @@
     shortlist.forEach((id,i)=>{
       const t=findTask(id); if(!t) return;
       const row=document.createElement('div'); row.className='sl-rail-item'; row.dataset.id=id;
-      markSpotlit(row, findTask(id));
       row.style.borderLeftColor = projectColorOf(t.project) || tierVar(t.tier);
       const num=document.createElement('span'); num.className='n'; num.textContent=(i+1)+'.';
       const t1=document.createElement('span'); t1.className='t1';
@@ -6873,7 +6746,7 @@
       rm.onclick=e=>{ e.stopPropagation();
         shortlist=shortlist.filter(x=>x!==id); if(slSelected===id) slSelected=null; save(); back(); };
       row.append(rm);
-      row.onclick=()=>{ if (spotlightClick(t)) return; openDetail(t); };
+      row.onclick=()=>openDetail(t);
       row.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation();
         openTicketMenu(t, e.clientX, e.clientY, back); });
       body.append(row);
@@ -6940,7 +6813,6 @@
       shortlist.forEach((id,i)=>{
         const t=findTask(id); if(!t) return;
         const item=document.createElement('div'); item.className='sl-item'+(slSelected===id?' active':''); item.draggable=true; item.dataset.id=id;
-        markSpotlit(item, t);
         // selIds directly, as cardEl does: selHas is declared further down and the first render comes before it
         if (selIds.has(t.id)) item.classList.add('sel');
         if (vMode && selCursor!=null && String(selCursor)===String(t.id)) item.classList.add('vcursor');
@@ -6953,7 +6825,7 @@
         // which lands on the row — opens it; the row's buttons do their own jobs
         item.addEventListener('click', e=>{
           if (e.target.closest('button')) return;
-          if (spotlightClick(t)) return; if (slHeldOpen) return;
+          if (slHeldOpen) return;
           // multi-select, as on the board: Ctrl/⌘+click picks one, Shift+click a run of the
           // sequence, and once anything is picked a plain click (or tap) adds or removes
           if (e.ctrlKey || e.metaKey || e.shiftKey || selIds.size){ selClick(t, e.shiftKey); return; }
@@ -7152,11 +7024,10 @@
     for (const t of results){
       const inList=shortlist.includes(t.id);
       const item=document.createElement('div'); item.className='sl-item'; item.draggable=true; item.dataset.id=t.id;
-      markSpotlit(item, t);
       item.style.borderLeftColor=tierVar(t.tier);
       if (inList) item.style.opacity='.45';
       const t1=document.createElement('span'); t1.className='t1'; t1.textContent=t.text||'(untitled)'; t1.title=t.text||'';
-      t1.onclick=()=>{ if (spotlightClick(t)) return; openDetail(t); };
+      t1.onclick=()=>openDetail(t);
       const add=document.createElement('button'); add.className='mini'; add.textContent=inList?'Added':'+ Add'; add.disabled=inList;
       add.onclick=()=>{ if(!shortlist.includes(t.id)){ shortlist.push(t.id); save(); renderSL(); } };
       item.append(t1);
@@ -7341,7 +7212,7 @@
       show:t=>t.willing?WILLING_LABELS[t.willing]:'—' },
     { key:'star', label:'Star', asc:false,
       get:t=>(+t.highlight||0)||null,
-      show:t=>(+t.highlight||0)>=2?'★★':(+t.highlight||0)===1?'★':'—' },
+      show:t=>(+t.highlight||0) ? '★' : '—' },
     { key:'added', label:'Added', asc:false,
       get:t=>t.createdAt||null, show:t=>t.createdAt?shortAgo(t.createdAt):'—' },
     { key:'touched', label:'Last touched', asc:false,
@@ -7878,7 +7749,7 @@
     const body=document.createElement('div'); body.className='nv-body'; main.append(body);
     rows.forEach((t,i)=>{
       const row=document.createElement('div'); row.className='nv-item'; row.dataset.id=t.id;
-      if ((+t.highlight||0)>=2) row.classList.add('hl2'); else if ((+t.highlight||0)===1) row.classList.add('hl1');
+      if (+t.highlight||0) row.classList.add('hl1');
       row.style.borderLeftColor=tierVar(displayKeyFor(t.tier));
 
       const rank=document.createElement('div'); rank.className='st-rank'; rank.textContent=(i+1);
@@ -7888,7 +7759,7 @@
       title.textContent=t.text||'(untitled)';
       t1.append(title);
       const hl=+t.highlight||0;
-      if (hl){ const st=document.createElement('span'); st.className='nv-star'+(hl>=2?' two':''); st.textContent=hl>=2?'★★':'★'; t1.append(st); }
+      if (hl){ const st=document.createElement('span'); st.className='nv-star'; st.textContent='★'; t1.append(st); }
       const t2=document.createElement('div'); t2.className='t2';
       const bits=[ displayKeyFor(t.tier)==='BL' ? 'Backlog' : 'Tier '+displayKeyFor(t.tier) ];
       if (t.project) bits.push(t.project);
@@ -7905,8 +7776,7 @@
       val.title=def.label+': '+txt;
 
       row.append(rank,it,val);
-      markSpotlit(row, t);
-      row.onclick=()=>{ if (!spotlightClick(t)) openDetail(t); };
+      row.onclick=()=>openDetail(t);
       row.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(t, e.clientX, e.clientY); });
       body.append(row);
     });
@@ -8024,13 +7894,12 @@
   // one row, shared by both listings
   function permRow(t, extras){
     const item=document.createElement('div'); item.className='nv-item'; item.dataset.id=t.id;
-    markSpotlit(item, t);
     // The spine says one thing at a time, in the order the thing was chosen deliberately: the
     // colour you gave this note, else the due-for-review violet, else its tier.
     const own=noteColorCss(t.noteColor);
     item.style.borderLeftColor = own || (permDue(t) ? 'var(--perm)' : tierVar(t.tier));
     const hl=+t.highlight||0;
-    if (hl) item.classList.add(hl>=2?'hl2':'hl1');
+    if (hl) item.classList.add('hl1');
     const it=document.createElement('div'); it.className='nv-it';
     const t1=document.createElement('div'); t1.className='t1'; t1.title=t.text||'';
     const t1s=document.createElement('span'); t1s.className='nv-title'; t1s.textContent=t.text||'(untitled note)';
@@ -8038,9 +7907,9 @@
     // importance, said out loud — the graph has shown the star for a while, but the listing
     // you actually read notes in had no sign of it at all
     if (hl){
-      const st=document.createElement('span'); st.className='nv-star'+(hl>=2?' two':'');
-      st.textContent = hl>=2 ? '★★' : '★';
-      st.title = hl>=2 ? 'Double starred — most important' : 'Starred — important';
+      const st=document.createElement('span'); st.className='nv-star';
+      st.textContent = '★';
+      st.title = 'Starred — important';
       t1.prepend(st);
     }
     const t2=document.createElement('div'); t2.className='t2';
@@ -8073,7 +7942,6 @@
     const row=permRow(t,[open]);
     row.classList.toggle('markable', notesMarkRead);
     row.onclick=()=>{
-      if (spotlightClick(t)) return;
       if (notesMarkRead){ markPermRead(t); save(); renderNotesView(); }
       else openDetail(t);
     };
@@ -8128,7 +7996,7 @@
       const row=permRow(t,[got,again]);
       row.classList.add('markable');
       // clicking the note itself is a review: read it, then push the schedule out
-      row.onclick=()=>{ if (spotlightClick(t)) return; reviewPerm(t,true); save(); openDetail(t); };
+      row.onclick=()=>{ reviewPerm(t,true); save(); openDetail(t); };
       g.append(row);
     }
     body.append(g);
@@ -11237,13 +11105,12 @@
         const lane=document.createElement('div');
         lane.className='race-lane'+(p===100?' done':'')+(proj?' projlane':'');
         if (t) lane.dataset.id=t.id;
-        markSpotlit(lane, t);
         const col = proj ? (projectColorCss(proj.color) || 'var(--accent)') : tierVar(t.tier);
         const name=document.createElement('span'); name.className='rl-name';
         const label = proj ? proj.name : (t.text||'(untitled)');
         name.textContent=label; name.title=label;
         name.style.borderLeftColor=col;
-        name.onclick=()=>{ if (spotlightClick(t)) return; proj ? openProjectDetail(proj.name) : openDetail(t); };
+        name.onclick=()=>{ proj ? openProjectDetail(proj.name) : openDetail(t); };
         if (proj){
           // the priority the block is ordered by, said out loud on the lane itself
           const pr=PRIORITY[proj.priority];
@@ -11952,7 +11819,6 @@
     }
     // it is no longer a board ticket, so it cannot stay in the places only board tickets go
     if (editing && editing.id===t.id){ detail.hidden=true; editing=null; }
-    spotlightIds.delete(t.id); syncSpotlightBtn();
     shortlist=shortlist.filter(id=>id!==t.id);
     graphPos.delete(t.id);
     save(); setView('proj');
@@ -13197,7 +13063,7 @@
         // difference you had to already know about to see — a marked note should stand out
         // across the canvas, not reward comparing two dots side by side.
         const hl=+n.t.highlight||0;
-        n.r = 4.5 + 2.4*Math.sqrt(n.kids) + (hl>=2 ? 8 : hl===1 ? 4 : 0);
+        n.r = 4.5 + 2.4*Math.sqrt(n.kids) + (hl ? 8 : 0);
       }
     }
     // Stubs, added only for off-view notes that actually ended up attached to something drawn.
@@ -13254,8 +13120,7 @@
     // dot they come out washed and nearly alike. Here they are the whole of the mark, so the
     // graph saturates them rather than borrowing them flat.
     const hl=+t.highlight||0;
-    if (hl>=2) return punchier(cssVal('--highlight-strong'), 1.5);
-    if (hl===1) return punchier(cssVal('--highlight'), 1.35);
+    if (hl) return punchier(cssVal('--highlight-strong'), 1.5);
     return cssVal('--perm');
   }
   // Pushes a colour away from grey by `amt`, keeping its hue and roughly its lightness. Takes
@@ -13451,7 +13316,7 @@
           const im = graphSim.downThumb;
           // a picture expands whatever the mode; only the note itself is a picking target
           if (im) openLightbox(im.src);
-          else if (!graphLinkClick(n.t) && !spotlightClick(n.t)) openDetail(n.t);
+          else if (!graphLinkClick(n.t)) openDetail(n.t);
         }
         else graphPos.set(n.id, { x:n.x, y:n.y, fixed:true });   // dragged into place = pinned
       }
@@ -13579,12 +13444,8 @@
     ctx.scale(graphCam.k, graphCam.k);
 
     const hoverId=graphSim.hover;
-    // The graph already dims everything but the hovered note and its neighbours, so spotlight
-    // has a channel here without inventing one: with nothing hovered, the lit set is the
-    // spotlit notes. Hover still wins while the pointer is on a node — it is the more
-    // immediate question ("what is this one wired to?"), and letting go returns to the set.
-    const spotLit = (spotlightOn && spotlightIds.size) ? spotlightIds : null;
-    const lit = hoverId!=null ? new Set([hoverId, ...(nb.get(hoverId)||[])]) : spotLit;
+    // the graph dims everything but the hovered note and its neighbours
+    const lit = hoverId!=null ? new Set([hoverId, ...(nb.get(hoverId)||[])]) : null;
     // getComputedStyle is far too expensive to call per link per frame — resolve once
     const inkSoft=cssVal('--ink-soft'), ink=cssVal('--ink'), bg=cssVal('--bg'),
           accent=cssVal('--accent'), line=cssVal('--line'), surface=cssVal('--surface-2');
@@ -13663,7 +13524,7 @@
         // spine, and the spine widens with it. The 3.5px stripe was the only thing saying
         // "starred" in card mode, and against a page of identical white cards it disappeared.
         const hl=+n.t.highlight||0;
-        ctx.lineWidth = (n.id===hoverId) ? 2 : (n.fixed ? 1.6 : (hl>=2 ? 2 : hl===1 ? 1.4 : 1));
+        ctx.lineWidth = (n.id===hoverId) ? 2 : (n.fixed ? 1.6 : (hl ? 2 : 1));
         ctx.strokeStyle = (n.id===hoverId) ? ink : (n.fixed ? accent : (hl ? n.color : line));
         ctx.stroke();
         ctx.save(); ctx.clip();
@@ -13721,7 +13582,7 @@
         const hl=+n.t.highlight||0;
         if (hl){
           ctx.save();
-          ctx.shadowColor=n.color; ctx.shadowBlur=(hl>=2?16:9)/Math.max(graphCam.k,.6);
+          ctx.shadowColor=n.color; ctx.shadowBlur=16/Math.max(graphCam.k,.6);
           ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI*2);
           ctx.fillStyle=n.color; ctx.fill();
           if (hl>=2) ctx.fill();   // twice, so the strongest mark reads as genuinely brighter
@@ -13817,8 +13678,7 @@
     }
     items.push(
       { label:'Open note', fn:()=>openDetail(t) },
-      { label:'★',  active:t.highlight===1, fn:()=>{ t.highlight=(t.highlight===1?0:1); touch(t); render(); } },
-      { label:'★★', active:t.highlight===2, fn:()=>{ t.highlight=(t.highlight===2?0:2); touch(t); render(); } },
+      { label:'★',  active:!!t.highlight, fn:()=>{ t.highlight=(t.highlight?0:1); touch(t); render(); } },
       { label:'Turn into a Temp note', fn:()=>setTicketKind(t,'note') },
       { label:'Delete note', danger:true, fn:async ()=>{
           const ok=await askConfirm('Delete note "'+short(t.text)+'"?',
@@ -14568,10 +14428,6 @@
   let grayMode = (()=>{ try{ return localStorage.getItem('tier-table-gray')==='1'; }catch(_){ return false; } })();
   function applyGray(){ document.documentElement.toggleAttribute('data-gray', grayMode); $('#b-gray').classList.toggle('on', grayMode); try{ localStorage.setItem('tier-table-gray', grayMode?'1':'0'); }catch(_){} }
   $('#b-gray').onclick=()=>{ grayMode=!grayMode; applyGray(); };
-  $('#b-spotlight').onclick=()=>toggleSpotlightPicking();
-  $('#b-spotlight-x').onclick=e=>{ e.stopPropagation(); exitSpotlight(); };
-  $('#b-spotlight-sl').onclick=e=>{ e.stopPropagation(); spotlightToShortlist(); };
-  $('#b-spotlight-shrink').onclick=e=>{ e.stopPropagation(); spotlightShrinkRest(); };
   $('#b-shrunk').onclick=()=>unshrink();
   applyGray();
   // ── find: search a view's tickets by name, then land on the one you pick ───────────────
@@ -15139,8 +14995,6 @@
     [/^select|^unselect/i,       '☐', '#5b9fd0'],
     [/^forget/i,                 '⌀', '#9a9a9a'],
     [/^may be forgotten/i,       '⌀', '#9a9a9a'],
-    [/spotlight/i,               '◉', '#dcbf51'],
-    [/^double starred/i,         '★★', '#dcbf51'],
     [/starred/i,                 '★', '#dcbf51'],
     [/tier/i,                    '▲', '#e0904a'],
     [/^colou?r/i,                '◐', '#9782d6'],
@@ -15367,10 +15221,8 @@
     const digitPool=['1','2','3','4','5','6','7','8','9','0'];
     const items=[
       ...(SEL_VIEWS.includes(view) && !inSomeday(t) ? [{ mid:'select', ...openTicketMenuSelItem(t) }] : []),
-      { mid:'spot', label:(spotlightOn&&spotlightIds.has(t.id))?'Remove from spotlight':'Spotlight', active:spotlightOn&&spotlightIds.has(t.id), fn:after(()=>toggleSpotlightFor(t)) },
-      ...(SHRINK_VIEWS.includes(view) ? [shrinkMenuItem(t, after)] : []),
-      { mid:'star1', label:'Starred', active:t.highlight===1, fn:after(()=>{ t.highlight=(t.highlight===1?0:1); render(); }) },
-      { mid:'star2', label:'★★', active:t.highlight===2, fn:after(()=>{ t.highlight=(t.highlight===2?0:2); render(); }) },
+      ...(SHRINK_VIEWS.includes(view) ? shrinkMenuItems(t, after) : []),
+      { mid:'star1', label:'Starred', active:!!t.highlight, fn:after(()=>{ t.highlight=(t.highlight?0:1); render(); }) },
     ];
     if (!isProject(t)) items.push({ mid:'tier', label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', key:'t', fn:()=>openTierMenu(t,null,null,onAfter) });
     if (isNote(t)){   // every kind of note can be coloured
@@ -15473,7 +15325,7 @@
   // and hidden ahead of time. A row's id, not its label, is what is remembered: labels change
   // with the ticket ("Set tier: S ▸").
   const CTX_CATALOG = [
-    ['select','Select (pick several)'], ['spot','Spotlight'], ['shrink','Shrink for a while'], ['star1','Starred'], ['star2','Double starred'],
+    ['select','Select (pick several)'], ['shrink','Shrink for an hour'], ['shrinkrest','Shrink all but this'], ['star1','Starred'],
     ['tier','Set tier'], ['colour','Colour (notes)'], ['flag','Set work status'], ['action','Physical action'],
     ['category','Category'], ['difficulty','Difficulty'], ['size','Size'], ['willing','Willingness'],
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
@@ -17414,7 +17266,7 @@
       if (!cancelled && tState.mode==='pending'){
         // on a phone, once something is selected a tap adds or removes, like a photo gallery
         if (selIds.size && SEL_VIEWS.includes(view)) selClick(tState.task, false);
-        else if (spotlightPicking) toggleSpotlightFor(tState.task); else openDetail(tState.task);
+        else openDetail(tState.task);
       }
       tState=null;
     }
@@ -17422,7 +17274,7 @@
       if (drag.moved){ commitDrop(); drag.ghost?.remove(); drag.node.classList.remove('dragging'); }
       else if (!cancelled){
         if ((drag.ctrl || drag.shift) && SEL_VIEWS.includes(view)) selClick(drag.task, drag.shift);
-        else if (spotlightPicking) toggleSpotlightFor(drag.task); else openDetail(drag.task);
+        else openDetail(drag.task);
       }
       ins.style.display='none'; drag=null;
     }
@@ -18814,7 +18666,7 @@
     };
     const tierName = v => v==null?'Backlog':String(v);
     const onOff = v => v?'on':'off';
-    const hlName = v => (+v||0)===2?'double starred':(+v||0)===1?'starred':none;
+    const hlName = v => (+v||0) ? 'starred' : none;
 
     if (draftTier!==(inSomeday(t)?'SD':t.tier)) add('Tier: '+(inSomeday(t)?'Someday':tierName(t.tier))+' → '+(draftTier==='SD'?'Someday':tierName(draftTier)));
     val('Marker', t.mark, newMark);
@@ -20442,7 +20294,7 @@
       const el=document.createElement('div'); el.dataset.nid=n.id;
       el.className='note '+(isEdit?'edit':isView?'expanded view':'collapsed');
       if (nDrag && nDrag.grid===grid && nDrag.nid===String(n.id)) el.classList.add('dragging');
-      if (n.hl===1) el.classList.add('hl1'); else if (n.hl>=2) el.classList.add('hl2');
+      if (n.hl) el.classList.add('hl1');
       if (n.color){ el.classList.add('ncolor'); el.style.setProperty('--nc', noteColorHex(n.color)); }
       if (isEdit){
         const ta=document.createElement('textarea'); ta.className='nedit'; ta.value=n.text; ta.placeholder='Write a note…';
@@ -20967,8 +20819,7 @@
   function noteById(task,nid){ return task ? task.notes.find(x=>String(x.id)===String(nid)) : null; }
   function openNoteMenu(task,grid,n,x,y){
     openCtxMenu(x,y,[
-      { label:'Starred', active:n.hl===1, fn:()=>{ n.hl=(n.hl===1?0:1); renderNotesInto(grid,task); save(); } },
-      { label:'Double starred', active:n.hl===2, fn:()=>{ n.hl=(n.hl===2?0:2); renderNotesInto(grid,task); save(); } },
+      { label:'Starred', active:!!n.hl, fn:()=>{ n.hl=(n.hl?0:1); renderNotesInto(grid,task); save(); } },
       { label:'Edit', fn:()=>enterNoteEdit(task,grid,n) },
       { label:'History', fn:()=>openNoteHistory(task,grid,n) },
       { label:'Color…', fn:()=>openNoteColorMenu(task,grid,n,x,y) },
@@ -21002,7 +20853,7 @@
     const label = kind==='perm' ? 'Reference note (RN)' : 'Temp note (TN)';
     if (!confirm('Turn this note into a separate '+label+'?\n\n"'+title.slice(0,60)+'"\n\nIt is removed from "'+(task.text||'this ticket').slice(0,40)+'" and becomes a note of its own.')) return;
     const nt=newTask(uniqueTitle(title), null, { kind, brain:rest,
-      highlight:(n.hl===1?1:n.hl>=2?2:0),
+      highlight:(n.hl?1:0),
       category:task.category||null });
     if (kind==='perm') initPerm(nt);
     nt.history.push({ type:'tag', t:now(), label:'Split out of "'+(task.text||'a ticket')+'" as a '+label });
@@ -21353,10 +21204,10 @@
     const mk=(val,label)=>{
       const on=(draftHl||0)===val;
       const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label;
-      if (on) b.style.background = val===0?'var(--ink-soft)' : val===1?'var(--highlight)':'var(--highlight-strong)';
+      if (on) b.style.background = val===0?'var(--ink-soft)' : 'var(--highlight-strong)';
       b.onclick=()=>{ draftHl=val; renderHlRow(); }; w.append(b);
     };
-    mk(0,'None'); mk(1,'Starred'); mk(2,'Double starred');
+    mk(0,'None'); mk(1,'Starred');
   }
   function renderForgetNote(){
     const el=$('#forget-note');
@@ -23248,8 +23099,8 @@ const SPRITES = {
       opts:[['easy','Easy'],['hard','Hard'],['none','Unset']] },
     { key:'size', label:'Size', get:x=>x.size||'none',
       opts:[['small','Small'],['big','Big'],['none','Unset']] },
-    { key:'hl',   label:'Highlight', get:x=>String(+x.highlight||0),
-      opts:[['1','★'],['2','★★'],['0','None']] },
+    { key:'hl',   label:'Highlight', get:x=>String(x.highlight?1:0),
+      opts:[['1','★'],['0','None']] },
   ];
   let doneAttr={ imp:'all', diff:'all', size:'all', hl:'all' };
   let doneProject='all';               // 'all' | 'none' | a project name
@@ -23899,7 +23750,7 @@ const SPRITES = {
         if (x.emImportance) bits.push(x.emImportance==='high'?'important':'low importance');
         if (x.difficulty) bits.push(x.difficulty);
         if (x.size) bits.push(x.size);
-        if (+x.highlight===1) bits.push('★'); else if (+x.highlight>=2) bits.push('★★');
+        if (x.highlight) bits.push('★');
         const pace=paceOf(x);
         if (pace) bits.push(pace.kind==='quick' ? '⚡ quick win' : '🏔 after '+Math.floor(pace.days)+'d');
         if (x.hardWon) bits.push('💪 hard-won');
@@ -25586,7 +25437,7 @@ const SPRITES = {
     // Tickets deleted on an older version sat in `deleted`; deletion is permanent now, so
     // anything still parked there stays out of sight and the list is simply emptied.
     deleted=[];
-    for (const t of tasks){ t.history||=[]; t.cf||=1; t.tags||=[]; t.notes||=[]; t.forgetExempt=!!t.forgetExempt; t.highlight=(t.highlight===true?1:(+t.highlight||0));
+    for (const t of tasks){ t.history||=[]; t.cf||=1; t.tags||=[]; t.notes||=[]; t.forgetExempt=!!t.forgetExempt; t.highlight=(t.highlight?1:0);   // one star level now; ★★ folds into ★
       t.kind = (t.kind==='note'||t.kind==='perm'||t.kind==='project'||t.kind==='pjnote') ? t.kind : 'task'; delete t.permanent;
       if (t.kind==='pjnote' && !(typeof t.project==='string' && t.project.trim())) t.kind='note';   // a PJ note with no project is just a note
       if (t.kind==='perm') initPerm(t);
@@ -25595,8 +25446,8 @@ const SPRITES = {
       if (!t.emImportance) t.emImportance=null; if (!t.emUrgency) t.emUrgency=null; }
     migrateProjectOrder();
     reconcileProjectTickets();   // a project from an older save has no ticket yet; build it now
-    for (const arr of [forgotten, completed]){ for (const t of arr){ t.notes||=[]; t.tags||=[]; t.highlight=(t.highlight===true?1:(+t.highlight||0)); t.kind = t.kind==='perm'?'note':(t.kind==='note'?'note':'task'); delete t.permanent; migrateStatus(t); if (!t.emImportance) t.emImportance=null; if (!t.emUrgency) t.emUrgency=null; } }
-    for (const t of tasks) for (const n of t.notes){ if (n.id==null) n.id=noteSeq++; else noteSeq=Math.max(noteSeq,(+n.id||0)+1); n.history||=[]; n.hl=(n.hl===true?1:(+n.hl||0)); n.color=n.color||null; }
+    for (const arr of [forgotten, completed]){ for (const t of arr){ t.notes||=[]; t.tags||=[]; t.highlight=(t.highlight?1:0); t.kind = t.kind==='perm'?'note':(t.kind==='note'?'note':'task'); delete t.permanent; migrateStatus(t); if (!t.emImportance) t.emImportance=null; if (!t.emUrgency) t.emUrgency=null; } }
+    for (const t of tasks) for (const n of t.notes){ if (n.id==null) n.id=noteSeq++; else noteSeq=Math.max(noteSeq,(+n.id||0)+1); n.history||=[]; n.hl=(n.hl?1:0); n.color=n.color||null; }
     sweep(); renderNoPush(); // caller decides whether this represents a real local change worth pushing
   }
   // One-time bridge from the old free-placement canvas to project columns. A save from before
@@ -25773,7 +25624,7 @@ const SPRITES = {
         if (i>=0){ from.splice(i,1); removed++; }
         localById.delete(key);
         if (typeof editing!=='undefined' && editing && String(editing.id)===key){ detail.hidden=true; editing=null; }
-        spotlightIds.delete(g.id); shortlist=shortlist.filter(id=>String(id)!==key); graphPos.delete(g.id);
+        shortlist=shortlist.filter(id=>String(id)!==key); graphPos.delete(g.id);
       } else if (LISTS.includes(g.list) && found.name!==g.list){
         const from=localArrays[found.name];
         const i=from.findIndex(x=>String(x.id)===key);
@@ -26174,7 +26025,6 @@ const SPRITES = {
       else if (!drawer.hidden) drawer.hidden=true;
       // REMNANT: the #fimport (import forgotten) overlay was dismissed here too.
       else if (!$('#preview').hidden){ pending=null; $('#preview').hidden=true; }
-      else if (spotlightOn) exitSpotlight();
       else if (selIds.size) selClear();
       return;
     }
@@ -27377,8 +27227,7 @@ const SPRITES = {
       { label:'Urgent'+mark(t=>t.emUrgency==='high'), fn:()=>setField('Urgent','emUrgency','high') },
       { label:'Not urgent'+mark(t=>t.emUrgency==='low'), fn:()=>setField('Not urgent','emUrgency','low') },
       { label:'Matrix: unset both', fn:()=>bulk('Matrix cleared', t=>{ t.emImportance=null; t.emUrgency=null; }) },
-      { label:'★'+mark(t=>+t.highlight===1), fn:()=>setField('★','highlight',1) },
-      { label:'★★'+mark(t=>+t.highlight>=2), fn:()=>setField('★★','highlight',2) },
+      { label:'★ Star'+mark(t=>!!t.highlight), fn:()=>setField('★','highlight',1) },
       { label:'No star', fn:()=>setField('Star cleared','highlight',0) },
     ]));
     b('When ▾','Business hours, weekend, and the physical action', x=>selMenu(x, [
@@ -27421,15 +27270,19 @@ const SPRITES = {
       { label:'No colour', fn:()=>bulk('Colour cleared', t=>{ if (!isNote(t) || !t.noteColor) return false; t.noteColor=null; }) },
     ]));
     // only the views that draw shrunk tickets offer it (the Short List shows every row as it is)
-    if (SHRINK_VIEWS.includes(view)) b('⤡ Shrink','Shrink them to slivers in their own places for an hour — they come back by themselves', ()=>{
-      const l2=selTickets(); shrinkTickets(l2); selToast(l2.length+' shrunk for an hour'); });
-    b('More ▾','Short list, spotlight, never-forget, hard-won mark', x=>selMenu(x, [
+    if (SHRINK_VIEWS.includes(view)){
+      b('⤡ Shrink','Shrink them to slivers in their own places for an hour — they come back by themselves', ()=>{
+        const l2=selTickets(); shrinkTickets(l2); selToast(l2.length+' shrunk for an hour'); });
+      // the focus move: keep just these, and squeeze everything else out of the way for an hour
+      b('⤡ All but these','Shrink every other ticket for an hour, so only the selected ones stay full size', ()=>{
+        const k=shrinkAllBut(selTickets().map(t=>t.id)); selClear(); selToast(k+' others shrunk for an hour'); });
+    }
+    b('More ▾','Short list, never-forget, hard-won mark', x=>selMenu(x, [
       // on the Short List itself, the useful direction is out of it
       view==='sl'
         ? { label:'📋 Remove from the Short List', key:'s', fn:()=>{ const ids=new Set(selTickets().map(t=>String(t.id))); const k=shortlist.filter(id=>ids.has(String(id))).length;
             shortlist=shortlist.filter(id=>!ids.has(String(id))); selClear(); save(); render(); selToast(k+' removed from the Short List'); } }
         : { label:'📋 Add to the Short List', key:'s', fn:()=>{ let k=0; for (const t of selTickets()) if (!shortlist.includes(t.id)){ shortlist.push(t.id); k++; } save(); render(); selToast(k+' added to the Short List'); } },
-      { label:'◉ Spotlight them', fn:()=>{ spotlightOn=true; for (const t of selTickets()) spotlightIds.add(t.id); syncSpotlightBtn(); render(); } },
       { label:'∞ Never forget'+mark(t=>t.forgetExempt), fn:()=>setField('Never forget','forgetExempt',true) },
       { label:'Allow forgetting again', fn:()=>setField('May be forgotten','forgetExempt',false) },
       { label:'💪 Mark hard-won (×2 XP when completed)'+mark(t=>t.hardWon), fn:()=>setField('Marked hard-won','hardWon',true) },
