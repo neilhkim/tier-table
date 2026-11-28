@@ -1238,6 +1238,16 @@
   /* the two written halves of "I've done" sit under the ticket list, indented so the
      day still reads as one section rather than three stacked ones */
   .jr-sec-sub{ margin-top:2px; }
+  /* a field folded to its heading; the chevron turns, the heading stays */
+  .jr-sec.jr-folded > :not(.jr-lbl){ display:none !important; }
+  .jr-lbl.jr-foldable{ cursor:pointer; user-select:none; }
+  .jr-lbl.jr-foldable:hover{ color:var(--ink-soft); }
+  .jr-chev{ font-size:7px; line-height:1; transition:transform .15s ease; opacity:.7; }
+  .jr-sec.jr-folded > .jr-lbl .jr-chev{ transform:rotate(-90deg); }
+  /* filled (●, in the field's colour, heading brightened) or empty (○, dim) — as on the ticket sheet */
+  .jr-mark{ font-size:8px; line-height:1; letter-spacing:0; opacity:.5; order:0; }
+  .jr-lbl.jr-filled{ color:var(--jc, var(--ink)); }
+  .jr-lbl.jr-filled .jr-mark{ color:var(--jc, var(--ink)); opacity:1; }
   .jr-lbl{ display:flex; align-items:center; gap:6px;
     font:800 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.12em; text-transform:uppercase;
     color:var(--muted); padding-bottom:3px; border-bottom:1px solid var(--line-2); }
@@ -8308,7 +8318,13 @@
       today.title='Jump to today (t)';
       today.onclick=()=>{ scrollJournalToDay(todayKey()); };
       // REMNANT: a "One field" / "Full day" toggle sat here; the JList tab (and the o key) does it now
-      nav.append(prev,next,today);
+      const foldAll=document.createElement('button'); foldAll.className='rl-btn'; foldAll.textContent='▸ Fold all';
+      foldAll.title='Fold every field of every day down to its heading';
+      foldAll.onclick=()=>{ jrFoldAll=true; jrFoldOv.clear(); renderJournalHoldingDay(); };
+      const openAll=document.createElement('button'); openAll.className='rl-btn'; openAll.textContent='▾ Expand all';
+      openAll.title='Open every field of every day';
+      openAll.onclick=()=>{ jrFoldAll=false; jrFoldOv.clear(); renderJournalHoldingDay(); };
+      nav.append(prev,next,today,foldAll,openAll);
       head.append(nav);
     } else {
       // prev/next across periods, and a way back to the current one
@@ -8345,6 +8361,12 @@
     return head;
   }
 
+  // folding changes every day's height, so keep the day being read at the top
+  function renderJournalHoldingDay(){
+    const day=topmostJournalDay() || journalReadingDay;
+    renderJournal();
+    if (day) scrollJournalToDay(day);
+  }
   function setJournalScope(scope){
     if (journalScope===scope) return;
     // Switching scope keeps you where you were reading: the day at the top of the screen decides
@@ -9722,6 +9744,8 @@
       doneWrap.append(sub);
     }
 
+    jrFoldable(doneWrap, dLbl, key, 'tickets');
+
     // ── two columns ──
     // What happened (the tickets, and what is still moving) on the left; what you make of it
     // (remember, look out, people, the letters) on the right. They are different kinds of
@@ -10450,12 +10474,55 @@
     bar.append(add);
     return bar;
   }
+  // ── folding and the "filled" mark on a day's fields ──
+  // Each field of a day folds to its heading. Fold all / Expand all set the default for every
+  // field of every day and forget the one-off clicks; a click on a heading overrides it for that
+  // one field of that one day. View state only, this session.
+  let jrFoldAll=false;
+  const jrFoldOv=new Map();   // 'day|field' -> folded?
+  const jrIsFolded = (day, f) => jrFoldOv.has(day+'|'+f) ? jrFoldOv.get(day+'|'+f) : jrFoldAll;
+  // Whether a field of a day has anything in it — the heading lights up when it does, the same
+  // ● / ○ the ticket sheet puts beside its field labels.
+  function jrFieldFilled(day, f){
+    const e=journal[day];
+    if (f==='tickets') return completedOn(day).length>0 || projectsCompletedOn(day).length>0
+      || JOURNAL_DONE_FIELDS.some(s=>!!(e && (e[s.key]||'').trim()));
+    if (!e) return false;
+    if (f==='remember' || f==='lookout') return (e[f]||[]).length>0;
+    if (f==='people') return (e.people||[]).some(p=>(p.text||'').trim() || (p.name||'').trim());
+    if (f==='ok') return moodOf(e)!=null || !!((e.okFeeling||'').trim() || (e.okWhy||'').trim());
+    if (f==='letters') return onlyLettersOf(e).length>0;
+    if (f==='mantra') return mantrasOf(e).length>0;
+    if (f==='books') return (e.books||[]).some(b=>(b.text||'').trim() || (b.chapter||'').trim());
+    return !!(e[f]||'').trim();
+  }
+  // Wires a section: a ●/○ mark on its heading kept current as you type, and a click on the
+  // heading folds the section down to it.
+  function jrFoldable(wrap, lbl, day, f){
+    const mark=document.createElement('span'); mark.className='jr-mark';
+    lbl.insertBefore(mark, lbl.querySelector('.jr-hint'));
+    const refresh=()=>{ const on=jrFieldFilled(day, f); mark.textContent=on?'●':'○'; lbl.classList.toggle('jr-filled', on); };
+    refresh();
+    wrap.addEventListener('input', ()=>requestAnimationFrame(refresh));
+    wrap.addEventListener('change', ()=>requestAnimationFrame(refresh));
+    const fold=document.createElement('span'); fold.className='jr-chev'; fold.textContent='▼';
+    lbl.prepend(fold);
+    lbl.classList.add('jr-foldable');
+    const apply=()=>wrap.classList.toggle('jr-folded', jrIsFolded(day, f));
+    apply();
+    lbl.addEventListener('click', e=>{
+      if (e.target.closest('button, input, textarea, a')) return;
+      jrFoldOv.set(day+'|'+f, !jrIsFolded(day, f)); apply();
+    });
+    return wrap;
+  }
   function journalSection(key, spec){
     const wrap=document.createElement('div'); wrap.className='jr-sec';
     const lbl=document.createElement('div'); lbl.className='jr-lbl'; lbl.textContent=spec.label; jrTint(lbl, spec.key);
     const hint=document.createElement('span'); hint.className='jr-hint'; hint.textContent=spec.hint;
     lbl.append(hint); lbl.title=spec.hint;
     wrap.append(lbl);
+    jrFoldable(wrap, lbl, key, spec.key);
     if (spec.key==='remember')      wrap.append(journalNoteRefs(key));
     else if (spec.key==='lookout')  wrap.append(journalTicketRefs(key));
     else if (spec.key==='people')   wrap.append(journalPeople(key));
