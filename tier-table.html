@@ -2971,6 +2971,24 @@
   #ctx button .ctx-key, #ctx-sub button .ctx-key{ flex:0 0 auto; margin-left:8px; font:800 9px/1 ui-monospace,monospace;
     color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:1px 3px; }
   #ctx button:hover .ctx-key, #ctx-sub button:hover .ctx-key{ color:var(--ink-soft); }
+  #ctx button.ctx-customize{ margin-top:3px; border-top:1px solid var(--line); border-radius:0 0 6px 6px; color:var(--muted); font-weight:500; font-size:11px; }
+  /* Customize menu…: tick to show, drag ⠿ to reorder */
+  #ctxcust{ z-index:220; }
+  #ctxcust .sheet{ width:min(380px, calc(100% - 16px)); display:flex; flex-direction:column; }
+  .ctxcust-hint{ font-size:11.5px; color:var(--muted); margin-bottom:8px; }
+  #ctxcust-list{ position:relative; display:flex; flex-direction:column; gap:1px; max-height:60vh; overflow-y:auto; overscroll-behavior:contain; }
+  .ctxcust-row{ display:flex; align-items:center; gap:8px; padding:4px 6px; border-radius:6px; font-size:12.5px; color:var(--ink); }
+  .ctxcust-row:hover{ background:rgba(128,128,128,.1); }
+  .ctxcust-row.off .ctxcust-lab, .ctxcust-row.off .ctxcust-ic{ opacity:.4; }
+  .ctxcust-row.off .ctxcust-lab{ text-decoration:line-through; }
+  .ctxcust-row.dragging{ opacity:.35; }
+  .ctxcust-row input{ margin:0; accent-color:var(--accent); }
+  .ctxcust-grip{ color:var(--muted); cursor:grab; touch-action:none; user-select:none; padding:2px 3px; font-weight:700; }
+  .ctxcust-grip:hover{ color:var(--accent); }
+  .ctxcust-ic{ min-width:16px; text-align:center; font-weight:800; }
+  .ctxcust-lab{ flex:1 1 auto; cursor:pointer; user-select:none; }
+  .ctxcust-bar{ position:absolute; left:4px; right:4px; height:3px; border-radius:2px; background:var(--accent); box-shadow:0 0 8px var(--accent); pointer-events:none; display:none; }
+  .ctxcust-foot{ display:flex; gap:6px; margin-top:10px; }
 
   /* Y/N confirm popup — native confirm() cannot take a "Y" keypress, so this is custom */
   #askc{ position:fixed; inset:0; z-index:950; display:flex; align-items:center; justify-content:center;
@@ -14369,6 +14387,8 @@
     [/^clear\b|^no colou?r/i,    '⌫', '#e0605f'],
     [/^remove from/i,            '−', '#e0605f'],
     [/^complete/i,               '✓', '#79b874'],
+    [/never forget/i,            '∞', '#4fb3a9'],
+    [/^select|^unselect/i,       '☐', '#5b9fd0'],
     [/^forget/i,                 '⌀', '#9a9a9a'],
     [/^may be forgotten/i,       '⌀', '#9a9a9a'],
     [/spotlight/i,               '◉', '#dcbf51'],
@@ -14420,6 +14440,7 @@
     const keys={};
     for (const it of items){
       const b=document.createElement('button'); if(it.active)b.classList.add('active'); if(it.danger)b.classList.add('danger');
+      if (it.cls) b.classList.add(...it.cls.split(' '));
       const ic=document.createElement('span'); ic.className='ctx-ic';
       let text=it.label;
       if (it.swatch){ ic.classList.add('ctx-swatch'); ic.style.background=it.swatch; }
@@ -14595,43 +14616,43 @@
     const after=fn=>()=>{ fn(); if(onAfter) onAfter(); };
     const digitPool=['1','2','3','4','5','6','7','8','9','0'];
     const items=[
-      ...(SEL_VIEWS.includes(view) && !inSomeday(t) ? [openTicketMenuSelItem(t)] : []),
-      { label:(spotlightOn&&spotlightIds.has(t.id))?'Remove from spotlight':'Spotlight', active:spotlightOn&&spotlightIds.has(t.id), fn:after(()=>toggleSpotlightFor(t)) },
-      { label:'Starred', active:t.highlight===1, fn:after(()=>{ t.highlight=(t.highlight===1?0:1); render(); }) },
-      { label:'★★', active:t.highlight===2, fn:after(()=>{ t.highlight=(t.highlight===2?0:2); render(); }) },
+      ...(SEL_VIEWS.includes(view) && !inSomeday(t) ? [{ mid:'select', ...openTicketMenuSelItem(t) }] : []),
+      { mid:'spot', label:(spotlightOn&&spotlightIds.has(t.id))?'Remove from spotlight':'Spotlight', active:spotlightOn&&spotlightIds.has(t.id), fn:after(()=>toggleSpotlightFor(t)) },
+      { mid:'star1', label:'Starred', active:t.highlight===1, fn:after(()=>{ t.highlight=(t.highlight===1?0:1); render(); }) },
+      { mid:'star2', label:'★★', active:t.highlight===2, fn:after(()=>{ t.highlight=(t.highlight===2?0:2); render(); }) },
     ];
-    if (!isProject(t)) items.push({ label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', key:'t', fn:()=>openTierMenu(t,null,null,onAfter) });
+    if (!isProject(t)) items.push({ mid:'tier', label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', key:'t', fn:()=>openTierMenu(t,null,null,onAfter) });
     if (isPerm(t)){
-      items.push({ label:t.noteColor ? ('Colour: '+noteColorLabel(t.noteColor)+' ▸') : 'Colour ▸',
+      items.push({ mid:'colour', label:t.noteColor ? ('Colour: '+noteColorLabel(t.noteColor)+' ▸') : 'Colour ▸',
                    fn:()=>openRENoteColorMenu(t,null,null,onAfter) });
     }
     if (!isNote(t)){
       items.push(
-        { label:'Set flag…', submenu:true, fn:()=>openFlagMenu(t,null,null,onAfter) },
-        { label:t.action ? ('Physical action: '+t.action+' ▸') : 'Physical action ▸', fn:()=>openActionMenu(t,null,null,onAfter) },
-        { label:t.category?('Category: '+t.category+' ▸'):'Category ▸', fn:()=>openCategoryMenu(t,null,null,onAfter) },
-        { label:t.difficulty?('Difficulty: '+t.difficulty+' ▸'):'Difficulty ▸', fn:()=>openDifficultyMenu(t,null,null,onAfter) },
-        { label:t.size?('Size: '+t.size+' ▸'):'Size ▸', fn:()=>openSizeMenu(t,null,null,onAfter) },
-        { label:t.willing?('Willingness: '+WILLING_LABELS[t.willing]+' ▸'):'Willingness ▸', fn:()=>openWillingMenu(t,null,null,onAfter) },
-        { label:t.emUrgency ? ('Urgency: '+t.emUrgency+' ▸') : 'Urgency ▸', fn:()=>openUrgencyMenu(t,null,null,onAfter) },
-        { label:t.emImportance ? ('Importance: '+t.emImportance+' ▸') : 'Importance ▸', fn:()=>openImportanceMenu(t,null,null,onAfter) },
-        { label:t.timec ? ('Time: '+(t.timec==='business'?'business hours':'weekend')+' ▸') : 'Time ▸', fn:()=>openPropMenu(t,'timec',[['business','Business hours','var(--time-business)','b'],['weekend','Weekend','var(--time-weekend)','w']],null,null,onAfter) },
-        { label:'Add note…', fn:after(()=>openQuickNote(t,x,y)) },
+        { mid:'flag', label:'Set flag…', submenu:true, fn:()=>openFlagMenu(t,null,null,onAfter) },
+        { mid:'action', label:t.action ? ('Physical action: '+t.action+' ▸') : 'Physical action ▸', fn:()=>openActionMenu(t,null,null,onAfter) },
+        { mid:'category', label:t.category?('Category: '+t.category+' ▸'):'Category ▸', fn:()=>openCategoryMenu(t,null,null,onAfter) },
+        { mid:'difficulty', label:t.difficulty?('Difficulty: '+t.difficulty+' ▸'):'Difficulty ▸', fn:()=>openDifficultyMenu(t,null,null,onAfter) },
+        { mid:'size', label:t.size?('Size: '+t.size+' ▸'):'Size ▸', fn:()=>openSizeMenu(t,null,null,onAfter) },
+        { mid:'willing', label:t.willing?('Willingness: '+WILLING_LABELS[t.willing]+' ▸'):'Willingness ▸', fn:()=>openWillingMenu(t,null,null,onAfter) },
+        { mid:'urgency', label:t.emUrgency ? ('Urgency: '+t.emUrgency+' ▸') : 'Urgency ▸', fn:()=>openUrgencyMenu(t,null,null,onAfter) },
+        { mid:'importance', label:t.emImportance ? ('Importance: '+t.emImportance+' ▸') : 'Importance ▸', fn:()=>openImportanceMenu(t,null,null,onAfter) },
+        { mid:'time', label:t.timec ? ('Time: '+(t.timec==='business'?'business hours':'weekend')+' ▸') : 'Time ▸', fn:()=>openPropMenu(t,'timec',[['business','Business hours','var(--time-business)','b'],['weekend','Weekend','var(--time-weekend)','w']],null,null,onAfter) },
+        { mid:'addnote', label:'Add note…', fn:after(()=>openQuickNote(t,x,y)) },
       );
     }
     items.push(
-      { label:(t.tags||[]).length ? ('Tags: '+t.tags.map(g=>'#'+g).join(' ')+' ▸') : 'Tag ▸', fn:()=>openTagMenu(t,onAfter) },
-      { label:t.mark ? ('Marker: '+t.mark+'…') : 'Marker…', fn:()=>askMarkFor(t,onAfter) },
-      { label:'∞ Never forget', active:!!t.forgetExempt, fn:()=>setTicketField(t,'forgetExempt',!t.forgetExempt,t.forgetExempt?'May be forgotten':'Never forget',onAfter) },
+      { mid:'tags', label:(t.tags||[]).length ? ('Tags: '+t.tags.map(g=>'#'+g).join(' ')+' ▸') : 'Tag ▸', fn:()=>openTagMenu(t,onAfter) },
+      { mid:'marker', label:t.mark ? ('Marker: '+t.mark+'…') : 'Marker…', fn:()=>askMarkFor(t,onAfter) },
+      { mid:'never', label:'∞ Never forget', active:!!t.forgetExempt, fn:()=>setTicketField(t,'forgetExempt',!t.forgetExempt,t.forgetExempt?'May be forgotten':'Never forget',onAfter) },
     );
     items.push(
-      { label:'Turn into note ▸', fn:()=>openNoteTypeMenu(t,null,null,onAfter) },
+      { mid:'tonote', label:'Turn into note ▸', fn:()=>openNoteTypeMenu(t,null,null,onAfter) },
     );
-    if (isNote(t)) items.push({ label:'Turn into a task', key:'k', fn:after(()=>setTicketKind(t,'task')) });
+    if (isNote(t)) items.push({ mid:'totask', label:'Turn into a task', key:'k', fn:after(()=>setTicketKind(t,'task')) });
     if (!isNote(t)) items.push(
       // A project is the ultimate mother ticket: promoting one ticket into it is the other
       // answer to "this is bigger than one thing to do".
-      { label:'Turn into a project…', fn:()=>ticketToProject(t) },
+      { mid:'toproject', label:'Turn into a project…', fn:()=>ticketToProject(t) },
     );
     // Completing a project is completing the column, not just the ticket standing for it —
     // completeTicket() would take the ticket and leave the column behind with nothing to open.
@@ -14639,12 +14660,12 @@
     // Matrix), so it no longer has to be done from the Projects view.
     // Not wrapped in after(): completeProject() awaits a confirm and re-renders itself, so
     // running onAfter now would re-render behind the dialog that is still open.
-    if (isProject(t)) items.push({ label:'Complete project…', key:'c', fn:()=>{
+    if (isProject(t)) items.push({ mid:'complete', label:'Complete project…', key:'c', fn:()=>{
       const p=projectOf(t);
       if (p) completeProject(p.name); else completeTicket(t);
     } });
-    else if (!isNote(t)) items.push({ label:'Complete', key:'c', fn:after(()=>completeTicket(t)) });
-    if (isProject(t)) items.push({ label:'Forget project', key:'f', fn:after(()=>{
+    else if (!isNote(t)) items.push({ mid:'complete', label:'Complete', key:'c', fn:after(()=>completeTicket(t)) });
+    if (isProject(t)) items.push({ mid:'forget', label:'Forget project', key:'f', fn:after(()=>{
       // forgetTicket() refuses a project outright, so this menu entry used to do nothing at
       // all. forgetProject() is the real move; it leaves saving to its caller, because the
       // sweep that usually calls it batches a whole run of them into one save.
@@ -14654,21 +14675,21 @@
       save(); render();
     }) });
     else if (!isNote(t)) items.push(
-      { label:'Forget', key:'f', fn:after(()=>forgetTicket(t)) },
+      { mid:'forget', label:'Forget', key:'f', fn:after(()=>forgetTicket(t)) },
     );
-    if (!isProject(t)) items.push({ label:inShortlist(t)?'Remove from short list':'Short list',
+    if (!isProject(t)) items.push({ mid:'shortlist', label:inShortlist(t)?'Remove from short list':'Short list',
       active:inShortlist(t), fn:after(()=>{ toggleShortlist(t); render(); }) });
-    items.push({ label:t.project?('Assign project: '+t.project+' ▸'):'Assign project ▸', fn:()=>openProjectMenu(t,null,null,onAfter) });
+    items.push({ mid:'project', label:t.project?('Assign project: '+t.project+' ▸'):'Assign project ▸', fn:()=>openProjectMenu(t,null,null,onAfter) });
     // GTD: in a project with several actions, any of them can be named the next one
     if (t.project && !isNote(t) && findProject(t.project)){
       const p=findProject(t.project), next=isNextAction(t);
       const alone=projectMembers(p.name).filter(x=>!isNote(x)).length===1;
-      items.push({ label: next ? (alone ? '➜ Next action of “'+p.name+'” (its only ticket)' : '➜ Next action of “'+p.name+'”')
+      items.push({ mid:'next', label: next ? (alone ? '➜ Next action of “'+p.name+'” (its only ticket)' : '➜ Next action of “'+p.name+'”')
                               : 'Make next action of “'+p.name+'”',
         active:next, fn:()=>{ if (!next) setProjectNext(p,t); if(onAfter) onAfter(); } });
     }
-    items.push({ label:'Family ▸', fn:()=>openParentSubtaskMenu(t,null,null,onAfter) });
-    items.push({ label:'Delete', danger:true, key:'d', fn:async ()=>{
+    items.push({ mid:'family', label:'Family ▸', fn:()=>openParentSubtaskMenu(t,null,null,onAfter) });
+    items.push({ mid:'delete', label:'Delete', danger:true, key:'d', fn:async ()=>{
       const name=(t.text||'').trim();
       const kids=childrenOf(t.id).length;
       const ok=await askConfirm(
@@ -14679,6 +14700,10 @@
       deleteTicket(t); if (onAfter) onAfter();
     } });
 
+    // the user's own order and hidden rows (Customize menu…)
+    const laid=applyCtxLayout(items);
+    items.length=0; items.push(...laid);
+
     // Temporary digit accelerators for items without an explicit key, excluding the top 3.
     // This keeps existing letter shortcuts intact while making long menus quicker to use.
     let d=0;
@@ -14686,8 +14711,124 @@
       if (items[i].key) continue;
       items[i].key=digitPool[d++];
     }
+    items.push({ label:'Customize menu…', icon:'⚙', iconColor:'#9a9a9a', cls:'ctx-customize', fn:()=>openCtxCustomizer() });
 
     return items;
+  }
+  // ── the ticket menu, rearranged ──
+  // Every row the ticket menu can show, in its built-in order. Rows that only some tickets get
+  // (Colour for RE notes, Next action inside a project…) are listed too, so they can be placed
+  // and hidden ahead of time. A row's id, not its label, is what is remembered: labels change
+  // with the ticket ("Set tier: S ▸").
+  const CTX_CATALOG = [
+    ['select','Select (pick several)'], ['spot','Spotlight'], ['star1','Starred'], ['star2','Double starred'],
+    ['tier','Set tier'], ['colour','Colour (RE notes)'], ['flag','Set flag'], ['action','Physical action'],
+    ['category','Category'], ['difficulty','Difficulty'], ['size','Size'], ['willing','Willingness'],
+    ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
+    ['tags','Tags'], ['marker','Marker'], ['never','Never forget'], ['tonote','Turn into note'],
+    ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['complete','Complete'],
+    ['forget','Forget'], ['shortlist','Short list'], ['project','Assign project'],
+    ['next','Next action (in a project)'], ['family','Family'], ['delete','Delete'],
+  ];
+  const CTX_LAYOUT_KEY='tt.ctxMenuLayout';
+  function loadCtxLayout(){
+    let saved=null;
+    try{ saved=JSON.parse(localStorage.getItem(CTX_LAYOUT_KEY)||'null'); }catch(_){ }
+    const known=new Set(CTX_CATALOG.map(c=>c[0]));
+    const order=(saved && Array.isArray(saved.order) ? saved.order : []).filter(id=>known.has(id));
+    // a row added to the app after the layout was saved slots in after its built-in neighbour
+    CTX_CATALOG.forEach(([id],i)=>{
+      if (order.includes(id)) return;
+      const prev=i ? CTX_CATALOG[i-1][0] : null, at=prev ? order.indexOf(prev) : -1;
+      order.splice(at+1, 0, id);
+    });
+    const hidden=new Set((saved && Array.isArray(saved.hidden) ? saved.hidden : []).filter(id=>known.has(id)));
+    return { order, hidden };
+  }
+  function saveCtxLayout(order, hidden){
+    try{ localStorage.setItem(CTX_LAYOUT_KEY, JSON.stringify({ order, hidden:[...hidden] })); }catch(_){ }
+  }
+  function applyCtxLayout(items){
+    const { order, hidden }=loadCtxLayout();
+    const rank=id=>{ const i=order.indexOf(id); return i<0 ? 1e6 : i; };
+    return items.map((it,i)=>({ it, i }))
+      .filter(({it})=>!it.mid || !hidden.has(it.mid))
+      .sort((a,b)=>(rank(a.it.mid)-rank(b.it.mid)) || (a.i-b.i))
+      .map(({it})=>it);
+  }
+  // The editor: a list of every row with a tick to show or hide it and a ⠿ handle to drag it
+  // into place. Changes save as they are made, so the next right-click already shows them.
+  function openCtxCustomizer(){
+    let ov=document.getElementById('ctxcust');
+    if (!ov){
+      ov=document.createElement('div'); ov.id='ctxcust'; ov.className='overlay';
+      ov.innerHTML='<div class="sheet"><h3><span>Right-click menu</span><span class="x" id="ctxcust-x">×</span></h3>'
+        +'<div class="ctxcust-hint">Tick a row to show it, untick to hide it. Drag ⠿ to change the order.</div>'
+        +'<div id="ctxcust-list"></div>'
+        +'<div class="ctxcust-foot"><button class="btn" id="ctxcust-all">Show all</button><button class="btn" id="ctxcust-reset">Reset</button><button id="ctxcust-done" class="btn primary">Done</button></div></div>';
+      document.body.append(ov);
+      ov.addEventListener('pointerdown', e=>{ if (e.target===ov) ov.hidden=true; });
+      ov.querySelector('#ctxcust-x').onclick=()=>ov.hidden=true;
+      ov.querySelector('#ctxcust-done').onclick=()=>ov.hidden=true;
+      ov.querySelector('#ctxcust-reset').onclick=()=>{ try{ localStorage.removeItem(CTX_LAYOUT_KEY); }catch(_){ } renderCtxCustomizer(); };
+      ov.querySelector('#ctxcust-all').onclick=()=>{ const { order }=loadCtxLayout(); saveCtxLayout(order, new Set()); renderCtxCustomizer(); };
+    }
+    renderCtxCustomizer();
+    ov.hidden=false;
+  }
+  function renderCtxCustomizer(){
+    const list=document.getElementById('ctxcust-list'); if (!list) return;
+    const { order, hidden }=loadCtxLayout();
+    const name=Object.fromEntries(CTX_CATALOG);
+    list.innerHTML='';
+    for (const id of order){
+      const row=document.createElement('div'); row.className='ctxcust-row'+(hidden.has(id)?' off':''); row.dataset.id=id;
+      const grip=document.createElement('span'); grip.className='ctxcust-grip'; grip.textContent='⠿'; grip.title='Drag to move';
+      const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=!hidden.has(id);
+      const ic=ctxIconFor({ label:name[id] });
+      const g=document.createElement('span'); g.className='ctxcust-ic'; g.textContent=ic.glyph; if (ic.color) g.style.color=ic.color;
+      const lab=document.createElement('span'); lab.className='ctxcust-lab'; lab.textContent=name[id];
+      cb.onchange=()=>{
+        const cur=loadCtxLayout();
+        cb.checked ? cur.hidden.delete(id) : cur.hidden.add(id);
+        saveCtxLayout(cur.order, cur.hidden);
+        row.classList.toggle('off', !cb.checked);
+      };
+      // the label toggles too — a bigger target than the box
+      lab.onclick=()=>{ cb.checked=!cb.checked; cb.onchange(); };
+      grip.addEventListener('pointerdown', e=>ctxCustDrag(e, row, list));
+      row.append(grip, cb, g, lab);
+      list.append(row);
+    }
+  }
+  // Drag a row by its handle: it dims in place and a glowing bar shows the gap it will drop
+  // into — the same feel as moving a ticket or a note.
+  function ctxCustDrag(e, row, list){
+    e.preventDefault();
+    row.classList.add('dragging');
+    let target=null, before=true;
+    const bar=document.createElement('div'); bar.className='ctxcust-bar'; list.append(bar);
+    const lr=()=>list.getBoundingClientRect();
+    const move=ev=>{
+      const rows=[...list.querySelectorAll('.ctxcust-row')].filter(r=>r!==row);
+      target=null;
+      for (const r of rows){ const b=r.getBoundingClientRect(); if (ev.clientY<b.top+b.height/2){ target=r; before=true; break; } }
+      if (!target && rows.length){ target=rows[rows.length-1]; before=false; }
+      if (!target) return;
+      const b=target.getBoundingClientRect(), L=lr();
+      bar.style.display='block';
+      bar.style.top=((before?b.top-2:b.bottom+1)-L.top+list.scrollTop)+'px';
+      // near the list's edges, scroll it
+      if (ev.clientY<L.top+24) list.scrollBy(0,-10); else if (ev.clientY>L.bottom-24) list.scrollBy(0,10);
+    };
+    const up=()=>{
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      bar.remove(); row.classList.remove('dragging');
+      if (target){ before ? target.before(row) : target.after(row); }
+      const cur=loadCtxLayout();
+      saveCtxLayout([...list.querySelectorAll('.ctxcust-row')].map(r=>r.dataset.id), cur.hidden);
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   }
   function ticketMenuFallbackKeys(t,onAfter){
     const m={
