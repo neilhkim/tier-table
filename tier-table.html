@@ -2615,6 +2615,8 @@
   #detail .dsec > .dsec-head .dsec-ico{ font-size:12px; letter-spacing:0; text-transform:none; width:13px; text-align:center; opacity:.9;
     display:inline-flex; align-items:center; justify-content:center; }
   #detail .dsec > .dsec-head .dsec-ico svg{ width:13px; height:13px; display:block; }
+  #detail .dsec > .dsec-head .dsec-ico:has(svg.wide){ width:auto; }
+  #detail .dsec > .dsec-head .dsec-ico svg.wide{ width:23px; }
   #detail.dsec-arrange .dsec-head{ cursor:pointer; }
   #detail .dsec-caret{ display:none; font-size:9px; width:9px; color:var(--muted); }
   #detail.dsec-arrange .dsec-caret{ display:inline-block; }
@@ -2962,6 +2964,7 @@
   #ctx button:hover, #ctx-sub button:hover{ background:rgba(128,128,128,.14); color:var(--ink); }
   #ctx button.ctx-tinted:hover, #ctx-sub button.ctx-tinted:hover{ background:color-mix(in srgb, var(--ic) 16%, transparent); }
   #ctx .ctx-ic, #ctx-sub .ctx-ic{ flex:0 0 auto; min-width:16px; letter-spacing:-2px; text-align:center; font-weight:800; font-size:12px; line-height:1; color:var(--muted); }
+  #ctx .ctx-ic svg, #ctx-sub .ctx-ic svg{ width:13px; height:13px; display:block; margin:0 auto; }
   #ctx .ctx-lab, #ctx-sub .ctx-lab{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
   /* the row that is already set: a tint behind it and a check at its end */
   #ctx button.active, #ctx-sub button.active{ color:var(--ink); background:color-mix(in srgb, var(--highlight) 14%, transparent); }
@@ -3443,6 +3446,8 @@
   .dc-create:disabled{ opacity:.4; cursor:default; }
   .dc-hint{ flex:1 1 100%; font-weight:500; font-size:10.5px; line-height:1.45; color:var(--muted); opacity:.85; }
   .dc-warn{ flex:1 1 100%; font-weight:700; font-size:10.5px; line-height:1.45; color:var(--danger); }
+  .rel-add .rel-ico{ display:inline-block; vertical-align:-2px; margin-right:5px; color:#4fb3a9; }
+  .rel-add .rel-ico svg{ width:13px; height:13px; display:block; }
   .rel-add{ cursor:pointer; background:rgba(128,128,128,.10); border:1px dashed var(--line); color:var(--ink-soft); border-radius:8px; padding:8px 11px; font-weight:700; font-size:12px; line-height:1; }
   .rel-add:hover{ color:var(--ink); border-color:var(--accent); }
   /* linking to a ticket that already exists reads as a search, not a creation: solid edge,
@@ -14427,6 +14432,8 @@
   // before reading it. Picked from the label, so every menu in the app gets them without each
   // call site having to say; an item can still name its own with `icon` / `iconColor`.
   // First match wins, so the more specific patterns sit above the general ones.
+  // Family: three people side by side — our own constant markup, set with innerHTML where it is used
+  const FAMILY_SVG='<svg viewBox="0 0 16 16"><g fill="currentColor"><circle cx="8" cy="4.2" r="2.2"/><path d="M5.3 14v-3.4a2.7 2.7 0 0 1 5.4 0V14z"/><circle cx="2.7" cy="7.4" r="1.7"/><path d="M.5 14v-2a2.2 2.2 0 0 1 4.4 0v2z"/><circle cx="13.3" cy="7.4" r="1.7"/><path d="M11.1 14v-2a2.2 2.2 0 0 1 4.4 0v2z"/></g></svg>';
   const CTX_ICONS = [
     [/^delete/i,                 '✕', '#e0605f'],
     [/^clear\b|^no colou?r/i,    '⌫', '#e0605f'],
@@ -14458,7 +14465,8 @@
     [/^turn into|^split/i,       '⇄', '#4fb3a9'],
     [/next action/i,             '➜', '#79b874'],
     [/project/i,                 '▤', '#5b9fd0'],
-    [/^family|mother|daughter|parent|subtask/i, '⋔', '#4fb3a9'],
+    [/^family/i,                 FAMILY_SVG, '#4fb3a9'],
+    [/mother|daughter|parent|subtask/i, '⋔', '#4fb3a9'],
     [/short list/i,              '☰', '#d9a441'],
     [/^open|^go to|^show/i,      '↗', '#5b9fd0'],
     [/^move/i,                   '⇅', '#e0904a'],
@@ -14491,7 +14499,7 @@
       if (it.swatch){ ic.classList.add('ctx-swatch'); ic.style.background=it.swatch; }
       else {
         const got=ctxIconFor(it); text=got.label;
-        ic.textContent=got.glyph;
+        if (String(got.glyph).startsWith('<svg')) ic.innerHTML=got.glyph; else ic.textContent=got.glyph;
         if (got.color){ ic.style.color=got.color; b.style.setProperty('--ic', got.color); b.classList.add('ctx-tinted'); }
       }
       const lab=document.createElement('span'); lab.className='ctx-lab'; lab.textContent=text;
@@ -15167,7 +15175,7 @@
   }
   function openParentSubtaskMenu(t,x,y,onAfter){
     const items=[
-      { label:'⧉ Family…', key:'f', fn:()=>openFamily(t, onAfter) },
+      { label:'Family…', key:'f', fn:()=>openFamily(t, onAfter) },
       { label:t.parentId!=null?'Change parent…':'Select parent…', key:'p', fn:()=>{ pickParentFor(t); if(onAfter) onAfter(); } },
       { label:'New parent…', key:'n', fn:()=>{ createParentFor(t); if(onAfter) onAfter(); } },
       { label:'Select daughter…', key:'s', fn:()=>{ pickChildFor(t); if(onAfter) onAfter(); } },
@@ -16441,8 +16449,10 @@
   const DSEC_ORDER=[];   // the default order of section keys
   const dsecs=new Map(); // key → section element
   // plain text glyphs (︎ keeps ⏱ from turning into a colour emoji), tinted with the section
-  const DSEC_ICONS={ 'estimated-time':'⏱︎', brainstorm:'✎', family:'⧉', flags:'⚑', progress:'◔',
+  const DSEC_ICONS={ 'estimated-time':'⏱︎', brainstorm:'✎', family:FAMILY_SVG, flags:'⚑', progress:'◔',
     marker:'⌖', project:'▤', notes:'¶', tags:'#',
+    // work + home, the two categories every table starts with
+    category:'<svg viewBox="0 0 28 16" class="wide"><path d="M4 4.6V3.1a1.1 1.1 0 0 1 1.1-1.1h2.8A1.1 1.1 0 0 1 9 3.1v1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="1" y="4.6" width="11" height="9.4" rx="1.6" fill="currentColor"/><path d="M21 2.2 27.2 8h-1.6v6h-3.4v-3.6h-2.4V14h-3.4V8h-1.6z" fill="currentColor"/></svg>',
     // no plain-text glyph exists for these, so they are small line drawings in the section's colour
     time:'<svg viewBox="0 0 16 16"><rect x="3" y="1.5" width="10" height="13" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><g fill="currentColor"><rect x="5.2" y="3.8" width="1.8" height="1.8"/><rect x="9" y="3.8" width="1.8" height="1.8"/><rect x="5.2" y="7.2" width="1.8" height="1.8"/><rect x="9" y="7.2" width="1.8" height="1.8"/><rect x="7" y="11" width="2" height="3.5"/></g></svg>',
     urgency:'<svg viewBox="0 0 16 16"><circle cx="10.3" cy="2.6" r="1.7" fill="currentColor"/><path d="M9.3 5.2 7.2 9.6M4.6 6.6 8 5.3l3.4 2.2M7.2 9.6l2.9 1.6-.5 3.4M7.2 9.6 5.5 12.3l-2.9.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -18050,12 +18060,15 @@
     // The Family preview shows the parent; the Family popup detaches it.
     // REMNANT: Change parent / Set existing ticket as parent / New parent / New sister /
     // New sisters (collectively) and the sister composer sat here. One Family button replaces them.
-    pb.append(relAdd('⧉ Family…', ()=>openFamily(editing)), famMini(editing));
+    const famBtn=relAdd('Family…', ()=>openFamily(editing), 'rel-fam');
+    const famIco=document.createElement('span'); famIco.className='rel-ico'; famIco.setAttribute('aria-hidden','true'); famIco.innerHTML=FAMILY_SVG;
+    famBtn.prepend(famIco);
+    pb.append(famBtn, famMini(editing));
     // REMNANT: the daughter chips (with × to remove) sat here, in a Daughters section. The
     // Family preview shows them, and the Family popup edits them.
     // resistance nudge: sits right next to the button it recommends
     const nudge=document.createElement('div'); nudge.className='rel-nudge';
-    nudge.textContent='Feel resistance starting this? That usually means it is more than one ticket. Add its sisters in ⧉ Family.';
+    nudge.textContent='Feel resistance starting this? That usually means it is more than one ticket. Add its sisters in Family.';
     pb.append(nudge);
   }
   // A tiny picture of the ticket's whole live family (top ancestor down), next to the Family
