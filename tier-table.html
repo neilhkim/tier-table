@@ -24078,6 +24078,13 @@ const SPRITES = {
       [['Short List','Sorts'],'Their own numbering'],
       [['Matrix','Race','Projects','RE Notes','Tags','Books','Recurring'],'Top to bottom, left to right as drawn'],
     ]],
+    ['Marks',[
+      [['m','a–z'],'Mark this spot in this view (each view has its own a–z)'],
+      [['m','A–Z'],'Mark this spot anywhere — jumping to it switches to its view'],
+      [["'",'x'],'Go to mark x: its view and scroll position'],
+      [['`','x'],'Go to mark x exactly: also reopens the ticket, list or Projects popup that was open'],
+      [["'","'"],'Back to where the last jump left from ( ` ` reopens what was open there )'],
+    ]],
     ['App',[
       [[','],'Settings'],
       [['D'],'Theme: Auto → Light → Dark'],
@@ -24749,6 +24756,130 @@ const SPRITES = {
   window.addEventListener('scroll', ()=>{ if (kbRanksOn) kbNumClear(); }, true);
   window.addEventListener('resize', ()=>{ if (kbRanksOn) kbNumClear(); });
   window.addEventListener('pointerdown', e=>{ if (e.isTrusted && (kbRanksOn || kbNum)) kbNumClear(); }, true);
+
+  // ── marks, the vim way ──
+  //   m a–z   mark this spot in this view (each view has its own a–z)
+  //   m A–Z   mark this spot anywhere: the view travels with the mark
+  //   ' x     go to mark x: its view and where it was scrolled to
+  //   ` x     the same, exactly: also reopens what was open there (ticket, list, Projects popup)
+  //   '' / `` back to where the last jump left from
+  // A spot is the view, the scroll offset of every scrolled element in it (stored by DOM path,
+  // so a redrawn view lands in the same place), and what was open on top of it. Marks are
+  // kept on this device only — they are about this screen, not about the data.
+  const MARKS_KEY='tier-table-marks';
+  let marks=(()=>{ try{ const m=JSON.parse(localStorage.getItem(MARKS_KEY)||'null'); if (m && typeof m==='object') return { local:m.local||{}, global:m.global||{} }; }catch(_){ } return { local:{}, global:{} }; })();
+  let markBack=null;               // the spot the last jump left, for '' and ``
+  let kbMarkPend=null, kbMarkAt=0; // 'm' | "'" | '`' waiting for its letter
+  const markSave = () => { try{ localStorage.setItem(MARKS_KEY, JSON.stringify(marks)); }catch(_){ } };
+  const markViewKey = () => (view==='journal' && journalOnly) ? 'jlist' : view;
+  function markElPath(el){
+    const parts=[];
+    for (; el && el!==document.body && el!==document.documentElement; el=el.parentElement){
+      if (el.id){ parts.unshift('#'+CSS.escape(el.id)); return parts.join(' > '); }
+      parts.unshift(':nth-child('+([...el.parentElement.children].indexOf(el)+1)+')');
+    }
+    return parts.length ? 'body > '+parts.join(' > ') : null;
+  }
+  function markCapture(){
+    const scroll=[];
+    const se=document.scrollingElement;
+    if (se && (se.scrollTop || se.scrollLeft)) scroll.push({ p:':root', y:se.scrollTop, x:se.scrollLeft });
+    for (const el of document.body.getElementsByTagName('*')){
+      if (!(el.scrollTop || el.scrollLeft)) continue;
+      const p=markElPath(el); if (p) scroll.push({ p, y:el.scrollTop, x:el.scrollLeft });
+    }
+    const st={ view:markViewKey(), scroll, at:now() };
+    if (editing && !detail.hidden){ st.ticket=editing.id; if (detailReadonly) st.ro=true; }
+    if (!drawer.hidden) st.drawer=drawerMode;
+    if (!projPopEl.hidden) st.projpop=true;
+    return st;
+  }
+  function markApplyScroll(st){
+    for (const s of st.scroll||[]){
+      const el = s.p===':root' ? document.scrollingElement : document.querySelector(s.p);
+      if (el){ el.scrollTop=s.y; el.scrollLeft=s.x; }
+    }
+  }
+  function markSet(ch){
+    const st=markCapture();
+    if (ch>='A' && ch<='Z') marks.global[ch]=st;
+    else (marks.local[st.view] ||= {})[ch]=st;
+    markSave();
+    kbNote('Mark '+ch+' set'+(ch>='A' && ch<='Z' ? ' — '+kbViewName(st.view==='jlist'?'jlist':st.view) : '')
+      +(st.ticket!=null ? ' (with the open ticket)' : st.drawer ? ' (with the open list)' : st.projpop ? ' (with the Projects popup)' : ''));
+  }
+  function markGet(ch){
+    if (ch==="'" || ch==='`') return markBack;
+    if (ch>='A' && ch<='Z') return marks.global[ch]||null;
+    return (marks.local[markViewKey()]||{})[ch]||null;
+  }
+  // Goes to a spot. Returns false when nothing happened (a ticket sheet that refused to close).
+  function markGo(st, exact){
+    const from=markCapture();
+    if (editing && !detail.hidden){ commitDetail(); if (editing) return false; }
+    if (!projPopEl.hidden) closeProjPop();
+    if (!drawer.hidden){ drawer.hidden=true; renderNoPush(); }
+    if (st.view!==markViewKey()) setView(st.view);
+    markBack=from;
+    // after the view has drawn; once more a moment later for views that settle in steps
+    setTimeout(()=>{
+      markApplyScroll(st);
+      setTimeout(()=>markApplyScroll(st), 250);
+      if (!exact) return;
+      if (st.ticket!=null){
+        const t=findTask(st.ticket) || (typeof findDone==='function' ? findDone(st.ticket) : null);
+        if (t) openDetail(t, (st.ro || !findTask(st.ticket)) ? { readonly:true } : undefined);
+        else kbNote('That ticket is gone — went to its place only');
+      }
+      else if (st.drawer) openDrawer(st.drawer);
+      else if (st.projpop) openProjPop();
+    }, 30);
+    return true;
+  }
+  function markJump(ch, exact){
+    const st=markGet(ch);
+    if (!st) return false;
+    markGo(st, exact);
+    return true;
+  }
+  function markListNote(lead){
+    const loc=Object.keys(marks.local[markViewKey()]||{}).sort().join('');
+    const glob=Object.keys(marks.global).sort().join('');
+    kbNote(lead+'  ·  here: '+(loc||'—')+'  ·  anywhere: '+(glob||'—'));
+  }
+  // Marks come before the main handler below (registered first, so they run first): they work
+  // with a ticket sheet, a list or the Projects popup open, so those can be marked too. Menus
+  // and dialogs read letters of their own, so with one of them up, marks stand aside.
+  const markBlocked = () => [ctx, ctxSub, quick, qnote, picker, dpop, findEl, kbHelp, settings,
+    $('#askc'), $('#askt'), $('#preview'), $('#scratch'), $('#lightbox'), $('#fam')].some(n=>n && !n.hidden);
+  window.addEventListener('keydown', e=>{
+    if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (kbTyping(document.activeElement) || focusJustLost() || markBlocked()){ kbMarkPend=null; return; }
+    const k=e.key;
+    if (['Shift','Control','Meta','Alt','CapsLock'].includes(k)) return;
+    if (kbMarkPend){
+      const mode=kbMarkPend; kbMarkPend=null;
+      if (Date.now()-kbMarkAt < KB_G_MS){
+        if (k==='Escape'){ kbNote(null); e.preventDefault(); e.stopImmediatePropagation(); return; }
+        if (mode==='m'){
+          if (/^[a-zA-Z]$/.test(k)){ e.preventDefault(); e.stopImmediatePropagation(); markSet(k); }
+          else kbNote(null);
+          return;
+        }
+        if (/^[a-zA-Z'`]$/.test(k)){
+          if (markJump(k, mode==='`')){ kbNote(null); e.preventDefault(); e.stopImmediatePropagation(); return; }
+          if (mode==='`'){ kbNote('No mark '+k+(/[a-z]/.test(k)?' in this view':'')); e.preventDefault(); e.stopImmediatePropagation(); return; }
+        }
+        // after ' a key that is no mark is just itself (' also scrolls, and j may follow it)
+      }
+    }
+    if (k==='m'){ e.preventDefault(); e.stopImmediatePropagation(); kbMarkPend='m'; kbMarkAt=Date.now();
+      markListNote('m …  a–z: mark in this view · A–Z: mark anywhere'); return; }
+    if (k==='`'){ e.preventDefault(); e.stopImmediatePropagation(); kbMarkPend='`'; kbMarkAt=Date.now();
+      markListNote('` …  go to a mark, reopening what was open there'); return; }
+    // ' keeps its scroll (handled below) and also waits for a mark letter
+    if (k==="'"){ kbMarkPend="'"; kbMarkAt=Date.now(); }
+  });
 
   window.addEventListener('keydown', e=>{
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
