@@ -35,7 +35,7 @@
        moving between views changes the colour and not the weight of the bar. */
     --v-board:#e8b45f; --v-tboard:#e0a94f; --v-em:#e06a63; --v-sl:#e0904a;
     --v-race:#dcbf51; --v-proj:#5cbfa2; --v-graph:#8f7cd8; --v-notes:#9782d6;
-    --v-journal:#5b9fd0; --v-books:#79b874; --v-sorts:#8fb8e0; --v-recur:#d0a0e0;
+    --v-journal:#5b9fd0; --v-books:#79b874; --v-sorts:#8fb8e0; --v-recur:#d0a0e0; --v-track:#4fb3a9;
     --v-tags:#f8acff;
     --v-ink:#171719;
   }
@@ -57,7 +57,7 @@
     /* the same hues, darkened for a light background — see the dark block for the rationale */
     --v-board:#c08f34; --v-tboard:#a9741f; --v-em:#c8524b; --v-sl:#b96f2c;
     --v-race:#a9902b; --v-proj:#3f9e83; --v-graph:#6d58bd; --v-notes:#6f5bc4;
-    --v-journal:#3f7bb5; --v-books:#4f8f52; --v-sorts:#5a86b5; --v-recur:#9a5ec0;
+    --v-journal:#3f7bb5; --v-books:#4f8f52; --v-sorts:#5a86b5; --v-recur:#9a5ec0; --v-track:#2f8f86;
     --v-tags:#c76a94;
     --v-ink:#fff;
     }
@@ -79,7 +79,7 @@
     /* the same hues, darkened for a light background — see the dark block for the rationale */
     --v-board:#c08f34; --v-tboard:#a9741f; --v-em:#c8524b; --v-sl:#b96f2c;
     --v-race:#a9902b; --v-proj:#3f9e83; --v-graph:#6d58bd; --v-notes:#6f5bc4;
-    --v-journal:#3f7bb5; --v-books:#4f8f52; --v-sorts:#5a86b5; --v-recur:#9a5ec0;
+    --v-journal:#3f7bb5; --v-books:#4f8f52; --v-sorts:#5a86b5; --v-recur:#9a5ec0; --v-track:#2f8f86;
     --v-tags:#c76a94;
     --v-ink:#fff;
   }
@@ -120,7 +120,7 @@
   /* Centre the views whose content is narrower than the window, instead of hugging the left */
   /* "safe": centred when it fits; when wider than the screen it starts at the left, so nothing is cut off */
   #em, .jr-daily, #tags-view, #sl{ justify-content:center; justify-content:safe center; }
-  #race, #books-view, #tags-view{ margin-left:auto; margin-right:auto; }
+  #race, #books-view, #tags-view, #track-view{ margin-left:auto; margin-right:auto; }
   #sorts-view > .st-main, #recur-view > .st-main, #journal .jr-only{ margin-left:auto; margin-right:auto; }
   /* Short List is distraction-free: only sync status, Settings and the view tabs stay on the
      toolbar, and the bottom bar (Scratch, dice) and the maxim go away while it is shown */
@@ -2489,6 +2489,7 @@
   #viewswitch button[data-v="books"]{ --vh:var(--v-books); }
   #viewswitch button[data-v="sorts"]{ --vh:var(--v-sorts); }
   #viewswitch button[data-v="recur"]{ --vh:var(--v-recur); }
+  #viewswitch button[data-v="track"]{ --vh:var(--v-track); }
   #viewswitch button[data-v="tags"]{ --vh:var(--v-tags); }
   .mshow{ display:flex; gap:9px; align-items:center; padding:0 10px; background:rgba(128,128,128,.09); border:1px solid var(--line); border-radius:11px; box-shadow:0 2px 8px rgba(0,0,0,.15); }
   .mshow .mshow-lbl{ font:800 9px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
@@ -3213,6 +3214,92 @@
   .fmt-grey{ color:var(--muted); }
   .fmt-accent{ color:var(--accent); }
 
+  /* ── track view: life's running concerns, each on its own timeline ── */
+  #track-view{ display:flex; gap:16px; align-items:flex-start; min-height:100%; padding-bottom:20px;
+    width:100%; max-width:var(--read-w); box-sizing:border-box; }
+  #track-view[hidden]{ display:none; }
+  .tk-rail{ flex:0 0 210px; position:sticky; top:0; display:flex; flex-direction:column; gap:2px;
+    background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; padding:10px 8px; box-sizing:border-box; }
+  .tk-rail-head{ display:flex; align-items:center; gap:8px; padding:0 4px 8px; }
+  .tk-rail-head h4{ margin:0; flex:1 1 auto; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em;
+    text-transform:uppercase; color:var(--ink-soft); }
+  .tk-row{ display:flex; align-items:center; gap:8px; width:100%; border:0; background:transparent; color:var(--ink);
+    cursor:pointer; padding:7px 8px; border-radius:8px; font:600 12.5px/1.2 ui-sans-serif,system-ui,sans-serif; text-align:left; }
+  .tk-row:hover{ background:var(--surface-2); }
+  .tk-row.on{ background:color-mix(in srgb, var(--tcol, var(--accent)) 20%, transparent);
+    box-shadow:inset 3px 0 0 var(--tcol, var(--accent)); }
+  .tk-dot{ flex:0 0 auto; width:10px; height:10px; border-radius:50%; background:var(--tcol, var(--accent)); }
+  .tk-dot.all{ background:conic-gradient(#5b9fd0, #79b874, #e0904a, #9782d6, #e0605f, #5b9fd0); }
+  .tk-row .tk-nm{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tk-row .tk-n{ flex:0 0 auto; font:700 10px/1 ui-monospace,monospace; color:var(--muted); }
+  .tk-main{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:12px; }
+  .tk-head{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .tk-name{ flex:1 1 200px; min-width:0; background:transparent; border:1px solid transparent; border-radius:8px;
+    padding:4px 8px; font:800 20px/1.25 ui-sans-serif,system-ui,sans-serif; color:var(--ink); outline:none; }
+  input.tk-name:hover{ border-color:var(--line-2); }
+  input.tk-name:focus{ border-color:var(--accent); background:var(--surface-2); }
+  .tk-swatch{ flex:0 0 auto; width:22px; height:22px; border-radius:50%; border:2px solid var(--line);
+    background:var(--tcol, var(--accent)); cursor:pointer; padding:0; }
+  .tk-swatch:hover{ border-color:var(--ink-soft); }
+  .tk-stat{ font:600 11px/1.4 ui-monospace,monospace; color:var(--muted); padding:0 4px; }
+  .tk-box{ background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; padding:10px 12px;
+    display:flex; flex-direction:column; gap:8px; }
+  .tk-intro{ font-size:13px; line-height:1.55; color:var(--ink-soft); }
+  .tk-acts{ display:flex; flex-wrap:wrap; gap:8px; }
+  .tk-lbl{ display:flex; align-items:center; gap:6px; border:0; background:transparent; padding:0; cursor:pointer;
+    font:700 9.5px/1.3 ui-sans-serif,system-ui,sans-serif; letter-spacing:.12em; text-transform:uppercase; color:var(--muted);
+    text-align:left; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tk-lbl:hover{ color:var(--ink); }
+  .tk-lbl.tk-lbl-static{ cursor:default; }
+  .tk-lbl.tk-lbl-static:hover{ color:var(--muted); }
+  .tk-ta{ width:100%; box-sizing:border-box; resize:none; overflow:hidden; background:var(--surface-2); color:var(--ink);
+    border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:13px/1.5 ui-sans-serif,system-ui,sans-serif; outline:none; }
+  .tk-ta:focus{ border-color:var(--accent); }
+  .tk-add{ display:flex; gap:8px; align-items:flex-start; flex-wrap:wrap; }
+  .tk-add > .ta-wrap, .tk-add > .tk-ta{ flex:1 1 240px; min-width:0; }
+  .tk-head .rl-btn, .tk-acts .rl-btn, .tk-add .rl-btn{ opacity:.9; font-size:12px; padding:6px 10px; }
+  .tk-head .rl-btn:hover, .tk-add .rl-btn:hover{ opacity:1; color:var(--ink); }
+  .tk-date{ flex:0 0 auto; background:var(--surface-2); color:var(--ink); border:1px solid var(--line); border-radius:8px;
+    padding:7px 8px; font:600 12px/1.2 ui-sans-serif,system-ui,sans-serif; outline:none; }
+  .tk-date:focus{ border-color:var(--accent); }
+  .tk-openrow{ display:flex; flex-wrap:wrap; gap:6px; }
+  .tk-chip{ display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    border:1px solid var(--line-2); border-left:3px solid var(--tier, var(--muted)); background:var(--surface-2); color:var(--ink);
+    border-radius:7px; padding:4px 9px; font-size:12px; cursor:pointer; text-align:left; }
+  .tk-chip:hover{ border-color:var(--accent); border-left-color:var(--tier, var(--muted)); }
+  .tk-tl.ptl{ flex:none; overflow:visible; padding:4px 0 0; }
+  .tk-tl .ptl-dot{ cursor:pointer; padding:0; }
+  .tk-tl .ptl-dot:hover{ background:var(--pcol, var(--accent)); color:var(--on-accent); }
+  .tk-tl .ptl-dot:hover .y{ color:var(--on-accent); }
+  /* a day the journal has something for */
+  .tk-tl .ptl-dot.has-j{ box-shadow:0 0 0 3px color-mix(in srgb, var(--pcol, var(--accent)) 28%, transparent), 0 2px 6px rgba(0,0,0,.25); }
+  /* days still to come: drawn in outline */
+  .tk-tl .ptl-day.tk-future .ptl-dot{ border-style:dashed; }
+  .tk-tl .ptl-day.tk-future .ptl-item{ border-style:dashed; border-left-style:solid; }
+  .tk-item .ptl-line{ cursor:pointer; }
+  .tk-item .ptl-line:hover .ptl-tx{ color:var(--accent); }
+  .tk-item .ptl-line .ptl-tx a, .tk-item .ptl-line .ptl-tx .hashtag{ cursor:pointer; }
+  .tk-item.tk-note{ background:color-mix(in srgb, var(--tcol, var(--accent)) 7%, var(--surface-2)); }
+  .tk-item.tk-note .ptl-tx{ white-space:pre-wrap; }
+  .tk-item.tks-done .ptl-ic{ color:#79b874; }
+  .tk-item.tks-forgot{ opacity:.65; }
+  .tk-item.tks-forgot .ptl-tx{ text-decoration:line-through; text-decoration-color:var(--muted); }
+  .tk-st{ flex:0 0 auto; font:700 9px/1.4 ui-sans-serif,system-ui,sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .tk-tag{ flex:0 0 auto; font:700 9.5px/1.5 ui-sans-serif,system-ui,sans-serif; color:var(--tcol, var(--accent));
+    border:1px solid currentColor; border-radius:9px; padding:0 6px; cursor:pointer; white-space:nowrap; }
+  .tk-tag:hover{ background:var(--tcol, var(--accent)); color:var(--on-accent); }
+  .tk-j{ flex:0 0 auto; border:0; background:transparent; cursor:pointer; font:600 10.5px/1.2 ui-sans-serif,system-ui,sans-serif;
+    padding:1px 3px; border-radius:4px; color:var(--ink-soft); opacity:.35; filter:grayscale(1); white-space:nowrap; }
+  .tk-j.has{ opacity:.85; filter:none; }
+  .tk-j.pinned{ opacity:1; filter:none; color:var(--accent); }
+  .tk-j:hover{ opacity:1; filter:none; background:var(--line); }
+  .tk-edit{ margin-top:5px; min-height:48px; }
+  .tk-empty{ color:var(--muted); font-size:12.5px; font-style:italic; padding:8px 4px; }
+  @media (max-width:720px){
+    #track-view{ flex-direction:column; }
+    .tk-rail{ position:static; flex:none; width:100%; }
+  }
+
   /* ── books view: a reading timeline ── */
   #books-view{ display:flex; flex-direction:column; gap:14px; min-height:100%; padding-bottom:20px;
     width:100%; max-width:var(--read-w); }
@@ -3816,7 +3903,7 @@
 </head>
 <body>
   <!-- REMNANT: <div id="kanban" hidden></div> lived here before the kanban view was removed -->
-  <div id="board"><div id="rows"></div><div id="em" hidden></div><div id="sl" hidden></div><div id="race" hidden></div><div id="proj" hidden></div><div id="graph" hidden></div><div id="notes-view" hidden></div><div id="journal" hidden></div><div id="tags-view" hidden></div><div id="books-view" hidden></div><div id="sorts-view" hidden></div><div id="recur-view" hidden></div><div id="selbar" role="toolbar" aria-label="Selected tickets"></div><div id="float-view" hidden></div><div id="board-maxim">If a ticket feels hard to start, it is probably more than one ticket. Split it until step one is obvious.</div></div>
+  <div id="board"><div id="rows"></div><div id="em" hidden></div><div id="sl" hidden></div><div id="race" hidden></div><div id="proj" hidden></div><div id="graph" hidden></div><div id="notes-view" hidden></div><div id="journal" hidden></div><div id="tags-view" hidden></div><div id="books-view" hidden></div><div id="sorts-view" hidden></div><div id="recur-view" hidden></div><div id="track-view" hidden></div><div id="selbar" role="toolbar" aria-label="Selected tickets"></div><div id="float-view" hidden></div><div id="board-maxim">If a ticket feels hard to start, it is probably more than one ticket. Split it until step one is obvious.</div></div>
   <div id="jr-curtain"></div>
   <div id="ins"></div>
   <div id="ctx" hidden></div>
@@ -3947,6 +4034,7 @@
       <button data-v="graph" title="The reference-note web — every Reference note as a node, every mother→daughter link as an arrow">Graph</button>
       <button data-v="jlist" title="JList — the journal read compactly: every day as only the fields it filled, or one field down every day  ( o )">JList</button>
       <button data-v="books" title="Books — what you are reading and what you have read, on one timeline">Books</button>
+      <button data-v="track" title="Track — life’s running concerns (taxes, the car, hospital visits, the house…), each on its own timeline of linked tickets and dated notes">Track</button>
       <button data-v="recur" title="Recurring — standing orders for chores that come back: each one creates its own numbered ticket on its own schedule">Recurring</button>
       <button data-v="tags" title="Tags — every hashtag in use and everything carrying it: tickets, projects, notes and journal days in one list">#Tags</button>
     </div>
@@ -5183,7 +5271,7 @@
   }
   // 'tboard' is the board transposed — same rows, tiers as columns. REMNANT: 'kanban' was a view too.
   let view='board';   // 'board' | 'tboard' | 'em' | 'sl' | 'race' | 'proj' | 'graph' | 'notes' | 'journal'
-  const VIEWS = new Set(['board','tboard','em','sl','race','proj','graph','notes','journal','tags','books','sorts','recur','float']);
+  const VIEWS = new Set(['board','tboard','em','sl','race','proj','graph','notes','journal','tags','books','sorts','recur','float','track']);
   // ── spotlight mode: dim every card except the picked selection; selection is in-memory only ──
   // spotlightOn: the dimmed overlay is showing · spotlightPicking: clicking a ticket toggles it in/out
   let spotlightOn=false, spotlightPicking=false, spotlightIds=new Set();
@@ -5309,7 +5397,7 @@
   // Every view a redraw rebuilds. A field living in one of these is torn down by render(), so
   // it needs a name that survives the rebuild. #notes-view was missing from this list, which is
   // why a sync landing while a note was open dropped the caret out of the editor.
-  const RERENDERED = '#rows, #em, #sl, #race, #proj, #notes-view, #journal';
+  const RERENDERED = '#rows, #em, #sl, #race, #proj, #notes-view, #journal, #track-view';
   // The one name a field is found again by. Fields are identified by what they *are* — the
   // record and the property they edit — never by their position in a list, because a prune or a
   // remote merge renumbers lists and an index then names a different field, or none. A field
@@ -5381,7 +5469,7 @@
     const focused=captureFocus();
     // REMNANT: if (view==='kanban') renderKanban(); else …
     // 'board' and 'tboard' both land in renderBoard(), which reads `view` for the orientation
-    if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else if (view==='tags') renderTagsView(); else if (view==='books') renderBooksView(); else if (view==='sorts') renderSortsView(); else if (view==='recur') renderRecurView(); else if (view==='float') renderFloat(); else renderBoard();
+    if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else if (view==='tags') renderTagsView(); else if (view==='books') renderBooksView(); else if (view==='sorts') renderSortsView(); else if (view==='recur') renderRecurView(); else if (view==='track') renderTrackView(); else if (view==='float') renderFloat(); else renderBoard();
     syncSelBar();
     paintFoundMarker();   // the search marker outlives the render that just rebuilt the DOM
     // Pins run BEFORE focus is restored, not after. syncAllPins() reaches every field, and
@@ -5513,7 +5601,7 @@
   }
   // shows exactly one of the view containers ('rows' | 'em' | 'sl' | 'race' | 'proj' | 'graph' | 'notes')
   function showViewContainer(which){
-    const map={ rows:['#rows','flex'], em:['#em','flex'], sl:['#sl','flex'], race:['#race','flex'], proj:['#proj','flex'], graph:['#graph','flex'], notes:['#notes-view','flex'], journal:['#journal','flex'], tags:['#tags-view','flex'], books:['#books-view','flex'], sorts:['#sorts-view','flex'], recur:['#recur-view','flex'], float:['#float-view','block'] };
+    const map={ rows:['#rows','flex'], em:['#em','flex'], sl:['#sl','flex'], race:['#race','flex'], proj:['#proj','flex'], graph:['#graph','flex'], notes:['#notes-view','flex'], journal:['#journal','flex'], tags:['#tags-view','flex'], books:['#books-view','flex'], sorts:['#sorts-view','flex'], recur:['#recur-view','flex'], track:['#track-view','flex'], float:['#float-view','block'] };
     for (const k in map){ const el=$(map[k][0]); if(el) el.style.display = (k===which ? map[k][1] : 'none'); }
     // cleared here rather than in renderBoard(), so leaving the transposed board for any other
     // view drops the class even though renderBoard() never runs on that render
@@ -14069,7 +14157,7 @@
 
   const VIEW_LABEL={ board:'Board', tboard:'Columns', em:'Matrix', sl:'Short List', race:'Race',
                      proj:'Projects', graph:'Graph', notes:'Reference Notes', journal:'Journal', tags:'Tags', books:'Books',
-                     sorts:'Sorts' };
+                     sorts:'Sorts', track:'Track' };
 
   // What a view shows in its main area. Board/Columns/Matrix/Projects share the board's own
   // filter, so a ticket the toolbar filters out is genuinely not on screen.
@@ -14645,6 +14733,7 @@
     [/^marker/i,                 '⌖', '#d9a441'],
     [/^turn into|^split/i,       '⇄', '#4fb3a9'],
     [/next action/i,             '➜', '#79b874'],
+    [/^track|^link a ticket|^go to track/i, '⟿', '#4fb3a9'],
     [/project/i,                 '▤', '#5b9fd0'],
     [/^family/i,                 FAMILY_SVG, '#4fb3a9'],
     [/mother|daughter|parent|subtask/i, '⋔', '#4fb3a9'],
@@ -14914,6 +15003,7 @@
     if (!isProject(t)) items.push({ mid:'shortlist', label:inShortlist(t)?'Remove from short list':'Short list',
       active:inShortlist(t), fn:after(()=>{ toggleShortlist(t); render(); }) });
     items.push({ mid:'project', label:t.project?('Assign project: '+t.project+' ▸'):'Assign project ▸', fn:()=>openProjectMenu(t,null,null,onAfter) });
+    items.push({ mid:'track', label:trackMenuLabel(t), submenu:true, fn:()=>openTrackLinkMenu(t, onAfter) });
     // GTD: in a project with several actions, any of them can be named the next one
     if (t.project && !isNote(t) && findProject(t.project)){
       const p=findProject(t.project), next=isNextAction(t);
@@ -14961,7 +15051,7 @@
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
     ['tags','Tags'], ['marker','Marker'], ['never','Never forget'], ['tonote','Turn into note'],
     ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['complete','Complete'],
-    ['forget','Forget'], ['shortlist','Short list'], ['project','Assign project'],
+    ['forget','Forget'], ['shortlist','Short list'], ['project','Assign project'], ['track','Track'],
     ['next','Next action (in a project)'], ['family','Family'], ['delete','Delete'],
   ];
   const CTX_LAYOUT_KEY='tt.ctxMenuLayout';
@@ -15441,6 +15531,574 @@
              color:BOOK_COLORS[books.length % BOOK_COLORS.length] };
   }
   const bookById = id => books.find(b=>String(b.id)===String(id)) || null;
+
+  // ── tracks ──
+  // A track is one of life's running concerns — taxes, the car, hospital visits, the house —
+  // that never gets "done" the way a project does. What it needs is a memory: when did the car
+  // last see a mechanic, what did the doctor say in March, which forms went in last year. So a
+  // track is a timeline first. It gathers tickets (live, completed or Reference notes, linked
+  // from their right-click menu) at the moment they happened, plus notes written on the track
+  // itself under a date of their own, and every entry can jump to that day in the Journal.
+  //
+  // tracks[] = { id, name, color, brain, brainAt, order, createdAt, editedAt, deletedAt,
+  //              links:[{ tid, at, ed, off, jday }], notes:[{ id, day, text, at, ed, off, jday }] }
+  //   brain     the track's own brainstorm: the overall picture, kept beside its timeline
+  //   editedAt  when name / colour / order last changed — the newer copy wins on a merge
+  //   brainAt   the same, for the brainstorm alone, so a rename never clobbers it
+  //   deletedAt a deleted track stays as a tombstone, so another device cannot bring it back
+  //   links     tickets on the track, by ticket id (a ticket keeps its id when completed)
+  //   notes     dated notes written on the track; `day` is the day they belong to
+  //   ed / off  every link and note carries when it last changed and, once removed, when —
+  //             the newer record wins on a merge, so an unlink or delete travels too
+  //   jday      a journal day the entry points at, when it is not its own day
+  let tracks = [];
+  let trackSel = null;          // a track id, TRACK_ALL, or null (= the first track)
+  let trackOldFirst = false;    // timeline order: newest first unless asked otherwise
+  const TRACK_ALL = '*all*';
+  const TRACK_COLORS = ['#5b9fd0','#79b874','#e0904a','#9782d6','#e0605f','#4fb3a9','#dcbf51','#d07aa8','#8a8f98','#c2632a'];
+  const TRACK_STARTERS = ['Personal finance','Hospital visits','Administrative work','Taxes','Family events',
+                          'Learning','Car maintenance','House maintenance'];
+  const trackBrainShut = new Set();   // track ids whose brainstorm is folded — view state only
+  const trackDraft = {};              // track id → the note being written, so a re-render keeps it
+  let trackDraftDay = null;           // the date the next note goes under (null = today)
+  let trackEditNote = null;           // id of the track note being edited in place
+  let trackEditDraft = null;          // its text as typed so far, so a re-render keeps it
+  const liveTracks = () => tracks.filter(t=>!t.deletedAt)
+    .sort((a,b)=>((a.order||0)-(b.order||0)) || String(a.name).localeCompare(String(b.name)));
+  const trackById = id => tracks.find(t=>!t.deletedAt && String(t.id)===String(id)) || null;
+  function newTrack(name){
+    const n=now(), live=liveTracks();
+    return { id:newId(), name:(name||'').trim(), color:TRACK_COLORS[tracks.length % TRACK_COLORS.length],
+             brain:'', brainAt:0, order: live.length ? Math.max(...live.map(t=>t.order||0))+1 : 0,
+             createdAt:n, editedAt:n, deletedAt:null, links:[], notes:[] };
+  }
+  const trackLinkOf = (tr, tid) => tr.links.find(l=>String(l.tid)===String(tid)) || null;
+  const trackHas = (tr, tid) => { const l=trackLinkOf(tr, tid); return !!(l && !l.off); };
+  const tracksOfTicket = tid => liveTracks().filter(tr=>trackHas(tr, tid));
+  function setTrackLink(tr, tid, on){
+    const l=trackLinkOf(tr, tid), n=now();
+    if (on){
+      if (l){ if (!l.off) return; l.off=null; l.at=n; l.ed=n; }
+      else tr.links.push({ tid, at:n, ed:n, off:null, jday:null });
+    } else {
+      if (!l || l.off) return;
+      l.off=n; l.ed=n;
+    }
+    save();
+  }
+  // Where a linked ticket lives now: on the board (or Someday), completed, or forgotten.
+  // A deleted one has nowhere, and simply drops off the timeline.
+  function trackRecOf(tid){
+    const k=String(tid), hit=t=>String(t.id)===k;
+    let r=tasks.find(hit) || someday.find(hit);
+    if (r) return { rec:r, state: isPerm(r) ? 'perm' : isNote(r) ? 'note' : 'open' };
+    r=completed.find(hit); if (r) return { rec:r, state:'done' };
+    r=forgotten.find(hit); if (r) return { rec:r, state:'forgot' };
+    return null;
+  }
+  // A note's place on the timeline: its own day, at the clock time it was written, so notes
+  // written the same day keep the order they were written in.
+  function trackNoteAt(n){
+    const [y,m,d]=n.day.split('-').map(Number), c=new Date(n.at||0);
+    return new Date(y,(m||1)-1,d||1,c.getHours(),c.getMinutes(),c.getSeconds()).getTime();
+  }
+  // Everything on a track as timeline events. A ticket stands where it happened: a completed
+  // one on the day it was completed, a forgotten one on the day it went, anything still live
+  // on the day it was made.
+  function trackEvents(tr){
+    const ev=[];
+    for (const l of tr.links){
+      if (l.off) continue;
+      const got=trackRecOf(l.tid); if (!got) continue;
+      const r=got.rec;
+      const at = (got.state==='done' ? r.completedAt : got.state==='forgot' ? (r.forgottenAt||r.createdAt) : r.createdAt) || l.at;
+      ev.push({ kind:'tk', tr, l, rec:r, state:got.state, at, day:dayKeyOf(at) });
+    }
+    for (const n of tr.notes){
+      if (n.off) continue;
+      ev.push({ kind:'note', tr, n, at:trackNoteAt(n), day:n.day });
+    }
+    return ev;
+  }
+  const journalHasDay = k => !!(journal[k] && !entryIsEmpty(journal[k]))
+    || completed.some(x=>x.completedAt && dayKeyOf(x.completedAt)===k);
+  // the native date input as a pop-up calendar, planted where the click was
+  function trackPickDay(x, y, value, onPick){
+    const old=document.querySelector('.pdue-picker'); if (old) old.remove();
+    const inp=document.createElement('input');
+    inp.type='date'; inp.className='pdue-picker'; inp.value=value||'';
+    inp.style.left=Math.round(Math.max(6, Math.min(x, innerWidth-180)))+'px';
+    inp.style.top=Math.round(Math.max(6, Math.min(y+4, innerHeight-40)))+'px';
+    inp.addEventListener('pointerdown', e=>e.stopPropagation());
+    const done=()=>{ const v=inp.value; inp.remove(); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) onPick(v); };
+    inp.onchange=done;
+    inp.onkeydown=e=>{
+      e.stopPropagation();
+      if (e.key==='Escape'){ e.preventDefault(); inp.remove(); }
+      else if (e.key==='Enter'){ e.preventDefault(); done(); }
+    };
+    inp.onblur=()=>{ setTimeout(()=>inp.remove(), 120); };
+    document.body.append(inp);
+    inp.focus();
+    try{ inp.showPicker?.(); }catch(_){}
+  }
+  async function askNewTrack(){
+    const nm=await askText('New track', 'A running concern that keeps coming back — taxes, the car, the house, hospital visits…',
+      { placeholder:'Track name', ok:'Create' });
+    if (!nm) return null;
+    const tr=newTrack(nm); tracks.push(tr); save();
+    return tr;
+  }
+  // The Track submenu of a ticket's (or a completed ticket's) right-click menu: tick a track
+  // to put the ticket on it, tick again to take it off.
+  function trackMenuLabel(rec){
+    const on=tracksOfTicket(rec.id);
+    return on.length ? 'Track: '+on.map(x=>x.name||'(untitled)').join(', ')+' ▸' : 'Track ▸';
+  }
+  function openTrackLinkMenu(rec, onAfter){
+    const items=liveTracks().map(tr=>({
+      label:tr.name||'(untitled track)', swatch:tr.color, active:trackHas(tr, rec.id),
+      fn:()=>{ setTrackLink(tr, rec.id, !trackHas(tr, rec.id)); render(); if (onAfter) onAfter(); },
+    }));
+    items.push({ label:'+ New track…', fn:async ()=>{
+      const tr=await askNewTrack(); if (!tr) return;
+      setTrackLink(tr, rec.id, true); render(); if (onAfter) onAfter();
+    } });
+    if (view!=='track') for (const tr of tracksOfTicket(rec.id)) items.push({
+      label:'Go to track “'+(tr.name||'(untitled)')+'”', fn:()=>{ trackSel=tr.id; setView('track'); } });
+    openCtxMenu(null, null, items);
+  }
+  function openTrackColorMenu(tr, x, y){
+    openCtxMenu(x, y, TRACK_COLORS.map(c=>({ label:'■■■', swatch:c, active:tr.color===c,
+      fn:()=>{ tr.color=c; tr.editedAt=now(); save(); render(); } })));
+  }
+  function moveTrack(tr, d){
+    const live=liveTracks(), n=now();
+    live.forEach((x,k)=>{ if (x.order!==k){ x.order=k; x.editedAt=n; } });
+    const i=live.indexOf(tr), j=i+d;
+    if (i<0 || j<0 || j>=live.length) return;
+    const o=live[j]; [tr.order, o.order]=[o.order, tr.order]; tr.editedAt=o.editedAt=n;
+    save(); render();
+  }
+  function openTrackMenu(tr, x, y){
+    const live=liveTracks(), i=live.indexOf(tr);
+    openCtxMenu(x, y, [
+      { label:'Rename…', fn:async ()=>{
+        const nm=await askText('Rename track', '', { value:tr.name, ok:'Rename' });
+        if (!nm) return; tr.name=nm; tr.editedAt=now(); save(); render(); } },
+      { label:'Colour ▸', fn:()=>openTrackColorMenu(tr, null, null) },
+      { label:'Link a ticket…', icon:'⟿', iconColor:'#4fb3a9', fn:()=>openTrackPicker(tr) },
+      ...(i>0 ? [{ label:'Move up', fn:()=>moveTrack(tr,-1) }] : []),
+      ...(i>=0 && i<live.length-1 ? [{ label:'Move down', fn:()=>moveTrack(tr,1) }] : []),
+      { label:'Delete track…', danger:true, fn:async ()=>{
+        if (!await askConfirm('Delete the track “'+(tr.name||'(untitled)')+'”?',
+          'Its brainstorm and its own dated notes go with it. Linked tickets stay where they are.')) return;
+        tr.deletedAt=now(); if (String(trackSel)===String(tr.id)) trackSel=null;
+        save(); render(); } },
+    ]);
+  }
+  // Link from inside the track: every live ticket and note, then everything completed.
+  function openTrackPicker(tr){
+    openPicker('Link to “'+(tr.name||'(untitled)')+'”', t=>!trackHas(tr, t.id), t=>{ setTrackLink(tr, t.id, true); render(); }, {
+      pool:()=>[...tasks.filter(t=>hasTitle(t)), ...someday, ...completed],
+      placeholder:'Search tickets, notes and completed tickets…',
+      empty:'No matching tickets.',
+      sub:t=>completed.includes(t) ? 'Completed '+dayStamp(t.completedAt)
+           : isPerm(t) ? 'Reference note' : isProject(t) ? 'Project' : isNote(t) ? 'Note'
+           : (t.tier ? 'Tier '+t.tier : 'Backlog')+(t.category ? ' · '+t.category : ''),
+    });
+  }
+  // Every textarea in the app gets wrapped for pinning, and wrapping a field that has the caret
+  // blurs it — which would close a note being edited on its first keystroke. So the wrapping is
+  // done as part of building the view, before anything here is focused.
+  function renderTrackView(){
+    buildTrackView();
+    syncAllPins();
+  }
+  function buildTrackView(){
+    showViewContainer('track');
+    const root=$('#track-view'); root.innerHTML='';
+    // the board's press-to-pan lives on an ancestor; text here is for selecting, not dragging
+    root.onpointerdown=e=>e.stopPropagation();
+    const live=liveTracks();
+    if (trackSel!==TRACK_ALL && !trackById(trackSel)) trackSel = live.length ? live[0].id : null;
+    if (trackSel===TRACK_ALL && !live.length) trackSel=null;
+    const evCount = tr => trackEvents(tr).length;
+
+    // ── the rail: every track, and All ──
+    const rail=document.createElement('div'); rail.className='tk-rail';
+    const rh=document.createElement('div'); rh.className='tk-rail-head';
+    const h=document.createElement('h4'); h.textContent='Tracks';
+    const cnt=document.createElement('span'); cnt.className='nv-count'; cnt.textContent=live.length;
+    const add=document.createElement('button'); add.className='rl-btn'; add.textContent='+ New';
+    add.title='Start a new track';
+    add.onclick=async ()=>{ const tr=await askNewTrack(); if (!tr) return; trackSel=tr.id; render(); };
+    rh.append(h, cnt, add);
+    rail.append(rh);
+    const railRow=(label, color, n, on, onClick, onMenu)=>{
+      const b=document.createElement('button'); b.className='tk-row'+(on?' on':'');
+      if (color) b.style.setProperty('--tcol', color);
+      const dot=document.createElement('span'); dot.className='tk-dot'+(color?'':' all');
+      const nm=document.createElement('span'); nm.className='tk-nm'; nm.textContent=label;
+      const c=document.createElement('span'); c.className='tk-n'; c.textContent=n ? String(n) : '';
+      b.append(dot, nm, c);
+      b.onclick=onClick;
+      if (onMenu) b.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); onMenu(e); });
+      rail.append(b);
+      return b;
+    };
+    if (live.length>1) railRow('All tracks', null, 0, trackSel===TRACK_ALL,
+      ()=>{ trackSel=TRACK_ALL; persist(); renderTrackView(); });
+    for (const tr of live){
+      const b=railRow(tr.name||'(untitled track)', tr.color, evCount(tr), String(trackSel)===String(tr.id),
+        ()=>{ trackSel=tr.id; trackEditNote=null; trackEditDraft=null; persist(); renderTrackView(); },
+        e=>openTrackMenu(tr, e.clientX, e.clientY));
+      b.title='Right-click to rename, recolour, reorder or delete';
+    }
+    if (!live.length){
+      const e=document.createElement('div'); e.className='tk-empty';
+      e.textContent='No tracks yet.';
+      rail.append(e);
+    }
+    root.append(rail);
+
+    const main=document.createElement('div'); main.className='tk-main';
+    root.append(main);
+
+    if (!live.length){
+      const box=document.createElement('div'); box.className='tk-box tk-welcome';
+      const p=document.createElement('div'); p.className='tk-intro';
+      p.textContent='A track is a running concern of life that never really finishes — taxes, the car, hospital visits. '
+        +'Each one is a timeline: tickets linked to it (right-click any ticket, Reference note or completed ticket → Track), '
+        +'notes written on it under a date, and a brainstorm for the overall picture. Every entry can open its day in the Journal.';
+      const acts=document.createElement('div'); acts.className='tk-acts';
+      const start=document.createElement('button'); start.className='rl-btn accent'; start.textContent='Start with the usual ones';
+      start.title=TRACK_STARTERS.join(' · ');
+      start.onclick=()=>{ for (const nm of TRACK_STARTERS) tracks.push(newTrack(nm)); save(); trackSel=null; render(); };
+      const one=document.createElement('button'); one.className='rl-btn'; one.textContent='+ New track';
+      one.onclick=add.onclick;
+      const list=document.createElement('div'); list.className='tk-stat'; list.textContent=TRACK_STARTERS.join(' · ');
+      acts.append(start, one);
+      box.append(p, acts, list);
+      main.append(box);
+      return;
+    }
+
+    if (trackSel===TRACK_ALL){
+      const head=document.createElement('div'); head.className='tk-head';
+      const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='All tracks';
+      head.append(t, trackOrderBtn());
+      main.append(head);
+      const evs=live.flatMap(trackEvents);
+      const st=document.createElement('div'); st.className='tk-stat';
+      st.textContent=evs.length+' entr'+(evs.length===1?'y':'ies')+' across '+live.length+' tracks';
+      main.append(st);
+      main.append(buildTrackTimeline(evs, { all:true }));
+      return;
+    }
+
+    const tr=trackById(trackSel);
+    main.style.setProperty('--tcol', tr.color);
+    const evs=trackEvents(tr);
+
+    // ── head: colour, name, counts ──
+    const head=document.createElement('div'); head.className='tk-head';
+    const sw=document.createElement('button'); sw.className='tk-swatch'; sw.title='Colour of this track';
+    sw.onclick=e=>openTrackColorMenu(tr, e.clientX, e.clientY);
+    const name=document.createElement('input'); name.className='tk-name'; name.type='text';
+    name.value=tr.name||''; name.placeholder='Track name'; name.dataset.fkey='tk:name:'+tr.id;
+    name.oninput=()=>{ tr.name=name.value; tr.editedAt=now(); persist(); };
+    name.onchange=()=>{ save(); renderTrackView(); };
+    name.onkeydown=e=>{ if (e.key==='Enter'){ e.preventDefault(); name.blur(); } };
+    const linkBtn=document.createElement('button'); linkBtn.className='rl-btn'; linkBtn.textContent='⟿ Link ticket…';
+    linkBtn.title='Put an existing ticket, Reference note or completed ticket on this track (or right-click it anywhere → Track)';
+    linkBtn.onclick=()=>openTrackPicker(tr);
+    const more=document.createElement('button'); more.className='rl-btn'; more.textContent='⋯'; more.title='Rename, recolour, reorder or delete this track';
+    more.onclick=e=>openTrackMenu(tr, e.clientX, e.clientY);
+    head.append(sw, name, linkBtn, trackOrderBtn(), more);
+    main.append(head);
+    const nOpen=evs.filter(e=>e.kind==='tk' && e.state==='open').length;
+    const nDone=evs.filter(e=>e.kind==='tk' && e.state==='done').length;
+    const nNote=evs.filter(e=>e.kind==='note').length;
+    const last=evs.reduce((m,e)=>(e.at<=now() && e.at>m ? e.at : m), 0);
+    const st=document.createElement('div'); st.className='tk-stat';
+    st.textContent=[nNote+' note'+(nNote===1?'':'s'), nDone+' completed', nOpen+' open',
+      last ? 'last entry '+agoWords(last) : 'nothing yet'].join(' · ');
+    main.append(st);
+
+    // ── brainstorm: the overall picture ──
+    const bb=document.createElement('div'); bb.className='tk-box';
+    const shut=trackBrainShut.has(tr.id);
+    const bl=document.createElement('button'); bl.className='tk-lbl';
+    bl.textContent=(shut?'▸ ':'▾ ')+'Brainstorm'+(shut && (tr.brain||'').trim() ? ' — '+tr.brain.trim().split('\n')[0].slice(0,80) : '');
+    bl.title=shut?'Unfold the brainstorm':'Fold the brainstorm away';
+    bl.onclick=()=>{ if (shut) trackBrainShut.delete(tr.id); else trackBrainShut.add(tr.id); renderTrackView(); };
+    bb.append(bl);
+    if (!shut){
+      const ta=document.createElement('textarea'); ta.className='tk-ta'; ta.rows=3;
+      ta.placeholder='The overall picture — where this stands, what to remember, what comes next…';
+      ta.value=tr.brain||''; ta.dataset.fkey='tk:brain:'+tr.id;
+      ta.oninput=()=>{ tr.brain=ta.value; tr.brainAt=now(); persist(); trackGrow(ta); };
+      ta.onblur=()=>save();
+      bb.append(ta);
+      trackQueueGrow(ta);
+    }
+    main.append(bb);
+
+    // ── what is still open on it ──
+    const open=evs.filter(e=>e.kind==='tk' && e.state==='open').sort((a,b)=>b.at-a.at);
+    if (open.length){
+      const ob=document.createElement('div'); ob.className='tk-box';
+      const ol=document.createElement('div'); ol.className='tk-lbl tk-lbl-static'; ol.textContent='Open ('+open.length+')';
+      const row=document.createElement('div'); row.className='tk-openrow';
+      for (const e of open){
+        const c=document.createElement('button'); c.className='tk-chip';
+        c.style.setProperty('--tier', tierVar(e.rec.tier));
+        c.textContent=e.rec.text||'(untitled)';
+        c.title=(e.rec.tier?'Tier '+e.rec.tier:'Backlog')+' · made '+agoWords(e.rec.createdAt)+'\n\nClick to open, right-click for its menu';
+        c.onclick=()=>openDetail(e.rec);
+        c.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openTicketMenu(e.rec, ev.clientX, ev.clientY); });
+        row.append(c);
+      }
+      ob.append(ol, row);
+      main.append(ob);
+    }
+
+    // ── a new dated note ──
+    const ab=document.createElement('div'); ab.className='tk-box';
+    const al=document.createElement('div'); al.className='tk-lbl tk-lbl-static'; al.textContent='Add to the timeline';
+    const arow=document.createElement('div'); arow.className='tk-add';
+    const date=document.createElement('input'); date.type='date'; date.className='tk-date';
+    date.value=trackDraftDay||todayKey(); date.title='The day this note belongs to — past or future';
+    date.dataset.fkey='tk:date';
+    date.onchange=()=>{ trackDraftDay = (date.value && date.value!==todayKey()) ? date.value : null; };
+    const ta=document.createElement('textarea'); ta.className='tk-ta'; ta.rows=1;
+    ta.placeholder='A visit, a payment, a call, what was decided…  (Ctrl+Enter adds it)';
+    ta.value=trackDraft[tr.id]||''; ta.dataset.fkey='tk:draft:'+tr.id;
+    ta.oninput=()=>{ trackDraft[tr.id]=ta.value; trackGrow(ta); };
+    const go=document.createElement('button'); go.className='rl-btn accent'; go.textContent='Add';
+    const commit=()=>{
+      const text=(ta.value||'').trim(); if (!text) { ta.focus(); return; }
+      const day=/^\d{4}-\d{2}-\d{2}$/.test(date.value||'') ? date.value : todayKey(), n=now();
+      tr.notes.push({ id:newId(), day, text, at:n, ed:n, off:null, jday:null });
+      delete trackDraft[tr.id];
+      save(); renderTrackView();
+      requestAnimationFrame(()=>{ const f=$('#track-view textarea[data-fkey="tk:draft:'+tr.id+'"]'); if (f) f.focus(); });
+    };
+    go.onclick=commit;
+    ta.onkeydown=e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); commit(); } };
+    arow.append(date, ta, go);
+    ab.append(al, arow);
+    main.append(ab);
+    trackQueueGrow(ta);
+
+    main.append(buildTrackTimeline(evs, { color:tr.color }));
+  }
+  function trackOrderBtn(){
+    const b=document.createElement('button'); b.className='rl-btn';
+    b.textContent=trackOldFirst ? '↑ Oldest first' : '↓ Newest first';
+    b.title='Flip the timeline';
+    b.onclick=()=>{ trackOldFirst=!trackOldFirst; persist(); renderTrackView(); };
+    return b;
+  }
+  const trackGrow = ta => { ta.style.height='auto'; ta.style.height=(ta.scrollHeight+2)+'px'; };
+  const trackQueueGrow = ta => requestAnimationFrame(()=>trackGrow(ta));
+  // The timeline: the project timeline's look (a line, a circle per day, a card of the day's
+  // entries), with the day's circle opening that day in the Journal.
+  function buildTrackTimeline(evs, opt={}){
+    const wrap=document.createElement('div'); wrap.className='ptl tk-tl';
+    if (!evs.length){
+      const e=document.createElement('div'); e.className='tk-empty';
+      e.textContent='Nothing on this track yet — add a dated note above, or right-click any ticket, Reference note or completed ticket → Track.';
+      wrap.append(e); return wrap;
+    }
+    evs.sort((a,b)=>trackOldFirst ? a.at-b.at : b.at-a.at);
+    const days=[];
+    for (const e of evs){ if (!days.length || days[days.length-1].k!==e.day) days.push({ k:e.day, items:[] }); days[days.length-1].items.push(e); }
+    const today=todayKey();
+    days.forEach((d,i)=>{
+      const day=document.createElement('div'); day.className='ptl-day';
+      if (i===0) day.classList.add('first');
+      if (i===days.length-1) day.classList.add('last');
+      if (d.k>today) day.classList.add('tk-future');
+      day.style.setProperty('--pcol', opt.color || 'var(--accent)');
+      const dt=new Date(dayKeyToMs(d.k));
+      const dot=document.createElement('button'); dot.className='ptl-dot'+(journalHasDay(d.k)?' has-j':'');
+      dot.innerHTML='<span class="m">'+MONTH_NAMES[dt.getMonth()]+'</span><span class="d">'+dt.getDate()+'</span><span class="y">'+dt.getFullYear()+'</span>';
+      dot.title=dayLabel(d.k)+' · '+relDayLabel(d.k)+'\n\nOpen this day in the Journal'+(journalHasDay(d.k)?'':' (nothing written that day yet)');
+      dot.onclick=()=>goToJournalDay(d.k);
+      const card=document.createElement('div'); card.className='ptl-card';
+      for (const e of d.items) card.append(trackItemEl(e, opt));
+      day.append(dot, card);
+      wrap.append(day);
+    });
+    return wrap;
+  }
+  const TRACK_STATE = { open:['○','Open'], done:['✓','Completed'], perm:['❖','Reference note'], note:['▫','Note'], forgot:['⌀','Forgotten'] };
+  function trackItemEl(e, opt){
+    const tr=e.tr;
+    const it=document.createElement('div');
+    it.className='ptl-item tk-item '+(e.kind==='note' ? 'tk-note' : 'tk-tk tks-'+e.state);
+    it.style.setProperty('--tcol', tr.color);
+    const line=document.createElement('div'); line.className='ptl-line';
+    const tm=document.createElement('span'); tm.className='ptl-time';
+    const ic=document.createElement('span'); ic.className='ptl-ic';
+    const tx=document.createElement('span'); tx.className='ptl-tx';
+    const target = e.kind==='note' ? e.n : e.l;   // where this entry keeps its journal link
+    if (e.kind==='note'){
+      const n=e.n;
+      tm.textContent = dayKeyOf(n.at)===n.day ? hhmm(n.at) : '';
+      ic.textContent='✎';
+      it.style.borderLeftColor=tr.color;
+      if (trackEditNote===n.id){
+        line.append(tm, ic);
+        it.append(line);
+        const ta=document.createElement('textarea'); ta.className='tk-ta tk-edit';
+        ta.value = trackEditDraft!=null ? trackEditDraft : (n.text||'');
+        ta.dataset.fkey='tk:note:'+n.id;
+        let cancelled=false;
+        ta.onkeydown=ev=>{
+          if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); cancelled=true; ta.blur(); }
+          else if (ev.key==='Enter' && (ev.ctrlKey||ev.metaKey)){ ev.preventDefault(); ta.blur(); }
+        };
+        ta.oninput=()=>{ trackEditDraft=ta.value; trackGrow(ta); };
+        ta.onblur=()=>{
+          // a re-render replacing this box is not the user leaving it
+          if (!ta.isConnected || trackEditNote!==n.id) return;
+          trackEditNote=null; trackEditDraft=null;
+          const v=ta.value.trim();
+          if (!cancelled && v!==(n.text||'').trim()){
+            if (v){ n.text=v; n.ed=now(); } else { n.off=now(); n.ed=n.off; }
+            save();
+          }
+          renderTrackView();
+        };
+        it.append(ta);
+        trackQueueGrow(ta);
+        requestAnimationFrame(()=>{ if (document.activeElement!==ta){ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } });
+        return it;
+      }
+      appendLinkedText(tx, n.text||'');
+      line.title='Click to edit · right-click to re-date, link a journal day or delete';
+      line.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; trackEditNote=n.id; trackEditDraft=null; renderTrackView(); };
+      it.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openTrackNoteMenu(e, ev.clientX, ev.clientY); });
+    } else {
+      const r=e.rec, [glyph, word]=TRACK_STATE[e.state]||['•',''];
+      tm.textContent=hhmm(e.at);
+      ic.textContent=glyph;
+      tx.textContent=r.text||'(untitled)';
+      if (e.state==='perm') it.style.borderLeftColor='var(--perm)';
+      else if (e.state!=='note') it.style.borderLeftColor=tierVar(r.tier);
+      const ro = e.state==='done' || e.state==='forgot';
+      line.title=word+(e.state==='done' ? ' '+shortWhen(e.at) : e.state==='forgot' ? ' '+shortWhen(e.at) : ', made '+shortWhen(e.at))
+        +'\n\nClick to open · right-click for more';
+      line.onclick=()=>openDetail(r, ro ? { readonly:true } : undefined);
+      it.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openTrackTicketMenu(e, ev.clientX, ev.clientY); });
+      const s=document.createElement('span'); s.className='tk-st'; s.textContent=word;
+      line.append(tm, ic, tx, s);
+    }
+    if (e.kind==='note') line.append(tm, ic, tx);
+    if (opt.all){
+      const tg=document.createElement('span'); tg.className='tk-tag'; tg.textContent=tr.name||'(untitled)';
+      tg.title='Go to this track';
+      tg.onclick=ev=>{ ev.stopPropagation(); trackSel=tr.id; persist(); renderTrackView(); };
+      line.append(tg);
+    }
+    // the journal day this entry belongs to: its own day, unless it was pointed at another
+    const jday=target.jday||e.day;
+    const j=document.createElement('button');
+    j.className='tk-j'+(journalHasDay(jday)?' has':'')+(target.jday?' pinned':'');
+    j.textContent=target.jday ? '📓 '+shortDay(jday) : '📓';
+    j.title='Open '+dayLabel(jday)+' in the Journal'+(journalHasDay(jday)?'':' (nothing written that day yet)')
+      +'\nRight-click the entry to link a different journal day';
+    j.onclick=ev=>{ ev.stopPropagation(); goToJournalDay(jday); };
+    line.append(j);
+    it.prepend(line);
+    return it;
+  }
+  function trackJournalItems(e, x, y){
+    const target = e.kind==='note' ? e.n : e.l;
+    const jday=target.jday||e.day;
+    return [
+      { label:'Open '+shortDay(jday)+' in the Journal', icon:'📓', fn:()=>goToJournalDay(jday) },
+      { label:target.jday ? 'Journal day: '+shortDay(target.jday)+' — change…' : 'Link a different journal day…', icon:'📓',
+        fn:()=>trackPickDay(x, y, jday, v=>{ target.jday = v===e.day ? null : v; target.ed=now(); save(); render(); }) },
+      ...(target.jday ? [{ label:'Clear the journal day (back to '+shortDay(e.day)+')', fn:()=>{ target.jday=null; target.ed=now(); save(); render(); } }] : []),
+    ];
+  }
+  function openTrackNoteMenu(e, x, y){
+    const n=e.n;
+    openCtxMenu(x, y, [
+      { label:'Edit', fn:()=>{ trackEditNote=n.id; trackEditDraft=null; renderTrackView(); } },
+      { label:'Change the date… ('+shortDay(n.day)+')', icon:'◷', iconColor:'#5b9fd0',
+        fn:()=>trackPickDay(x, y, n.day, v=>{ n.day=v; n.ed=now(); save(); render(); }) },
+      ...trackJournalItems(e, x, y),
+      { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(n.text||''); }catch(_){} } },
+      { label:'Delete note', danger:true, fn:async ()=>{
+        if (!await askConfirm('Delete this note from “'+(e.tr.name||'(untitled)')+'”?', (n.text||'').slice(0,120))) return;
+        n.off=now(); n.ed=n.off; save(); render(); } },
+    ]);
+  }
+  function openTrackTicketMenu(e, x, y){
+    const r=e.rec, ro = e.state==='done' || e.state==='forgot';
+    openCtxMenu(x, y, [
+      { label:'Open ticket', fn:()=>openDetail(r, ro ? { readonly:true } : undefined) },
+      ...(e.state==='done' ? [{ label:'Show in Journal', fn:()=>showInJournal(r) }] : []),
+      ...trackJournalItems(e, x, y),
+      ...(!ro ? [{ label:'Ticket menu ▸', icon:'☰', fn:()=>openCtxMenu(null, null, ticketMenuItems(r, x, y)) }] : []),
+      { label:'Track ▸', fn:()=>openTrackLinkMenu(r) },
+      { label:'Remove from “'+(e.tr.name||'(untitled)')+'”', fn:()=>{ setTrackLink(e.tr, r.id, false); render(); } },
+    ]);
+  }
+  // ── loading and merging tracks ──
+  function cleanTrack(t, i){
+    if (!t || typeof t!=='object' || t.id==null) return null;
+    const num = v => (typeof v==='number' && isFinite(v)) ? v : 0;
+    const str = v => typeof v==='string' ? v : '';
+    const DK=/^\d{4}-\d{2}-\d{2}$/, dk = v => DK.test(v||'') ? v : null;
+    const links=new Map();
+    for (const l of (Array.isArray(t.links) ? t.links : [])){
+      if (!l || typeof l!=='object' || l.tid==null) continue;
+      const c={ tid:l.tid, at:num(l.at), ed:num(l.ed), off:num(l.off)||null, jday:dk(l.jday) };
+      const k=String(l.tid), had=links.get(k);
+      if (!had || c.ed>=had.ed) links.set(k, c);
+    }
+    return {
+      id:t.id, name:str(t.name), color:str(t.color)||TRACK_COLORS[(i||0)%TRACK_COLORS.length],
+      brain:str(t.brain), brainAt:num(t.brainAt), order:num(t.order),
+      createdAt:num(t.createdAt)||now(), editedAt:num(t.editedAt), deletedAt:num(t.deletedAt)||null,
+      links:[...links.values()],
+      notes:(Array.isArray(t.notes) ? t.notes : []).filter(n=>n && typeof n==='object' && n.id!=null && DK.test(n.day||''))
+        .map(n=>({ id:n.id, day:n.day, text:str(n.text), at:num(n.at), ed:num(n.ed), off:num(n.off)||null, jday:dk(n.jday) })),
+    };
+  }
+  // Tracks are unioned by id. Name, colour and order follow whichever device changed them last,
+  // the brainstorm likewise on its own clock; links and notes are unioned too, each record
+  // keeping its newest copy — so an unlink, a re-date or a delete reaches every device.
+  // A deleted track stays deleted.
+  function mergeTracks(remoteTracks){
+    let n=0;
+    remoteTracks.forEach((raw, i)=>{
+      const rt=cleanTrack(raw, i); if (!rt) return;
+      const lt=tracks.find(x=>String(x.id)===String(rt.id));
+      if (!lt){ tracks.push(rt); n++; return; }
+      if ((rt.deletedAt||0)>(lt.deletedAt||0)){ lt.deletedAt=rt.deletedAt; n++; }
+      if (rt.editedAt>lt.editedAt){
+        for (const f of ['name','color','order']) if (lt[f]!==rt[f]){ lt[f]=rt[f]; n++; }
+        lt.editedAt=rt.editedAt;
+      }
+      if (rt.brainAt>lt.brainAt){ if (lt.brain!==rt.brain){ lt.brain=rt.brain; n++; } lt.brainAt=rt.brainAt; }
+      for (const rl of rt.links){
+        const ll=lt.links.find(x=>String(x.tid)===String(rl.tid));
+        if (!ll){ lt.links.push(rl); n++; } else if (rl.ed>ll.ed){ Object.assign(ll, rl); n++; }
+      }
+      for (const rn of rt.notes){
+        const ln=lt.notes.find(x=>String(x.id)===String(rn.id));
+        if (!ln){ lt.notes.push(rn); n++; } else if (rn.ed>ln.ed){ Object.assign(ln, rn); n++; }
+      }
+    });
+    return n;
+  }
   // ── new-book modal — replaces the old prompt(), styled like the rest of the app's overlays ──
   const bookAdd=$('#book-add'), bookAddTitle=$('#book-add-title'), bookAddAuthor=$('#book-add-author'), bookAddYear=$('#book-add-year');
   let bookAddCb=null;
@@ -15925,6 +16583,7 @@
       { label:'Open ticket', fn:()=>{ closeFind(); openDetail(rec, {readonly:true}); } },
       { label:'Show in Journal', fn:()=>showInJournal(rec) },
       ...(extra||[]),
+      { label:trackMenuLabel(rec), fn:()=>openTrackLinkMenu(rec) },
       { label:'Change the completion date…', fn:()=>openDatePop(rec, x, y) },
       { label:'Use as template', fn:()=>{ closeFind(); templateFromCompleted(rec); } },
       { label:'Delete for good…', danger:true, fn:()=>deleteCompleted(rec) },
@@ -20012,12 +20671,13 @@
   const picker=$('#picker'), pickerSearch=$('#picker-search'), pickerList=$('#picker-list');
   // `pool` lets a caller browse something other than the live task tickets — the graph's
   // mother/daughter pickers browse Reference notes, which the default pool deliberately excludes.
-  let pickerFilter=()=>true, pickerOnPick=null, pickerPool=null;
+  let pickerFilter=()=>true, pickerOnPick=null, pickerPool=null, pickerOpts={};
   function openPicker(title, filterFn, onPick, opts){
     pickerFilter=filterFn; pickerOnPick=onPick;
     pickerPool=(opts && typeof opts.pool==='function') ? opts.pool : null;
+    pickerOpts=opts||{};
     $('#picker-title').textContent=title; pickerSearch.value='';
-    pickerSearch.placeholder = pickerPool ? 'Search Reference notes…' : 'Search live tickets…';
+    pickerSearch.placeholder = pickerOpts.placeholder || (pickerPool ? 'Search Reference notes…' : 'Search live tickets…');
     picker.hidden=false; renderPicker(); pickerSearch.focus();
   }
   function renderPicker(){
@@ -20026,14 +20686,14 @@
     const list=base.filter(pickerFilter).filter(t=>!q||fuzzyHas(t.text, q));
     if (q) list.sort((a,b)=>fuzzyMatch(a.text,q).cost-fuzzyMatch(b.text,q).cost);
     pickerList.innerHTML='';
-    if (!list.length){ pickerList.innerHTML='<div class="list-empty">'+(pickerPool?'No matching Reference notes.':'No matching tickets.')+'</div>'; return; }
+    if (!list.length){ pickerList.innerHTML='<div class="list-empty">'+(pickerOpts.empty||(pickerPool?'No matching Reference notes.':'No matching tickets.'))+'</div>'; return; }
     for (const t of list.slice(0,60)){
       const item=document.createElement('button'); item.className='pick-item';
       item.style.borderLeftColor = isPerm(t) ? 'var(--perm)' : tierVar(t.tier);
       const t1=document.createElement('span'); t1.className='t1'; t1.textContent=t.text||'(untitled)';
       const t2=document.createElement('span'); t2.className='t2';
       const kids=childrenOf(t.id).length;
-      t2.textContent = isPerm(t)
+      t2.textContent = pickerOpts.sub ? pickerOpts.sub(t) : isPerm(t)
         ? agoText(t.lastRead)+(kids?' · '+kids+' daughter'+(kids>1?'s':''):'')+((t.tags&&t.tags.length)?' · '+t.tags.map(x=>'#'+x).join(' '):'')
         : (t.tier?'Tier '+t.tier:'Backlog')+(t.category?' · '+t.category:'')+((t.tags&&t.tags.length)?' · '+t.tags.map(x=>'#'+x).join(' '):'');
       item.append(t1,t2);
@@ -23946,7 +24606,7 @@ const SPRITES = {
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, tierOverflow, noteCols,
     catFilter, projFilter, timeFilter, actionFilter, flagFilter, startedFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesScope, graphScope, sortsKey, sortsAsc, userCats, catBarHidden, tagsSelected, imgQuality,
-    journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, hero, streakKeepAt,
+    journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, tracks, trackSel, trackOldFirst, hero, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, projTl, projCols, projPanelSize, forgetDaysProj, graphOpts, recurring,
     cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks:tasks.filter(keepTicket), forgotten, completed, deleted, graveyard, shortlist, someday:someday.filter(keepTicket) });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
@@ -24190,6 +24850,9 @@ const SPRITES = {
                      && DAYK.test(s.booksWindow.from||'') && DAYK.test(s.booksWindow.to||'')
                      && s.booksWindow.from <= s.booksWindow.to)
         ? { from:s.booksWindow.from, to:s.booksWindow.to } : null;
+      tracks = Array.isArray(s.tracks) ? s.tracks.map(cleanTrack).filter(Boolean) : [];
+      trackSel = (typeof s.trackSel==='string' || typeof s.trackSel==='number') ? s.trackSel : null;
+      trackOldFirst = !!s.trackOldFirst;
       if (s.hero && typeof s.hero==='object') hero=cleanHero(s.hero);
       if (typeof s.streakKeepAt==='number' && isFinite(s.streakKeepAt)) streakKeepAt=s.streakKeepAt;
       if (typeof s.journalDays==='number' && isFinite(s.journalDays)) journalDays=clamp(Math.round(s.journalDays),1,3650);
@@ -24704,6 +25367,11 @@ const SPRITES = {
       }
       if (bookMerged) console.info('Merged from remote: '+bookMerged+' book field(s).');
     }
+    let trackMerged=0;
+    if (Array.isArray(remote.tracks)){
+      trackMerged=mergeTracks(remote.tracks);
+      if (trackMerged) console.info('Merged from remote: '+trackMerged+' track change(s).');
+    }
     ensureJournalIds();
     if (journalMerged || periodsMerged) console.info(`Merged from remote: ${journalMerged} journal day(s), ${periodsMerged} period note(s).`);
 
@@ -24712,7 +25380,7 @@ const SPRITES = {
     reconcileProjectTickets();
 
     if (typeof remote.nextId==='number') nextId=Math.max(nextId, remote.nextId);
-    const n = added+updated+moved+removed+journalMerged+periodsMerged;
+    const n = added+updated+moved+removed+journalMerged+periodsMerged+trackMerged;
     if (added+updated+moved+removed) console.info(`Merged from remote: ${added} new, ${updated} updated, ${moved} moved, ${removed} removed.`);
     return n>0;
   }
@@ -25414,7 +26082,7 @@ const SPRITES = {
   //  - ? lists every shortcut, the app's own included.
   // g then the key; F is Shift+F
   const KB_VIEWS=[['b','board'],['c','tboard'],['m','em'],['h','sl'],['r','race'],['p','proj'],['w','graph'],
-    ['n','notes'],['j','journal'],['l','jlist'],['k','books'],['s','sorts'],['u','recur'],['t','tags'],['F','float']];
+    ['n','notes'],['j','journal'],['l','jlist'],['k','books'],['s','sorts'],['u','recur'],['t','tags'],['F','float'],['T','track']];
   // read each time, since the view buttons can be dragged into a new order
   // views put away from the bar are skipped (Alt+digit counts what you see; [ ] steps through it)
   const kbViewOrder = () => [...document.querySelectorAll('#viewswitch button')].filter(b=>!b.hidden).map(b=>b.dataset.v);
@@ -25786,6 +26454,7 @@ const SPRITES = {
     sorts:  { sel:'#sorts-view .nv-item', ticket:true },
     tags:   { sel:'#tags-view .tags-rec', open:el=>el.click() },
     books:  { sel:'#books-view .bk-bar', open:el=>el.click() },
+    track:  { sel:'#track-view .tk-item .ptl-line', open:el=>el.click() },
     // a rule has no sheet of its own: "opening" it is putting the caret in its name
     recur:  { sel:'#recur-view .rc-card', open:el=>{ const f=el.querySelector('.rc-name'); if (!f) return;
               f.focus(); try{ const n=f.value.length; f.setSelectionRange(n,n); }catch(_){} } },
