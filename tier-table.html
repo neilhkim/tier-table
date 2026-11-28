@@ -1205,6 +1205,11 @@
     margin:0 -12px; padding:0 12px 8px; }
   .jr-head h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
   .jr-body{ display:flex; flex-direction:column; gap:18px; width:100%; max-width:760px; }
+  /* Off-screen days skip layout and paint until scrolled near: the stack draws weeks of days,
+     each a dozen text boxes, and laying them all out was most of the cost of opening the
+     Journal. "auto" remembers a day's real height once it has been drawn, so scrolling and
+     the jump-to-day maths stay accurate after the first pass. */
+  #journal .jr-day{ content-visibility:auto; contain-intrinsic-size:auto 900px; }
   .jr-day{ display:flex; flex-direction:column; gap:10px; background:var(--row-bg);
     border:1px solid var(--line-2); border-radius:12px; padding:12px 13px 14px; }
   /* Two states, one card, and they used to be two colours: today wore amber (--accent) while
@@ -5490,7 +5495,15 @@
       try{ el.setSelectionRange(el.value.length, el.value.length); }catch(_){}
     });
   }
+  // see memoIdx(): the ticket lookups are indexed for the length of one redraw
+  let renderMemo=null;
   function render(){
+    // a render nested inside another (a blur handler fired by the teardown) may follow a data
+    // change, so each starts on fresh indexes and hands the outer one fresh ones back
+    const nested=renderMemo!=null; renderMemo={};
+    try{ renderBody(); } finally { renderMemo = nested ? {} : null; }
+  }
+  function renderBody(){
     Object.keys(shuffleOrders).forEach(k=>delete shuffleOrders[k]); // revert shuffles on any user action
     syncProjectEmptiness();
     // a project completed, forgotten or deleted takes its filter with it
@@ -5648,7 +5661,10 @@
     // needs the curtain that hides the seam above that header
     document.body.classList.toggle('jrday-open', view==='journal' && journalScope==='day');
     // may run before the curtain's own setup during boot; it is resynced there too
-    try{ syncJrCurtain(); }catch(_){}
+    // Deferred a frame: it measures the bar, and measuring here forced a full layout of the
+    // view just unhidden — still holding the previous render's DOM, about to be thrown away.
+    // On a big journal that wasted layout was a third of the cost of opening it.
+    requestAnimationFrame(()=>{ try{ syncJrCurtain(); }catch(_){} });
     // The footer maxim is advice about splitting tickets, so it belongs under the two views
     // that actually show tier rows of tickets. Everywhere else it is just noise at the bottom.
     const maxim=$('#board-maxim');
@@ -10121,14 +10137,40 @@
   // read without first releasing its height — but doing them together in a single frame lets
   // the engine settle one layout for the batch rather than scheduling 180 of them.
   let jrGrowQueue = [], jrGrowScheduled = false;
+  // Journal days lying well outside the viewport (by their own box, which is cheap to read
+  // for a content-visibility:auto section). Shared by the field sizing and the pin scan.
+  function jrFarDays(){
+    const far=new Set(), h=window.innerHeight||800;
+    for (const d of document.querySelectorAll('#journal .jr-day')){
+      const r=d.getBoundingClientRect();
+      if (r.bottom < -PIN_VIEWPORT_MARGIN || r.top > h+PIN_VIEWPORT_MARGIN) far.add(d);
+    }
+    return far;
+  }
+  const jrGrowIO = ('IntersectionObserver' in window) ? new IntersectionObserver(ents=>{
+    for (const e of ents){
+      if (!e.isIntersecting) continue;
+      jrGrowIO.unobserve(e.target);
+      e.target.querySelectorAll('textarea').forEach(queueGrow);
+      if (typeof syncAllPins==='function') requestAnimationFrame(()=>syncAllPins());
+    }
+  }, { rootMargin:'800px 0px' }) : null;
+  const jrGrowLater = d => { if (jrGrowIO) jrGrowIO.observe(d); };
   function queueGrow(ta){
     jrGrowQueue.push(ta);
     if (jrGrowScheduled) return;
     jrGrowScheduled = true;
     requestAnimationFrame(()=>{
-      const batch=jrGrowQueue.filter(el=>el.isConnected);
+      let batch=jrGrowQueue.filter(el=>el.isConnected);
       jrGrowQueue=[]; jrGrowScheduled=false;
       clearGrowCache();                       // the font-size control may have moved since
+      // A journal day far off screen is skipped by layout (content-visibility), and reading a
+      // field's scrollHeight inside it would force that layout back. Those fields wait: their
+      // day is watched, and they are sized when it scrolls within range.
+      const far=jrFarDays();
+      if (far.size){
+        batch=batch.filter(el=>{ const d=el.closest('.jr-day'); if (d && far.has(d)){ jrGrowLater(d); return false; } return true; });
+      }
       if (!batch.length) return;
       // Strictly two phases. growJournalInput() releases the height and then reads
       // scrollHeight, so calling it in a loop interleaves a write and a read per field and
@@ -12013,13 +12055,21 @@
     const aR=mkArrow('right','›','Scroll to later projects');
     // an arrow is shown only when that direction has somewhere to go; the 2px slack keeps a
     // fractional scroll width from leaving a permanently lit arrow that does nothing
+    // Every read comes before any write, and the sizes are written only when they changed:
+    // writing the custom properties first made each read after them re-lay-out the strip,
+    // and this runs on every scroll event.
+    let stripW=-1, stripH=-1;
     const syncArrows=()=>{
+      const cw=cols.clientWidth, ch=cols.clientHeight; let sw=cols.scrollWidth, sl=cols.scrollLeft;
       // the panels' default size shares the strip's width between the columns and its height between the rows
-      cols.style.setProperty('--strip-h', cols.clientHeight+'px');
-      cols.style.setProperty('--strip-w', cols.clientWidth+'px');
-      const over = cols.scrollWidth - cols.clientWidth > 2;
-      aL.hidden = !over || cols.scrollLeft <= 2;
-      aR.hidden = !over || cols.scrollLeft >= cols.scrollWidth - cols.clientWidth - 2;
+      let wrote=false;
+      if (ch!==stripH){ stripH=ch; cols.style.setProperty('--strip-h', ch+'px'); wrote=true; }
+      if (cw!==stripW){ stripW=cw; cols.style.setProperty('--strip-w', cw+'px'); wrote=true; }
+      // the new sizes can change how far the strip scrolls: measure that again, only then
+      if (wrote){ sw=cols.scrollWidth; sl=cols.scrollLeft; }
+      const over = sw - cw > 2;
+      aL.hidden = !over || sl <= 2;
+      aR.hidden = !over || sl >= sw - cw - 2;
     };
     cols.addEventListener('scroll', syncArrows, { passive:true });
     // the strip's width changes with the window, the sidebar and the card-size slider
@@ -13648,10 +13698,26 @@
     if (i<=0) return sib[0].order-1000;
     return (sib[i-1].order+sib[i].order)/2;
   }
-  const findTask = id => tasks.find(t=>t.id==id) || someday.find(t=>t.id==id);
-  const childrenOf = id => tasks.filter(t=>t.parentId===id);
-  const findDone = id => completed.find(c=>c.id==id);
-  const doneChildrenOf = id => completed.filter(c=>c.parentId===id);
+  // ── lookups, indexed while a render runs ──
+  // Each of these is a linear scan, and a render asks them once or more per card: with a few
+  // hundred live tickets and a few thousand completed ones that was hundreds of thousands of
+  // comparisons per redraw. While render() runs nothing re-parents or renumbers anything, so it
+  // builds each index once and drops them all when it returns. Outside a render (a click
+  // handler that re-parents and then asks again) the plain scans run, so nothing goes stale.
+  // An index is also rebuilt if its array was replaced or changed length mid-render.
+  function memoIdx(name, arr, build){
+    let c=renderMemo[name];
+    if (!c || c.arr!==arr || c.len!==arr.length){ c=renderMemo[name]={ arr, len:arr.length, map:build(arr) }; }
+    return c.map;
+  }
+  const byIdIdx = arr => { const m=new Map(); for (const t of arr){ const k=String(t.id); if (!m.has(k)) m.set(k,t); } return m; };
+  const byParentIdx = arr => { const m=new Map(); for (const t of arr){ if (t.parentId==null) continue; let l=m.get(t.parentId); if (!l) m.set(t.parentId, l=[]); l.push(t); } return m; };
+  const findTask = id => renderMemo
+    ? (memoIdx('tId', tasks, byIdIdx).get(String(id)) || memoIdx('sId', someday, byIdIdx).get(String(id)))
+    : (tasks.find(t=>t.id==id) || someday.find(t=>t.id==id));
+  const childrenOf = id => renderMemo ? (memoIdx('tPar', tasks, byParentIdx).get(id)||[]).slice() : tasks.filter(t=>t.parentId===id);
+  const findDone = id => renderMemo ? memoIdx('cId', completed, byIdIdx).get(String(id)) : completed.find(c=>c.id==id);
+  const doneChildrenOf = id => renderMemo ? (memoIdx('cPar', completed, byParentIdx).get(id)||[]).slice() : completed.filter(c=>c.parentId===id);
   function isAncestor(ancId, nodeId){          // is ancId reachable by walking up from nodeId?
     let cur=findTask(nodeId), guard=0;
     while (cur && cur.parentId!=null && guard++<2000){ if (cur.parentId===ancId) return true; cur=findTask(cur.parentId); }
@@ -16638,7 +16704,19 @@
   // only place their date is read from.
   // A "no big deal" completion (c.minor) stays out of the journal: it is not worth remembering.
   const inJournal = c => !!c.completedAt && !c.minor;
+  const byNewestDone = (a,b)=>(b.completedAt||0)-(a.completedAt||0);
   function completedOn(key){
+    // inside a render, one pass files every completion under its day (see memoIdx) — the
+    // calendars ask this for every cell, and each ask used to date-format the whole record
+    if (renderMemo){
+      const m=memoIdx('cDay', completed, arr=>{
+        const m=new Map();
+        for (const x of arr){ if (!inJournal(x)) continue; const k=dayKeyOf(x.completedAt); let l=m.get(k); if (!l) m.set(k, l=[]); l.push(x); }
+        for (const l of m.values()) l.sort(byNewestDone);
+        return m;
+      });
+      return (m.get(key)||[]).slice();
+    }
     return completed.filter(x=>inJournal(x) && dayKeyOf(x.completedAt)===key)
                     .sort((a,b)=>(b.completedAt||0)-(a.completedAt||0));
   }
@@ -18366,7 +18444,12 @@
   function pinCandidates(){
     const out=[];
     const h=window.innerHeight||800;
+    // A journal day far off screen skips layout (content-visibility), and measuring a field
+    // inside it would force that layout right back — so whole days are judged first, by
+    // their own box, and every field in a far-away day is passed over unmeasured.
+    const farDays=jrFarDays();
     for (const ta of document.querySelectorAll('textarea')){
+      if (farDays.size){ const d=ta.closest('.jr-day'); if (d && farDays.has(d)) continue; }
       if (!ta.offsetParent && ta.style.position!=='fixed') continue;   // in a hidden view
       const r=ta.getBoundingClientRect();
       if (r.bottom < -PIN_VIEWPORT_MARGIN || r.top > h+PIN_VIEWPORT_MARGIN) continue;
