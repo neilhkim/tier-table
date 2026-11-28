@@ -2843,6 +2843,13 @@
   .card.sel::after{ content:'✓'; position:absolute; top:4px; right:4px; width:18px; height:18px; border-radius:50%;
     background:var(--accent); color:var(--on-accent,#1b1b1f); font:800 11px/18px ui-sans-serif,system-ui,sans-serif; text-align:center; z-index:5; box-shadow:0 2px 6px rgba(0,0,0,.35); }
   .card.vcursor{ outline:2px dashed #fff; outline-offset:3px; animation:vcur 1.1s ease-in-out infinite; }
+  /* a Short List row: the same ring, and the ✓ inside its left end so it never covers the row's buttons */
+  .sl-item.sel{ position:relative; outline:2px solid var(--accent); outline-offset:1px;
+    background:color-mix(in srgb, var(--accent) 14%, var(--surface-2)); }
+  .sl-item.sel .n{ visibility:hidden; }
+  .sl-item.sel::before{ content:'✓'; position:absolute; left:8px; top:50%; transform:translateY(-50%); width:16px; height:16px; border-radius:50%;
+    background:var(--accent); color:var(--on-accent,#1b1b1f); font:800 10px/16px ui-sans-serif,system-ui,sans-serif; text-align:center; }
+  .sl-item.vcursor{ outline:2px dashed var(--ink); outline-offset:2px; animation:vcur 1.1s ease-in-out infinite; }
   @keyframes vcur{ 50%{ outline-color:var(--accent); } }
   #selbar{ position:fixed; left:50%; bottom:18px; transform:translate(-50%, 20px); opacity:0; pointer-events:none; z-index:120;
     display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center; max-width:calc(100vw - 24px);
@@ -5341,9 +5348,9 @@
   // ── spotlight mode: dim every card except the picked selection; selection is in-memory only ──
   // spotlightOn: the dimmed overlay is showing · spotlightPicking: clicking a ticket toggles it in/out
   let spotlightOn=false, spotlightPicking=false, spotlightIds=new Set();
-  // ── multi-select (Board, Columns, Matrix): see the "multi-select" section further down ──
+  // ── multi-select (Board, Columns, Matrix, Short List): see the "multi-select" section further down ──
   let selIds=new Set(), selAnchor=null, selCursor=null, vMode=null, vBase=null;
-  const SEL_VIEWS=['board','tboard','em'];
+  const SEL_VIEWS=['board','tboard','em','sl'];
   function syncSpotlightBtn(){
     document.body.classList.toggle('spotlight-active', spotlightOn);
     document.body.classList.toggle('spotlight-picking', spotlightPicking);
@@ -6917,6 +6924,9 @@
         const t=findTask(id); if(!t) return;
         const item=document.createElement('div'); item.className='sl-item'+(slSelected===id?' active':''); item.draggable=true; item.dataset.id=id;
         markSpotlit(item, t);
+        // selIds directly, as cardEl does: selHas is declared further down and the first render comes before it
+        if (selIds.has(t.id)) item.classList.add('sel');
+        if (vMode && selCursor!=null && String(selCursor)===String(t.id)) item.classList.add('vcursor');
         item.style.borderLeftColor=tierVar(t.tier);
         let slHeldOpen=false;   // set by a long press, so the trailing click is swallowed
         const n=document.createElement('span'); n.className='n'; n.textContent=(i+1)+'.';
@@ -6926,8 +6936,14 @@
         // which lands on the row — opens it; the row's buttons do their own jobs
         item.addEventListener('click', e=>{
           if (e.target.closest('button')) return;
-          if (spotlightClick(t)) return; if (slHeldOpen) return; slSelected=id; if (slLevel===1) openDetail(t); else renderSL();
+          if (spotlightClick(t)) return; if (slHeldOpen) return;
+          // multi-select, as on the board: Ctrl/⌘+click picks one, Shift+click a run of the
+          // sequence, and once anything is picked a plain click (or tap) adds or removes
+          if (e.ctrlKey || e.metaKey || e.shiftKey || selIds.size){ selClick(t, e.shiftKey); return; }
+          slSelected=id; if (slLevel===1) openDetail(t); else renderSL();
         });
+        // Shift+click would otherwise also select the text between the two rows
+        item.addEventListener('mousedown', e=>{ if (e.shiftKey && !e.target.closest('button')) e.preventDefault(); });
         appendRowThumb(item, t);
         // ✓ completes the ticket right here (it leaves the list on its own, like any completion)
         const done=document.createElement('button'); done.className='mini sl-done'; done.textContent='✓'; done.title='Complete this ticket';
@@ -26975,19 +26991,20 @@ const SPRITES = {
     kbNote(buf+' → '+(r.els[n-1] ? kbRankLabel(r.spec, r.els[n-1]) : '…')+'   ·  Enter opens now');
   }
   // ── multi-select ──
-  // Pick several tickets on Board, Columns or Matrix, then set fields on all of them at once.
+  // Pick several tickets on Board, Columns, Matrix or the Short List, then set fields on all of them at once.
   //  · Ctrl/⌘+click adds or removes one ticket. Shift+click adds every ticket from the last
   //    one picked to this one, "in between" meaning the view's reading order: the same order
   //    the number keys and Linear use (Board: highest tier first, left to right in a tier;
-  //    Columns: tier by tier, top to bottom; Matrix: quadrant by quadrant).
+  //    Columns: tier by tier, top to bottom; Matrix: quadrant by quadrant; Short List: its sequence).
   //  · v starts a select mode with a cursor; moving it (h j k l, arrows) selects everything
   //    from where it started to the cursor, in reading order. V selects whole rows instead
-  //    (a row = a tier row on Board, a tier column in Columns, a quadrant in Matrix).
+  //    (a row = a tier row on Board, a tier column in Columns, a quadrant in Matrix, the whole Short List).
   //    G / gg jump to the last / first ticket, 0 / $ to the start / end of the cursor's row,
   //    Space adds or removes just the cursor's ticket, o swaps the two ends, v / V / Esc ends
   //    the mode (the selection stays; Esc again clears it).
   //  · On a phone: long-press a ticket ▸ Select; after that, taps add and remove.
-  const selRowOf = el => el.closest('.row, .em-box');
+  // a "row" for V: a tier row on Board, a tier column in Columns, a quadrant in Matrix, the whole Short List
+  const selRowOf = el => el.closest('.row, .em-box, .sl-body');
   function selOrderEls(){
     if (!SEL_VIEWS.includes(view)) return [];
     const r=kbRanked(); if (!r) return [];
@@ -26995,7 +27012,7 @@ const SPRITES = {
   }
   const selCardEl = id => selOrderEls().find(el=>String(el.dataset.id)===String(id));
   function selPaint(){
-    document.querySelectorAll('#rows .card, #em .card').forEach(el=>{
+    document.querySelectorAll('#rows .card, #em .card, #sl-body .sl-item').forEach(el=>{
       el.classList.toggle('sel', [...selIds].some(id=>String(id)===String(el.dataset.id)));
       el.classList.toggle('vcursor', !!vMode && selCursor!=null && String(selCursor)===String(el.dataset.id));
     });
@@ -27019,7 +27036,7 @@ const SPRITES = {
 
   // ── v / V select mode ──
   let selHoverId=null;
-  document.addEventListener('pointerover', e=>{ const c=e.target.closest?.('#rows .card, #em .card'); if (c) selHoverId=c.dataset.id; });
+  document.addEventListener('pointerover', e=>{ const c=e.target.closest?.('#rows .card, #em .card, #sl-body .sl-item'); if (c) selHoverId=c.dataset.id; });
   function vRecompute(){
     const els=selOrderEls(), ids=els.map(el=>String(el.dataset.id));
     const a=ids.indexOf(String(selAnchor)), c=ids.indexOf(String(selCursor));
@@ -27265,10 +27282,15 @@ const SPRITES = {
         fn:()=>bulk('Colour '+c.label, t=>{ if (!isNote(t) || normNoteColor(t.noteColor)===c.key) return false; t.noteColor=c.key; }) })),
       { label:'No colour', fn:()=>bulk('Colour cleared', t=>{ if (!isNote(t) || !t.noteColor) return false; t.noteColor=null; }) },
     ]));
-    b('⤡ Shrink','Shrink them to slivers in their own places for an hour — they come back by themselves', ()=>{
+    // only the views that draw shrunk tickets offer it (the Short List shows every row as it is)
+    if (SHRINK_VIEWS.includes(view)) b('⤡ Shrink','Shrink them to slivers in their own places for an hour — they come back by themselves', ()=>{
       const l2=selTickets(); shrinkTickets(l2); selToast(l2.length+' shrunk for an hour'); });
     b('More ▾','Short list, spotlight, never-forget, hard-won mark', x=>selMenu(x, [
-      { label:'📋 Add to the Short List', key:'s', fn:()=>{ let k=0; for (const t of selTickets()) if (!shortlist.includes(t.id)){ shortlist.push(t.id); k++; } save(); render(); selToast(k+' added to the Short List'); } },
+      // on the Short List itself, the useful direction is out of it
+      view==='sl'
+        ? { label:'📋 Remove from the Short List', key:'s', fn:()=>{ const ids=new Set(selTickets().map(t=>String(t.id))); const k=shortlist.filter(id=>ids.has(String(id))).length;
+            shortlist=shortlist.filter(id=>!ids.has(String(id))); selClear(); save(); render(); selToast(k+' removed from the Short List'); } }
+        : { label:'📋 Add to the Short List', key:'s', fn:()=>{ let k=0; for (const t of selTickets()) if (!shortlist.includes(t.id)){ shortlist.push(t.id); k++; } save(); render(); selToast(k+' added to the Short List'); } },
       { label:'◉ Spotlight them', fn:()=>{ spotlightOn=true; for (const t of selTickets()) spotlightIds.add(t.id); syncSpotlightBtn(); render(); } },
       { label:'∞ Never forget'+mark(t=>t.forgetExempt), fn:()=>setField('Never forget','forgetExempt',true) },
       { label:'Allow forgetting again', fn:()=>setField('May be forgotten','forgetExempt',false) },
