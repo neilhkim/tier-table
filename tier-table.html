@@ -2584,6 +2584,18 @@
   #detail.ro input, #detail.ro textarea{ cursor:default; }
   /* ── ticket sheet sections: drag ⠿ to reorder, click a label to fold it (layout "Mine") ── */
   #detail .dsec-head{ position:relative; display:flex; align-items:center; gap:5px; }
+  /* Sections wear a colour by kind, so the eye finds one without reading every label:
+     blue = thinking (brainstorm, notes, family), green = doing (flags, progress, action, estimate),
+     red = priority (importance, urgency), violet = labels (marker, tags, category, project),
+     amber = effort (time, difficulty, size, willingness); the rest stay grey. */
+  #detail .dsec{ --sc:var(--muted); border-left:2px solid color-mix(in srgb, var(--sc) 30%, transparent); padding-left:9px; }
+  #detail .dsec[data-k="brainstorm"], #detail .dsec[data-k="notes"], #detail .dsec[data-k="family"]{ --sc:#5b9bd5; }
+  #detail .dsec[data-k="flags"], #detail .dsec[data-k="progress"], #detail .dsec[data-k="physical-action"], #detail .dsec[data-k="estimated-time"]{ --sc:#3fae74; }
+  #detail .dsec[data-k="importance"], #detail .dsec[data-k="urgency"]{ --sc:#e0605f; }
+  #detail .dsec[data-k="marker"], #detail .dsec[data-k="tags"], #detail .dsec[data-k="category"], #detail .dsec[data-k="project"]{ --sc:#a07ad8; }
+  #detail .dsec[data-k="time"], #detail .dsec[data-k="difficulty"], #detail .dsec[data-k="size"], #detail .dsec[data-k="willingness"]{ --sc:#d39b2a; }
+  #detail .dsec > .dsec-head{ color:color-mix(in srgb, var(--sc) 82%, var(--ink)); }
+  #detail .dsec > .dsec-head .dsec-ico{ font-size:12px; letter-spacing:0; text-transform:none; width:13px; text-align:center; opacity:.9; }
   #detail.dsec-arrange .dsec-head{ cursor:pointer; }
   #detail .dsec-caret{ display:none; font-size:9px; width:9px; color:var(--muted); }
   #detail.dsec-arrange .dsec-caret{ display:inline-block; }
@@ -3423,8 +3435,10 @@
   .note.collapsed .ntxt.empty{ color:var(--muted); font-style:italic; }
   .note.expanded{ cursor:default; }
   .note.view{ cursor:pointer; }
-  .note .drag{ position:absolute; top:5px; right:7px; color:var(--muted); font-weight:700; font-size:13px; line-height:1; cursor:grab; opacity:.55; touch-action:none; padding:2px; }
-  .note.expanded .drag{ display:none; }
+  /* ⠿ in the bottom-right corner of every note (open, shut or being edited): drag it to reorder */
+  .note{ padding-right:22px; }
+  .note .drag{ position:absolute; bottom:4px; right:4px; color:var(--muted); font-weight:700; font-size:13px; line-height:1; cursor:grab; opacity:.5; touch-action:none; padding:3px 4px; border-radius:5px; user-select:none; }
+  .note .drag:hover{ opacity:1; color:var(--accent); background:rgba(128,128,128,.14); }
   .note .nedit{ width:100%; min-height:72px; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:7px; padding:8px; font-size:16px; line-height:1.45; resize:vertical; outline:none; }
   .note .nedit:focus{ border-color:var(--accent); }
   .note .ntxt a{ color:var(--accent); text-decoration:underline; text-underline-offset:2px; touch-action:auto; }
@@ -16148,6 +16162,9 @@
   const dsecSheet=detail.querySelector('.sheet');
   const DSEC_ORDER=[];   // the default order of section keys
   const dsecs=new Map(); // key → section element
+  // plain text glyphs (︎ keeps ⏱ from turning into a colour emoji), tinted with the section
+  const DSEC_ICONS={ 'estimated-time':'⏱︎', brainstorm:'✎', family:'⧉', flags:'⚑', progress:'◔',
+    marker:'⌖', project:'▤', notes:'¶', tags:'#' };
   (()=>{
     const kids=[...dsecSheet.children];
     const first=kids.findIndex(el=>el.matches('.field-label'));
@@ -16164,6 +16181,9 @@
         if (head!==el) sec.append(head);
         head.classList.add('dsec-head');
         const caret=document.createElement('span'); caret.className='dsec-caret'; caret.textContent='▾';
+        // a few of the most-sought sections get a small glyph; the colour (CSS, by data-k) does the rest
+        const ico=DSEC_ICONS[key];
+        if (ico){ const s=document.createElement('span'); s.className='dsec-ico'; s.textContent=ico; s.setAttribute('aria-hidden','true'); head.prepend(s); }
         head.prepend(caret);
         const grip=document.createElement('span'); grip.className='dsec-grip'; grip.textContent='⠿'; grip.title='Drag to move this section';
         head.append(grip);
@@ -18764,8 +18784,12 @@
         // an image-only note is not an empty note, so it gets no placeholder
         renderNoteImages(el, task, grid, n, false);
         if (isView && n.text.trim()){ const say=document.createElement('button'); say.className='speak-btn note-speak'; say.textContent='🔊'; say.title='Read this note aloud'; say.onclick=ev=>{ ev.stopPropagation(); speakText(n.text); }; el.prepend(say); }
-        if (isView) el.addEventListener('click',ev=>{ if (ev.target.closest('a')) return; setNoteExpanded(task,grid,n,false); });   // click collapses; drag N/A for view
+        if (isView) el.addEventListener('click',ev=>{ if (ev.target.closest('a, .drag')) return; setNoteExpanded(task,grid,n,false); });   // click collapses
       }
+      // the reorder handle works whatever state the note is in (see attachNotesDrag)
+      const grip=document.createElement('span'); grip.className='drag'; grip.textContent='⠿'; grip.title='Drag to reorder';
+      grip.addEventListener('click', ev=>ev.stopPropagation());
+      el.append(grip);
       grid.append(el);
     });
     if (nDrag && nDrag.grid===grid && nDrag.overIndex===notes.length) grid.append(makeNoteShadow());
@@ -19313,8 +19337,16 @@
       if (e.target.closest('a')) return;
       const el=e.target.closest('.note'); if(!el) return;
       const task=notesTaskOf(grid); if(!task) return;
-      const n=task.notes.find(x=>String(x.id)===el.dataset.nid); if(!n||n.expanded||n.edit) return;
+      const n=task.notes.find(x=>String(x.id)===el.dataset.nid); if(!n) return;
       const sheet=grid.closest('.sheet')||grid.closest('.sl-brain')||grid;
+      // the ⠿ handle drags at once, mouse or touch, open or shut — no hold needed
+      if (e.target.closest('.drag')){
+        e.preventDefault(); e.stopPropagation();
+        nDrag={ grid, task, nid:el.dataset.nid, startX:e.clientX, startY:e.clientY, lastX:e.clientX, lastY:e.clientY, moved:false,
+                mode:'drag', sheet, startScroll:sheet?sheet.scrollTop:0, holdTimer:null, overIndex:null };
+        return;
+      }
+      if (n.expanded||n.edit) return;
       nDrag={ grid, task, nid:el.dataset.nid, startX:e.clientX, startY:e.clientY, lastX:e.clientX, lastY:e.clientY, moved:false,
               mode:e.pointerType==='mouse'?'mouse':'pending', sheet, startScroll:sheet?sheet.scrollTop:0, holdTimer:null, overIndex:null };
       if (e.pointerType!=='mouse'){
@@ -19342,7 +19374,12 @@
     if (nDrag.mode==='pending' && Math.hypot(dx,dy)>8){ clearTimeout(nDrag.holdTimer); nDrag.mode='scroll'; }
     if (nDrag.mode==='scroll' && nDrag.sheet){ nDrag.sheet.scrollTop=nDrag.startScroll-dy; }
     else if (nDrag.mode==='menu' && Math.hypot(dx,dy)>6){ closeCtx(); nDrag.mode='drag'; nDrag.moved=true; noteDragOverAt(e.clientX,e.clientY); }
-    else if (nDrag.mode==='drag'){ nDrag.moved=true; noteDragOverAt(e.clientX,e.clientY); }
+    else if (nDrag.mode==='drag'){
+      nDrag.moved=true; noteDragOverAt(e.clientX,e.clientY);
+      // near the sheet's top or bottom edge, scroll it so a note can travel past the fold
+      const sh=nDrag.sheet, r=sh && sh.getBoundingClientRect();
+      if (r){ if (e.clientY<r.top+40) sh.scrollBy(0,-14); else if (e.clientY>r.bottom-40) sh.scrollBy(0,14); }
+    }
   });
   function endNote(cancelled){
     if (!nDrag) return;
