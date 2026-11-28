@@ -2626,6 +2626,12 @@
   #detail.kind-project #detail-prev,
   #detail.kind-project #detail-next, #detail.kind-project #detail-toproject{ display:none !important; }
   #detail:not(.kind-project) #detail-fromproject{ display:none !important; }
+  /* a project's sheet can fold its timeline out under the header */
+  #detail:not(.kind-project) #detail-ptl, #detail:not(.kind-project) #detail-ptl-box{ display:none !important; }
+  #detail-ptl.on{ color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
+  .detail-ptl{ max-height:min(52vh,520px); overflow-y:auto; margin:4px 0 12px; border:1px solid var(--line-2);
+    border-radius:10px; background:var(--row-bg); }
+  .detail-ptl .ptl{ overflow:visible; }
   /* a completed ticket opened from the journal is a permanent record — same panel, nothing writable */
   #detail.ro > .sheet > *:not(.detail-head){ pointer-events:none; opacity:.75; }
   #detail.ro input, #detail.ro textarea{ cursor:default; }
@@ -4037,8 +4043,9 @@
   </div>
   <div id="detail" class="overlay" hidden>
     <div class="sheet">
-      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-speak" title="Read the title aloud (press again to stop)">🔊</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><span class="comp-split task-only" id="detail-comp-split"><button class="hdr-btn" id="detail-complete" title="Complete — right-click, long-press or ▾ for more ways">Comp</button><button class="hdr-btn comp-more" id="detail-complete-more" title="More ways to complete: with a comment, or on a past date">▾</button></span><button class="hdr-btn" id="detail-complete-note" hidden>C+nt</button><button class="hdr-btn" id="detail-complete-date" hidden>C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">■ Stop</button><button class="hdr-btn" id="detail-revive" hidden title="Bring this forgotten ticket back to its old tier">↺ Revive</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
+      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn" id="detail-ptl" title="Timeline — what this project completed and noted, day by day">⏱ Timeline</button><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-speak" title="Read the title aloud (press again to stop)">🔊</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><span class="comp-split task-only" id="detail-comp-split"><button class="hdr-btn" id="detail-complete" title="Complete — right-click, long-press or ▾ for more ways">Comp</button><button class="hdr-btn comp-more" id="detail-complete-more" title="More ways to complete: with a comment, or on a past date">▾</button></span><button class="hdr-btn" id="detail-complete-note" hidden>C+nt</button><button class="hdr-btn" id="detail-complete-date" hidden>C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">■ Stop</button><button class="hdr-btn" id="detail-revive" hidden title="Bring this forgotten ticket back to its old tier">↺ Revive</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
       <div class="meta" id="detail-meta"></div>
+      <div id="detail-ptl-box" class="detail-ptl" hidden></div>
       <textarea id="detail-text" data-autogrow="full" placeholder="What’s the next physical action?"></textarea>
       <div class="title-ask task-only">What’s the next physical action?</div>
       <div id="detail-titlehist" class="titlehist" hidden></div>
@@ -12311,7 +12318,8 @@
     return hist.filter(h=>h.at).sort((a,b)=>a.at-b.at);
   };
   const hhmm = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return p(d.getHours())+':'+p(d.getMinutes()); };
-  function buildProjTimeline(name){
+  function buildProjTimeline(name, opt={}){
+    const rerender=opt.rerender||renderProjects, openNote=opt.openNote||openDetail;
     const wrap=document.createElement('div'); wrap.className='ptl';
     wrap.addEventListener('pointerdown', e=>e.stopPropagation());
     const ev=[];
@@ -12356,13 +12364,13 @@
           it.append(what);
           if (e.h.prev!=null){ const pv=document.createElement('div'); pv.className='ptl-hprev'; pv.textContent=e.h.prev; it.append(pv); }
           it.title='Project note edited '+shortWhen(e.at)+' — click to open the note';
-          line.onclick=ev2=>{ ev2.stopPropagation(); openDetail(n); };
+          line.onclick=ev2=>{ ev2.stopPropagation(); openNote(n); };
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openPJNoteMenu(n, ev2.clientX, ev2.clientY); });
         } else {
           const n=e.x;
           if (n.noteColor){ const c=NOTE_COLORS.find(x=>x.key===normNoteColor(n.noteColor)); if (c) it.style.borderLeftColor=c.hex; }
           it.title='Project note created '+shortWhen(e.at)+' — click to open, right-click to convert or delete';
-          line.onclick=ev2=>{ ev2.stopPropagation(); openDetail(n); };
+          line.onclick=ev2=>{ ev2.stopPropagation(); openNote(n); };
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openPJNoteMenu(n, ev2.clientX, ev2.clientY); });
           // what changed, and when: the note's own history, then its sub-notes' edits
           const hist=pjNoteHist(n);
@@ -12371,7 +12379,7 @@
             const hb=document.createElement('button'); hb.className='ptl-hbtn';
             hb.textContent=(open?'▾ ':'▸ ')+'History ('+hist.length+')';
             hb.title='What changed in this note, and when';
-            hb.onclick=ev2=>{ ev2.stopPropagation(); if (open) projTlHistOpen.delete(n.id); else projTlHistOpen.add(n.id); renderProjects(); };
+            hb.onclick=ev2=>{ ev2.stopPropagation(); if (open) projTlHistOpen.delete(n.id); else projTlHistOpen.add(n.id); rerender(); };
             it.append(hb);
             if (open){
               const hl=document.createElement('div'); hl.className='ptl-hist';
@@ -17913,6 +17921,22 @@
     w.append(pb);
     applyKindVisibility();
   }
+  // The project sheet's timeline: the same one the project's panel shows, folded out under the
+  // sheet's header by its ⏱ button. Open or shut is remembered while the page is up.
+  let detailPtlOpen=false;
+  function renderDetailPtl(){
+    const box=$('#detail-ptl-box'), btn=$('#detail-ptl'); if (!box || !btn) return;
+    const p = draftKind==='project' ? projectOf(editing) : null;
+    btn.classList.toggle('on', !!(p && detailPtlOpen));
+    btn.disabled = !p; btn.style.opacity = p ? '' : '.35';
+    box.innerHTML=''; box.hidden = !(p && detailPtlOpen);
+    if (box.hidden) return;
+    box.append(buildProjTimeline(p.name, {
+      rerender: renderDetailPtl,
+      // leave the project's sheet the way the ‹ › buttons do: keep its edits, then open the note
+      openNote: n=>{ commitDetail(); const nt=findTask(n.id); if (nt) openDetail(nt); },
+    }));
+  }
   function applyKindVisibility(){
     const proj = draftKind==='project';
     // a project keeps every task-shaped field; only a note sheds them
@@ -17920,6 +17944,7 @@
     detail.classList.toggle('kind-pjnote', draftKind==='pjnote');
     detail.classList.toggle('kind-note', noteish);
     detail.classList.toggle('kind-project', proj);
+    renderDetailPtl();
     detail.classList.toggle('kind-perm', draftKind==='perm');
     const word = draftKind==='perm' ? 'RE note' : draftKind==='note' ? 'temp note' : draftKind==='pjnote' ? 'Project note' : proj ? 'project' : null;
     $('#detail-kicker').textContent = detailIsNew
@@ -21657,6 +21682,7 @@ const SPRITES = {
   }
   $('#detail-toproject').onclick=promoteEditingToProject;
   $('#detail-fromproject').onclick=demoteEditingProject;
+  $('#detail-ptl').onclick=()=>{ detailPtlOpen=!detailPtlOpen; renderDetailPtl(); };
   $('#brain-input').addEventListener('input', renderBrainPreview);
   // Ticket title and Brainstorm both paste into the ticket's own image bag — they are two
   // fields describing one ticket, and splitting the pictures between them would only make
