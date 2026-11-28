@@ -660,6 +660,15 @@
   .proj-resize{ position:absolute; right:0; bottom:0; width:14px; height:14px; cursor:nwse-resize; z-index:3;
     background:linear-gradient(135deg, transparent 50%, var(--line) 50%, var(--line) 62%, transparent 62%, transparent 74%, var(--line) 74%, var(--line) 86%, transparent 86%); opacity:.7; }
   .proj-resize:hover{ opacity:1; }
+  /* side strips: resize by mouse, or by touch after a hold (a quick drag moves the project) */
+  .proj-edge{ position:absolute; z-index:2; touch-action:none; background:transparent; }
+  .proj-edge.l{ left:0; top:34px; bottom:12px; width:9px; cursor:ew-resize; }
+  .proj-edge.r{ right:0; top:34px; bottom:12px; width:9px; cursor:ew-resize; }
+  .proj-edge.b{ left:12px; right:14px; bottom:0; height:9px; cursor:ns-resize; }
+  .proj-panel.folded .proj-edge{ display:none; }
+  .proj-panel.resizing{ box-shadow:0 0 0 2px var(--accent); }
+  /* the header is the panel's handle: by touch, a drag on it moves the project, not the page */
+  .proj-head{ touch-action:none; }
   .proj-panel.dragover{ border-color:var(--accent); background:rgba(240,198,116,.06); }
   /* the column being dragged to a new position, and the gap it would land in */
   .proj-panel.colmoving{ opacity:.35; }
@@ -11325,6 +11334,69 @@
   // Clearing the column-reorder hints is needed from several handlers, so it is its own thing.
   const clearColMarks = () => document.querySelectorAll('.proj-panel.colbefore,.proj-panel.colafter')
     .forEach(el=>el.classList.remove('colbefore','colafter'));
+  // One press on a panel's side strip or header (see renderProjects). `side` is 'l' | 'r' | 'b'
+  // for a side strip, null for the header. A mouse on a side resizes at once; by touch it waits
+  // for the hold, and a press that travels first moves the project instead.
+  function projPanelGesture(e, panel, proj, side, cols, head){
+    const r=panel.getBoundingClientRect();
+    const st={ mode: (side && e.pointerType==='mouse') ? 'resize' : 'pending',
+               x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY, w:r.width, h:r.height, timer:null };
+    const tgt=e.target; try{ tgt.setPointerCapture?.(e.pointerId); }catch(_){ }
+    let w=Math.round(r.width), h=Math.round(r.height);
+    const startResize=()=>{ st.mode='resize'; st.x=st.lx; st.y=st.ly; panel.classList.add('resizing'); };
+    if (st.mode==='resize') startResize();
+    else st.timer=setTimeout(()=>{
+      if (st.mode!=='pending') return;
+      navigator.vibrate?.(12);
+      if (side) startResize();
+      else { st.mode='menu';   // held still on the header: its menu, as a right-click would open
+        head.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true, clientX:st.lx, clientY:st.ly })); }
+    }, CARD_HOLD_MS);
+    const markTarget=(x,y)=>{
+      clearColMarks();
+      const over=document.elementFromPoint(x,y)?.closest('.proj-panel');
+      if (!over || over===panel) return;
+      const b=over.getBoundingClientRect();
+      over.classList.add(x < b.left+b.width/2 ? 'colbefore' : 'colafter');
+      // near the strip's edges, carry on scrolling it so far projects can be reached
+      const c=cols.getBoundingClientRect();
+      if (x < c.left+30) cols.scrollLeft-=12; else if (x > c.right-30) cols.scrollLeft+=12;
+      if (y < c.top+30) cols.scrollTop-=12; else if (y > c.bottom-30) cols.scrollTop+=12;
+    };
+    const move=ev=>{
+      st.lx=ev.clientX; st.ly=ev.clientY;
+      if (st.mode==='pending' && Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>8){
+        clearTimeout(st.timer); st.mode='move'; panel.classList.add('colmoving');
+      }
+      if (st.mode==='move'){ ev.preventDefault(); markTarget(ev.clientX, ev.clientY); }
+      else if (st.mode==='resize'){
+        ev.preventDefault();
+        const dx=ev.clientX-st.x, dy=ev.clientY-st.y;
+        w=Math.max(170, Math.round(side==='l' ? st.w-dx : side==='r' ? st.w+dx : st.w));
+        h=Math.max(120, Math.round(side==='b' ? st.h+dy : st.h));
+        cols.style.setProperty('--proj-w', w+'px'); cols.style.setProperty('--proj-h', h+'px');
+      }
+    };
+    const end=ev=>{
+      clearTimeout(st.timer);
+      tgt.removeEventListener('pointermove', move); tgt.removeEventListener('pointerup', end); tgt.removeEventListener('pointercancel', end);
+      panel.classList.remove('colmoving','resizing');
+      if (st.mode==='move'){
+        const over=document.querySelector('.proj-panel.colbefore, .proj-panel.colafter');
+        const after=!!over && over.classList.contains('colafter');   // read before the marks are cleared
+        clearColMarks();
+        if (over && ev.type==='pointerup'){
+          const i=projects.findIndex(p=>p.name===over.dataset.project);
+          const beforeName = after ? (projects[i+1] ? projects[i+1].name : null) : over.dataset.project;
+          if (beforeName!==proj.name) reorderProjectBefore(proj.name, beforeName);
+        }
+        lastDragEnd=now();   // the release must not also count as a click on what is under it
+      } else if (st.mode==='resize'){
+        projPanelSize={ w, h }; persist();
+      }
+    };
+    tgt.addEventListener('pointermove', move); tgt.addEventListener('pointerup', end); tgt.addEventListener('pointercancel', end);
+  }
 
   function renderProjects(){
     showViewContainer('proj');
@@ -11441,6 +11513,7 @@
       const grip=document.createElement('div'); grip.className='proj-resize';
       grip.title='Drag to resize every project panel — double-click to reset';
       grip.addEventListener('pointerdown', e=>{
+        if (e.pointerType!=='mouse') return;   // touch goes through the side strips below (hold, then drag)
         e.stopPropagation(); e.preventDefault();
         const r=panel.getBoundingClientRect(), x0=e.clientX, y0=e.clientY;
         grip.setPointerCapture(e.pointerId);
@@ -11460,6 +11533,26 @@
       grip.addEventListener('dblclick', e=>{ e.stopPropagation(); projPanelSize=null; persist(); renderProjects(); });
       grip.addEventListener('click', e=>e.stopPropagation());
       panel.append(grip);
+      // The sides and the header, by touch, the way cards work elsewhere:
+      //   side  — press and HOLD, then drag: resize (every panel together)
+      //           a quick press-and-drag instead: move the project
+      //   header — quick press-and-drag: move the project; hold still: the header's menu
+      // With a mouse a side strip resizes at once, and the header keeps its HTML5 drag.
+      for (const side of ['l','r','b']){
+        const s=document.createElement('div'); s.className='proj-edge '+side;
+        s.title='Drag to resize every project panel'+(side==='b'?'':' — on touch, hold first; a quick drag moves the project');
+        s.addEventListener('dblclick', e=>{ e.stopPropagation(); projPanelSize=null; persist(); renderProjects(); });
+        panel.append(s);
+      }
+      panel.addEventListener('pointerdown', e=>{
+        if (e.button!==0) return;
+        const edge=e.target.closest('.proj-edge');
+        const onHead=!edge && e.target.closest('.proj-head') && !e.target.closest('button, .pname');
+        if (!edge && !onHead) return;                // the inside of a panel behaves as it always has
+        if (onHead && e.pointerType==='mouse') return; // the mouse keeps the header's HTML5 drag
+        e.stopPropagation(); e.preventDefault();
+        projPanelGesture(e, panel, proj, edge ? edge.classList[1] : null, cols, head);
+      }, true);
       const rk=document.createElement('span'); rk.className='prank'; rk.textContent='#'+rank;
       rk.title='Rank '+rank+' of '+projects.length+' — the leftmost project is the most important';
       const pname=document.createElement('span'); pname.className='pname'; pname.textContent=name;
