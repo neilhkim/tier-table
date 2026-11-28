@@ -6946,7 +6946,15 @@
   // Sorts view: which single field orders the flat list, and which way it points.
   let sortsKey='tier', sortsAsc=true;
   let sortsQuery='';   // Sorts search text — this session only, survives re-renders
-  let notesScope={ only:[] };
+  // The Reference Notes list has no category row of its own any more: it follows the toolbar's
+  // category bar, the same one every other view reads. The only thing that bar cannot say is
+  // "no category", so the list keeps a lone Unfiled toggle for that (the toolbar wins if both
+  // are set). Clearing the scope (Find revealing a hidden note) clears both.
+  let notesUnfiled=false;
+  const notesScope={
+    get only(){ return catFilter!=null ? [catFilter] : notesUnfiled ? [null] : []; },
+    set only(v){ if (!v || !v.length){ notesUnfiled=false; if (catFilter!=null){ catFilter=null; renderCatFilterButtons(); } } },
+  };
   let graphScope={ only:[] };
   const inScope = (t, sc) => !sc.only.length || sc.only.includes(t.category||null);
   const scopeHas = (sc, key) => sc.only.includes(key);
@@ -7708,7 +7716,19 @@
     sortSel.value=notesSort;
     sortSel.onchange=()=>{ notesSort=sortSel.value; persist(); renderNotesView(); };
     const tools=document.createElement('div'); tools.className='nv-tools';
-    tools.append(notesScopeToggles(notesScope, renderNotesView), markBtn, starBtn, sortSel, addBtn, memBtn);
+    // categories come from the toolbar bar; only "no category" needs a button here
+    const unf=document.createElement('button');
+    unf.className='nv-toggle'+(catFilter==null && notesUnfiled?' on':'');
+    unf.textContent='Unfiled';
+    unf.title=notesUnfiled ? 'Showing only notes with no category — click for all'
+                           : 'Show only notes with no category (the category bar above picks the rest)';
+    unf.onclick=()=>{
+      const turnOn = catFilter!=null || !notesUnfiled;
+      notesUnfiled=turnOn;
+      if (catFilter!=null){ catFilter=null; renderCatFilterButtons(); }
+      persist(); renderNotesView();
+    };
+    tools.append(unf, markBtn, starBtn, sortSel, addBtn, memBtn);
     head.append(h,cnt);
     main.append(head);
     if (notesMemorize){
@@ -24780,7 +24800,6 @@ const SPRITES = {
       // leaving the view sorted by a field it cannot read
       if (typeof s.sortsKey==='string' && SORT_KEYS.some(d=>d.key===s.sortsKey)) sortsKey=s.sortsKey;
       if (typeof s.sortsAsc==='boolean') sortsAsc=s.sortsAsc;
-      notesScope=readScope(s.notesScope);
       graphScope=readScope(s.graphScope);
       if (typeof s.notesMarkRead==='boolean') notesMarkRead=s.notesMarkRead;
       // notesMemorize is not restored: the page always opens in browse mode, and you enter Memorize on purpose
