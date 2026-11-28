@@ -1195,8 +1195,18 @@
     font:800 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.12em; text-transform:uppercase;
     color:var(--muted); padding-bottom:3px; border-bottom:1px solid var(--line-2); }
   /* a field's own colour (JR_FIELD_COLORS) on its heading */
-  .jr-lbl.jr-tinted{ color:color-mix(in srgb, var(--jc) 88%, var(--ink)); border-bottom-color:color-mix(in srgb, var(--jc) 45%, var(--line-2)); }
-  .jr-lbl.jr-tinted::before{ content:''; flex:0 0 auto; width:7px; height:7px; border-radius:2px; background:var(--jc); }
+  /* a field's colour (JR_FIELD_COLORS) is only a small, muted dot before its name — the text
+     itself stays the page's grey, so a day does not turn into a paint chart */
+  .jr-tinted{ --jdot:color-mix(in srgb, var(--jc) 60%, var(--muted)); }
+  .jr-lbl.jr-tinted::before{ content:''; flex:0 0 auto; width:5px; height:5px; border-radius:50%; background:var(--jdot); }
+  /* Quiet by default: a heading's explanation is its tooltip, not a line of text beside it; a box's
+     example text shows only once the box is being typed in; a section's add / cite buttons stay
+     faint until the section is pointed at or worked in. */
+  .jr-lbl > .jr-hint{ display:none; }
+  #journal textarea::placeholder, #journal input::placeholder{ color:transparent; }
+  #journal textarea:focus::placeholder, #journal input:focus::placeholder{ color:var(--muted); }
+  #journal .jr-refbtns{ opacity:.3; transition:opacity .15s; }
+  #journal .jr-sec:hover .jr-refbtns, #journal .jr-sec:focus-within .jr-refbtns{ opacity:1; }
   .jr-hint{ font-weight:400; font-size:9px; line-height:1.2; letter-spacing:0; text-transform:none; color:var(--muted); opacity:.7; }
   /* ── mantras: several per day, the same shape as the letters ── */
   .jr-mantras{ display:flex; flex-direction:column; gap:5px; }
@@ -1329,9 +1339,8 @@
   .jr-only-sel.on{ border-color:var(--accent); color:var(--ink); }
   .jr-only-pick:hover{ color:var(--ink); border-color:var(--accent); }
   .jr-only-pick.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
-  .jr-only-pick.jr-tinted{ color:color-mix(in srgb, var(--jc) 85%, var(--ink)); border-color:color-mix(in srgb, var(--jc) 40%, var(--line)); }
-  .jr-only-pick.jr-tinted:hover{ border-color:var(--jc); }
-  .jr-only-pick.jr-tinted.on{ background:var(--jc); border-color:var(--jc); color:#17171a; }
+  .jr-only-pick.jr-tinted::before, .jr-all-lbl.jr-tinted::before{ content:''; display:inline-block; width:5px; height:5px; border-radius:50%; background:var(--jdot); margin-right:5px; vertical-align:2px; }
+  .jr-only-pick.jr-tinted.on::before{ background:currentColor; }
   .jr-only-fs{ display:flex; align-items:center; gap:2px; margin-left:6px; }
   .jr-only-fs button{ cursor:pointer; font-weight:700; font-size:10px; line-height:1; color:var(--muted);
     border:1px solid var(--line); background:var(--surface-2); border-radius:5px; width:18px; height:18px;
@@ -1355,8 +1364,6 @@
   .jr-all-lbl{ font-size:12.5px; font-weight:700; line-height:1.45; color:var(--ink-soft); cursor:pointer;
     text-align:right; overflow-wrap:anywhere; }
   .jr-all-lbl:hover{ color:var(--accent); text-decoration:underline; }
-  .jr-all-lbl.jr-tinted, .jr-tl-body .jr-all-lbl.jr-tinted{ color:color-mix(in srgb, var(--jc) 88%, var(--ink)); }
-  .jr-all-lbl.jr-tinted:hover{ color:var(--jc); }
   /* a hairline between a day's fields, so where one field ends and the next begins is plain */
   .jr-all-row + .jr-all-row{ border-top:1px solid color-mix(in srgb, var(--line) 80%, transparent); margin-top:4px; padding-top:5px; }
   @media (max-width:640px){ .jr-all-row{ grid-template-columns:1fr; gap:0; }
@@ -9502,7 +9509,7 @@
     const doneWrap=document.createElement('div'); doneWrap.className='jr-sec';
     const dLbl=document.createElement('div'); dLbl.className='jr-lbl'; dLbl.textContent="I've done"; jrTint(dLbl, 'tickets');
     const dHint=document.createElement('span'); dHint.className='jr-hint'; dHint.textContent='Tickets completed on this day';
-    dLbl.append(dHint);
+    dLbl.append(dHint); dLbl.title=dHint.textContent;
     doneWrap.append(dLbl);
 
     const list=document.createElement('div'); list.className='jr-done-list'; list.dataset.day=key;
@@ -9533,7 +9540,7 @@
       const sub=document.createElement('div'); sub.className='jr-sec jr-sec-sub';
       const sl=document.createElement('div'); sl.className='jr-lbl'; sl.textContent=spec.label; jrTint(sl, spec.key);
       const sh=document.createElement('span'); sh.className='jr-hint'; sh.textContent=spec.hint;
-      sl.append(sh);
+      sl.append(sh); sl.title=spec.hint;
       sub.append(sl);
       sub.append(journalTextarea(key, spec.key, spec.placeholder, 2));
       renderImageStrip(sub, journalFieldImgsRO(key, spec.key), true, ()=>{ pruneJournal(); save(); renderJournal(); });
@@ -10272,7 +10279,7 @@
     const wrap=document.createElement('div'); wrap.className='jr-sec';
     const lbl=document.createElement('div'); lbl.className='jr-lbl'; lbl.textContent=spec.label; jrTint(lbl, spec.key);
     const hint=document.createElement('span'); hint.className='jr-hint'; hint.textContent=spec.hint;
-    lbl.append(hint);
+    lbl.append(hint); lbl.title=spec.hint;
     wrap.append(lbl);
     if (spec.key==='remember')      wrap.append(journalNoteRefs(key));
     else if (spec.key==='lookout')  wrap.append(journalTicketRefs(key));
