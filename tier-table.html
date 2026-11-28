@@ -2382,6 +2382,28 @@
   .spotlight-sl.sent{ opacity:1; color:var(--tag-started); border-color:var(--tag-started); }
   .spotlight-x{ margin-left:6px; opacity:.55; }
   .spotlight-x:hover{ opacity:1; color:var(--danger); }
+  /* Unshrink all: how many are shrunk and when the last comes back. Only there while any are, and
+     kept on a collapsed toolbar (bar-keep), so it is never more than one click away. */
+  #b-shrunk .shrunk-left{ margin-left:5px; font-size:10px; opacity:.7; font-variant-numeric:tabular-nums; }
+
+  /* ── shrink: a ticket tucked away for a while, drawn as a sliver in its own place ── */
+  .shrunk{ flex:0 0 auto; position:relative; box-sizing:border-box; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; gap:6px; overflow:hidden;
+    background:color-mix(in srgb, var(--tier,var(--tier-BL)) 22%, var(--card-bg));
+    border:1px dashed color-mix(in srgb, var(--tier,var(--tier-BL)) 60%, var(--line-2));
+    border-radius:calc(5px * var(--scale)); opacity:.7; color:var(--ink-soft);
+    font-size:calc(10px * var(--scale)); line-height:1; touch-action:manipulation;
+    transition:opacity .14s ease, background .14s ease; }
+  .shrunk:hover{ opacity:1; background:color-mix(in srgb, var(--tier,var(--tier-BL)) 40%, var(--card-bg)); }
+  .shrunk .shrunk-n{ font-weight:800; color:var(--ink); font-variant-numeric:tabular-nums; }
+  .shrunk .shrunk-t{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* along a board row: an upright sliver as tall as the cards; a run of them is one, with a count */
+  #rows:not(.transposed) .shrunk{ width:calc(12px * var(--scale)); }
+  #rows:not(.transposed) .shrunk.many{ width:calc(22px * var(--scale)); }
+  #rows:not(.transposed) .shrunk .shrunk-t{ display:none; }
+  /* down a column (Columns, Matrix, Projects): a thin strip, wide enough to still whisper the titles */
+  #rows.transposed .shrunk, .em-body .shrunk, .proj-body .shrunk{ align-self:stretch; justify-content:flex-start;
+    height:calc(15px * var(--scale)); padding:0 calc(8px * var(--scale)); }
   .vf{ display:flex; gap:4px; align-items:stretch; padding:3px; background:rgba(128,128,128,.09); border:1px solid var(--line); border-radius:11px; box-shadow:0 2px 8px rgba(0,0,0,.15); }
   .vf button{ cursor:pointer; font-weight:600; font-size:12px; line-height:1; letter-spacing:.01em; border:1px solid transparent; background:transparent; color:var(--ink-soft); border-radius:8px; padding:8px 11px; opacity:.6; transition:opacity .14s ease, background .14s ease, color .14s ease; }
   /* "All" = no pick in this group; lit in a quiet outline so it does not read as a filter */
@@ -4051,7 +4073,8 @@
     <!-- REMNANT: <button id="b-add" class="tbtn">+ Ticket</button> — removed; add via a tier row, its label, or the + hint -->
     <button id="b-tts" class="tbtn bar-keep" title="TTS mode — while on, clicking a ticket reads its title aloud instead of opening it" aria-label="TTS">🔊<span class="bar-lbl"> TTS</span></button>
     <button id="b-gray" class="tbtn">Muted</button>
-    <button id="b-spotlight" class="tbtn">Spotlight <span class="n" id="n-spotlight">0</span><span class="spotlight-sl" id="b-spotlight-sl" title="Send the spotlighted tickets to the short list" hidden>→ List</span><span class="spotlight-x" id="b-spotlight-x" title="Clear all spotlighted tickets">✕</span></button>
+    <button id="b-spotlight" class="tbtn">Spotlight <span class="n" id="n-spotlight">0</span><span class="spotlight-sl" id="b-spotlight-sl" title="Send the spotlighted tickets to the short list" hidden>→ List</span><span class="spotlight-sl" id="b-spotlight-shrink" title="Shrink every other ticket for a while, so only the spotlighted ones stay full size" hidden>⤡ rest</span><span class="spotlight-x" id="b-spotlight-x" title="Clear all spotlighted tickets">✕</span></button>
+    <button id="b-shrunk" class="tbtn bar-keep" hidden>↩ Unshrink all <span class="n" id="n-shrunk">0</span><span class="shrunk-left" id="shrunk-left"></span></button>
     <button id="b-find" class="tbtn bar-keep" title="Find a ticket by name in this view  ( / )" aria-label="Find">🔍<span class="bar-lbl"> Find</span></button>
     <button id="b-nextup" class="tbtn bar-keep" title="Go somewhere worth going — press again for another  ( N )">🎲</button>
     <!-- Near-forget (a filter, like a category) and Forgotten sit up here beside the dice; a collapsed bar puts them away -->
@@ -5332,6 +5355,7 @@
     // a render in the middle of that must not wipe it
     const sl=$('#b-spotlight-sl');
     if (!sl.classList.contains('sent')) sl.hidden = spotlightIds.size===0;
+    $('#b-spotlight-shrink').hidden = spotlightIds.size===0;
   }
   // Spotlight picks a set out of whatever view is in front of you; the short list is where a set
   // is put in an order and worked through. Sending one to the other is the step between, and it
@@ -5404,6 +5428,133 @@
   // or clearing the selection. Clicking the board, row labels, headers or the "+" hints never
   // drops it, so a spotlit set survives browsing, adding and editing tickets.
   // REMNANT: a capture-phase pointerdown listener used to exit spotlight on any click-away.
+
+  // ── shrink: tuck tickets out of the way for a while ──
+  // Spotlight's opposite: rather than picking the few to look at, pick the clutter and squeeze it
+  // to a sliver in its own place. Rows keep their shape and order (the number keys and Shift+click
+  // ranges still read the same), and nothing jumps when it comes back. Side-by-side slivers merge
+  // into one with a count. Temporary by design: a ticket comes back by itself when its time is
+  // up, or as soon as it is edited (a change means it matters again), and the toolbar's Unshrink all
+  // brings everything back at once. Kept in this browser only — never synced, never part of a
+  // ticket, never a data change. Board, Columns, Matrix and Projects draw it; other views don't.
+  // One click, always an hour: there is no length to choose, so shrinking costs no thought.
+  const SHRINK_KEY='tier-table-shrunk', SHRINK_MS=60*60000;
+  const SHRINK_VIEWS=['board','tboard','em','proj'];
+  // id (as a string) → { until, fp }; fp is the ticket as it stood when it was shrunk
+  const shrunk=new Map();
+  try{ const o=JSON.parse(localStorage.getItem(SHRINK_KEY)||'{}');
+       for (const k in o) if (o[k] && o[k].until>Date.now()) shrunk.set(k, o[k]); }catch(_){ }
+  // "Edited" = the stamp every edit leaves, plus the fields a quick toggle can change without one
+  const shrinkFp = t => [t.lastTouched||0, t.tier??'', (t.special||[]).join(','), +t.highlight||0,
+    t.emUrgency||'', t.emImportance||'', t.project||'', t.text||''].join('|');
+  function saveShrunk(){ try{ localStorage.setItem(SHRINK_KEY, JSON.stringify(Object.fromEntries(shrunk))); }catch(_){ } }
+  const isShrunk = id => shrunk.has(String(id));
+  // Lets go of whatever is due back, changed since, or no longer live (completed, forgotten,
+  // deleted). An empty table means "not loaded yet", not "all gone". True when any went.
+  function pruneShrunk(){
+    let gone=false; const n=Date.now();
+    for (const [id,s] of shrunk){
+      const t=tasks.length ? findTask(id) : null;
+      if (s.until<=n || (tasks.length && (!t || shrinkFp(t)!==s.fp))){ shrunk.delete(id); gone=true; }
+    }
+    if (gone) saveShrunk();
+    return gone;
+  }
+  function shrinkTickets(list){
+    const until=Date.now()+SHRINK_MS;
+    for (const t of list){ if (!t) continue; shrunk.set(String(t.id), { until, fp:shrinkFp(t) }); selIds.delete(t.id); }
+    saveShrunk(); afterShrinkChange();
+  }
+  // ids: the tickets to bring back; none given = all of them
+  function unshrink(ids){
+    if (ids==null) shrunk.clear(); else for (const id of ids) shrunk.delete(String(id));
+    saveShrunk(); afterShrinkChange();
+  }
+  function afterShrinkChange(){ scheduleShrink(); renderNoPush(); }
+  // one timer for whichever ticket is due back next; the toolbar countdown ticks on its own
+  let shrinkTimer=null, shrinkTick=null;
+  function scheduleShrink(){
+    clearTimeout(shrinkTimer); shrinkTimer=null;
+    if (!shrunk.size){ clearInterval(shrinkTick); shrinkTick=null; syncShrinkBtn(); return; }
+    const next=Math.min(...[...shrunk.values()].map(s=>s.until));
+    shrinkTimer=setTimeout(()=>{
+      if (pruneShrunk()){ if (SHRINK_VIEWS.includes(view)) renderNoPush(); else syncShrinkBtn(); }
+      scheduleShrink();
+    }, Math.min(Math.max(next-Date.now(), 0)+500, 2**31-1));
+    if (!shrinkTick) shrinkTick=setInterval(syncShrinkBtn, 30000);
+  }
+  const fmtLeft = ms => { const m=Math.max(1, Math.ceil(ms/60000)); return m<60 ? m+'m' : Math.floor(m/60)+'h'+(m%60 ? ' '+(m%60)+'m' : ''); };
+  function syncShrinkBtn(){
+    const b=$('#b-shrunk'); if (!b) return;
+    b.hidden=!shrunk.size;
+    if (!shrunk.size) return;
+    const ends=[...shrunk.values()].map(s=>s.until), n=Date.now();
+    const first=Math.min(...ends), last=Math.max(...ends);
+    $('#n-shrunk').textContent=shrunk.size;
+    $('#shrunk-left').textContent='· '+fmtLeft(last-n);
+    b.title=shrunk.size+' shrunk ticket'+(shrunk.size>1?'s':'')+' — '
+      +(last-first<60000 ? 'back in '+fmtLeft(last-n) : 'the first back in '+fmtLeft(first-n)+', the last in '+fmtLeft(last-n))
+      +'\nClick to bring them all back now';
+  }
+  // the ticket menu's row: shrink this one (or the selection it is part of), or bring it back
+  function shrinkMenuItem(t, after){
+    if (isShrunk(t.id)) return { mid:'shrink', label:'↩ Unshrink', fn:after(()=>unshrink([t.id])) };
+    const group = selHas(t.id) && selIds.size>1 ? selTickets() : [t];
+    return { mid:'shrink', label:'⤡ Shrink'+(group.length>1 ? ' '+group.length+' selected' : '')+' for an hour',
+      fn:after(()=>shrinkTickets(group)) };
+  }
+  // Spotlight picked the few; this tucks away everything else the view would show
+  function spotlightShrinkRest(){
+    const rest=tasks.filter(t=>!spotlightIds.has(t.id) && passesFilter(t));
+    spotlightOn=false; spotlightPicking=false; spotlightIds=new Set();
+    syncSpotlightBtn();
+    shrinkTickets(rest);
+  }
+  // After a view has drawn its cards: each run of shrunk cards side by side becomes one sliver.
+  // The sliver is not a .card, so dragging, ranking and selecting all pass it by.
+  function applyShrink(){
+    if (pruneShrunk()) scheduleShrink();
+    syncShrinkBtn();
+    if (!shrunk.size || !SHRINK_VIEWS.includes(view)) return;
+    for (const box of document.querySelectorAll('#rows .track, #em .em-body, #proj .proj-body')){
+      let run=[];
+      const flush=()=>{
+        if (run.length){
+          const list=run.map(el=>findTask(el.dataset.id)).filter(Boolean);
+          if (list.length) run[0].before(shrunkStub(list));
+          run.forEach(el=>el.remove());
+        }
+        run=[];
+      };
+      for (const el of [...box.children]){
+        if (el.classList.contains('card') && isShrunk(el.dataset.id)) run.push(el); else flush();
+      }
+      flush();
+    }
+  }
+  function shrunkStub(list){
+    const el=document.createElement('div'); el.className='shrunk'+(list.length>1?' many':'');
+    el.style.setProperty('--tier', tierVar(list[0].tier));
+    if (list.length>1){ const n=document.createElement('span'); n.className='shrunk-n'; n.textContent=list.length; el.append(n); }
+    const titles=list.map(t=>(t.text||'(untitled)').split('\n')[0]);
+    const lbl=document.createElement('span'); lbl.className='shrunk-t'; lbl.textContent=titles.join(' · '); el.append(lbl);
+    const back=Math.max(...list.map(t=>shrunk.get(String(t.id))?.until||0));
+    el.title='Shrunk — back in '+fmtLeft(back-Date.now())+'\n'+titles.map(s=>'• '+s).join('\n')
+      +'\n'+(list.length>1 ? 'Click to bring them back, all or one' : 'Click to bring it back · right-click for more');
+    // not a drag, a marquee or a long-press on whatever is underneath
+    el.addEventListener('pointerdown', e=>e.stopPropagation());
+    const ids=list.map(t=>t.id);
+    const menu=e=>openCtxMenu(e.clientX, e.clientY, [
+      { label:'↩ Bring '+(list.length>1 ? 'all '+list.length : 'it')+' back', key:'b', fn:()=>unshrink(ids) },
+      ...(list.length>1 ? list.map((t,i)=>({ label:'↩ '+(titles[i].length>40 ? titles[i].slice(0,39)+'…' : titles[i]), fn:()=>unshrink([t.id]) })) : []),
+      ...(shrunk.size>list.length ? [{ label:'↩ Unshrink all '+shrunk.size, key:'a', fn:()=>unshrink() }] : []),
+    ]);
+    el.addEventListener('click', e=>{ e.preventDefault(); e.stopPropagation();
+      if (list.length===1) unshrink(ids); else menu(e); });
+    el.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); menu(e); });
+    return el;
+  }
+  scheduleShrink();
 
   const shuffleOrders = {};  // key → shuffled task-id array; cleared on any full render()
   // when render() last rebuilt the DOM; read by the bare-letter shortcut guard below
@@ -5521,6 +5672,7 @@
     // REMNANT: if (view==='kanban') renderKanban(); else …
     // 'board' and 'tboard' both land in renderBoard(), which reads `view` for the orientation
     if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else if (view==='tags') renderTagsView(); else if (view==='books') renderBooksView(); else if (view==='sorts') renderSortsView(); else if (view==='recur') renderRecurView(); else if (view==='track') renderTrackView(); else if (view==='float') renderFloat(); else renderBoard();
+    applyShrink();   // shrunk tickets become slivers — Board, Columns, Matrix and Projects only
     syncSelBar();
     paintFoundMarker();   // the search marker outlives the render that just rebuilt the DOM
     // Pins run BEFORE focus is restored, not after. syncAllPins() reaches every field, and
@@ -5769,7 +5921,8 @@
   }
   function randomFocus(key){
     const currentFocusId = rowsEl.querySelector('.card.focused')?.dataset?.id;
-    let pool = tasks.filter(t=>passesFilter(t) && boardKeyFor(t.tier)===key);
+    // a shrunk ticket is tucked away on purpose; the dice leave it be
+    let pool = tasks.filter(t=>passesFilter(t) && boardKeyFor(t.tier)===key && !isShrunk(t.id));
     if (!pool.length){ alert('No tickets in this tier.'); return; }
     // exclude currently focused unless it's the only one
     const candidates = pool.length > 1 ? pool.filter(t=>String(t.id)!==currentFocusId) : pool;
@@ -14379,6 +14532,8 @@
   $('#b-spotlight').onclick=()=>toggleSpotlightPicking();
   $('#b-spotlight-x').onclick=e=>{ e.stopPropagation(); exitSpotlight(); };
   $('#b-spotlight-sl').onclick=e=>{ e.stopPropagation(); spotlightToShortlist(); };
+  $('#b-spotlight-shrink').onclick=e=>{ e.stopPropagation(); spotlightShrinkRest(); };
+  $('#b-shrunk').onclick=()=>unshrink();
   applyGray();
   // ── find: search a view's tickets by name, then land on the one you pick ───────────────
   // Every view shows a different slice of the same tasks — the board hides Reference notes, the Graph
@@ -15174,6 +15329,7 @@
     const items=[
       ...(SEL_VIEWS.includes(view) && !inSomeday(t) ? [{ mid:'select', ...openTicketMenuSelItem(t) }] : []),
       { mid:'spot', label:(spotlightOn&&spotlightIds.has(t.id))?'Remove from spotlight':'Spotlight', active:spotlightOn&&spotlightIds.has(t.id), fn:after(()=>toggleSpotlightFor(t)) },
+      ...(SHRINK_VIEWS.includes(view) ? [shrinkMenuItem(t, after)] : []),
       { mid:'star1', label:'Starred', active:t.highlight===1, fn:after(()=>{ t.highlight=(t.highlight===1?0:1); render(); }) },
       { mid:'star2', label:'★★', active:t.highlight===2, fn:after(()=>{ t.highlight=(t.highlight===2?0:2); render(); }) },
     ];
@@ -15278,7 +15434,7 @@
   // and hidden ahead of time. A row's id, not its label, is what is remembered: labels change
   // with the ticket ("Set tier: S ▸").
   const CTX_CATALOG = [
-    ['select','Select (pick several)'], ['spot','Spotlight'], ['star1','Starred'], ['star2','Double starred'],
+    ['select','Select (pick several)'], ['spot','Spotlight'], ['shrink','Shrink for a while'], ['star1','Starred'], ['star2','Double starred'],
     ['tier','Set tier'], ['colour','Colour (notes)'], ['flag','Set work status'], ['action','Physical action'],
     ['category','Category'], ['difficulty','Difficulty'], ['size','Size'], ['willing','Willingness'],
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
@@ -27107,6 +27263,8 @@ const SPRITES = {
         fn:()=>bulk('Colour '+c.label, t=>{ if (!isNote(t) || normNoteColor(t.noteColor)===c.key) return false; t.noteColor=c.key; }) })),
       { label:'No colour', fn:()=>bulk('Colour cleared', t=>{ if (!isNote(t) || !t.noteColor) return false; t.noteColor=null; }) },
     ]));
+    b('⤡ Shrink','Shrink them to slivers in their own places for an hour — they come back by themselves', ()=>{
+      const l2=selTickets(); shrinkTickets(l2); selToast(l2.length+' shrunk for an hour'); });
     b('More ▾','Short list, spotlight, never-forget, hard-won mark', x=>selMenu(x, [
       { label:'📋 Add to the Short List', key:'s', fn:()=>{ let k=0; for (const t of selTickets()) if (!shortlist.includes(t.id)){ shortlist.push(t.id); k++; } save(); render(); selToast(k+' added to the Short List'); } },
       { label:'◉ Spotlight them', fn:()=>{ spotlightOn=true; for (const t of selTickets()) spotlightIds.add(t.id); syncSpotlightBtn(); render(); } },
