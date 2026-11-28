@@ -812,33 +812,9 @@
   }
   .ta-pin:hover{ opacity:1; color:var(--ink); border-color:var(--accent); }
   .ta-pin.on{ opacity:1; color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
-  /* the read button rides beside the pin, in the same corner stack */
-  .ta-read{ right:22px; }
-  /* ── read view ── one field, lifted out of a busy page and shown whole.
-     Deliberately not editable: this is for reading back what is already written, so nothing
-     here can change the entry by accident. */
-  /* above the toolbar and the image viewer both: while this is up it is the only thing to read */
-  #ta-read{ z-index:90; background:rgba(0,0,0,.92); display:grid;
-    grid-template-rows:auto 1fr; place-items:stretch;
-    backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px); }
-  #ta-read[hidden]{ display:none; }
-  .tr-bar{ display:flex; align-items:center; gap:10px; padding:10px 14px; }
-  .tr-title{ font:800 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em;
-    text-transform:uppercase; color:#cfcbd8; }
-  .tr-hint{ font-size:11px; color:#8e8a99; margin-left:auto; }
-  .tr-btn{ cursor:pointer; font-size:11.5px; line-height:1; color:#e9e6f0;
-    background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.18);
-    border-radius:7px; padding:6px 11px; }
-  .tr-btn:hover{ background:rgba(255,255,255,.18); }
-  /* the stage scrolls, and the sheet inside it grows to whatever the text needs — the whole
-     point is to see all of it, so nothing is clipped to a fixed height */
-  .tr-stage{ overflow:auto; padding:0 14px 22px; display:flex; justify-content:center; }
-  .tr-sheet{ width:min(860px,100%); height:max-content; background:var(--surface);
-    border:1px solid var(--line); border-radius:12px; padding:22px 24px;
-    box-shadow:0 18px 60px rgba(0,0,0,.5); }
-  .tr-text{ margin:0; font:15px/1.62 ui-sans-serif,system-ui,sans-serif; color:var(--ink);
-    white-space:pre-wrap; overflow-wrap:anywhere; }
-  .tr-empty{ color:var(--muted); font-style:italic; }
+  /* the focus button rides beside the pin, in the same corner stack */
+  .ta-ffocus{ right:22px; font-size:11px; }
+  /* REMNANT: the read view's styles (#ta-read, .tr-*) sat here. */
   /* ── title focus ── the ticket's title alone, large, on a dark blurred screen. Read-only. */
   #title-focus{ z-index:95; padding:24px;
     background:radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--accent) 6%, rgba(12,12,16,.86)) 0%, rgba(8,8,12,.92) 72%);
@@ -3959,17 +3935,7 @@
     <div class="lb-stage" id="lb-stage"><img id="lb-img" alt="" draggable="false"></div>
   </div>
 
-  <!-- read view: one text field, dimmed out of its page and shown in full. Read-only by design -->
-  <div id="ta-read" class="overlay" hidden>
-    <div class="tr-bar">
-      <span class="tr-title" id="tr-title">Reading</span>
-      <span class="tr-hint">Reading only — nothing here can be edited</span>
-      <button class="tr-btn" id="tr-x" title="Close (Esc)">Done</button>
-    </div>
-    <div class="tr-stage" id="tr-stage">
-      <div class="tr-sheet"><p class="tr-text" id="tr-text"></p></div>
-    </div>
-  </div>
+  <!-- REMNANT: #ta-read, the read view (one field, read-only, full height); field focus replaced it -->
 
   <!-- title focus: the ticket's title alone, big; read-only -->
   <div id="title-focus" class="overlay" hidden>
@@ -17305,8 +17271,8 @@
   // was a full second across the journal's ~180 fields. syncAllPins() now measures them all
   // first and passes the numbers in; callers with a single field can still omit it.
   function syncPinButton(ta, geo){
-    // The read button asks nothing of the field's identity — it only reads what is in the box
-    // right now — so it is offered even where a pin cannot be keyed and persisted.
+    // The focus button asks nothing of the field's identity, so it is offered even where a pin
+    // cannot be keyed and persisted.
     const rhost=taWrapFor(ta);
     if (rhost) syncReadButton(ta, rhost);
     const k=pinKeyOf(ta);
@@ -17346,68 +17312,29 @@
     ta.classList.toggle('held-short', collapsed.has(k));
   }
 
-  // ── read view ──────────────────────────────────────────────────────────────────────────
-  // A field on this page is always surrounded by a dozen others; reading one back means
-  // picking it out of that. This lifts a single field onto a dimmed screen at full height.
-  // It is deliberately read-only: opening something to read it must never risk changing it.
+  // ── focus button ── the ◎ in a journal box's corner opens that box in field focus (editable,
+  // writes through). It is in the corner, beside the pin, so it is there on touch screens too,
+  // where the hover ◎ never shows.
+  // REMNANT: this corner held ⤢, the read view — one field lifted onto a dimmed screen,
+  // read-only, on every textarea in the app. Field focus replaced it.
   function syncReadButton(ta, host){
-    let btn=host.querySelector(':scope > .ta-read');
-    // nothing written is nothing to read — and the placeholder is not content
-    // the title box has title focus (◎) instead
-    if (!ta.value.trim() || ta.id==='detail-text'){ if (btn) btn.remove(); return; }
+    let btn=host.querySelector(':scope > .ta-ffocus');
+    if (!ta.matches('#journal textarea[data-jr-field]')){ if (btn) btn.remove(); return; }
     if (!btn){
       btn=document.createElement('button');
-      btn.type='button'; btn.className='ta-pin ta-read';
+      btn.type='button'; btn.className='ta-pin ta-ffocus';
       btn.tabIndex=-1;
-      btn.textContent='⤢';
-      btn.title='Read this on its own, full height (nothing can be edited there)';
+      btn.textContent='◎';
+      btn.title='Focus on this field';
       // pointerdown for the same reason the pin uses it: click lands after blur has already
       // reshaped the field underneath
       btn.addEventListener('pointerdown', e=>{
         e.preventDefault(); e.stopPropagation();
-        openReadView(ta);
+        openFieldFocus(ta);
       });
       host.append(btn);
     }
   }
-
-  // The label above the text: whatever the page already calls this field, so the reader knows
-  // what they are looking at once everything around it is dimmed away.
-  function readViewLabel(ta){
-    const wrap=ta.closest('.jr-sec, .proj-panel, .sheet, .jr-person');
-    const lbl=wrap && wrap.querySelector('.jr-lbl, .field-label, .proj-h');
-    if (lbl){
-      // the label carries a trailing hint span; the first text node is the name itself
-      const first=[...lbl.childNodes].find(n=>n.nodeType===3 && n.textContent.trim());
-      if (first) return first.textContent.trim();
-      return lbl.textContent.trim();
-    }
-    return ta.placeholder ? ta.placeholder.replace(/[….]+$/,'') : 'Reading';
-  }
-
-  function openReadView(ta){
-    const el=$('#ta-read'); if (!el) return;
-    $('#tr-title').textContent=readViewLabel(ta);
-    const body=$('#tr-text');
-    const text=ta.value;
-    body.textContent = text.trim() ? text : '(empty)';
-    body.classList.toggle('tr-empty', !text.trim());
-    el.hidden=false;
-    $('#tr-stage').scrollTop=0;
-    // focus the close button so Esc and Enter both land somewhere sensible, and so the field
-    // underneath has genuinely lost focus — no keystroke can reach it while this is open
-    $('#tr-x').focus();
-  }
-  function closeReadView(){
-    const el=$('#ta-read'); if (!el || el.hidden) return;
-    el.hidden=true;
-  }
-  $('#tr-x').onclick=closeReadView;
-  // clicking the dimmed surround closes, the same as the image lightbox
-  $('#ta-read').addEventListener('pointerdown', e=>{
-    if (e.target.closest('.tr-sheet') || e.target.closest('.tr-btn')) return;
-    closeReadView();
-  });
 
   // Every textarea currently on screen: offer the button where it helps, and re-apply the
   // shape of anything explicitly held. Runs after each render, since a render replaces the
@@ -20239,11 +20166,11 @@
     parts.push(row.querySelector('.jr-only-v')?.textContent||'');
     for (const p of parts) if (p.trim()) speakText(p, true);
   }, true);
-  // ── journal field focus ── a ◎ button shows over whichever journal field the pointer is on.
-  // A daily box (textarea) opens editable and writes through to the real box; a row of the
-  // one-field views (.jr-only-v) opens read-only.
+  // ── journal field focus ── a daily box (textarea) opens from the ◎ in its corner (see
+  // syncReadButton), editable, writing through to the real box; a row of the one-field views
+  // (.jr-only-v) opens read-only from a ◎ that shows over the row the pointer is on.
   const ffEl=$('#field-focus'), ffEdit=$('#ff-edit'), ffRead=$('#ff-read'), ffBtn=$('#jr-fbtn');
-  const FF_TARGET='#journal textarea[data-jr-field], #journal .jr-only-v';
+  const FF_TARGET='#journal .jr-only-v';   // the daily boxes have their own ◎ in the corner
   let ffSrc=null;   // the field being focused, and the one the button is over
   let ffOver=null;
   let ffEditable=false;
@@ -24697,14 +24624,6 @@ const SPRITES = {
   $('#preview').addEventListener('pointerdown',e=>{ if(e.target===$('#preview')){ pending=null; $('#preview').hidden=true; } });
 
   window.addEventListener('keydown',e=>{
-    // The read view owns the keyboard while it is up, for the same reason the image viewer
-    // does: the board's single-letter accelerators are still listening underneath it.
-    if (!$('#ta-read').hidden && e.key!=='Escape'){
-      // arrows, page keys and the scroll wheel still need to work — it is a page of text
-      if (!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key)
-          && !e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault();
-      return;
-    }
     // While the viewer is open it owns the keyboard — the board's single-letter accelerators
     // underneath would otherwise fire on every zoom keystroke.
     if (!$('#lightbox').hidden && e.key!=='Escape'){
@@ -24716,8 +24635,6 @@ const SPRITES = {
       return;
     }
     if (e.key==='Escape'){
-      // the read view sits above everything, including the lightbox, so it takes Esc first
-      if (!$('#ta-read').hidden){ e.preventDefault(); closeReadView(); return; }
       if (!$('#title-focus').hidden){ e.preventDefault(); closeTitleFocus(); return; }
       if (!$('#field-focus').hidden){ e.preventDefault(); closeFieldFocus(); return; }
       // the lightbox sits above every sheet, so it takes Esc before any of them
@@ -25548,7 +25465,7 @@ const SPRITES = {
   function kbSheetOpen(){
     return [detail, settings, drawer, quick, qnote, ctx, ctxSub, picker, dpop, findEl, kbHelp,
       $('#daypop'), $('#preview'), $('#scratch'), $('#askc'), $('#askt'), $('#padd'), $('#nhist'),
-      $('#lightbox'), $('#ta-read'), $('#title-focus'), $('#field-focus'), $('#fam')].some(n=>n && !n.hidden);
+      $('#lightbox'), $('#title-focus'), $('#field-focus'), $('#fam')].some(n=>n && !n.hidden);
   }
   // the scroller under the middle of the screen — each view scrolls a different element
   function kbScroller(axis){
