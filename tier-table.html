@@ -603,9 +603,10 @@
   /* a visible track, so a strip that scrolls says so even before an arrow is noticed */
   .proj-cols{ scrollbar-color:var(--line) transparent; }
   /* the columns strip: scrolls sideways between projects, each column scrolls on its own */
-  /* The panels sit in a grid of --prows rows (the Rows setting), filled left to right, top
-     row first. The strip scrolls both ways once the panels outgrow it. A panel's default
-     height shares the strip's height between the rows; a resized panel keeps its own size. */
+  /* The panels sit in a grid of --pcols columns (the Columns setting), filled left to right,
+     top row first. The strip scrolls once the panels outgrow it. A panel's default width
+     shares the strip's width between the columns and its default height shares the strip's
+     height between the rows; a resized panel keeps its own size. */
   .proj-cols{ display:grid; grid-template-rows:repeat(var(--prows,1), max-content); grid-auto-flow:row;
     grid-template-columns:repeat(var(--pcols,1), max-content); align-items:start; gap:8px;
     flex:1 1 auto; min-height:0; min-width:0; overflow:auto; padding-bottom:4px; scrollbar-width:thin; }
@@ -613,7 +614,7 @@
   .proj-cols::-webkit-scrollbar-thumb{ background:var(--line); border-radius:5px; }
   .proj-cols::-webkit-scrollbar-thumb:hover{ background:var(--ink-soft); }
   .proj-cols::-webkit-scrollbar-track{ background:transparent; }
-  /* Rows setting in the top bar */
+  /* Columns setting in the top bar */
   .proj-rows{ display:flex; align-items:center; gap:4px; font:800 10px/1 ui-sans-serif,system-ui,sans-serif;
     letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
   .proj-rows .vf button{ padding:3px 8px; }
@@ -648,7 +649,7 @@
 
   /* one project = one column, sized like a transposed-board tier column */
   /* --proj-w / --proj-h: the one size every panel shares once one of them has been resized */
-  .proj-panel{ position:relative; width:var(--proj-w, calc(240px * var(--scale) * var(--card-w,1))); min-width:calc(170px * var(--scale));
+  .proj-panel{ position:relative; width:var(--proj-w, calc((var(--strip-w, 900px) - (var(--pcols,1) - 1) * 8px - 12px) / var(--pcols,1))); min-width:calc(170px * var(--scale));
     height:var(--proj-h, max(calc(200px * var(--scale)), calc((var(--strip-h, 600px) - (var(--prows,1) - 1) * 8px - 6px) / var(--prows,1))));
     min-height:calc(120px * var(--scale)); display:flex; flex-direction:column;
     background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; overflow:hidden; }
@@ -10766,7 +10767,7 @@
   // and then found not to be is an ordinary mistake, not a rewritten history.
   let completedProjects = [];   // same shape + completedAt + ticket
   let projCollapsed = {};       // name → true when the panel is folded to its header
-  let projRows = 2;             // the Projects view's Rows setting: panels laid out in 1–8 rows
+  let projCols = 3;             // the Projects view's Columns setting: panels laid out in 1–4 columns
   let projPanelSize = null;     // {w,h} in px once a panel is resized — shared by every panel; null = default
   // Membership ignores the view filters — a filtered-out ticket is still IN the project, and
   // must not make it look empty to the forget sweep.
@@ -11703,13 +11704,13 @@
     const add=document.createElement('button'); add.className='rl-btn proj-newbtn'; add.textContent='+ New project'; add.onclick=addProject;
     const hint=document.createElement('span'); hint.className='phint';
     hint.textContent='leftmost = most important · click a name to open the project as a ticket · drag a column header to re-rank · right-click a header for more · right-click any ticket ▸ “Turn into a project…” to promote it';
-    // Rows: how many rows the panels are laid out in (ranks fill the top row first)
+    // Columns: how many columns the panels are laid out in (ranks fill the top row first)
     const rowsBox=document.createElement('div'); rowsBox.className='proj-rows';
-    rowsBox.title='How many rows of projects to show — the strip scrolls when they do not fit';
+    rowsBox.title='How many columns of projects to show — further projects wrap onto new rows and the strip scrolls down';
     const rowsSeg=document.createElement('div'); rowsSeg.className='vf';
-    for (const n of [1,2,3,4,5,6,7,8]){
-      const b=document.createElement('button'); b.textContent=n; b.classList.toggle('on', projRows===n);
-      b.onclick=e=>{ e.stopPropagation(); projRows=n; persist(); renderProjects(); };
+    for (const n of [1,2,3,4]){
+      const b=document.createElement('button'); b.textContent=n; b.classList.toggle('on', projCols===n);
+      b.onclick=e=>{ e.stopPropagation(); projCols=n; persist(); renderProjects(); };
       rowsSeg.append(b);
     }
     const foldAll=document.createElement('button'); foldAll.className='rl-btn';
@@ -11719,7 +11720,7 @@
     foldAll.onclick=e=>{ e.stopPropagation();
       projCollapsed={}; if (anyOpen) for (const p of projects) projCollapsed[p.name]=true;
       persist(); renderProjects(); };
-    rowsBox.append('Rows', rowsSeg);
+    rowsBox.append('Columns', rowsSeg);
     top.append(h,add,rowsBox,foldAll,hint);
     wrap.append(top);
 
@@ -11748,8 +11749,9 @@
     // an arrow is shown only when that direction has somewhere to go; the 2px slack keeps a
     // fractional scroll width from leaving a permanently lit arrow that does nothing
     const syncArrows=()=>{
-      // the panels' default height shares this height between the rows
+      // the panels' default size shares the strip's width between the columns and its height between the rows
       cols.style.setProperty('--strip-h', cols.clientHeight+'px');
+      cols.style.setProperty('--strip-w', cols.clientWidth+'px');
       const over = cols.scrollWidth - cols.clientWidth > 2;
       aL.hidden = !over || cols.scrollLeft <= 2;
       aR.hidden = !over || cols.scrollLeft >= cols.scrollWidth - cols.clientWidth - 2;
@@ -11772,10 +11774,11 @@
       return;
     }
 
-    const nRows=Math.max(1, Math.min(projRows, shown.length));
-    cols.style.setProperty('--prows', nRows);
-    cols.style.setProperty('--pcols', Math.ceil(shown.length/nRows));
+    const nCols=Math.max(1, Math.min(projCols, shown.length));
+    cols.style.setProperty('--pcols', nCols);
+    cols.style.setProperty('--prows', Math.ceil(shown.length/nCols));
     cols.style.setProperty('--strip-h', (cols.clientHeight||600)+'px');
+    cols.style.setProperty('--strip-w', (cols.clientWidth||900)+'px');
     if (projPanelSize){ cols.style.setProperty('--proj-w', projPanelSize.w+'px'); cols.style.setProperty('--proj-h', projPanelSize.h+'px'); }
     for (const proj of shown){
       const name=proj.name;
@@ -11802,7 +11805,7 @@
         persist(); renderProjects(); };
       head.append(foldBtn);
       // resize grip: drag any panel's corner and every panel takes the new size together, so
-      // the grid stays even; double-click to go back to the default size for the Rows setting
+      // the grid stays even; double-click to go back to the default size for the Columns setting
       const grip=document.createElement('div'); grip.className='proj-resize';
       grip.title='Drag to resize every project panel — double-click to reset';
       grip.addEventListener('pointerdown', e=>{
@@ -23759,7 +23762,7 @@ const SPRITES = {
     catFilter, projFilter, timeFilter, actionFilter, flagFilter, startedFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesScope, graphScope, sortsKey, sortsAsc, userCats, catBarHidden, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, hero, streakKeepAt,
-    projects, forgottenProjects, completedProjects, projCollapsed, projRows, projPanelSize, forgetDaysProj, graphOpts, recurring,
+    projects, forgottenProjects, completedProjects, projCollapsed, projCols, projPanelSize, forgetDaysProj, graphOpts, recurring,
     cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks:tasks.filter(keepTicket), forgotten, completed, deleted, graveyard, shortlist, someday:someday.filter(keepTicket) });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
   // save(): persists AND marks a real ticket-data change, which triggers the auto-push.
@@ -24089,7 +24092,7 @@ const SPRITES = {
       forgottenProjects=forgottenProjects.filter(p=>takenP.has(p.name)?false:(takenP.add(p.name),true));
       completedProjects=completedProjects.filter(p=>takenP.has(p.name)?false:(takenP.add(p.name),true));
       projCollapsed = (s.projCollapsed && typeof s.projCollapsed==='object') ? {...s.projCollapsed} : {};
-      if ((Number.isInteger(s.projRows) && s.projRows>=1 && s.projRows<=8)) projRows=s.projRows;
+      if ((Number.isInteger(s.projCols) && s.projCols>=1 && s.projCols<=4)) projCols=s.projCols;
       const ps=s.projPanelSize;
       projPanelSize = (ps && ps.w>0 && ps.h>0) ? { w:Math.round(ps.w), h:Math.round(ps.h) } : null;
       // Recurring rules. Every field is re-read defensively: a rule drives ticket creation, so
