@@ -3448,8 +3448,12 @@
   .note.ncolor.hl2{ box-shadow:0 0 0 2px var(--nc) inset, 0 0 12px color-mix(in srgb, var(--nc) 45%, transparent); }
   .note .ntxt{ font-size:12.5px; line-height:1.35; color:var(--ink); white-space:pre-wrap; word-break:break-word; }
   .note.collapsed{ touch-action:none; }
-  .note.dragging{ opacity:.4; }
-  .note-shadow{ background:transparent; border:2px dashed var(--accent); box-shadow:none; pointer-events:none; min-height:44px; }
+  /* note drag, like a ticket drag: the original dims in place, a ghost follows the pointer, and
+     a glowing bar on a neighbour's edge marks where it will land */
+  .note.dragging{ opacity:.35; }
+  .note.note-ghost{ position:fixed; z-index:1000; margin:0; pointer-events:none; cursor:grabbing; box-shadow:0 16px 36px rgba(0,0,0,.5); opacity:.96; transform:rotate(1.2deg); }
+  .notes-grid.note-dragover{ outline:1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset:3px; border-radius:9px; }
+  #note-ins{ position:fixed; z-index:999; width:3px; border-radius:2px; background:var(--accent); box-shadow:0 0 8px var(--accent), 0 0 2px var(--accent); pointer-events:none; display:none; }
   .note.collapsed .ntxt{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; height:auto; -webkit-mask-image:none; mask-image:none; }
   .note.collapsed .ntxt.empty{ color:var(--muted); font-style:italic; }
   .note.expanded{ cursor:default; }
@@ -18790,7 +18794,6 @@
     const notes=task.notes;
     if (!notes.length){ const e=document.createElement('div'); e.className='notes-empty'; e.textContent='No notes yet — add one.'; grid.append(e); return; }
     notes.forEach((n,i)=>{
-      if (nDrag && nDrag.grid===grid && nDrag.overIndex===i) grid.append(makeNoteShadow());
       const isEdit=!!n.edit, isView=!!n.expanded && !isEdit;
       const el=document.createElement('div'); el.dataset.nid=n.id;
       el.className='note '+(isEdit?'edit':isView?'expanded view':'collapsed');
@@ -18833,7 +18836,6 @@
       el.append(grip);
       grid.append(el);
     });
-    if (nDrag && nDrag.grid===grid && nDrag.overIndex===notes.length) grid.append(makeNoteShadow());
   }
   // ── image lightbox ────────────────────────────────────────────────────────────────────
   // Zoom is a scale on the img and nothing else: the stage is an ordinary scroll box, so a
@@ -19276,7 +19278,6 @@
     }
     el.append(w);
   }
-  function makeNoteShadow(){ const s=document.createElement('div'); s.className='note note-shadow'; return s; }
   function renderNotes(){ renderNotesInto(notesGrid, editing); }
   function okNote(task,grid,n){
     // an image with no caption is still a note worth keeping
@@ -19358,18 +19359,50 @@
       ...NOTE_COLORS.map(c=>({ label:c.label, active:n.color===c.key, swatch:c.hex, fn:()=>{ n.color=c.key; renderNotesInto(grid,task); save(); } })),
     ]);
   }
-  // during drag: only move the shadow placeholder, no array mutation, no animation
+  // A note drag works like a ticket drag: the note lifts into a ghost that follows the pointer,
+  // the original stays dimmed where it was, and a glowing bar on the edge of a neighbouring
+  // note shows where it will land. Nothing in the grid moves until the drop — the old version
+  // slid a placeholder into the two-column grid on every move, which reflowed the notes under
+  // the pointer and made the target jump about.
+  function noteDragLift(){
+    const el=nDrag.grid.querySelector('.note[data-nid="'+cssEscape(nDrag.nid)+'"]'); if(!el) return;
+    const r=el.getBoundingClientRect();
+    nDrag.offX=nDrag.startX-r.left; nDrag.offY=nDrag.startY-r.top;
+    const g=el.cloneNode(true); g.classList.add('note-ghost'); g.classList.remove('dragging');
+    // a textarea's typed value is not part of its markup, so carry it over by hand
+    const tas=el.querySelectorAll('textarea'), gtas=g.querySelectorAll('textarea');
+    tas.forEach((t,i)=>{ if (gtas[i]) gtas[i].value=t.value; });
+    g.style.width=r.width+'px'; g.style.height=r.height+'px';
+    document.body.append(g); nDrag.ghost=g; nDrag.node=el;
+    el.classList.add('dragging');
+    nDrag.grid.classList.add('note-dragover');
+  }
+  function noteInsEl(){
+    let m=document.getElementById('note-ins');
+    if (!m){ m=document.createElement('div'); m.id='note-ins'; document.body.append(m); }
+    return m;
+  }
+  // during drag: move the ghost and the marker, no array mutation, no re-render
   function noteDragOverAt(x,y){
-    const grid=nDrag.grid, task=nDrag.task;
-    const cards=[...grid.querySelectorAll('.note:not(.note-shadow)')];
-    let idx=task.notes.length;
-    for (let i=0;i<cards.length;i++){
-      const r=cards[i].getBoundingClientRect();
-      if (y < r.top || (y < r.bottom && x < r.left + r.width/2)){ idx=i; break; }
-    }
-    const fromIdx=task.notes.findIndex(n=>String(n.id)===nDrag.nid);
-    if (fromIdx>=0 && idx>fromIdx) idx--; // dragged card itself isn't in the shadow layout
-    if (nDrag.overIndex!==idx){ nDrag.overIndex=idx; renderNotesInto(grid,task); }
+    if (!nDrag.ghost) noteDragLift();
+    if (nDrag.ghost){ nDrag.ghost.style.left=(x-nDrag.offX)+'px'; nDrag.ghost.style.top=(y-nDrag.offY)+'px'; }
+    const grid=nDrag.grid, ins=noteInsEl();
+    const cards=[...grid.querySelectorAll('.note')].filter(c=>c.dataset.nid!==nDrag.nid);
+    if (!cards.length){ ins.style.display='none'; nDrag.overIndex=null; return; }
+    // the note under the pointer, or failing that the nearest one, decides the slot; which
+    // half of it the pointer is on says before or after
+    let best=null, bestD=Infinity, bestI=-1;
+    cards.forEach((c,i)=>{
+      const r=c.getBoundingClientRect();
+      const dx=x<r.left?r.left-x:x>r.right?x-r.right:0, dy=y<r.top?r.top-y:y>r.bottom?y-r.bottom:0;
+      const d=dx*dx+dy*dy*4;   // rows matter more than columns
+      if (d<bestD){ bestD=d; best=r; bestI=i; }
+    });
+    const after = x > best.left+best.width/2;
+    nDrag.overIndex = bestI + (after?1:0);   // index among the notes without the dragged one
+    const bx = after ? best.right+3 : best.left-6;
+    ins.style.display='block';
+    ins.style.left=bx+'px'; ins.style.top=(best.top+2)+'px'; ins.style.height=Math.max(16,best.height-4)+'px';
   }
   function attachNotesDrag(grid){
     // collapsed note: tap=edit-view, hold 0.3s+move=drag, hold 0.6s still=menu, swipe=scroll
@@ -19409,7 +19442,11 @@
     const dx=e.clientX-nDrag.startX, dy=e.clientY-nDrag.startY;
     if (nDrag.mode==='mouse'){
       if (!nDrag.moved && Math.hypot(dx,dy)>5){ nDrag.moved=true; }
-      if (nDrag.moved) noteDragOverAt(e.clientX,e.clientY);
+      if (nDrag.moved){
+        noteDragOverAt(e.clientX,e.clientY);
+        const sh=nDrag.sheet, r=sh && sh.getBoundingClientRect();
+        if (r){ if (e.clientY<r.top+40) sh.scrollBy(0,-14); else if (e.clientY>r.bottom-40) sh.scrollBy(0,14); }
+      }
       return;
     }
     if (nDrag.mode==='pending' && Math.hypot(dx,dy)>8){ clearTimeout(nDrag.holdTimer); nDrag.mode='scroll'; }
@@ -19427,9 +19464,14 @@
     clearTimeout(nDrag.holdTimer);
     const {task,grid,nid,overIndex,moved,mode}=nDrag;
     if (cancelled!==true && moved && overIndex!=null){
+      // overIndex counts the notes without the dragged one, which is exactly the list after
+      // it has been taken out
       const from=task.notes.findIndex(n=>String(n.id)===nid);
-      if (from>=0){ const [m]=task.notes.splice(from,1); task.notes.splice(overIndex,0,m); }
+      if (from>=0){ const [m]=task.notes.splice(from,1); task.notes.splice(Math.min(overIndex,task.notes.length),0,m); }
     }
+    nDrag.ghost?.remove();
+    grid.classList.remove('note-dragover');
+    const ins=document.getElementById('note-ins'); if (ins) ins.style.display='none';
     nDrag=null;
     renderNotesInto(grid,task); save();
     if (cancelled!==true && !moved && (mode==='mouse'||mode==='pending')){
