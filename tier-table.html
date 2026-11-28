@@ -5545,8 +5545,11 @@
     // the first time a ticket is flagged Doing, however that happened, is stamped for the Started filter
     for (const t of tasks) if (!t.doingAt && (t.special||[]).includes('doing')) t.doingAt=now();
     renderDoing();
-    persist();
-    if (suppressPush) suppressPush=false; else markPushPending();
+    // A render that is not renderNoPush() follows a real change to the data — a ticket made,
+    // edited, completed, moved or deleted — so it is written straight away. A view-only redraw
+    // (switching view, filtering, scrolling the journal) only books the slower write.
+    if (suppressPush){ suppressPush=false; persist(); }
+    else { persistNow(); markPushPending(); }
   }
   // ── Doing dock ──
   // The tickets flagged Doing float in the corner of every view, each with its brainstorm open
@@ -24887,11 +24890,15 @@ const SPRITES = {
   // The caret visibly lags the keyboard. Pasted images share this object as base64 and add to
   // it, but once compressed they are a small share of the bytes — the prose is the weight.
   //
-  // Typing now only schedules the write. The delay is short enough that a write lands between
-  // words rather than after the thought, and every way of leaving the text — blur, closing the
-  // panel, switching view, backgrounding the phone, closing the tab — flushes first, so what is
-  // on screen and what is in storage part company only for the moment between two keystrokes.
-  const PERSIST_DEBOUNCE_MS = 400;
+  // Typing now only schedules the write. Nothing reads this copy at start-up (the table comes
+  // from the cloud), so it is the safety copy, and it is written:
+  //   · at once, on any real data change — a ticket created, edited, completed, moved or
+  //     deleted (save(), and every render() that is not renderNoPush());
+  //   · at once, when a text field that was typed into loses focus;
+  //   · at once, when the tab is hidden, closed or navigated away from;
+  //   · otherwise (view switches, filters, settings, typing still in progress) at most once
+  //     every PERSIST_DEBOUNCE_MS — each write serialises the whole table, ~70ms on a big one.
+  const PERSIST_DEBOUNCE_MS = 30000;
   let persistTimer=null;
   function persistNow(){
     if (persistTimer){ clearTimeout(persistTimer); persistTimer=null; }
@@ -26317,7 +26324,17 @@ const SPRITES = {
   // Leaving a field settles it. Not every text box flushes on its own blur — the journal's do,
   // via save() — and one delegated listener covers the ones that do not, including any added
   // later, without every call site having to remember.
-  document.addEventListener('focusout', ()=>{ if (persistTimer) persistNow(); }, true);
+  // Only a text field that was actually typed into counts: leaving a button or a field that
+  // was merely clicked through is not a change, and writing the whole table for it is waste.
+  let typedSinceFocus=false;
+  const isTextField = el => el && (el.isContentEditable || el.tagName==='TEXTAREA'
+    || (el.tagName==='INPUT' && !['checkbox','radio','range','button','submit','reset','color','file'].includes((el.type||'text').toLowerCase())));
+  document.addEventListener('input', e=>{ if (isTextField(e.target)) typedSinceFocus=true; }, true);
+  document.addEventListener('focusout', e=>{
+    if (!isTextField(e.target) || !typedSinceFocus) return;
+    typedSinceFocus=false;
+    persistNow();
+  }, true);
   window.addEventListener('focus', ()=>syncPull('focus'));
   window.addEventListener('online', ()=>syncPull('online'));
   if (ghConfigured()) startPoll();
