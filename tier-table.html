@@ -2232,15 +2232,44 @@
   .fltdd-pop[hidden]{ display:none; }
   /* ── next action (GTD) ── */
   .card .cr.proj.na{ color:var(--accent); border-color:var(--accent); font-weight:800; }
-  .proj-na-btn{ flex:1 1 auto; min-width:0; text-align:left; padding:4px 8px; border-radius:6px; border:1px solid var(--line);
-    background:var(--surface-2); color:var(--ink); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer;
-    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .proj-na-btn:disabled{ cursor:default; }
-  .proj-na:not(.missing):not(.none) .proj-na-btn{ border-color:color-mix(in srgb, var(--accent) 60%, var(--line)); color:var(--accent); }
-  .proj-na.missing .proj-na-btn{ border-style:dashed; border-color:var(--tier-S); color:var(--tier-S); }
-  .proj-na.none .proj-na-btn{ color:var(--muted); font-weight:500; }
-  .proj-next-tag{ font-size:11px; font-weight:800; letter-spacing:.04em; color:var(--accent); margin:4px 0 -2px 2px; }
-  .card.proj-next{ outline:2px solid var(--accent); outline-offset:1px; }
+  /* in a project's ticket list: the next action wears a NEXT badge, an accent frame and tint;
+     the others show a ➜ on hover to be made it */
+  .proj-body .card.proj-next{ outline:2px solid var(--accent); outline-offset:0;
+    background:color-mix(in srgb, var(--accent) 16%, var(--surface)) !important; }
+  .proj-next-badge{ order:0; flex:0 0 auto; font:800 calc(9px * var(--scale))/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.05em;
+    padding:3px 5px; border-radius:4px; background:var(--accent); color:var(--on-accent); }
+  .proj-mk-next{ order:5; flex:0 0 auto; display:none; cursor:pointer; border:1px solid var(--line); border-radius:5px;
+    background:var(--surface-2); color:var(--ink-soft); font-size:calc(11px * var(--scale)); line-height:1; padding:2px 5px; }
+  .proj-body .card:hover .proj-mk-next{ display:block; }
+  .proj-mk-next:hover{ color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
+  .proj-na-missing{ flex:0 0 auto; font-size:11.5px; font-weight:700; color:var(--tier-S); padding:4px 6px;
+    border:1px dashed var(--tier-S); border-radius:6px; }
+  /* priority + colour, on one line under the header */
+  .proj-top{ flex:0 0 auto; display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:5px 9px;
+    border-bottom:1px solid var(--line-2); }
+  /* one line at the default panel width: the label goes (the buttons say what they are),
+     and the swatches shrink */
+  .proj-top{ flex-wrap:nowrap; gap:5px; padding:4px 8px; }
+  .proj-top .proj-pri-lbl{ display:none; }
+  .proj-top .proj-pri button{ padding:1px 4px; font-size:10px; }
+  .proj-top .proj-colors{ margin-left:auto; flex-wrap:nowrap; gap:2px; min-width:0; overflow:hidden; }
+  .proj-top .proj-swatch{ width:10px; height:10px; flex:0 0 auto; }
+  .proj-top .proj-colors{ gap:1px; }
+  .proj-top .proj-swatch.on, .proj-top .proj-swatch.none.on{ box-shadow:0 0 0 1.5px var(--surface), 0 0 0 2.5px var(--ink-soft); }
+  /* inside its own project the card needs no chip naming that project */
+  .proj-body .card .cr.proj{ display:none; }
+  /* definition of done above the list: one line until expanded */
+  .proj-dod{ flex:0 0 auto; padding:5px 9px; border-bottom:1px solid var(--line-2); display:flex; flex-direction:column; gap:5px; }
+  .proj-dod .proj-dod-lbl{ min-width:0; }
+  .proj-dod-peek{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    font-size:11.5px; font-weight:600; letter-spacing:0; text-transform:none; color:var(--ink); }
+  .proj-dod .proj-dod-input{ margin:0; }
+  /* project notes, between the list and the rest; scrolls when long */
+  .proj-panel > .proj-pj{ flex:0 1 auto; max-height:35%; overflow-y:auto; border-top:1px solid var(--line-2); scrollbar-width:thin; }
+  /* everything else about the project, under the list; scrolls on its own */
+  .proj-more{ flex:0 1 auto; max-height:45%; overflow-y:auto; border-top:1px solid var(--line-2); scrollbar-width:thin; }
+  .proj-more .proj-props{ border-bottom:0; }
+  .proj-body{ min-height:calc(90px * var(--scale)); }
   /* ── Projects popup ── */
   .projpop-pop{ width:min(360px, calc(100vw - 24px)); max-height:min(70vh, 560px); }
   .pp-head{ padding:10px 12px 6px; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
@@ -10906,7 +10935,7 @@
       tasks=tasks.filter(x=>x.id!==pt.id);
       if (editing && editing.id===pt.id){ detail.hidden=true; editing=null; }
     }
-    // Archive: the project's PJ notes leave `tasks` and ride inside the record, and the ids of
+    // Archive: the project's project notes leave `tasks` and ride inside the record, and the ids of
     // every ticket it finished (now including the ones just completed above) are pinned to it.
     // Those tickets stay in `completed` — they are permanent records and XP is derived from
     // them — but they now carry this project's name and are listed under it in the archive.
@@ -10942,7 +10971,7 @@
     const head=txt=>{ const h=document.createElement('div'); h.className='cp-line'; h.style.cssText='font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:9.5px;margin-top:4px;'; h.textContent=txt; return h; };
     const pjn=p.pjNotes||[];
     if (pjn.length){
-      box.append(head('PJ notes ('+pjn.length+')'));
+      box.append(head('Project notes ('+pjn.length+')'));
       for (const n of pjn){
         const row=document.createElement('div'); row.className='cp-line';
         row.style.cssText='display:flex;gap:6px;align-items:baseline;border-left:3px solid var(--sp);padding-left:6px;';
@@ -11093,7 +11122,7 @@
       'The column disappears and the project’s own ticket becomes an ordinary one, back on the board with everything already on it.'
       + (members.length ? ' Its '+members.length+' ticket'+(members.length>1?'s become daughters':' becomes a daughter')+' of it, and the whole family lands on one tier.' : '')
       + ' The project’s note pad and definition of done are appended to its brainstorm.'
-      + (pjNotesOf(name).length ? ' Its '+pjNotesOf(name).length+' PJ note'+(pjNotesOf(name).length>1?'s become Temp notes':' becomes a Temp note')+'.' : ''));
+      + (pjNotesOf(name).length ? ' Its '+pjNotesOf(name).length+' project note'+(pjNotesOf(name).length>1?'s become Temp notes':' becomes a Temp note')+'.' : ''));
     if (!ok) return;
     // a PJ note has no panel to live in once the project is a ticket, so it is released as a temp note
     for (const n of pjNotesOf(name)){ n.kind='note'; n.project=null; n.projectOrder=null; n.history.push({type:'tag',t:now(),label:'Project "'+name+'" became a ticket — turned into a Temp note (TN)'}); touch(n); }
@@ -11260,7 +11289,7 @@
   // Definition-of-done pads are folded away by default unless there is something in them —
   // view state only, deliberately not saved: it is chrome, not a fact about the project.
   const projDodOpen={};
-  const dodIsOpen = p => projDodOpen[p.name] ?? !!(p.dod||'').trim();
+  const dodIsOpen = p => !!projDodOpen[p.name];   // folded to one line until expanded
   // Completed tickets belong to the project that finished them — the column is the natural
   // place to see what a project has actually shipped. They are snapshots in `completed`, so
   // they are read-only here and folded away by default: the live column is the working view.
@@ -11541,8 +11570,10 @@
         b.onclick=e=>{ e.stopPropagation(); setProjectPriority(proj, pr.key); };
         priBox.append(b);
       }
-      priRow.append(priLbl, priBox);
-      props.append(priRow);
+      // priority and colour share one line, right under the header — the ticket list follows
+      // straight after it, and everything else about the project sits below the list
+      const topRow=document.createElement('div'); topRow.className='proj-top';
+      topRow.append(priLbl, priBox);
 
       // colour: a row of swatches, the active one ringed. Clicking it again clears the colour,
       // the same "click the active one to unset it" rule the category buttons follow.
@@ -11563,8 +11594,7 @@
         b.onclick=e=>{ e.stopPropagation(); setProjectColor(proj, c.key); };
         swatches.append(b);
       }
-      colRow.append(swatches);
-      props.append(colRow);
+      topRow.append(swatches);
 
       // progress: scrub the bar, or click the number to type an exact value
       props.append(pctScrubRow(projProgress(proj), v=>setProjectProgress(proj, v), {
@@ -11572,36 +11602,31 @@
         promptTitle:'Progress for “'+name+'” (0–100, snapped to 5%):',
       }));
 
-      // next action (GTD): the one thing to do next in this project. One action ticket is its
-      // own next action; with several, this row is where the choice is made or changed.
+      // next action (GTD): marked inside the ticket list below, not on a line of its own.
+      // One action ticket is its own next action; with several, a ➜ on each card picks one.
       const nextT=projectNextAction(proj);
       const nActs=projectMembers(name).filter(t=>!isNote(t)).length;
-      const naRow=document.createElement('div'); naRow.className='proj-prow proj-na'+(nextT?'':(nActs?' missing':' none'));
-      const naLbl=document.createElement('span'); naLbl.className='proj-pri-lbl'; naLbl.textContent='Next';
-      const naBtn=document.createElement('button'); naBtn.className='proj-na-btn';
-      naBtn.textContent = nextT ? '➜ '+(nextT.text||'(untitled)').split('\n')[0]
-        : nActs ? 'Choose the next action…' : 'No action tickets yet';
-      naBtn.title = nextT
-        ? (nActs===1 ? 'The only action ticket here, so it is the next action automatically' : 'Next action — click to choose a different one')
-        : nActs ? 'This project has '+nActs+' action tickets and none is named the next one — click to choose' : 'Add a ticket to this project; a lone ticket is its next action';
-      naBtn.disabled = nActs<2;
-      naBtn.addEventListener('pointerdown', e=>e.stopPropagation());
-      naBtn.onclick=e=>{ e.stopPropagation(); const r=naBtn.getBoundingClientRect(); openCtxMenu(r.left, r.bottom+4, projectNextMenuItems(proj)); };
-      naRow.append(naLbl, naBtn);
-      props.append(naRow);
 
       // definition of done: the standing answer to "how do we know this project is finished?"
+      // Sits above the ticket list, folded to one line by default: the label and the first
+      // line of what was written. Expanding it shows the whole text to edit.
+      const dodWrap=document.createElement('div'); dodWrap.className='proj-dod';
       const open=dodIsOpen(proj);
+      const dodText=(proj.dod||'').trim();
       const dodLbl=document.createElement('div');
-      dodLbl.className='proj-dod-lbl'+(open?'':' closed')+((proj.dod||'').trim()?' filled':'');
+      dodLbl.className='proj-dod-lbl'+(open?'':' closed')+(dodText?' filled':'');
       const fold=document.createElement('span'); fold.className='fold'; fold.textContent='▼';
       const dot=document.createElement('span'); dot.className='dot';
-      const lblTxt=document.createElement('span'); lblTxt.textContent='Definition of done';
+      const lblTxt=document.createElement('span'); lblTxt.textContent=open||!dodText ? 'Definition of done' : 'Done when';
       dodLbl.append(fold,dot,lblTxt);
-      dodLbl.title=(proj.dod||'').trim() ? 'Definition of done is set — click to show/hide' : 'No definition of done yet — click to write one';
+      if (!open && dodText){
+        const peek=document.createElement('span'); peek.className='proj-dod-peek'; peek.textContent=dodText.split('\n')[0];
+        dodLbl.append(peek);
+      }
+      dodLbl.title=dodText ? dodText+'\n\nClick to '+(open?'fold':'expand and edit') : 'No definition of done yet — click to write one';
       dodLbl.addEventListener('pointerdown', e=>e.stopPropagation());
       dodLbl.onclick=e=>{ e.stopPropagation(); projDodOpen[name]=!open; renderProjects(); };
-      props.append(dodLbl);
+      dodWrap.append(dodLbl);
       if (open){
         const dta=document.createElement('textarea');
         dta.className='proj-note-input proj-dod-input'; dta.rows=2;
@@ -11610,7 +11635,7 @@
         dta.oninput=()=>{ proj.dod=dta.value; persist(); };
         dta.onblur=()=>{ save(); };
         dta.addEventListener('pointerdown', e=>e.stopPropagation());
-        props.append(dta);
+        dodWrap.append(dta);
       }
 
       // The pad under the properties is the project ticket's brainstorm, not a second note
@@ -11680,12 +11705,27 @@
         e.textContent='Empty — click to add a ticket, or drag one in from the right.';
         body.append(e);
       }
+      // several actions and none named: say so at the top of the list, where it is seen
+      if (!nextT && nActs>1){
+        const w=document.createElement('div'); w.className='proj-na-missing';
+        w.textContent='No next action — click ➜ on a ticket to choose one';
+        body.append(w);
+      }
       for (const t of list){
         const card=cardEl(t); card.dataset.projCard='1';
         if (t===nextT){
           card.classList.add('proj-next');
-          const tag=document.createElement('div'); tag.className='proj-next-tag'; tag.textContent='➜ Next action';
-          body.append(tag);
+          card.title=(nActs===1 ? 'Next action — the only action ticket in this project' : 'Next action of this project')
+            +(card.title ? '\n\n'+card.title : '');
+          const badge=document.createElement('span'); badge.className='proj-next-badge'; badge.textContent='NEXT';
+          card.prepend(badge);
+        } else if (!isNote(t) && nActs>1){
+          // ➜ on hover: make this ticket the next action
+          const mk=document.createElement('button'); mk.className='proj-mk-next'; mk.textContent='➜';
+          mk.title='Make this the next action of “'+name+'”';
+          mk.addEventListener('pointerdown', e=>e.stopPropagation());
+          mk.onclick=e=>{ e.stopPropagation(); e.preventDefault(); setProjectNext(proj, t); };
+          card.append(mk);
         }
         // a live card has no completion date, so it shows when it was created instead
         attachCalHover(card, t.createdAt, $('#proj-cal'), false, 'Created');
@@ -11748,9 +11788,9 @@
       const pjOpen=projPjOpen[name] ?? pjList.length>0;
       const pjLbl=document.createElement('div'); pjLbl.className='proj-done-lbl'+(pjOpen?'':' closed');
       const pjFold=document.createElement('span'); pjFold.className='fold'; pjFold.textContent='▼';
-      const pjTxt=document.createElement('span'); pjTxt.className='pd-lead'; pjTxt.textContent='PJ notes ('+pjList.length+')';
+      const pjTxt=document.createElement('span'); pjTxt.className='pd-lead'; pjTxt.textContent='Project notes ('+pjList.length+')';
       const pjAdd=document.createElement('button'); pjAdd.className='rl-btn pj-add'; pjAdd.textContent='+ note';
-      pjAdd.title='Add a PJ note — it lives in this project only, and is archived with it when the project is completed';
+      pjAdd.title='Add a project note — it lives in this project only, and is archived with it when the project is completed';
       pjAdd.addEventListener('pointerdown', e=>e.stopPropagation());
       pjAdd.onclick=e=>{ e.stopPropagation(); projPjOpen[name]=true;
         createTicketAt(null, null, { kind:'pjnote', project:name, projectOrder:pjNextOrder(name) }); };
@@ -11762,7 +11802,7 @@
       if (pjOpen){
         const pl=document.createElement('div'); pl.className='proj-done-list pj-list';
         if (!pjList.length){
-          const em=document.createElement('div'); em.className='pj-empty'; em.textContent='No PJ notes yet — “+ note”, or right-click any ticket ▸ Turn into note ▸ PJ note.';
+          const em=document.createElement('div'); em.className='pj-empty'; em.textContent='No project notes yet — “+ note”, or right-click any ticket ▸ Turn into note ▸ Project note.';
           pl.append(em);
         }
         for (const n of pjList){
@@ -11779,7 +11819,13 @@
         }
         pjWrap.append(pl);
       }
-      panel.append(head,props,noteWrap,pjWrap,doneWrap,body);
+      // Top to bottom: header, priority + colour, definition of done (one line until expanded),
+      // the tickets — front and centre — then the project notes. Category, progress, brainstorm
+      // and the completed record sit last, in a section that scrolls on its own, so they never
+      // push the list out of sight.
+      const more=document.createElement('div'); more.className='proj-more';
+      more.append(props,noteWrap,doneWrap);
+      panel.append(head,topRow,dodWrap,body,pjWrap,more);
       cols.append(panel);
     }
 
@@ -13639,7 +13685,7 @@
       else if (m.kind==='period') bits=[m.sc.toUpperCase()+' NOTE'];
       else {
         bits=[ m.kind==='completed'?'COMPLETED' : m.kind==='forgotten'?'FORGOTTEN'
-             : isPerm(t)?'RN' : isPJ(t)?'PJ NOTE' : isNote(t)?'TN' : isProject(t)?'PROJECT' : (t.tier?'TIER '+t.tier:'BACKLOG') ];
+             : isPerm(t)?'RN' : isPJ(t)?'PROJECT NOTE' : isNote(t)?'TN' : isProject(t)?'PROJECT' : (t.tier?'TIER '+t.tier:'BACKLOG') ];
         if (t.project) bits.push(t.project);
         if (t.category) bits.push(t.category);
       }
@@ -14358,7 +14404,7 @@
     openCtxMenu(x,y,[
       { label:'Temp note (TN)', key:'t', active:isNote(t) && !isPerm(t), fn:()=>{ setTicketKind(t,'note'); if(onAfter) onAfter(); } },
       { label:'RE note (RN)', key:'r', active:isPerm(t), fn:()=>{ setTicketKind(t,'perm'); if(onAfter) onAfter(); } },
-      { label:'PJ note (project) ▸', key:'p', active:isPJ(t), fn:()=>{
+      { label:'Project note ▸', key:'p', active:isPJ(t), fn:()=>{
           // a PJ note belongs to a project: use the ticket's own, or ask which one
           if (t.project && findProject(t.project)){ setTicketKind(t,'pjnote'); if(onAfter) onAfter(); return; }
           pickProjectMenu(x,y,name=>{ t.project=name; t.projectOrder=projOrderForInsert(name,null,t.id); setTicketKind(t,'pjnote'); if(onAfter) onAfter(); });
@@ -15194,7 +15240,7 @@
       t.special=[]; t.notes=[]; if (kind!=='perm') t.brain=''; t.difficulty=null; t.size=null; t.estimate=null; t.willing=null;
       t.emImportance=null; t.emUrgency=null; t.forgetExempt=false;
       t.history.push({type:'tag',t:now(),label:kind==='perm'?'Turned into an RE note (RN)'
-        : kind==='pjnote'?'Turned into a PJ note of project "'+t.project+'"':'Turned into a Temp note (TN)'});
+        : kind==='pjnote'?'Turned into a project note of project "'+t.project+'"':'Turned into a Temp note (TN)'});
       if (kind==='perm') initPerm(t); else t.permSince=null;
       if (kind==='pjnote' && typeof t.projectOrder!=='number') t.projectOrder=projOrderForInsert(t.project,null,t.id);
     } else {
@@ -16885,7 +16931,7 @@
     if (draftKind==='pjnote' && !(draftProject && findProject(draftProject))) draftKind='note';   // its project is gone
     if (draftKind!==(t.kind||'task')) t.history.push({type:'tag',t:now(),
       label: draftKind==='perm' ? 'Turned into an RE note (RN)'
-           : draftKind==='pjnote' ? 'Turned into a PJ note of project "'+draftProject+'"'
+           : draftKind==='pjnote' ? 'Turned into a project note of project "'+draftProject+'"'
            : draftKind==='note' ? 'Turned into a Temp note (TN)' : 'Turned back into a task'});
     t.kind=draftKind;
     if (t.kind==='perm') initPerm(t);
@@ -16973,7 +17019,7 @@
       ['task','Task','A thing to do'],
       ['note','TN — Temp note','A reference card that sits in the tier rows beside the tickets — not work to be done, and it goes when they go'],
       ['perm','RN — RE note','The kind that remains: kept only in the RE Notes view and the Graph, invisible on the board, and its reading is tracked'],
-      ['pjnote','PJ — Project note','A note that belongs to one project: kept in that project’s panel in the Projects view and nowhere else, and archived with the project when it is completed'],
+      ['pjnote','Project note','A note that belongs to one project: kept in that project’s panel in the Projects view and nowhere else, and archived with the project when it is completed'],
     ]){
       const on=draftKind===val;
       const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label; b.title=title;
@@ -17013,10 +17059,10 @@
     detail.classList.toggle('kind-note', noteish);
     detail.classList.toggle('kind-project', proj);
     detail.classList.toggle('kind-perm', draftKind==='perm');
-    const word = draftKind==='perm' ? 'RE note' : draftKind==='note' ? 'temp note' : draftKind==='pjnote' ? 'PJ note' : proj ? 'project' : null;
+    const word = draftKind==='perm' ? 'RE note' : draftKind==='note' ? 'temp note' : draftKind==='pjnote' ? 'Project note' : proj ? 'project' : null;
     $('#detail-kicker').textContent = detailIsNew
       ? (word ? 'New '+word : 'New ticket')
-      : (draftKind==='perm' ? 'RE note (RN)' : draftKind==='note' ? 'Temp note (TN)' : draftKind==='pjnote' ? 'PJ note — '+(draftProject||'') : proj ? 'Project' : 'Ticket');
+      : (draftKind==='perm' ? 'RE note (RN)' : draftKind==='note' ? 'Temp note (TN)' : draftKind==='pjnote' ? 'Project note — '+(draftProject||'') : proj ? 'Project' : 'Ticket');
     detailText.placeholder = proj ? 'What is this project?' : noteish ? 'What should this note say?' : "What’s the next physical action?";
   }
   /* ── REMNANT: the Kanban Stage picker ──
@@ -21247,7 +21293,7 @@ const SPRITES = {
       // a record, like Completed — the only destructive act is removing a single entry
       mk('Remove all','danger',()=>{
         if (!completedProjects.length){ alert('No completed projects.'); return; }
-        if (!confirm(`Remove all ${completedProjects.length} completed project record(s)? Their notes (PJ notes included) are lost — this cannot be undone.\n\nThe tickets they completed are not affected.`)) return;
+        if (!confirm(`Remove all ${completedProjects.length} completed project record(s)? Their notes (project notes included) are lost — this cannot be undone.\n\nThe tickets they completed are not affected.`)) return;
         completedProjects=[]; save(); renderList(); render();
       },'Delete every completed-project record, permanently');
     }
@@ -21715,15 +21761,15 @@ const SPRITES = {
         if ((p.dod||'').trim()) bits.push('definition of done kept');
         const doneTix=archivedDone(p), pjn=(p.pjNotes||[]);
         if (doneTix.length) bits.push(doneTix.length+' completed');
-        if (pjn.length) bits.push(pjn.length+' PJ note'+(pjn.length===1?'':'s'));
+        if (pjn.length) bits.push(pjn.length+' project note'+(pjn.length===1?'':'s'));
         t2.textContent=bits.join(' · ');
         it.append(t1,tdone,t2);
         // the archive's contents: PJ notes and the completed history, folded under the title
         if (doneTix.length || pjn.length){
           const open=cpOpen.has(p.name);
           const tg=document.createElement('div'); tg.className='cp-line cp-toggle'; tg.style.cursor='pointer';
-          tg.textContent=(open?'▾ ':'▸ ')+'Archive contents ('+doneTix.length+' completed · '+pjn.length+' PJ note'+(pjn.length===1?'':'s')+')';
-          tg.title='PJ notes and completed tickets filed under this project';
+          tg.textContent=(open?'▾ ':'▸ ')+'Archive contents ('+doneTix.length+' completed · '+pjn.length+' project note'+(pjn.length===1?'':'s')+')';
+          tg.title='Project notes and completed tickets filed under this project';
           tg.onclick=e=>{ e.stopPropagation(); if(open) cpOpen.delete(p.name); else cpOpen.add(p.name); renderList(); };
           it.append(tg);
           if (open) it.append(archiveContentsEl(p, doneTix));
@@ -21734,7 +21780,7 @@ const SPRITES = {
         const kill=document.createElement('button'); kill.className='mini kill'; kill.textContent='Delete';
         kill.title='Delete this completed project record for good';
         kill.onclick=()=>{
-          if (!confirm('Delete the record of completed project "'+p.name+'" for good? Its note, definition of done'+((p.pjNotes||[]).length?' and '+(p.pjNotes||[]).length+' PJ note(s)':'')+' are lost — this cannot be undone.\n\nThe tickets it completed are not affected.')) return;
+          if (!confirm('Delete the record of completed project "'+p.name+'" for good? Its note, definition of done'+((p.pjNotes||[]).length?' and '+(p.pjNotes||[]).length+' project note(s)':'')+' are lost — this cannot be undone.\n\nThe tickets it completed are not affected.')) return;
           completedProjects=completedProjects.filter(x=>x!==p); save(); renderList(); render();
         };
         const btns=document.createElement('div'); btns.className='item-btns'; btns.append(reopen,kill);
