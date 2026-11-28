@@ -2946,21 +2946,30 @@
   #padd-list .padd-item .t2{ flex:0 0 auto; font:700 8.5px/1 ui-monospace,monospace; color:var(--muted); }
   #padd-list .padd-item.inproj{ opacity:.5; }
   #padd .padd-empty{ font-size:12px; color:var(--muted); font-style:italic; padding:6px 2px; }
-  #ctx, #ctx-sub{ position:fixed; z-index:210; display:flex; flex-direction:column; gap:3px; padding:6px; min-width:150px; background:var(--surface); border:1px solid var(--line); border-radius:10px; box-shadow:0 14px 34px rgba(0,0,0,.5);
+  /* right-click menu: compact rows of [coloured glyph] [label] [key], so a row is found by its
+     shape and colour before it is read */
+  #ctx, #ctx-sub{ position:fixed; z-index:210; display:flex; flex-direction:column; gap:0; padding:4px; min-width:140px; background:var(--surface); border:1px solid var(--line); border-radius:9px; box-shadow:0 14px 34px rgba(0,0,0,.5);
     box-sizing:border-box; max-height:calc(100vh - 12px); overflow-y:auto; overscroll-behavior:contain; }
+  #ctx, #ctx-sub{ max-width:min(340px, calc(100vw - 12px)); }
   #ctx > *, #ctx-sub > *{ flex:0 0 auto; }
+  /* a finger still needs a row it can hit */
+  @media (pointer:coarse){ #ctx button, #ctx-sub button{ padding:7px 8px 7px 6px; } }
   #ctx-sub{ z-index:211; }
   #ctx[hidden], #ctx-sub[hidden]{ display:none; }
-  #ctx button, #ctx-sub button{ cursor:pointer; text-align:left; font-weight:700; font-size:12px; line-height:1; border:1px solid transparent; background:transparent; color:var(--ink-soft); border-radius:7px; padding:10px 11px; }
+  #ctx button, #ctx-sub button{ cursor:pointer; display:flex; align-items:center; gap:7px; text-align:left; font-weight:600; font-size:12px; line-height:1.15; border:1px solid transparent; background:transparent; color:var(--ink-soft); border-radius:6px; padding:4px 7px 4px 5px; white-space:nowrap; }
   #ctx button:hover, #ctx-sub button:hover{ background:rgba(128,128,128,.14); color:var(--ink); }
-  #ctx button.active, #ctx-sub button.active{ color:var(--ink); }
-  #ctx button.active::before, #ctx-sub button.active::before{ content:'✓ '; color:var(--highlight); font-weight:800; }
+  #ctx button.ctx-tinted:hover, #ctx-sub button.ctx-tinted:hover{ background:color-mix(in srgb, var(--ic) 16%, transparent); }
+  #ctx .ctx-ic, #ctx-sub .ctx-ic{ flex:0 0 auto; min-width:16px; letter-spacing:-2px; text-align:center; font-weight:800; font-size:12px; line-height:1; color:var(--muted); }
+  #ctx .ctx-lab, #ctx-sub .ctx-lab{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  /* the row that is already set: a tint behind it and a check at its end */
+  #ctx button.active, #ctx-sub button.active{ color:var(--ink); background:color-mix(in srgb, var(--highlight) 14%, transparent); }
+  #ctx button.active .ctx-lab::after, #ctx-sub button.active .ctx-lab::after{ content:' ✓'; color:var(--highlight); font-weight:800; }
+  #ctx button.danger, #ctx-sub button.danger{ color:#e88a89; }
   #ctx button.danger:hover, #ctx-sub button.danger:hover{ background:rgba(224,96,95,.16); color:#ffb0b0; }
-  #ctx button.ctx-swatch-row, #ctx-sub button.ctx-swatch-row{ display:flex; align-items:center; gap:9px; }
-  #ctx .ctx-swatch, #ctx-sub .ctx-swatch{ width:14px; height:14px; border-radius:4px; border:1px solid var(--line); flex:0 0 auto; }
+  #ctx .ctx-swatch, #ctx-sub .ctx-swatch{ flex:0 0 12px; width:12px; height:12px; margin:0 2px; border-radius:3px; border:1px solid var(--line); box-sizing:border-box; }
   /* keyboard shortcut badge on a context-menu row */
-  #ctx button .ctx-key, #ctx-sub button .ctx-key{ float:right; margin-left:10px; font:800 9.5px/1 ui-monospace,monospace;
-    color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
+  #ctx button .ctx-key, #ctx-sub button .ctx-key{ flex:0 0 auto; margin-left:8px; font:800 9px/1 ui-monospace,monospace;
+    color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:1px 3px; }
   #ctx button:hover .ctx-key, #ctx-sub button:hover .ctx-key{ color:var(--ink-soft); }
 
   /* Y/N confirm popup — native confirm() cannot take a "Y" keypress, so this is custom */
@@ -14351,13 +14360,76 @@
       return;
     }
   }
+  // Every menu row wears a small coloured glyph so the eye can find a row by shape and colour
+  // before reading it. Picked from the label, so every menu in the app gets them without each
+  // call site having to say; an item can still name its own with `icon` / `iconColor`.
+  // First match wins, so the more specific patterns sit above the general ones.
+  const CTX_ICONS = [
+    [/^delete/i,                 '✕', '#e0605f'],
+    [/^clear\b|^no colou?r/i,    '⌫', '#e0605f'],
+    [/^remove from/i,            '−', '#e0605f'],
+    [/^complete/i,               '✓', '#79b874'],
+    [/^forget/i,                 '⌀', '#9a9a9a'],
+    [/^may be forgotten/i,       '⌀', '#9a9a9a'],
+    [/spotlight/i,               '◉', '#dcbf51'],
+    [/^double starred/i,         '★★', '#dcbf51'],
+    [/starred/i,                 '★', '#dcbf51'],
+    [/tier/i,                    '▲', '#e0904a'],
+    [/^colou?r/i,                '◐', '#9782d6'],
+    [/flag/i,                    '⚑', '#e0605f'],
+    [/physical action/i,         '↯', '#d9a441'],
+    [/^category|new category/i,  '▦', '#9782d6'],
+    [/^difficulty/i,             '◆', '#d9a441'],
+    [/^size/i,                   '●', '#5b9fd0'],
+    [/^willingness/i,            '♥', '#79b874'],
+    [/^urgen|^not urgent/i,      '!', '#e0605f'],
+    [/^important|^not important|^importance/i, '◎', '#e0605f'],
+    [/^time\b|business hours|weekend/i, '◷', '#5b9fd0'],
+    [/^add note|^edit|^rename/i, '✎', '#5b9fd0'],
+    [/^history/i,                '↺', '#9a9a9a'],
+    [/^duplicate|^copy/i,        '⧉', '#5b9fd0'],
+    [/^tags?\b/i,                '#', '#9782d6'],
+    [/^marker/i,                 '⌖', '#d9a441'],
+    [/^turn into|^split/i,       '⇄', '#4fb3a9'],
+    [/next action/i,             '➜', '#79b874'],
+    [/project/i,                 '▤', '#5b9fd0'],
+    [/^family|mother|daughter|parent|subtask/i, '⋔', '#4fb3a9'],
+    [/short list/i,              '☰', '#d9a441'],
+    [/^open|^go to|^show/i,      '↗', '#5b9fd0'],
+    [/^move/i,                   '⇅', '#e0904a'],
+  ];
+  function ctxIconFor(it){
+    if (it.icon) return { glyph:it.icon, color:it.iconColor||null, label:it.label };
+    let label=String(it.label??'');
+    // a bare "★" / "★★" row gets a name beside its stars, so it reads like the rest
+    const stars=label.match(/^(★★?)(?!\s*\p{L})/u);
+    if (stars) return { glyph:stars[1], color:'#dcbf51', label:(stars[1].length>1?'Double starred':'Starred')+label.slice(stars[1].length) };
+    // a label that already starts with its own symbol ("☑ Unselect", "∞ Never forget") gives
+    // that symbol up to the icon column instead of being doubled
+    const lead=label.match(/^([^\p{L}\p{N}\s]+)\s+(?=[\p{L}\p{N}“"])/u);
+    if (lead){
+      const rest=label.slice(lead[0].length);
+      const hit=CTX_ICONS.find(([re])=>re.test(rest));
+      return { glyph:lead[1], color:hit?hit[2]:null, label:rest };
+    }
+    const hit=CTX_ICONS.find(([re])=>re.test(label));
+    return hit ? { glyph:hit[1], color:hit[2], label } : { glyph:'', color:null, label };
+  }
   function openCtxPanel(panel, x, y, items){
     panel.innerHTML='';
     const keys={};
     for (const it of items){
       const b=document.createElement('button'); if(it.active)b.classList.add('active'); if(it.danger)b.classList.add('danger');
-      if (it.swatch){ b.classList.add('ctx-swatch-row'); const sw=document.createElement('span'); sw.className='ctx-swatch'; sw.style.background=it.swatch; b.append(sw, document.createTextNode(it.label)); }
-      else b.textContent=it.label;
+      const ic=document.createElement('span'); ic.className='ctx-ic';
+      let text=it.label;
+      if (it.swatch){ ic.classList.add('ctx-swatch'); ic.style.background=it.swatch; }
+      else {
+        const got=ctxIconFor(it); text=got.label;
+        ic.textContent=got.glyph;
+        if (got.color){ ic.style.color=got.color; b.style.setProperty('--ic', got.color); b.classList.add('ctx-tinted'); }
+      }
+      const lab=document.createElement('span'); lab.className='ctx-lab'; lab.textContent=text;
+      b.append(ic, lab);
       if (it.key){
         keys[it.key.toLowerCase()]={ fn:it.fn, submenu:isSubmenuItem(it) };
         const kb=document.createElement('span'); kb.className='ctx-key'; kb.textContent=it.key.toUpperCase(); b.append(kb);
@@ -14525,7 +14597,7 @@
     const items=[
       ...(SEL_VIEWS.includes(view) && !inSomeday(t) ? [openTicketMenuSelItem(t)] : []),
       { label:(spotlightOn&&spotlightIds.has(t.id))?'Remove from spotlight':'Spotlight', active:spotlightOn&&spotlightIds.has(t.id), fn:after(()=>toggleSpotlightFor(t)) },
-      { label:'★', active:t.highlight===1, fn:after(()=>{ t.highlight=(t.highlight===1?0:1); render(); }) },
+      { label:'Starred', active:t.highlight===1, fn:after(()=>{ t.highlight=(t.highlight===1?0:1); render(); }) },
       { label:'★★', active:t.highlight===2, fn:after(()=>{ t.highlight=(t.highlight===2?0:2); render(); }) },
     ];
     if (!isProject(t)) items.push({ label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', key:'t', fn:()=>openTierMenu(t,null,null,onAfter) });
@@ -14702,6 +14774,7 @@
     openCtxMenu(x,y, tiers.map(([tier,key])=>({
       label:tier==null ? 'Backlog' : 'Tier '+tier,
       key,
+      swatch: tier==null ? null : tierVar(tier),
       active:(t.tier??null)===(tier??null),
       fn:()=>setTicketTier(t, tier, onAfter),
     })));
