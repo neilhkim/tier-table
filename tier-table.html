@@ -1614,6 +1614,19 @@
   #scratch-jw .jw-msg{ flex:1; font-size:11px; color:var(--muted); }
   #scratch-acts{ display:flex; flex-wrap:wrap; gap:5px; }
   #scratch-acts .hdr-btn{ position:relative; }
+  /* the pad's buttons are small: the writing is the point, not the controls */
+  #scratch .hdr-btn{ height:22px; padding:0 7px; font-size:9.5px; border-radius:6px; letter-spacing:.02em; }
+  #scratch-acts{ gap:4px; }
+  #scratch-acts .hdr-btn.has::after{ top:2px; right:2px; width:5px; height:5px; }
+  #scratch-fold{ padding:0 6px !important; }
+  /* folded: a small tab in the bottom-right corner (its moved place and size wait for unfolding) */
+  #scratch.folded{ right:16px !important; bottom:16px !important; left:auto !important; top:auto !important;
+    width:auto !important; height:auto !important; padding:6px 9px; }
+  #scratch.folded > :not(#scratch-head){ display:none !important; }
+  #scratch.folded #scratch-head > :not(#scratch-title):not(#scratch-fold){ display:none !important; }
+  #scratch.folded #scratch-title{ cursor:pointer; }
+  #doing.folded{ left:16px !important; bottom:16px !important; right:auto !important; top:auto !important; }
+  @media (max-width:640px){ #doing.folded{ bottom:64px !important; } }
   #scratch-acts .hdr-btn.has::after{ content:''; position:absolute; top:3px; right:3px; width:6px; height:6px; border-radius:50%; background:var(--accent); }
   #scratch-acts .hdr-btn.has.on::after{ background:var(--on-accent); }
   #scratch-acts .hdr-btn.on{ background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
@@ -3730,6 +3743,7 @@
       <button class="hdr-btn" id="scratch-today" title="Back to today's note">Today</button>
       <button class="hdr-btn" id="scratch-focus" title="Fade everything else so only the pad shows (Esc to come back)">◎ Focus</button>
       <button class="hdr-btn" id="scratch-reset" title="Clear this day's note">Reset</button>
+      <button class="hdr-btn" id="scratch-fold" title="Fold to the bottom-right corner">▾</button>
       <button class="hdr-btn hdr-done" id="scratch-x" title="Close (Esc) — what is written stays">Done</button>
     </div>
     <input id="scratch-q" type="search" placeholder="Search all days…" autocomplete="off" spellcheck="false">
@@ -16620,8 +16634,19 @@
     const to = dir<0 ? ks.filter(k=>k<scratchView).pop() : ks.find(k=>k>scratchView);
     if (to) scratchShowDay(to);
   }
+  // Folded, the pad is a small tab in the bottom-right corner; its title or ▴ unfolds it to
+  // wherever it was, at the size it was. Kept on this device.
+  function setScratchFolded(on){
+    $('#scratch').classList.toggle('folded', on);
+    $('#scratch-fold').textContent=on ? '▴' : '▾';
+    $('#scratch-fold').title=on ? 'Unfold' : 'Fold to the bottom-right corner';
+    if (on) setScratchFocus(false);
+  }
+  // unfolding keeps the day being read; only opening the pad afresh goes back to today
+  const unfoldScratch=()=>{ setScratchFolded(false); $('#scratch-ta').focus(); };
   function openScratch(){
     $('#scratch').hidden=false;
+    setScratchFolded(false);
     scratchShowDay(todayKey());
     scratchSyncBtn();
     const ta=$('#scratch-ta'); ta.focus();
@@ -16636,7 +16661,14 @@
   function closeScratch(){ setScratchFocus(false); $('#scratch').hidden=true; scratchSyncBtn(); }
   $('#scratch-focus').onclick=()=>setScratchFocus($('#scratch-dim').hidden);
   $('#scratch-dim').onclick=()=>setScratchFocus(false);
-  function toggleScratch(){ if ($('#scratch').hidden) openScratch(); else closeScratch(); }
+  // a folded pad opens up rather than closing
+  function toggleScratch(){
+    if ($('#scratch').hidden) openScratch();
+    else if ($('#scratch').classList.contains('folded')) unfoldScratch();
+    else closeScratch();
+  }
+  $('#scratch-fold').onclick=()=>{ if ($('#scratch').classList.contains('folded')) unfoldScratch(); else setScratchFolded(true); };
+  $('#scratch-title').addEventListener('click', ()=>{ if ($('#scratch').classList.contains('folded')) unfoldScratch(); });
   function resetScratch(){
     scratchSetText('');
     const ta=$('#scratch-ta'); ta.value=''; ta.focus();
@@ -24362,7 +24394,7 @@ const SPRITES = {
     };
     // keep at least the header on screen, also after the window shrinks
     const fit=()=>{
-      if (el.hidden || st.x==null) return;
+      if (el.hidden || st.x==null || el.classList.contains('folded')) return;
       const r=el.getBoundingClientRect();
       st.x=clamp(st.x, 8-r.width+60, innerWidth-60);
       st.y=clamp(st.y, 0, innerHeight-40);
@@ -24393,6 +24425,7 @@ const SPRITES = {
     };
     handle.addEventListener('pointerdown', e=>{
       if (e.button!==0 || e.target.closest('button:not(#doing-head), input, textarea, select, a')) return;
+      if (el.classList.contains('folded')) return;   // folded, it stays in its corner
       // a plain press on the Doing header is still a click (it folds); only a drag moves
       const r=el.getBoundingClientRect(), x0=e.clientX, y0=e.clientY;
       const mv=ev=>{
