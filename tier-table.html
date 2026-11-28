@@ -15575,7 +15575,7 @@
   const trackLinkOf = (tr, tid) => tr.links.find(l=>String(l.tid)===String(tid)) || null;
   const trackHas = (tr, tid) => { const l=trackLinkOf(tr, tid); return !!(l && !l.off); };
   const tracksOfTicket = tid => liveTracks().filter(tr=>trackHas(tr, tid));
-  function setTrackLink(tr, tid, on){
+  function setTrackLink(tr, tid, on, noSave){
     const l=trackLinkOf(tr, tid), n=now();
     if (on){
       if (l){ if (!l.off) return; l.off=null; l.at=n; l.ed=n; }
@@ -15584,7 +15584,7 @@
       if (!l || l.off) return;
       l.off=n; l.ed=n;
     }
-    save();
+    if (!noSave) save();
   }
   // Where a linked ticket lives now: on the board (or Someday), completed, or forgotten.
   // A deleted one has nowhere, and simply drops off the timeline.
@@ -26790,6 +26790,22 @@ const SPRITES = {
     b('Project ▾','File them all into a project', x=>selMenu(x, [
       ...projects.map(p=>({ label:p.name+mark(t=>t.project===p.name), fn:()=>bulk('Project '+p.name, t=>{ if (t.project===p.name) return false; t.project=p.name; t.projectOrder=projOrderForInsert(p.name,null,t.id); }) })),
       { label:'No project', fn:()=>bulk('Project cleared', t=>{ if (!t.project) return false; t.project=null; t.projectOrder=null; }) },
+    ]));
+    // Track: tick to put them all on it; when every one is on it already, the same row takes them off
+    b('Track ▾','Put them all on a track, or take them off one', x=>selMenu(x, [
+      ...liveTracks().map(tr=>{ const on=allHave(t=>trackHas(tr, t.id));
+        return { label:(on?'Remove from ':'')+(tr.name||'(untitled track)')+mark(t=>trackHas(tr, t.id)), swatch:tr.color,
+          fn:()=>bulk((on?'Removed from track ':'Track ')+(tr.name||'(untitled)'), t=>{
+            if (trackHas(tr, t.id)!==on) return false; setTrackLink(tr, t.id, !on, true); }) }; }),
+      { label:'+ New track…', fn:async ()=>{ const tr=await askNewTrack(); if (!tr) return;
+          bulk('Track '+(tr.name||'(untitled)'), t=>{ setTrackLink(tr, t.id, true, true); }); } },
+    ]));
+    // Colour belongs to notes only (tickets are coloured by tier and project), so it shows when
+    // the selection holds a note, and leaves the tasks in it alone
+    if (selTickets().some(isNote)) b('Colour ▾','Colour the notes in the selection (tasks are left as they are)', x=>selMenu(x, [
+      ...NOTE_COLORS.map(c=>({ label:c.label+mark(t=>!isNote(t) || normNoteColor(t.noteColor)===c.key), swatch:c.hex,
+        fn:()=>bulk('Colour '+c.label, t=>{ if (!isNote(t) || normNoteColor(t.noteColor)===c.key) return false; t.noteColor=c.key; }) })),
+      { label:'No colour', fn:()=>bulk('Colour cleared', t=>{ if (!isNote(t) || !t.noteColor) return false; t.noteColor=null; }) },
     ]));
     b('More ▾','Short list, spotlight, never-forget, hard-won mark', x=>selMenu(x, [
       { label:'📋 Add to the Short List', key:'s', fn:()=>{ let k=0; for (const t of selTickets()) if (!shortlist.includes(t.id)){ shortlist.push(t.id); k++; } save(); render(); selToast(k+' added to the Short List'); } },
