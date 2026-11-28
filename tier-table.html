@@ -4683,6 +4683,9 @@
   // Each entry is {id, at, list}; `list` is where the ticket went ('gone' for a real delete,
   // or the list name it moved into) so a device that missed the change can follow it.
   let graveyard = [];
+  // bumped by every save() and every load or merge; the Short List's one-step undo is only
+  // offered while it still matches (see slDo). Declared up here because save() can run early.
+  let dataVer = 0;
   const GRAVE_KEEP_DAYS = 60;
   // Ticket ids are UUIDs (not a sequential counter) so ids assigned independently on two
   // devices before they've synced can never collide, which a shared counter can't guarantee.
@@ -6785,6 +6788,59 @@
     save();
   }
 
+  // ── Short List undo: one step back, and that step forward again ──
+  // Each of the list's own actions (reorder, remove, reset, complete, drop in) is wrapped in
+  // slDo, which keeps the state just before and just after it. Undo puts "before" back and the
+  // button becomes Redo; Redo puts "after" back and it is Undo again. One step only.
+  // The copies are shallow — the arrays, not the tickets in them — which is all these actions
+  // change (completing moves a ticket between lists; the ticket object itself is kept). Any other
+  // save anywhere in the app bumps dataVer and the step goes stale, so an undo can never wind
+  // back work done since.
+  let slUndo=null;   // { label, before, after, ver, state:'undo'|'redo' }; dataVer is declared with the lists
+  function slSnap(){
+    const day=dayKeyOf(now());
+    return { tasks:tasks.slice(), completed:completed.slice(), shortlist:shortlist.slice(),
+             graveyard:graveyard.slice(), slSelected, day, entry:journal[day] ? { ...journal[day] } : undefined };
+  }
+  function slDo(label, fn){
+    const before=slSnap();
+    fn();
+    const after=slSnap();
+    save();
+    slUndo={ label, before, after, ver:dataVer, state:'undo' };
+    render();
+  }
+  // live only while nothing has been saved since AND the lists are exactly as the step left them —
+  // some changes re-render without a save, and an undo must never drop a ticket made meanwhile
+  const sameIds = (a,b) => a.length===b.length && a.every((x,i)=>String(x?.id ?? x)===String(b[i]?.id ?? b[i]));
+  const slUndoLive = () => {
+    if (!slUndo || slUndo.ver!==dataVer) return false;
+    const want = slUndo.state==='undo' ? slUndo.after : slUndo.before;
+    return sameIds(tasks, want.tasks) && sameIds(completed, want.completed) && sameIds(shortlist, want.shortlist);
+  };
+  function slApply(snap){
+    // a ticket that changes list on the way (back from Completed, or back into it) is marked
+    // as moved just now, so a sync carries the move rather than an older copy undoing it
+    const where=new Map();
+    for (const t of tasks) where.set(String(t.id), 'tasks');
+    for (const c of completed) where.set(String(c.id), 'completed');
+    tasks=snap.tasks.slice(); completed=snap.completed.slice(); shortlist=snap.shortlist.slice();
+    graveyard=snap.graveyard.slice(); slSelected=snap.slSelected;
+    const stamp=now();
+    for (const [name,list] of [['tasks',tasks],['completed',completed]]) for (const it of list){
+      const was=where.get(String(it.id));
+      if (was && was!==name){ it.lastTouched=stamp; tombstone(it.id, name); }
+    }
+    if (snap.entry===undefined) delete journal[snap.day]; else journal[snap.day]={ ...snap.entry };
+    save();
+    slUndo.ver=dataVer;
+    render();
+  }
+  function slUndoClick(){
+    if (!slUndoLive()) return;
+    if (slUndo.state==='undo'){ slUndo.state='redo'; slApply(slUndo.before); }
+    else { slUndo.state='undo'; slApply(slUndo.after); }
+  }
   function renderSL(){
     showViewContainer('sl');
     const sl=$('#sl'); sl.innerHTML='';
@@ -6805,8 +6861,15 @@
     const addMany=document.createElement('button'); addMany.className='rl-btn accent'; addMany.textContent='+ +'; addMany.title='Keep adding — closing each ticket opens the next blank one';
     addMany.onclick=()=>createTicketContinuous(null, true);
     const reset=document.createElement('button'); reset.className='rl-btn'; reset.textContent='Reset'; reset.title='Clear the short list — tickets themselves are untouched';
-    reset.onclick=()=>{ if(!shortlist.length) return; if(!confirm('Clear the short list? Tickets stay where they are — only the sequence is emptied.')) return; shortlist=[]; slSelected=null; save(); renderSL(); };
-    const rgroup=document.createElement('div'); rgroup.style.cssText='display:flex;gap:8px;align-items:center;'; rgroup.append(addBtn,addMany,reset);
+    reset.onclick=()=>{ if(!shortlist.length) return; if(!confirm('Clear the short list? Tickets stay where they are — only the sequence is emptied.')) return; slDo('Reset', ()=>{ shortlist=[]; slSelected=null; }); };
+    // Undo / Redo: one step, and only while nothing else has been saved since
+    const undo=document.createElement('button'); undo.className='rl-btn sl-undo';
+    const live=slUndoLive(), redo=live && slUndo.state==='redo';
+    undo.textContent = redo ? '↷ Redo' : '↶ Undo';
+    undo.disabled=!live;
+    undo.title = !live ? 'Nothing to undo' : (redo ? 'Redo: ' : 'Undo: ')+slUndo.label;
+    undo.onclick=slUndoClick;
+    const rgroup=document.createElement('div'); rgroup.style.cssText='display:flex;gap:8px;align-items:center;'; rgroup.append(addBtn,addMany,undo,reset);
     // the level switch: Simple · More · Full
     const lv=document.createElement('span'); lv.className='seg sl-level';
     for (const [n,l,tt] of [[1,'Simple','Just the list — nothing else on screen'],[2,'More','The list plus the selected ticket\'s brainstorm and notes'],[3,'Full','Everything: list, brainstorm and notes, search, and the full toolbar']]){
@@ -6846,9 +6909,9 @@
         // ✓ completes the ticket right here (it leaves the list on its own, like any completion)
         const done=document.createElement('button'); done.className='mini sl-done'; done.textContent='✓'; done.title='Complete this ticket';
         done.addEventListener('pointerdown', e=>e.stopPropagation());
-        done.onclick=e=>{ e.stopPropagation(); completeTicket(t); };
+        done.onclick=e=>{ e.stopPropagation(); slDo('Complete', ()=>completeTicket(t)); };
         const rm=document.createElement('button'); rm.className='mini'; rm.textContent='Remove';
-        rm.onclick=()=>{ shortlist=shortlist.filter(x=>x!==id); if(slSelected===id) slSelected=null; save(); renderSL(); };
+        rm.onclick=()=>slDo('Remove', ()=>{ shortlist=shortlist.filter(x=>x!==id); if(slSelected===id) slSelected=null; });
         // Reordering used to be HTML5 drag-and-drop only, which touch never fires at all — so
         // on a phone the sequence, the one thing this view is for, could not be changed. These
         // two do the same job with a tap.
@@ -6907,8 +6970,7 @@
           // dataset/dataTransfer are strings, shortlist holds numbers — match by string form
           const fi=shortlist.findIndex(x=>String(x)===fromId), ti=shortlist.findIndex(x=>String(x)===toId);
           if (fi<0||ti<0) return;
-          shortlist.splice(ti,0,...shortlist.splice(fi,1));
-          save(); renderSL();
+          slDo('Move', ()=>{ shortlist.splice(ti,0,...shortlist.splice(fi,1)); });
         });
       });
     }
@@ -6919,7 +6981,7 @@
       const raw=e.dataTransfer.getData('text/sl-add'); if(!raw) return;
       // resolve back to the task's own id so the list stays numeric, not string-typed
       const t=tasks.find(x=>String(x.id)===raw); if(!t) return;
-      if (!shortlist.some(x=>String(x)===raw)){ shortlist.push(t.id); save(); renderSL(); }
+      if (!shortlist.some(x=>String(x)===raw)) slDo('Add', ()=>{ shortlist.push(t.id); });
     });
     // Clicking the bare parking area makes a ticket, same as the matrix boxes and the project
     // panels. It goes into the short list straight away; commitDetail() drops a ticket left
@@ -25088,8 +25150,10 @@ const SPRITES = {
   // A real data change is worth the write immediately: these are single actions (a drag, a
   // delete, a Done) rather than a stream of them, so there is nothing to coalesce and no
   // stutter to avoid — and it keeps the push looking at current bytes.
-  function save(){ persistNow(); markPushPending(); }
+  // dataVer: bumped by every save, so the Short List's undo knows when it has gone stale
+  function save(){ dataVer++; persistNow(); markPushPending(); }
   function applyState(s, mode){
+    dataVer++;   // the lists are about to be replaced: any pending Short List undo is stale
     if (mode==='new'){ tasks=[]; forgotten=[]; completed=[]; deleted=[]; graveyard=[]; someday=[]; nextId=1; }
     const shift= mode==='add'?nextId:0;
     // Only shift legacy numeric ids to dodge collisions with this table's own numeric ids;
@@ -25574,6 +25638,7 @@ const SPRITES = {
   // when they are newer than the ticket's own last edit. Editing a ticket after deleting it
   // elsewhere therefore wins, which is the right way round: the edit is the later intent.
   function mergeRemote(remote){
+    dataVer++;   // a merge rewrites the lists under any pending Short List undo
     const LISTS=['tasks','forgotten','completed'];
     const localArrays={tasks,forgotten,completed};
 
@@ -27290,7 +27355,7 @@ const SPRITES = {
       // on the Short List itself, the useful direction is out of it
       view==='sl'
         ? { label:'📋 Remove from the Short List', key:'s', fn:()=>{ const ids=new Set(selTickets().map(t=>String(t.id))); const k=shortlist.filter(id=>ids.has(String(id))).length;
-            shortlist=shortlist.filter(id=>!ids.has(String(id))); selClear(); save(); render(); selToast(k+' removed from the Short List'); } }
+            slDo('Remove '+k, ()=>{ shortlist=shortlist.filter(id=>!ids.has(String(id))); selClear(); }); selToast(k+' removed from the Short List'); } }
         : { label:'📋 Add to the Short List', key:'s', fn:()=>{ let k=0; for (const t of selTickets()) if (!shortlist.includes(t.id)){ shortlist.push(t.id); k++; } save(); render(); selToast(k+' added to the Short List'); } },
       { label:'∞ Never forget'+mark(t=>t.forgetExempt), fn:()=>setField('Never forget','forgetExempt',true) },
       { label:'Allow forgetting again', fn:()=>setField('May be forgotten','forgetExempt',false) },
