@@ -2608,7 +2608,9 @@
   #detail .dsec[data-k="marker"], #detail .dsec[data-k="tags"], #detail .dsec[data-k="category"], #detail .dsec[data-k="project"]{ --sc:#a07ad8; }
   #detail .dsec[data-k="time"], #detail .dsec[data-k="difficulty"], #detail .dsec[data-k="size"], #detail .dsec[data-k="willingness"]{ --sc:#d39b2a; }
   #detail .dsec > .dsec-head{ color:color-mix(in srgb, var(--sc) 82%, var(--ink)); }
-  #detail .dsec > .dsec-head .dsec-ico{ font-size:12px; letter-spacing:0; text-transform:none; width:13px; text-align:center; opacity:.9; }
+  #detail .dsec > .dsec-head .dsec-ico{ font-size:12px; letter-spacing:0; text-transform:none; width:13px; text-align:center; opacity:.9;
+    display:inline-flex; align-items:center; justify-content:center; }
+  #detail .dsec > .dsec-head .dsec-ico svg{ width:13px; height:13px; display:block; }
   #detail.dsec-arrange .dsec-head{ cursor:pointer; }
   #detail .dsec-caret{ display:none; font-size:9px; width:9px; color:var(--muted); }
   #detail.dsec-arrange .dsec-caret{ display:inline-block; }
@@ -16178,7 +16180,12 @@
   const dsecs=new Map(); // key → section element
   // plain text glyphs (︎ keeps ⏱ from turning into a colour emoji), tinted with the section
   const DSEC_ICONS={ 'estimated-time':'⏱︎', brainstorm:'✎', family:'⧉', flags:'⚑', progress:'◔',
-    marker:'⌖', project:'▤', notes:'¶', tags:'#' };
+    marker:'⌖', project:'▤', notes:'¶', tags:'#',
+    // no plain-text glyph exists for these, so they are small line drawings in the section's colour
+    time:'<svg viewBox="0 0 16 16"><rect x="3" y="1.5" width="10" height="13" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><g fill="currentColor"><rect x="5.2" y="3.8" width="1.8" height="1.8"/><rect x="9" y="3.8" width="1.8" height="1.8"/><rect x="5.2" y="7.2" width="1.8" height="1.8"/><rect x="9" y="7.2" width="1.8" height="1.8"/><rect x="7" y="11" width="2" height="3.5"/></g></svg>',
+    urgency:'<svg viewBox="0 0 16 16"><circle cx="10.3" cy="2.6" r="1.7" fill="currentColor"/><path d="M9.3 5.2 7.2 9.6M4.6 6.6 8 5.3l3.4 2.2M7.2 9.6l2.9 1.6-.5 3.4M7.2 9.6 5.5 12.3l-2.9.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    willingness:'<svg viewBox="0 0 16 16"><path d="M8 14s-5.6-3.4-5.6-7.3A3 3 0 0 1 8 4.7a3 3 0 0 1 5.6 2C13.6 10.6 8 14 8 14z" fill="currentColor"/></svg>',
+    size:'<svg viewBox="0 0 16 16"><circle cx="3.6" cy="11.4" r="2" fill="currentColor"/><circle cx="10.8" cy="8.6" r="4.3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>' };
   (()=>{
     const kids=[...dsecSheet.children];
     const first=kids.findIndex(el=>el.matches('.field-label'));
@@ -16197,7 +16204,11 @@
         const caret=document.createElement('span'); caret.className='dsec-caret'; caret.textContent='▾';
         // a few of the most-sought sections get a small glyph; the colour (CSS, by data-k) does the rest
         const ico=DSEC_ICONS[key];
-        if (ico){ const s=document.createElement('span'); s.className='dsec-ico'; s.textContent=ico; s.setAttribute('aria-hidden','true'); head.prepend(s); }
+        if (ico){
+          const s=document.createElement('span'); s.className='dsec-ico'; s.setAttribute('aria-hidden','true');
+          if (ico.startsWith('<svg')) s.innerHTML=ico; else s.textContent=ico;   // our own constant markup
+          head.prepend(s);
+        }
         head.prepend(caret);
         const grip=document.createElement('span'); grip.className='dsec-grip'; grip.textContent='⠿'; grip.title='Drag to move this section';
         head.append(grip);
