@@ -24844,8 +24844,13 @@ const SPRITES = {
                                    // scheduled push would, rather than throwing an alert at
                                    // someone who only nudged it along.
   };
+  // Beside the local copy, in a key of its own so it costs nothing to keep current: whether
+  // that copy holds work the cloud has not got, and the cloud version it was built on. Boot
+  // reads it to decide between taking the cloud whole and merging it in.
+  const SYNC_STATE_KEY = 'tier-table-v1-sync';
   function setPushReminder(pending){
     pushPending = !!pending;
+    try{ localStorage.setItem(SYNC_STATE_KEY, JSON.stringify({ pending:pushPending, sha:(typeof cloudSha!=='undefined'?cloudSha:null) })); }catch(_){}
     // With no token this device is not syncing at all, and saying "synced" would be a lie
     // that reads as "your work is safe elsewhere". It is saved locally and nowhere else.
     if (!ghConfigured()){
@@ -26082,6 +26087,16 @@ const SPRITES = {
     tasks=[]; forgotten=[]; completed=[]; deleted=[]; nextId=1;
     setView('board');
     setFont(100); setZoom(100); setWidth(widthPct); setRowH(rowhPct); setColW(colWPct); setSubW(subWPct); renderCatFilterButtons();
+    // This browser's own copy comes first. It used to be written and never read: every load
+    // started empty and waited on the cloud, so with no token a reload lost everything, and a
+    // failed pull left an empty table that was then written over the copy itself. Read first,
+    // the page opens on real data at once, and a pull that fails leaves it standing.
+    // Whether that copy held work the cloud never got is read BEFORE loading it — the load runs
+    // the auto-forget sweep, which can mark fresh pending work of its own.
+    let bootLocal=null, bootSync=null;
+    try{ const raw=localStorage.getItem(LS_KEY); if (raw){ const s=JSON.parse(raw); if (s && s.kind==='tier-table') bootLocal=s; } }catch(_){}
+    try{ bootSync=JSON.parse(localStorage.getItem(SYNC_STATE_KEY)||'null'); }catch(_){}
+    if (bootLocal){ try{ applyState(bootLocal,'new'); }catch(err){ console.warn('Local copy could not be loaded:', err.message); } }
     // the real state is set below, once we know whether this device has a token at all
     // journal days already on disk predate person and line ids; give them one now and write it
     // back, so the ids are stable across reloads rather than re-minted on every render
@@ -26093,7 +26108,14 @@ const SPRITES = {
     if (runRecurring()) { save(); render(); }
 
     if (ghConfigured()){
-      cloudLoad({ silent:true });
+      // The copy held unpushed work (edited offline, or closed before the push went out):
+      // replacing it with the cloud would throw that work away, so the cloud is merged in
+      // instead and the work is pushed. Otherwise the cloud is the newer word — take it whole.
+      if (bootLocal && bootSync && bootSync.pending){
+        cloudSha = bootSync.sha || null;
+        markPushPending();
+        syncPull('boot');
+      } else cloudLoad({ silent:true });
     } else {
       setCloudStatus('off','Local only','No cloud token on this device — Settings ▸ Cloud sync');
     }
