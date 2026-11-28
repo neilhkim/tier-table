@@ -2187,6 +2187,46 @@
   @media (prefers-reduced-motion: reduce){ .moved-blink{ animation-name:moved-glow; } }
   @keyframes moved-glow{ 0%,55%{ box-shadow:0 0 0 3px var(--accent); } to{ box-shadow:0 0 0 3px transparent; } }
   #nextup-said[hidden], #nextup-said-x[hidden]{ display:none; }
+  /* ── Doing dock: the (up to 3) tickets flagged Doing, in every view, each with its brainstorm ── */
+  #doing{ position:fixed; left:16px; bottom:16px; z-index:35; width:min(300px, calc(100vw - 32px));
+    display:flex; flex-direction:column; gap:6px; padding:7px; box-sizing:border-box;
+    background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:11px;
+    box-shadow:0 6px 24px rgba(0,0,0,.35); max-height:calc(100vh - 120px); overflow:auto; }
+  #doing[hidden]{ display:none; }
+  #doing-head{ display:flex; align-items:center; gap:6px; cursor:pointer; user-select:none;
+    font:700 11px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
+  #doing-head .dg-dot{ width:7px; height:7px; border-radius:50%; background:var(--sp, var(--accent)); }
+  #doing-head .dg-n{ flex:1; }
+  #doing-head .dg-fold{ font-size:11px; padding:2px 4px; }
+  #doing-head:hover{ color:var(--ink); }
+  #doing.folded{ padding:6px 9px; width:auto; }
+  #doing.folded .dg-card{ display:none; }
+  .dg-card{ display:flex; flex-direction:column; gap:5px; padding:6px 7px 7px; border-radius:8px;
+    background:var(--surface-2); border-left:4px solid var(--tier, var(--line)); }
+  .dg-top{ display:flex; align-items:flex-start; gap:6px; }
+  .dg-title{ flex:1; min-width:0; text-align:left; border:0; background:none; color:var(--ink); cursor:pointer; padding:0;
+    font:600 12.5px/1.3 ui-sans-serif,system-ui,sans-serif; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .dg-title:hover{ text-decoration:underline; text-underline-offset:2px; }
+  .dg-pct{ flex:none; font-size:10px; color:var(--muted); padding-top:2px; }
+  .dg-stop{ flex:none; border:0; background:none; color:var(--muted); cursor:pointer; font-size:11px; padding:1px 3px; border-radius:5px; }
+  .dg-stop:hover{ color:var(--ink); background:rgba(128,128,128,.16); }
+  .dg-brain{ width:100%; box-sizing:border-box; min-height:34px; max-height:160px; resize:none; overflow:auto;
+    border:1px solid var(--line); outline:none; border-radius:7px; padding:6px 8px; background:var(--surface); color:var(--ink);
+    font:400 12px/1.45 ui-sans-serif,system-ui,sans-serif; }
+  .dg-brain:focus{ border-color:var(--accent); }
+  .dg-brain::placeholder{ color:var(--muted); font-style:italic; }
+  .dg-btog{ display:flex; align-items:center; gap:5px; min-width:0; border:0; background:none; padding:1px 0; cursor:pointer;
+    color:var(--muted); font:600 10.5px/1.2 ui-sans-serif,system-ui,sans-serif; text-align:left; }
+  .dg-btog:hover{ color:var(--ink); }
+  .dg-caret{ flex:none; font-size:9px; transition:transform .12s ease; }
+  .dg-blbl{ flex:none; }
+  .dg-bprev{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:400; font-style:italic; opacity:.85; }
+  .dg-card.open .dg-caret{ transform:rotate(90deg); }
+  .dg-card.open .dg-bprev{ display:none; }
+  .dg-card:not(.open) .dg-brain{ display:none !important; }
+  .dg-card:not(.open){ flex:none !important; min-height:0 !important; }
+  @media (max-width:640px){ #doing{ bottom:64px; } }
+  body.selecting #doing{ display:none; }
   /* folded: only a small tab at the bottom edge stays, so the bar stops covering what is under it */
   #nextup-fold{ padding-left:7px; padding-right:7px; opacity:.6; }
   #nextup-fold:hover{ opacity:1; }
@@ -3757,6 +3797,7 @@
     <button id="type-btn" class="tbtn" title="Typing: type your tickets and journal lines for points  ( Shift+T )">⌨</button>
     <input id="load-file" type="file" accept="application/json,.json" hidden />
   </div></div>
+  <div id="doing" hidden><div id="doing-head" title="Fold / unfold"><span class="dg-dot"></span><span class="dg-n">Doing</span><span class="dg-fold">▾</span></div></div>
   <div id="nextup"><button id="b-scratch" class="tbtn" title="Scratch pad — one rough note per day, shared by every view, with search. Local to this device, never synced  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button><button id="nextup-go" class="tbtn" title="Feeling lucky  ( N )" aria-label="Feeling lucky">🎲</button><span id="nextup-said" hidden></span><button id="nextup-said-x" class="tbtn" title="Dismiss" aria-label="Dismiss" hidden>✕</button><button id="nextup-fold" class="tbtn" title="Fold this bar out of the way ( \ and N still work )" aria-label="Fold">▾</button></div>
 
   <!-- detail modal -->
@@ -5166,8 +5207,90 @@
     $('#n-cprojects').textContent=completedProjects.length;
     $('#n-done').textContent=completed.length;
     renderXp();
+    renderDoing();
     persist();
     if (suppressPush) suppressPush=false; else markPushPending();
+  }
+  // ── Doing dock ──
+  // The tickets flagged Doing float in the corner of every view, each with its brainstorm open
+  // for writing. At most DOING_MAX at once: focus is the point, so a fourth has to wait.
+  const DOING_MAX=3;
+  const isDoingT = t => !isNote(t) && !isProject(t) && (t.special||[]).includes('doing');
+  const doingTasks = () => tasks.filter(isDoingT);
+  // room for one more Doing, not counting `exceptId` (the ticket being switched on)
+  function doingRoom(exceptId, quiet){
+    if (doingTasks().filter(t=>t.id!==exceptId).length < DOING_MAX) return true;
+    if (!quiet) alert('Up to '+DOING_MAX+' tickets can be Doing at once. Stop one first (✕ in the Doing box).');
+    return false;
+  }
+  let doingFolded=false;
+  try{ doingFolded=!!localStorage.getItem('tier-table-doing-folded'); }catch(_){ }
+  const dgOpen=new Set();   // ids whose brainstorm is unfolded (this session only; folded is the default)
+  const dgGrow = ta => { ta.style.height='auto'; ta.style.height=Math.min(160, ta.scrollHeight+2)+'px'; };
+  function renderDoing(){
+    const box=document.getElementById('doing'); if (!box) return;
+    const list=doingTasks();
+    box.hidden=!list.length;
+    box.classList.toggle('folded', doingFolded);
+    box.querySelector('.dg-n').textContent='Doing '+list.length+'/'+DOING_MAX;
+    box.querySelector('.dg-fold').textContent=doingFolded ? '▴' : '▾';
+    // cards are keyed by ticket and reused, so a render while typing keeps the caret where it is
+    const keep=new Set(list.map(t=>String(t.id)));
+    box.querySelectorAll('.dg-card').forEach(c=>{ if (!keep.has(c.dataset.id)) c.remove(); });
+    let prev=box.querySelector('#doing-head');
+    for (const t of list){
+      let c=box.querySelector('.dg-card[data-id="'+cssEscape(String(t.id))+'"]');
+      if (!c){
+        c=document.createElement('div'); c.className='dg-card'; c.dataset.id=String(t.id);
+        const top=document.createElement('div'); top.className='dg-top';
+        const title=document.createElement('button'); title.className='dg-title'; title.title='Open the ticket';
+        title.onclick=()=>{ const x=findTask(t.id); if (x) openDetail(x); };
+        const pct=document.createElement('span'); pct.className='dg-pct';
+        const stop=document.createElement('button'); stop.className='dg-stop'; stop.textContent='✕'; stop.title='Stop doing this (clears the Doing flag)';
+        stop.onclick=()=>{
+          const x=findTask(t.id); if (!x) return;
+          x.special=(x.special||[]).filter(s=>s!=='doing');
+          if (editing && editing.id===x.id){ draftSpecial=draftSpecial.filter(s=>s!=='doing'); renderSpecialBtns(); }
+          touch(x); render();
+        };
+        top.append(title, pct, stop);
+        const ta=document.createElement('textarea'); ta.className='dg-brain'; ta.rows=2;
+        ta.placeholder='Brainstorm — steps, ideas, where you got to…';
+        ta.dataset.fkey='dg-brain:'+t.id;
+        ta.oninput=()=>{
+          const x=findTask(t.id); if (!x) return;
+          x.brain=ta.value; touch(x); persist(); dgGrow(ta);
+          // the sheet open on this ticket saves its own brainstorm box on Done, so keep that in step
+          if (editing && editing.id===x.id){ const bi=$('#brain-input'); if (bi && document.activeElement!==bi) bi.value=ta.value; }
+        };
+        ta.onblur=()=>save();
+        ta.addEventListener('keydown', e=>{ e.stopPropagation(); if (e.key==='Escape') ta.blur(); });
+        // the brainstorm starts folded to one line (its first line, if any); click to write
+        const tog=document.createElement('button'); tog.className='dg-btog'; tog.title='Show / hide the brainstorm';
+        const caret=document.createElement('span'); caret.className='dg-caret'; caret.textContent='▸';
+        const lbl=document.createElement('span'); lbl.className='dg-blbl'; lbl.textContent='Brainstorm';
+        const bprev=document.createElement('span'); bprev.className='dg-bprev';
+        tog.append(caret, lbl, bprev);
+        tog.onclick=()=>{
+          const id=String(t.id), open=!dgOpen.has(id);
+          if (open) dgOpen.add(id); else dgOpen.delete(id);
+          c.classList.toggle('open', open);
+          if (open){ dgGrow(ta); ta.focus(); }
+        };
+        c.append(top, tog, ta);
+      }
+      // list order, moving a card only when it is out of place: moving a node blurs the field in it
+      if (prev.nextElementSibling!==c) prev.after(c);
+      prev=c;
+      c.style.setProperty('--tier', tierVar(t.tier));
+      c.querySelector('.dg-title').textContent=(t.text||'').split('\n')[0]||'(untitled)';
+      const p=snapPct(t.progress||0); c.querySelector('.dg-pct').textContent=p ? p+'%' : '';
+      const ta=c.querySelector('.dg-brain');
+      if (document.activeElement!==ta && ta.value!==(t.brain||'')) ta.value=t.brain||'';
+      requestAnimationFrame(()=>dgGrow(ta));
+      c.classList.toggle('open', dgOpen.has(String(t.id)));
+      c.querySelector('.dg-bprev').textContent=(t.brain||'').trim().split('\n')[0];
+    }
   }
   // reorders a sorted list so each ticket's children (mother→daughters) sit immediately
   // after it, instead of wherever their own `order` would otherwise place them.
@@ -9567,7 +9690,8 @@
     add.title='Start a ticket in Tier '+journalAddTier+', flagged Doing';
     add.onclick=()=>{
       // createTicketAt opens the detail window on it; the fold picks it up on the next render
-      createTicketAt(journalAddTier, null, { special:['doing'] });
+      // flagged Doing only while there is room for one more
+      createTicketAt(journalAddTier, null, { special: doingRoom(null, true) ? ['doing'] : [] });
     };
     bar.append(add);
     const tiers=document.createElement('div'); tiers.className='jr-progadd-tiers';
@@ -14680,6 +14804,7 @@
       fn:async ()=>{
         const sp=t.special||[];
         const turningOn=!sp.includes(k);
+        if (k==='doing' && turningOn && !doingRoom(t.id)) return;
         t.special = turningOn ? [...sp,k] : sp.filter(s=>s!==k);
         if (k==='waiting' && !turningOn) t.waitingOn='';   // no longer waiting: nothing left to wait on
         syncDoneAt(t);
@@ -17268,6 +17393,7 @@
       b.textContent=SPECIALS[k].name; b.title=SPECIALS[k].label;
       if (on) b.style.background='var(--sp)';
       b.onclick=()=>{
+        if (k==='doing' && !on && !doingRoom(editing && editing.id)) return;
         draftSpecial = on ? draftSpecial.filter(x=>x!==k) : [...draftSpecial,k];
         if (k==='waiting' && on) draftWaitingOn='';
         renderSpecialBtns(); nudgeProgress();
@@ -19529,7 +19655,8 @@
   // Only the drafts change, so it is saved with the ticket's other edits.
   function tfMarkDoing(){
     if (!editing || detailReadonly || draftKind!=='task') return;
-    if (!draftSpecial.includes('doing')){ draftSpecial=[...draftSpecial,'doing']; renderSpecialBtns(); }
+    // with Doing already full, focusing still works; it just does not take a fourth slot
+    if (!draftSpecial.includes('doing') && doingRoom(editing.id, true)){ draftSpecial=[...draftSpecial,'doing']; renderSpecialBtns(); }
     if (snapPct(draftProgress)===0){ draftProgress=5; renderProgressInput(); }
   }
   function openTitleFocus(){
@@ -24140,6 +24267,22 @@ const SPRITES = {
     b.setAttribute('aria-label', on ? 'Unfold' : 'Fold');
     try{ localStorage.setItem('tier-table-nextup-folded', on ? '1' : ''); }catch(_){ }
   }
+  $('#doing-head').onclick=()=>{
+    doingFolded=!doingFolded;
+    try{ localStorage.setItem('tier-table-doing-folded', doingFolded ? '1' : ''); }catch(_){ }
+    renderDoing();
+  };
+  // presses inside the dock are the dock's, not the board's (no pan, no click-to-add)
+  $('#doing').addEventListener('pointerdown', e=>e.stopPropagation());
+  renderDoing();
+  $('#doing-head').onclick=()=>{
+    doingFolded=!doingFolded;
+    try{ localStorage.setItem('tier-table-doing-folded', doingFolded ? '1' : ''); }catch(_){ }
+    renderDoing();
+  };
+  // presses inside the dock are the dock's, not the board's (no pan, no click-to-add)
+  $('#doing').addEventListener('pointerdown', e=>e.stopPropagation());
+  renderDoing();
   $('#nextup-fold').onclick=()=>setNextupFolded(!$('#nextup').classList.contains('folded'));
   try{ if (localStorage.getItem('tier-table-nextup-folded')) setNextupFolded(true); }catch(_){ }
 
@@ -24909,6 +25052,8 @@ const SPRITES = {
       Object.entries(SPECIALS).map(([k,v])=>{ const on=allHave(t=>(t.special||[]).includes(k));
         return { label:(on?'Remove ':'Add ')+v.name+mark(t=>(t.special||[]).includes(k)), fn:()=>bulk((on?'Removed ':'Added ')+v.name, t=>{
           const has=(t.special||[]).includes(k); if (on===!has) return false;
+          // Doing fills up to its limit; the rest of the selection is left as it was
+          if (k==='doing' && !on && !doingRoom(t.id, true)) return false;
           t.special = on ? t.special.filter(x=>x!==k) : [...(t.special||[]), k]; syncDoneAt(t);
           if (k==='waiting' && on) t.waitingOn=''; }) }; })));
     b('Effort ▾','Difficulty, size and willingness', x=>selMenu(x, [
