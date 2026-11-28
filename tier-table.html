@@ -5597,7 +5597,7 @@
     lastRenderAt=now();
     $('#n-fading').textContent=fadingTasks().length;
     $('#n-forgotten').textContent=forgotten.length;
-    $('#n-done').textContent=completed.length;
+    $('#n-done').textContent=doneCount();
     renderXp();
     // the first time a ticket is flagged Doing, however that happened, is stamped for the Started filter
     for (const t of tasks) if (!t.doingAt && (t.special||[]).includes('doing')) t.doingAt=now();
@@ -12647,7 +12647,7 @@
         const dLbl=document.createElement('div'); dLbl.className='proj-done-lbl'+(dOpen?'':' closed');
         const dFold=document.createElement('span'); dFold.className='fold'; dFold.textContent='▼';
         const dTxt=document.createElement('span'); dTxt.className='pd-lead';
-        dTxt.textContent='Completed ('+doneList.length+')';
+        dTxt.textContent='Completed ('+doneList.filter(counts).length+')';
         dLbl.append(dFold,dTxt);
         // the most recent finish is the headline, readable with the section still folded
         const dLast=document.createElement('span'); dLast.className='pd-last';
@@ -15981,7 +15981,7 @@
     return ev;
   }
   const journalHasDay = k => !!(journal[k] && !entryIsEmpty(journal[k]))
-    || completed.some(x=>x.completedAt && dayKeyOf(x.completedAt)===k);
+    || completed.some(x=>inJournal(x) && dayKeyOf(x.completedAt)===k);
   // the native date input as a pop-up calendar, planted where the click was
   function trackPickDay(x, y, value, onPick){
     const old=document.querySelector('.pdue-picker'); if (old) old.remove();
@@ -16876,6 +16876,10 @@
   // only place their date is read from.
   // A "no big deal" completion (c.minor) stays out of the journal: it is not worth remembering.
   const inJournal = c => !!c.completedAt && !c.minor;
+  // what counts as a task done: every completion but the "no big deal" ones — they are kept and
+  // listed, but no tally (toolbar, XP tooltip, streak, calendars, project totals) includes them
+  const counts = c => !c.minor;
+  const doneCount = () => completed.reduce((n,c)=>n+(c.minor?0:1), 0);
   const byNewestDone = (a,b)=>(b.completedAt||0)-(a.completedAt||0);
   function completedOn(key){
     // inside a render, one pass files every completion under its day (see memoIdx) — the
@@ -21729,7 +21733,7 @@
     const xp=xpTotal(), {lv,into,need}=xpLevel(xp);
     $('#xp-lv').textContent='Lv '+lv;
     $('#xp-fill').style.width=(100*into/need)+'%';
-    $('#xp').title=`${xp} XP from ${completed.length} completed · ${need-into} XP to Lv ${lv+1}`;
+    $('#xp').title=`${xp} XP from ${doneCount()} completed · ${need-into} XP to Lv ${lv+1}`;
     renderStreak();
   }
   let xpGainTimer=null;
@@ -21753,7 +21757,7 @@
   const STREAK_MS=24*3600*1000;
   var streakKeepAt=0;
   function streakInfo(){
-    const ts=completed.map(c=>c.completedAt).filter(Boolean).sort((a,b)=>b-a);
+    const ts=completed.filter(counts).map(c=>c.completedAt).filter(Boolean).sort((a,b)=>b-a);   // no-big-deal ones are not a streak
     const left = ts.length ? Math.max(ts[0], streakKeepAt)+STREAK_MS-now() : 0;
     if (left<=0) return { n:0, msLeft:0, timeLeft:'' };
     let n=1;
@@ -23103,7 +23107,7 @@ const SPRITES = {
     } else if (tlHoverSaved){
       doneMonth=tlHoverSaved.month; tlHoverSaved=null;
     } else return;
-    renderDoneCal(host, completedFiltered());
+    renderDoneCal(host, completedFiltered().filter(counts));
   }
   // Created: every ticket ever made (live, Someday, completed and forgotten) by creation date
   function createdItems(){
@@ -23780,8 +23784,9 @@ const SPRITES = {
       // calendar (rail) and graph (top of the list) are both always on; they drive the list
       calPanels.delete(doneCal);
       const filtered=completedFiltered();
-      renderDoneCal(doneCal, filtered);
-      listEl.append(doneGraph(filtered));
+      // the calendar and the graph count; no-big-deal completions are listed below but not counted
+      renderDoneCal(doneCal, filtered.filter(counts));
+      listEl.append(doneGraph(filtered.filter(counts)));
       const bar=document.createElement('div'); bar.className='scope-bar';
       const lbl=document.createElement('span');
       lbl.textContent = doneSel ? doneSel.label : doneFiltersActive() ? 'All matching the filters' : periodLabel('month', doneMonth);
@@ -24280,7 +24285,7 @@ const SPRITES = {
     openCtxMenu(r.left, r.bottom+4, items.map(([label,n,m])=>({ label:label+"  ("+n+")", fn:()=>openDrawer(m) }))); };
   $('#b-forgotten').onclick=e=>drawerPick(e.currentTarget, [['Tickets', forgotten.length, 'forgotten'], ['Projects', forgottenProjects.length, 'forgotten-projects']]);
   // REMNANT: $('#b-deleted').onclick=()=>openDrawer('deleted');  and  $('#b-doing').onclick=()=>openDrawer('doing');
-  $('#b-done').onclick=e=>drawerPick(e.currentTarget, [['Tickets', completed.length, 'completed'], ['Projects', completedProjects.length, 'completed-projects']]);
+  $('#b-done').onclick=e=>drawerPick(e.currentTarget, [['Tickets', doneCount(), 'completed'], ['Projects', completedProjects.length, 'completed-projects']]);
   $('#b-created').onclick=()=>openDrawer('created');
   $('#b-linear').onclick=()=>{ DRAWER_TITLE.linear='Linear — '+(LINEAR_NAME[view]||'')+' order'; openDrawer('linear'); };
   // ── the toolbar handle ──
