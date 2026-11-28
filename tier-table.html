@@ -1194,6 +1194,9 @@
   .jr-lbl{ display:flex; align-items:center; gap:6px;
     font:800 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.12em; text-transform:uppercase;
     color:var(--muted); padding-bottom:3px; border-bottom:1px solid var(--line-2); }
+  /* a field's own colour (JR_FIELD_COLORS) on its heading */
+  .jr-lbl.jr-tinted{ color:color-mix(in srgb, var(--jc) 88%, var(--ink)); border-bottom-color:color-mix(in srgb, var(--jc) 45%, var(--line-2)); }
+  .jr-lbl.jr-tinted::before{ content:''; flex:0 0 auto; width:7px; height:7px; border-radius:2px; background:var(--jc); }
   .jr-hint{ font-weight:400; font-size:9px; line-height:1.2; letter-spacing:0; text-transform:none; color:var(--muted); opacity:.7; }
   /* ── mantras: several per day, the same shape as the letters ── */
   .jr-mantras{ display:flex; flex-direction:column; gap:5px; }
@@ -1326,6 +1329,9 @@
   .jr-only-sel.on{ border-color:var(--accent); color:var(--ink); }
   .jr-only-pick:hover{ color:var(--ink); border-color:var(--accent); }
   .jr-only-pick.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
+  .jr-only-pick.jr-tinted{ color:color-mix(in srgb, var(--jc) 85%, var(--ink)); border-color:color-mix(in srgb, var(--jc) 40%, var(--line)); }
+  .jr-only-pick.jr-tinted:hover{ border-color:var(--jc); }
+  .jr-only-pick.jr-tinted.on{ background:var(--jc); border-color:var(--jc); color:#17171a; }
   .jr-only-fs{ display:flex; align-items:center; gap:2px; margin-left:6px; }
   .jr-only-fs button{ cursor:pointer; font-weight:700; font-size:10px; line-height:1; color:var(--muted);
     border:1px solid var(--line); background:var(--surface-2); border-radius:5px; width:18px; height:18px;
@@ -1349,6 +1355,8 @@
   .jr-all-lbl{ font-size:12.5px; font-weight:700; line-height:1.45; color:var(--ink-soft); cursor:pointer;
     text-align:right; overflow-wrap:anywhere; }
   .jr-all-lbl:hover{ color:var(--accent); text-decoration:underline; }
+  .jr-all-lbl.jr-tinted, .jr-tl-body .jr-all-lbl.jr-tinted{ color:color-mix(in srgb, var(--jc) 88%, var(--ink)); }
+  .jr-all-lbl.jr-tinted:hover{ color:var(--jc); }
   /* a hairline between a day's fields, so where one field ends and the next begins is plain */
   .jr-all-row + .jr-all-row{ border-top:1px solid color-mix(in srgb, var(--line) 80%, transparent); margin-top:4px; padding-top:5px; }
   @media (max-width:640px){ .jr-all-row{ grid-template-columns:1fr; gap:0; }
@@ -8333,6 +8341,17 @@
   // The fields worth reading as a single thread: the ones that hold writing, plus the Ok
   // scale (which is the one field whose whole point is the shape it makes over time).
   // The mood score and its note are two buttons; each row still shows both.
+  // Every journal field has a colour of its own, worn by its heading in the Journal and by its
+  // button and row labels in JList, so a field is found by colour before it is read. The mood
+  // score and its note are one field ('ok') on the page and share its red.
+  const JR_FIELD_COLORS={
+    tickets:'#79b874', donework:'#e8964a', done:'#c9a24a',
+    people:'#e57ba6', work:'#5b9bd5', elsewhere:'#48b5a8', remember:'#9a84dc', lookout:'#7f9cf5',
+    mantra:'#e3c04a', etc:'#7cbf6b', letters:'#d17fd9', ok:'#e0605f', essay:'#b9a27c',
+    ramble:'#a3b85a', parenting:'#f29e7d', faith:'#b8a6f0', books:'#6fc3df', others:'#9aa0a8',
+  };
+  const jrFieldColor = k => JR_FIELD_COLORS[k==='mood'||k==='okFeeling'||k==='okWhy' ? 'ok' : k] || null;
+  function jrTint(el, k){ const c=jrFieldColor(k); if (c){ el.style.setProperty('--jc', c); el.classList.add('jr-tinted'); } return el; }
   const ONLY_FIELDS = ['donework','done','people','work','elsewhere','parenting','faith','mood','okFeeling','mantra','etc','letters','essay','ramble','others'];
   // people is read either as every note across every day, or narrowed to one person by name —
   // chosen from a second row that only appears once "People" itself is picked.
@@ -8368,7 +8387,7 @@
     bar.append(all);
     for (const k of ONLY_FIELDS){
       const b=document.createElement('button');
-      b.className='jr-only-pick'+(journalOnly===k?' on':'');
+      b.className='jr-only-pick'+(journalOnly===k?' on':''); jrTint(b, k);
       b.textContent=onlyLabel(k);
       b.title='Read '+onlyLabel(k)+' across every day';
       b.onclick=()=>{ journalOnly = (journalOnly===k) ? null : k;
@@ -8668,7 +8687,7 @@
       day.append(d);
       for (const f of filledOf(k)){
         const row=document.createElement('div'); row.className='jr-all-row';
-        const lbl=document.createElement('div'); lbl.className='jr-all-lbl';
+        const lbl=document.createElement('div'); lbl.className='jr-all-lbl'; jrTint(lbl, f);
         lbl.textContent=onlyLabel(f);
         lbl.title='Read '+onlyLabel(f)+' across every day';
         // the field name is the way into that field's own thread — the two views are each
@@ -9466,7 +9485,7 @@
 
     // ── I've done: the day's completed tickets, and the drop target for re-dating ──
     const doneWrap=document.createElement('div'); doneWrap.className='jr-sec';
-    const dLbl=document.createElement('div'); dLbl.className='jr-lbl'; dLbl.textContent="I've done";
+    const dLbl=document.createElement('div'); dLbl.className='jr-lbl'; dLbl.textContent="I've done"; jrTint(dLbl, 'tickets');
     const dHint=document.createElement('span'); dHint.className='jr-hint'; dHint.textContent='Tickets completed on this day';
     dLbl.append(dHint);
     doneWrap.append(dLbl);
@@ -9497,7 +9516,7 @@
     // different question from reading a day, which is why they are separate fields on disk.
     for (const spec of JOURNAL_DONE_FIELDS){
       const sub=document.createElement('div'); sub.className='jr-sec jr-sec-sub';
-      const sl=document.createElement('div'); sl.className='jr-lbl'; sl.textContent=spec.label;
+      const sl=document.createElement('div'); sl.className='jr-lbl'; sl.textContent=spec.label; jrTint(sl, spec.key);
       const sh=document.createElement('span'); sh.className='jr-hint'; sh.textContent=spec.hint;
       sl.append(sh);
       sub.append(sl);
@@ -10236,7 +10255,7 @@
   }
   function journalSection(key, spec){
     const wrap=document.createElement('div'); wrap.className='jr-sec';
-    const lbl=document.createElement('div'); lbl.className='jr-lbl'; lbl.textContent=spec.label;
+    const lbl=document.createElement('div'); lbl.className='jr-lbl'; lbl.textContent=spec.label; jrTint(lbl, spec.key);
     const hint=document.createElement('span'); hint.className='jr-hint'; hint.textContent=spec.hint;
     lbl.append(hint);
     wrap.append(lbl);
