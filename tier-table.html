@@ -3377,6 +3377,19 @@
   .tk-j.pinned{ opacity:1; filter:none; color:var(--accent); }
   .tk-j:hover{ opacity:1; filter:none; background:var(--line); }
   .tk-edit{ margin-top:5px; min-height:48px; }
+  /* subnotes: indented under their note, a hairline down the left in the track's colour */
+  .tk-subs{ margin:4px 0 0 18px; padding-left:10px; border-left:2px solid color-mix(in srgb, var(--tcol, var(--accent)) 45%, transparent);
+    display:flex; flex-direction:column; gap:3px; }
+  .tk-sub{ display:flex; gap:8px; align-items:baseline; cursor:pointer; font-size:.95em; }
+  .tk-sub.editing{ align-items:flex-start; cursor:auto; }
+  .tk-sub.editing > .ta-wrap, .tk-sub.editing > .tk-ta{ flex:1 1 auto; min-width:0; }
+  .tk-sub-time{ flex:0 0 auto; font:11px/1.6 ui-monospace,monospace; color:var(--muted); }
+  .tk-sub-tx{ white-space:pre-wrap; min-width:0; overflow-wrap:anywhere; }
+  .tk-sub:not(.editing):hover .tk-sub-tx{ color:var(--accent); }
+  .tk-sub-add{ align-self:flex-start; background:none; border:0; padding:1px 0; cursor:pointer;
+    font:600 11px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--muted); opacity:0; transition:opacity .12s; }
+  .tk-item:hover .tk-sub-add, .tk-sub-add:focus-visible, .tk-subs:has(.tk-sub) .tk-sub-add{ opacity:1; }
+  .tk-sub-add:hover{ color:var(--accent); }
   .tk-empty{ color:var(--muted); font-size:12.5px; font-style:italic; padding:8px 4px; }
   @media (max-width:720px){
     #track-view{ flex-direction:column; }
@@ -16248,7 +16261,7 @@
       ev.push({ kind:'tk', tr, l, rec:r, state:got.state, at, day:dayKeyOf(at) });
     }
     for (const n of tr.notes){
-      if (n.off) continue;
+      if (n.off || n.parent!=null) continue;   // a subnote is drawn under its note (trackSubsEl)
       ev.push({ kind:'note', tr, n, at:trackNoteAt(n), day:n.day });
     }
     return ev;
@@ -16345,8 +16358,20 @@
   // blurs it — which would close a note being edited on its first keystroke. So the wrapping is
   // done as part of building the view, before anything here is focused.
   function renderTrackView(){
+    // The rebuild empties the view first, which shortens the page and pulls the scroll back
+    // up; put every scrolled ancestor back where it was, so the entry being clicked (or
+    // edited) stays under the pointer instead of sliding off the bottom.
+    const scrolled=[];
+    for (let el=$('#track-view'); el; el=el.parentElement) if (el.scrollTop) scrolled.push([el, el.scrollTop]);
     buildTrackView();
+    for (const [el, top] of scrolled) el.scrollTop=top;
     syncAllPins();
+  }
+  // Keep the box being typed in on screen as it grows past the bottom edge.
+  function trackKeepInView(ta){
+    const host=ta.closest('.ta-wrap')||ta;
+    const r=host.getBoundingClientRect();
+    if (r.bottom > innerHeight-8 || r.top < 0) host.scrollIntoView({ block:'nearest' });
   }
   function buildTrackView(){
     showViewContainer('track');
@@ -16585,38 +16610,14 @@
       it.style.borderLeftColor=tr.color;
       if (trackEditNote===n.id){
         line.append(tm, ic);
-        it.append(line);
-        const ta=document.createElement('textarea'); ta.className='tk-ta tk-edit';
-        ta.value = trackEditDraft!=null ? trackEditDraft : (n.text||'');
-        ta.dataset.fkey='tk:note:'+n.id;
-        let cancelled=false;
-        ta.onkeydown=ev=>{
-          if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); cancelled=true; ta.blur(); }
-          else if (ev.key==='Enter' && (ev.ctrlKey||ev.metaKey)){ ev.preventDefault(); ta.blur(); }
-        };
-        ta.oninput=()=>{ trackEditDraft=ta.value; trackGrow(ta); };
-        ta.onblur=()=>{
-          // a re-render replacing this box is not the user leaving it
-          if (!ta.isConnected || trackEditNote!==n.id) return;
-          // nor is switching to another tab or window: the caret comes back here with it
-          if (!document.hasFocus()) return;
-          trackEditNote=null; trackEditDraft=null;
-          const v=ta.value.trim();
-          if (!cancelled && v!==(n.text||'').trim()){
-            if (v){ n.text=v; n.ed=now(); } else { n.off=now(); n.ed=n.off; }
-            save();
-          }
-          renderTrackView();
-        };
-        it.append(ta);
-        trackQueueGrow(ta);
-        requestAnimationFrame(()=>{ if (document.activeElement!==ta){ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } });
+        it.append(line, trackNoteEditBox(n), trackSubsEl(tr, n));
         return it;
       }
       appendLinkedText(tx, n.text||'');
-      line.title='Click to edit · right-click to re-date, link a journal day or delete';
+      line.title='Click to edit · right-click to add a subnote, re-date, link a journal day or delete';
       line.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; trackEditNote=n.id; trackEditDraft=null; renderTrackView(); };
       it.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openTrackNoteMenu(e, ev.clientX, ev.clientY); });
+      it.append(trackSubsEl(tr, n));
     } else {
       const r=e.rec, [glyph, word]=TRACK_STATE[e.state]||['•',''];
       tm.textContent=hhmm(e.at);
@@ -16651,6 +16652,85 @@
     it.prepend(line);
     return it;
   }
+  // The in-place editor of a track note or subnote. Leaving it saves; Esc drops the change;
+  // Ctrl+Enter saves (and, given opt.next, goes straight on to the next one). A note left
+  // empty is deleted — which is also how a subnote that was started and never written goes.
+  function trackNoteEditBox(n, opt={}){
+    const ta=document.createElement('textarea'); ta.className='tk-ta tk-edit';
+    ta.value = trackEditDraft!=null ? trackEditDraft : (n.text||'');
+    ta.dataset.fkey='tk:note:'+n.id;
+    if (opt.placeholder) ta.placeholder=opt.placeholder;
+    let cancelled=false, next=false;
+    ta.onkeydown=ev=>{
+      if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); cancelled=true; ta.blur(); }
+      else if (ev.key==='Enter' && (ev.ctrlKey||ev.metaKey)){ ev.preventDefault(); next=!!opt.next; ta.blur(); }
+    };
+    ta.oninput=()=>{ trackEditDraft=ta.value; trackGrow(ta); trackKeepInView(ta); };
+    ta.onblur=()=>{
+      // a re-render replacing this box is not the user leaving it
+      if (!ta.isConnected || trackEditNote!==n.id) return;
+      // nor is switching to another tab or window: the caret comes back here with it
+      if (!document.hasFocus()) return;
+      trackEditNote=null; trackEditDraft=null;
+      const v=ta.value.trim(), was=(n.text||'').trim();
+      if (!was && (cancelled || !v)){ n.off=now(); n.ed=n.off; save(); }        // never written
+      else if (!cancelled && v!==was){
+        if (v){ n.text=v; n.ed=now(); } else { n.off=now(); n.ed=n.off; }
+        save();
+      }
+      if (next && v && !cancelled) opt.next(); else renderTrackView();
+    };
+    trackQueueGrow(ta);
+    requestAnimationFrame(()=>{
+      if (document.activeElement!==ta){ ta.focus({ preventScroll:true }); ta.setSelectionRange(ta.value.length, ta.value.length); }
+      trackKeepInView(ta);
+    });
+    return ta;
+  }
+  // A note's subnotes: as many as wanted, oldest first, under the note on the timeline. Each
+  // is a note record of its own carrying `parent`, so it syncs like any other note.
+  const trackSubsOf = (tr, n) => tr.notes
+    .filter(s=>!s.off && s.parent!=null && String(s.parent)===String(n.id) && ((s.text||'').trim() || trackEditNote===s.id))
+    .sort((a,b)=>a.at-b.at);
+  function trackAddSub(tr, n){
+    const t=now();
+    const s={ id:newId(), parent:n.id, day:n.day, text:'', at:t, ed:t, off:null, jday:null };
+    tr.notes.push(s);
+    trackEditNote=s.id; trackEditDraft=null;
+    renderTrackView();
+  }
+  function trackSubsEl(tr, n){
+    const box=document.createElement('div'); box.className='tk-subs';
+    for (const s of trackSubsOf(tr, n)){
+      const row=document.createElement('div'); row.className='tk-sub';
+      const tm=document.createElement('span'); tm.className='tk-sub-time';
+      const sd=dayKeyOf(s.at);
+      tm.textContent = sd===n.day ? hhmm(s.at) : shortDay(sd)+' '+hhmm(s.at);
+      tm.title='Written '+shortWhen(s.at);
+      if (trackEditNote===s.id){
+        row.classList.add('editing');
+        row.append(tm, trackNoteEditBox(s, { placeholder:'Subnote…  (Ctrl+Enter saves and starts the next one)', next:()=>trackAddSub(tr, n) }));
+      } else {
+        const tx=document.createElement('span'); tx.className='tk-sub-tx';
+        appendLinkedText(tx, s.text||'');
+        row.append(tm, tx);
+        row.title='Click to edit · right-click for more';
+        row.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; ev.stopPropagation(); trackEditNote=s.id; trackEditDraft=null; renderTrackView(); };
+        row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
+          { label:'Edit', fn:()=>{ trackEditNote=s.id; trackEditDraft=null; renderTrackView(); } },
+          { label:'Add a subnote', fn:()=>trackAddSub(tr, n) },
+          { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(s.text||''); }catch(_){} } },
+          { label:'Delete subnote', danger:true, fn:()=>{ s.off=now(); s.ed=s.off; save(); render(); } },
+        ]); });
+      }
+      box.append(row);
+    }
+    const add=document.createElement('button'); add.className='tk-sub-add'; add.type='button';
+    add.textContent='+ subnote'; add.title='Add a note under this one';
+    add.onclick=ev=>{ ev.stopPropagation(); trackAddSub(tr, n); };
+    box.append(add);
+    return box;
+  }
   function trackJournalItems(e, x, y){
     const target = e.kind==='note' ? e.n : e.l;
     const jday=target.jday||e.day;
@@ -16665,6 +16745,7 @@
     const n=e.n;
     openCtxMenu(x, y, [
       { label:'Edit', fn:()=>{ trackEditNote=n.id; trackEditDraft=null; renderTrackView(); } },
+      { label:'Add a subnote', fn:()=>trackAddSub(e.tr, n) },
       { label:'Change the date… ('+shortDay(n.day)+')', icon:'◷', iconColor:'#5b9fd0',
         fn:()=>trackPickDay(x, y, n.day, v=>{ n.day=v; n.ed=now(); save(); render(); }) },
       ...trackJournalItems(e, x, y),
@@ -16704,7 +16785,8 @@
       createdAt:num(t.createdAt)||now(), editedAt:num(t.editedAt), deletedAt:num(t.deletedAt)||null,
       links:[...links.values()],
       notes:(Array.isArray(t.notes) ? t.notes : []).filter(n=>n && typeof n==='object' && n.id!=null && DK.test(n.day||''))
-        .map(n=>({ id:n.id, day:n.day, text:str(n.text), at:num(n.at), ed:num(n.ed), off:num(n.off)||null, jday:dk(n.jday) })),
+        .map(n=>({ id:n.id, day:n.day, text:str(n.text), at:num(n.at), ed:num(n.ed), off:num(n.off)||null, jday:dk(n.jday),
+                   parent: n.parent!=null ? n.parent : null })),
     };
   }
   // Tracks are unioned by id. Name, colour and order follow whichever device changed them last,
