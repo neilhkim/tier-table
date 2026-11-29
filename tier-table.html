@@ -5955,6 +5955,8 @@
   }
   function renderBody(){
     Object.keys(shuffleOrders).forEach(k=>delete shuffleOrders[k]); // revert shuffles on any user action
+    // a ticket just turned into a project note becomes a note of its project ticket (foldPjNotes)
+    if (!suppressPush && tasks.some(isPJ)) foldPjNotes();
     syncProjectEmptiness();
     // a project completed, forgotten or deleted takes its filter with it
     if (projFilter!=null && projFilter!==PF_NONE && !findProject(projFilter)){ projFilter=null; renderViewFilter(); }
@@ -11608,6 +11610,34 @@
     tasks=tasks.filter(x=>!list.includes(x));
     return list;
   }
+  // Project notes are the project ticket's own notes. A project-note ticket (kind 'pjnote') — made
+  // before that, restored with a reopened project, turned into one from a ticket, or synced in from
+  // a device on older code — is folded into its project ticket's Notes: its text (and brainstorm,
+  // and any notes it had) becomes one note there, and the ticket itself goes, with a tombstone so
+  // a sync does not bring it back. One being edited in the info panel waits until it is closed.
+  // Returns how many were folded.
+  function foldPjNotes(){
+    let n=0;
+    for (const t of tasks.slice()){
+      if (!isPJ(t) || (editing && editing.id===t.id)) continue;
+      const pt=projectTicketOf(findProject(t.project));
+      if (!pt) continue;
+      const parts=[(t.text||'').trim(), (t.brain||'').trim(), ...(t.notes||[]).map(x=>(x.text||'').trim())].filter(Boolean);
+      const imgs=(t.notes||[]).flatMap(x=>x.imgs||[]);
+      if (parts.length || imgs.length){
+        const note={ id:noteSeq++, text:parts.join('\n\n'), hl:t.highlight?1:0, color:null, history:[], at:t.lastTouched||t.createdAt||now() };
+        if (imgs.length) note.imgs=imgs;
+        (pt.notes ||= []).push(note);
+      }
+      (pt.history ||= []).push({type:'tag',t:now(),label:'Project note “'+((t.text||'').trim().split('\n')[0].slice(0,60))+'” moved into its notes'});
+      pt.lastTouched=now();
+      detachChildrenOf(t.id); tombstone(t.id,'gone');
+      tasks=tasks.filter(x=>x!==t);
+      shortlist=shortlist.filter(id=>String(id)!==String(t.id));
+      n++;
+    }
+    return n;
+  }
   function restorePJNotes(p, name){
     for (const n of (p.pjNotes||[])){
       n.kind='pjnote'; n.project=name; n.history||=[]; n.notes||=[]; n.tags||=[];
@@ -13045,7 +13075,7 @@
           if (n.color) row.style.borderLeftColor=noteColorHex(n.color);
           const t1=document.createElement('div'); t1.className='pd-t1 pj-t1'; t1.textContent=(n.text||'').trim() || '(image)';
           row.append(t1);
-          const lastEd=(n.history||[]).reduce((m,h)=>Math.max(m, h.t||0), 0);
+          const lastEd=(n.history||[]).reduce((m,h)=>Math.max(m, h.t||0), 0) || n.at || 0;
           if (lastEd){ const when=document.createElement('div'); when.className='pd-when'; when.textContent=dayStamp(lastEd); row.append(when); }
           row.title=(n.text||'')+'\n\nA note of the project ticket “'+name+'” · click to open it';
           row.addEventListener('pointerdown', e=>e.stopPropagation());
@@ -19494,7 +19524,7 @@
       ['task','Task','A thing to do'],
       ['note','TN — Temp note','A reference card that sits in the tier rows beside the tickets — not work to be done, and it goes when they go'],
       ['perm','RN — Reference note','The kind that remains: kept only in the Reference Notes view and the Graph, invisible on the board, and its reading is tracked'],
-      ['pjnote','Project note','A note that belongs to one project: kept in that project’s panel in the Projects view and nowhere else, and archived with the project when it is completed'],
+      ['pjnote','Project note','Becomes a note of the project’s own ticket once this panel is closed: listed under Project notes in the Projects view, and archived with the project when it is completed'],
     ]){
       const on=draftKind===val;
       const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label; b.title=title;
@@ -25794,7 +25824,11 @@ const SPRITES = {
   // delete, a Done) rather than a stream of them, so there is nothing to coalesce and no
   // stutter to avoid — and it keeps the push looking at current bytes.
   // dataVer: bumped by every save, so the undo knows when it has gone stale
-  function save(){ dataVer++; persistNow(); markPushPending(); syncUndoBtn(); }
+  function save(){
+    dataVer++;
+    if (tasks.some(isPJ) && foldPjNotes()) queueMicrotask(()=>render());
+    persistNow(); markPushPending(); syncUndoBtn();
+  }
   function applyState(s, mode){
     dataVer++;   // the lists are about to be replaced: any pending undo is stale
     if (mode==='new'){ tasks=[]; forgotten=[]; completed=[]; deleted=[]; graveyard=[]; someday=[]; nextId=1; }
@@ -26164,6 +26198,9 @@ const SPRITES = {
     reconcileProjectTickets();   // a project from an older save has no ticket yet; build it now
     for (const arr of [forgotten, completed]){ for (const t of arr){ t.notes||=[]; t.tags||=[]; t.highlight=(t.highlight?1:0); t.kind = t.kind==='perm'?'note':(t.kind==='note'?'note':'task'); delete t.permanent; migrateStatus(t); if (!t.emImportance) t.emImportance=null; if (!t.emUrgency) t.emUrgency=null; } }
     for (const t of tasks) for (const n of t.notes){ if (n.id==null) n.id=noteSeq++; else noteSeq=Math.max(noteSeq,(+n.id||0)+1); n.history||=[]; n.hl=(n.hl?1:0); n.color=n.color||null; }
+    // older project-note tickets become notes of their project tickets — a change of our own, so
+    // it is written and pushed (after the caller, which may mark the load as already in sync)
+    if (foldPjNotes()) setTimeout(()=>{ persistNow(); markPushPending(); }, 0);
     sweep(); renderNoPush(); // caller decides whether this represents a real local change worth pushing
   }
   // One-time bridge from the old free-placement canvas to project columns. A save from before
@@ -26531,9 +26568,11 @@ const SPRITES = {
     // A merge carries tickets but not projects, so a project ticket can land here without the
     // record that claims it, and a project can be left holding an id that never arrived.
     reconcileProjectTickets();
+    const pjFolded=foldPjNotes();
+    if (pjFolded) markPushPending();
 
     if (typeof remote.nextId==='number') nextId=Math.max(nextId, remote.nextId);
-    const n = added+updated+moved+removed+journalMerged+periodsMerged+trackMerged;
+    const n = added+updated+moved+removed+journalMerged+periodsMerged+trackMerged+pjFolded;
     if (added+updated+moved+removed) console.info(`Merged from remote: ${added} new, ${updated} updated, ${moved} moved, ${removed} removed.`);
     return n>0;
   }
