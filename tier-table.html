@@ -4083,6 +4083,8 @@
 #catman .catman-use.use-both{color:var(--text);border-style:dashed}
 #catman .catman-use:disabled{cursor:default;opacity:.7}
 #viewfilter.vf-ref{box-shadow:inset 0 0 0 1px var(--perm)}
+#hist .hist-more{display:block;margin:6px 0 2px;padding:3px 10px;font-size:12px;border:1px dashed var(--line);border-radius:8px;background:transparent;color:var(--muted);cursor:pointer}
+#hist .hist-more:hover{color:var(--text);border-style:solid}
 </style>
 </head>
 <body>
@@ -22301,10 +22303,18 @@
     box.addEventListener('click', ()=>{ if (!box.querySelector('.gap') && !full) return; full=!full; draw(full); });
     return box;
   }
+  // History shows the latest change; the earlier ones fold under a button (per ticket opened)
+  let histOpenFor=null, histExpanded=false;
   function renderHistory(){
     const w=$('#hist'); w.innerHTML='';
     const H=editing.history;
+    if (histOpenFor!==editing.id){ histOpenFor=editing.id; histExpanded=false; }
     if (!H.length){ w.innerHTML='<div class="hist-empty">No changes yet.</div>'; return; }
+    const foldBtn=(label, title, on)=>{
+      const b=document.createElement('button'); b.type='button'; b.className='hist-more'; b.textContent=label; b.title=title;
+      b.onclick=()=>{ histExpanded=on; renderHistory(); };
+      w.append(b);
+    };
     // a title entry holds only the title before the change; the one after is the next title
     // entry's, or the ticket's title as it stands
     const titleAfter = i => { for (let j=i+1;j<H.length;j++) if (H[j].type==='text') return H[j].text||''; return editing.text||''; };
@@ -22326,7 +22336,12 @@
       }
       else { when.textContent=shortWhen(h.t); const l=document.createElement('div'); l.innerHTML=h.label; d.append(l); }
       w.append(d);
+      if (i===H.length-1 && i>0 && !histExpanded){
+        foldBtn('▸ Show '+i+' earlier change'+(i===1?'':'s'), 'Unfold the whole history', true);
+        return;
+      }
     }
+    if (H.length>1) foldBtn('▴ Show only the latest', 'Fold the earlier changes', false);
   }
   detailText.addEventListener('input', ()=>{ updateDetailTitle(); dcSyncMotherField(); scSyncSelfField(); });
   // onkeydown so the Vim/Markdown editor's keys reach it too (rtForwardKey)
