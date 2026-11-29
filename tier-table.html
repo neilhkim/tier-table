@@ -3325,6 +3325,8 @@
     background:var(--bg); padding-bottom:10px; max-height:72vh; overflow:auto; overscroll-behavior:contain;
     /* the first shadow is page background, covering the strip of timeline that shows above the pinned block */
     box-shadow:0 -14px 0 var(--bg), 0 10px 12px -12px rgba(0,0,0,.55); }
+  /* a long track's days off screen skip layout, as the journal's do: every click redraws the view */
+  .tk-tl > .ptl-day{ content-visibility:auto; contain-intrinsic-size:auto 90px; }
   .tk-tl .ptl-day, .tk-tl .ta-wrap{ scroll-margin-top:calc(var(--tk-top-h, 0px) + 10px); scroll-margin-bottom:12px; }
   .tk-head{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .tk-name{ flex:1 1 200px; min-width:0; background:transparent; border:1px solid transparent; border-radius:8px;
@@ -16282,8 +16284,20 @@
     }
     return ev;
   }
-  const journalHasDay = k => !!(journal[k] && !entryIsEmpty(journal[k]))
-    || completed.some(x=>inJournal(x) && dayKeyOf(x.completedAt)===k);
+  // Which days have a completion in the journal: one pass over the completed list, kept until
+  // that list or the data changes. Asked once per timeline day and once per entry, the old
+  // completed.some(dayKeyOf…) made each redraw of the track view O(entries × completed) with a
+  // Date built per step — seconds per click once years of completions had piled up.
+  let jrDoneDays=null;
+  function journalDoneDays(){
+    const c=jrDoneDays;
+    if (c && c.arr===completed && c.len===completed.length && c.ver===dataVer) return c.set;
+    const set=new Set();
+    for (const x of completed) if (inJournal(x)) set.add(dayKeyOf(x.completedAt));
+    jrDoneDays={ arr:completed, len:completed.length, ver:dataVer, set };
+    return set;
+  }
+  const journalHasDay = k => !!(journal[k] && !entryIsEmpty(journal[k])) || journalDoneDays().has(k);
   // the native date input as a pop-up calendar, planted where the click was
   function trackPickDay(x, y, value, onPick){
     const old=document.querySelector('.pdue-picker'); if (old) old.remove();
@@ -16381,12 +16395,43 @@
     const fresh = root.style.display==='none' || !root.firstChild || trackShown!==trackSel || trackScrollEnd;
     const scrolled=[];
     for (let el=root; el; el=el.parentElement) if (el.scrollTop) scrolled.push([el, el.scrollTop]);
+    // Days off screen skip layout (content-visibility), so after a rebuild their heights are
+    // estimates and a raw scrollTop would land near, not on, what was showing. The day at the
+    // top of what is visible is the anchor: it is put back exactly where it was on screen.
+    const anchor = fresh ? null : trackAnchor(root);
     buildTrackView();
     trackShown=trackSel; trackScrollEnd=false;
     syncAllPins();
     trackSyncTopH();
-    if (fresh) trackScrollToLatest();
-    else for (const [el, top] of scrolled) el.scrollTop=top;
+    if (fresh){ trackScrollToLatest(); return; }
+    for (const [el, top] of scrolled) el.scrollTop=top;
+    if (anchor){
+      // again over the next two frames: days that have just come on screen only get their real
+      // height when the browser next paints, which moves everything below them
+      const fix=()=>{
+        const el=root.querySelector('.tk-tl > .ptl-day[data-day="'+anchor.key+'"]');
+        const sc=trackScroller(root);
+        if (el && sc){ const d=el.getBoundingClientRect().top-anchor.top; if (Math.abs(d)>0.5) sc.scrollTop+=d; }
+      };
+      // and then a box being edited is brought fully on screen, if the anchor left it hanging
+      // off the bottom edge
+      const last=()=>{ fix(); const ed=root.querySelector('.tk-edit'); if (ed) trackKeepInView(ed); };
+      fix(); requestAnimationFrame(()=>{ fix(); requestAnimationFrame(last); });
+    }
+  }
+  function trackAnchor(root){
+    const top=root.querySelector('.tk-top'), floor=top ? top.getBoundingClientRect().bottom : 0;
+    for (const el of root.querySelectorAll('.tk-tl > .ptl-day')){
+      const r=el.getBoundingClientRect();
+      if (r.bottom>floor) return { key:el.dataset.day, top:r.top };
+    }
+    return null;
+  }
+  function trackScroller(root){
+    for (let el=root.parentElement; el; el=el.parentElement){
+      if (el.scrollHeight>el.clientHeight+1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+    }
+    return document.scrollingElement;
   }
   // The latest entry: at the bottom of the timeline (or the top, when flipped).
   function trackScrollToLatest(){
@@ -16625,7 +16670,7 @@
     for (const e of evs){ if (!days.length || days[days.length-1].k!==e.day) days.push({ k:e.day, items:[] }); days[days.length-1].items.push(e); }
     const today=todayKey();
     days.forEach((d,i)=>{
-      const day=document.createElement('div'); day.className='ptl-day';
+      const day=document.createElement('div'); day.className='ptl-day'; day.dataset.day=d.k;
       if (i===0) day.classList.add('first');
       if (i===days.length-1) day.classList.add('last');
       if (d.k>today) day.classList.add('tk-future');
