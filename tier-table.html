@@ -13489,7 +13489,7 @@
           if (lastEd){ const when=document.createElement('div'); when.className='pd-when'; when.textContent=dayStamp(lastEd); row.append(when); }
           row.title=(n.text||'')+'\n\nA note of the project ticket “'+name+'” · click to open it';
           row.addEventListener('pointerdown', e=>e.stopPropagation());
-          row.onclick=e=>{ e.stopPropagation(); openDetail(pticket); };
+          row.onclick=e=>{ e.stopPropagation(); openDetail(pticket); focusDetailNote(n.id); };
           pl.append(row);
         }
         for (const n of pjList){
@@ -22072,6 +22072,19 @@
       delete x._orig; delete x._new; x.edit=false; x.expanded=true;
     }
     if (any) save();
+  }
+  // Bring one note of the open ticket to the middle of the info panel, and light it up a moment
+  // (how a project note clicked in its project's panel is shown in the project ticket).
+  function focusDetailNote(nid){
+    const go=()=>{
+      const el=document.querySelector('#notes-grid .note[data-nid="'+cssEscape(String(nid))+'"]');
+      if (!el) return;
+      const sec=el.closest('.dsec'); if (sec) sec.classList.remove('folded');   // shown, even if the layout keeps Notes folded
+      el.scrollIntoView({ block:'center' });
+      el.classList.remove('found-flash'); void el.offsetWidth; el.classList.add('found-flash');
+      setTimeout(()=>el.classList.remove('found-flash'), 1600);
+    };
+    requestAnimationFrame(()=>requestAnimationFrame(go));
   }
   function enterNoteEdit(task,grid,n,opt){ closeOtherNoteEdits(task, n); n._orig=n.text; n.edit=true; n.expanded=true; n._focus=true; n._zz=true; if (opt && opt.full) n._full=true; renderNotesInto(grid,task); }
   // Opening a note to edit puts the cursor on its first line; that line is then brought to the
