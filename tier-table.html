@@ -4857,7 +4857,8 @@
     });
     // H / M / L. In the full-screen box (which scrolls itself) they are Vim's: the top, middle
     // and bottom line on screen. In a box that grows with its text, H goes to its first line and
-    // L to its last (a count counts in from there). Every one then centres its line (zz). M is the middle of the screen.
+    // L to its last (a count counts in from there). Every one then centres its line (zz) — in
+    // full screen, H / M / L bring theirs to the top / middle / bottom (zt / zz / zb). M is the middle of the screen.
     const firstNB=(cm, line)=>({ line, ch:Math.max(0, (cm.getLine(line)||'').search(/\S/)) });
     const screenLine=(cm, frac, off)=>{
       const v=view(cm), r=cm.getWrapperElement().getBoundingClientRect(), lh=cm.defaultTextHeight();
@@ -4871,17 +4872,19 @@
       const line=top ? Math.min(n, cm.lastLine()) : Math.max(0, cm.lastLine()-n);
       return firstNB(cm, line);
     };
-    // and after each, the line it landed on goes to the middle of the screen (zz)
-    const thenZz=(cm, pos)=>{
+    // and after each, the line it landed on is scrolled: in a box that grows with its text, to
+    // the middle (zz); in the full-screen box, H / M / L go with zt / zz / zb
+    const thenScroll=(cm, pos, where)=>{
       setTimeout(()=>{
-        const v=view(cm), c=cm.charCoords({line:pos.line, ch:0}, 'window');
-        v.by(c.top-(v.top+(v.h-(c.bottom-c.top))/2));
+        const v=view(cm), c=cm.charCoords({line:pos.line, ch:0}, 'window'), lh=c.bottom-c.top;
+        const at = v.box===cm.getScrollerElement() ? where : 'center';
+        v.by(c.top-(at==='top' ? v.top : at==='bottom' ? v.bot-lh : v.top+(v.h-lh)/2));
       }, 0);
       return pos;
     };
-    V.defineMotion('moveToTopLine', (cm, head, args)=>thenZz(cm, edgeLine(cm, args, true)));
-    V.defineMotion('moveToBottomLine', (cm, head, args)=>thenZz(cm, edgeLine(cm, args, false)));
-    V.defineMotion('moveToMiddleLine', cm=>thenZz(cm, screenLine(cm, .5, 0)));
+    V.defineMotion('moveToTopLine', (cm, head, args)=>thenScroll(cm, edgeLine(cm, args, true), 'top'));
+    V.defineMotion('moveToBottomLine', (cm, head, args)=>thenScroll(cm, edgeLine(cm, args, false), 'bottom'));
+    V.defineMotion('moveToMiddleLine', cm=>thenScroll(cm, screenLine(cm, .5, 0), 'center'));
     // Ctrl+E / Y: the text moves a line, the cursor stays unless it would leave the screen
     V.defineAction('scroll', (cm, args)=>{
       const v=view(cm), lh=cm.defaultTextHeight();
