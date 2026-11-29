@@ -620,8 +620,11 @@
     .proj-results{ max-height:40vh; }
   }
   .proj-topbar{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:0 0 auto; }
+  /* one short row: every control in it kept to the height of a line of small text */
+  .proj-topbar .rl-btn, .proj-topbar .vf button{ padding-top:1px; padding-bottom:1px; line-height:1.5; }
+  .proj-topbar .vf{ padding-top:1px; padding-bottom:1px; }
   /* "+ New project": the main action of this view, so it is big and in the accent colour */
-  .proj-topbar .proj-newbtn{ padding:8px 16px; font-size:14px; font-weight:800; border-radius:9px;
+  .proj-topbar .proj-newbtn{ padding:2px 10px; font-size:12px; line-height:1.5; font-weight:800; border-radius:7px;
     background:var(--accent); color:var(--on-accent); border-color:var(--accent); opacity:1; }
   .proj-topbar .proj-newbtn:hover{ background:var(--accent); color:var(--on-accent); filter:brightness(1.1); }
   .proj-topbar h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
@@ -3316,6 +3319,12 @@
   .tk-row .tk-nm{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .tk-row .tk-n{ flex:0 0 auto; font:700 10px/1 ui-monospace,monospace; color:var(--muted); }
   .tk-main{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:12px; }
+  /* everything above the timeline, pinned while the timeline scrolls under it */
+  .tk-top{ position:sticky; top:0; z-index:5; display:flex; flex-direction:column; gap:12px;
+    background:var(--bg); padding-bottom:10px; max-height:72vh; overflow:auto; overscroll-behavior:contain;
+    /* the first shadow is page background, covering the strip of timeline that shows above the pinned block */
+    box-shadow:0 -14px 0 var(--bg), 0 10px 12px -12px rgba(0,0,0,.55); }
+  .tk-tl .ptl-day, .tk-tl .ta-wrap{ scroll-margin-top:calc(var(--tk-top-h, 0px) + 10px); scroll-margin-bottom:12px; }
   .tk-head{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .tk-name{ flex:1 1 200px; min-width:0; background:transparent; border:1px solid transparent; border-radius:8px;
     padding:4px 8px; font:800 20px/1.25 ui-sans-serif,system-ui,sans-serif; color:var(--ink); outline:none; }
@@ -12468,8 +12477,7 @@
     top.addEventListener('pointerdown', e=>e.stopPropagation());
     const h=document.createElement('h4'); h.textContent='Projects';
     const add=document.createElement('button'); add.className='rl-btn proj-newbtn'; add.textContent='+ New project'; add.onclick=addProject;
-    const hint=document.createElement('span'); hint.className='phint';
-    hint.textContent='leftmost = most important · click a name to open the project as a ticket · drag a column header to re-rank · right-click a header for more · right-click any ticket ▸ “Turn into a project…” to promote it';
+    // REMNANT: a .phint line of usage tips sat after these controls; removed to keep the bar one short row
     // Columns: how many columns the panels are laid out in (ranks fill the top row first)
     const rowsBox=document.createElement('div'); rowsBox.className='proj-rows';
     rowsBox.title='How many columns of projects to show — further projects wrap onto new rows and the strip scrolls down';
@@ -12487,7 +12495,7 @@
       projCollapsed={}; if (anyOpen) for (const p of projects) projCollapsed[p.name]=true;
       persist(); renderProjects(); };
     rowsBox.append('Columns', rowsSeg);
-    top.append(h,add,rowsBox,foldAll,hint);
+    top.append(h,add,rowsBox,foldAll);
     wrap.append(top);
 
     if (!projects.length){
@@ -16199,7 +16207,13 @@
   //   jday      a journal day the entry points at, when it is not its own day
   let tracks = [];
   let trackSel = null;          // a track id, TRACK_ALL, or null (= the first track)
-  let trackOldFirst = false;    // timeline order: newest first unless asked otherwise
+  // timeline order: oldest first, latest at the bottom (as the JList reads), unless flipped.
+  // REMNANT: was trackOldFirst (default false = newest first); saved copies of it are ignored.
+  let trackNewFirst = false;
+  let trackAddShut = false;     // the "Add to the timeline" box folded away
+  try{ trackAddShut = localStorage.getItem('tier-table-tk-add-shut')==='1'; }catch(_){ }
+  let trackShown = null;        // the track the view last drew, to tell a switch from a redraw
+  let trackScrollEnd = false;   // the next draw shows the latest entry (after adding one)
   const TRACK_ALL = '*all*';
   const TRACK_COLORS = ['#5b9fd0','#79b874','#e0904a','#9782d6','#e0605f','#4fb3a9','#dcbf51','#d07aa8','#8a8f98','#c2632a'];
   const TRACK_STARTERS = ['Personal finance','Hospital visits','Administrative work','Taxes','Family events',
@@ -16361,11 +16375,36 @@
     // The rebuild empties the view first, which shortens the page and pulls the scroll back
     // up; put every scrolled ancestor back where it was, so the entry being clicked (or
     // edited) stays under the pointer instead of sliding off the bottom.
+    const root=$('#track-view');
+    const fresh = root.style.display==='none' || !root.firstChild || trackShown!==trackSel || trackScrollEnd;
     const scrolled=[];
-    for (let el=$('#track-view'); el; el=el.parentElement) if (el.scrollTop) scrolled.push([el, el.scrollTop]);
+    for (let el=root; el; el=el.parentElement) if (el.scrollTop) scrolled.push([el, el.scrollTop]);
     buildTrackView();
-    for (const [el, top] of scrolled) el.scrollTop=top;
+    trackShown=trackSel; trackScrollEnd=false;
     syncAllPins();
+    trackSyncTopH();
+    if (fresh) trackScrollToLatest();
+    else for (const [el, top] of scrolled) el.scrollTop=top;
+  }
+  // The latest entry: at the bottom of the timeline (or the top, when flipped).
+  function trackScrollToLatest(){
+    const days=$('#track-view').querySelectorAll('.tk-tl > .ptl-day');
+    if (!days.length) return;
+    if (trackNewFirst){
+      for (let el=$('#track-view'); el; el=el.parentElement) if (el.scrollTop) el.scrollTop=0;
+    } else days[days.length-1].scrollIntoView({ block:'end' });
+  }
+  // The pinned top of the view (name, brainstorm, Add to the timeline) is sticky, so an entry
+  // scrolled to must stop below it rather than under it: its height is kept in --tk-top-h,
+  // which the timeline's scroll-margin reads, and followed as the boxes in it grow.
+  let trackTopRO=null;
+  function trackSyncTopH(){
+    const root=$('#track-view'), top=root.querySelector('.tk-top');
+    if (trackTopRO) trackTopRO.disconnect();
+    if (!top){ root.style.removeProperty('--tk-top-h'); return; }
+    const set=()=>root.style.setProperty('--tk-top-h', top.offsetHeight+'px');
+    set();
+    if (window.ResizeObserver){ trackTopRO=new ResizeObserver(set); trackTopRO.observe(top); }
   }
   // Keep the box being typed in on screen as it grows past the bottom edge.
   function trackKeepInView(ta){
@@ -16458,6 +16497,10 @@
     const tr=trackById(trackSel);
     main.style.setProperty('--tcol', tr.color);
     const evs=trackEvents(tr);
+    // the head, the brainstorm, what is open and the new-note box stay pinned above the
+    // timeline, which scrolls under them (each box folds, to give the timeline the room)
+    const top=document.createElement('div'); top.className='tk-top';
+    main.append(top);
 
     // ── head: colour, name, counts ──
     const head=document.createElement('div'); head.className='tk-head';
@@ -16474,7 +16517,7 @@
     const more=document.createElement('button'); more.className='rl-btn'; more.textContent='⋯'; more.title='Rename, recolour, reorder or delete this track';
     more.onclick=e=>openTrackMenu(tr, e.clientX, e.clientY);
     head.append(sw, name, linkBtn, trackOrderBtn(), more);
-    main.append(head);
+    top.append(head);
     const nOpen=evs.filter(e=>e.kind==='tk' && e.state==='open').length;
     const nDone=evs.filter(e=>e.kind==='tk' && e.state==='done').length;
     const nNote=evs.filter(e=>e.kind==='note').length;
@@ -16482,7 +16525,7 @@
     const st=document.createElement('div'); st.className='tk-stat';
     st.textContent=[nNote+' note'+(nNote===1?'':'s'), nDone+' completed', nOpen+' open',
       last ? 'last entry '+agoWords(last) : 'nothing yet'].join(' · ');
-    main.append(st);
+    top.append(st);
 
     // ── brainstorm: the overall picture ──
     const bb=document.createElement('div'); bb.className='tk-box';
@@ -16501,7 +16544,7 @@
       bb.append(ta);
       trackQueueGrow(ta);
     }
-    main.append(bb);
+    top.append(bb);
 
     // ── what is still open on it ──
     const open=evs.filter(e=>e.kind==='tk' && e.state==='open').sort((a,b)=>b.at-a.at);
@@ -16519,12 +16562,15 @@
         row.append(c);
       }
       ob.append(ol, row);
-      main.append(ob);
+      top.append(ob);
     }
 
     // ── a new dated note ──
     const ab=document.createElement('div'); ab.className='tk-box';
-    const al=document.createElement('div'); al.className='tk-lbl tk-lbl-static'; al.textContent='Add to the timeline';
+    const al=document.createElement('button'); al.className='tk-lbl';
+    al.textContent=(trackAddShut?'▸ ':'▾ ')+'Add to the timeline'+(trackAddShut && (trackDraft[tr.id]||'').trim() ? ' — draft: '+trackDraft[tr.id].trim().split('\n')[0].slice(0,60) : '');
+    al.title=trackAddShut?'Unfold the new-note box':'Fold the new-note box away';
+    al.onclick=()=>{ trackAddShut=!trackAddShut; try{ localStorage.setItem('tier-table-tk-add-shut', trackAddShut?'1':'0'); }catch(_){ } renderTrackView(); };
     const arow=document.createElement('div'); arow.className='tk-add';
     const date=document.createElement('input'); date.type='date'; date.className='tk-date';
     date.value=trackDraftDay||todayKey(); date.title='The day this note belongs to — past or future';
@@ -16540,23 +16586,25 @@
       const day=/^\d{4}-\d{2}-\d{2}$/.test(date.value||'') ? date.value : todayKey(), n=now();
       tr.notes.push({ id:newId(), day, text, at:n, ed:n, off:null, jday:null });
       delete trackDraft[tr.id];
+      trackScrollEnd=true;
       save(); renderTrackView();
       requestAnimationFrame(()=>{ const f=$('#track-view textarea[data-fkey="tk:draft:'+tr.id+'"]'); if (f) f.focus(); });
     };
     go.onclick=commit;
     ta.onkeydown=e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); commit(); } };
     arow.append(date, ta, go);
-    ab.append(al, arow);
-    main.append(ab);
-    trackQueueGrow(ta);
+    ab.append(al);
+    if (!trackAddShut) ab.append(arow);
+    top.append(ab);
+    if (!trackAddShut) trackQueueGrow(ta);
 
     main.append(buildTrackTimeline(evs, { color:tr.color }));
   }
   function trackOrderBtn(){
     const b=document.createElement('button'); b.className='rl-btn';
-    b.textContent=trackOldFirst ? '↑ Oldest first' : '↓ Newest first';
+    b.textContent=trackNewFirst ? '↓ Newest first' : '↑ Oldest first';
     b.title='Flip the timeline';
-    b.onclick=()=>{ trackOldFirst=!trackOldFirst; persist(); renderTrackView(); };
+    b.onclick=()=>{ trackNewFirst=!trackNewFirst; persist(); trackScrollEnd=true; renderTrackView(); };
     return b;
   }
   const trackGrow = ta => { ta.style.height='auto'; ta.style.height=(ta.scrollHeight+2)+'px'; };
@@ -16570,7 +16618,7 @@
       e.textContent='Nothing on this track yet — add a dated note above, or right-click any ticket, Reference note or completed ticket → Track.';
       wrap.append(e); return wrap;
     }
-    evs.sort((a,b)=>trackOldFirst ? a.at-b.at : b.at-a.at);
+    evs.sort((a,b)=>trackNewFirst ? b.at-a.at : a.at-b.at);
     const days=[];
     for (const e of evs){ if (!days.length || days[days.length-1].k!==e.day) days.push({ k:e.day, items:[] }); days[days.length-1].items.push(e); }
     const today=todayKey();
@@ -25570,7 +25618,7 @@ const SPRITES = {
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, tierOverflow, noteCols,
     catFilter, projFilter, timeFilter, actionFilter, flagFilter, startedFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesScope, graphScope, sortsKey, sortsAsc, userCats, catBarHidden, tagsSelected, imgQuality,
-    journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, tracks, trackSel, trackOldFirst, hero, streakKeepAt,
+    journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, tracks, trackSel, trackNewFirst, hero, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, projTl, projCols, projPanelSize, forgetDaysProj, graphOpts, recurring,
     cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks:tasks.filter(keepTicket), forgotten, completed, deleted, graveyard, shortlist, someday:someday.filter(keepTicket) });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
@@ -25821,7 +25869,7 @@ const SPRITES = {
         ? { from:s.booksWindow.from, to:s.booksWindow.to } : null;
       tracks = Array.isArray(s.tracks) ? s.tracks.map(cleanTrack).filter(Boolean) : [];
       trackSel = (typeof s.trackSel==='string' || typeof s.trackSel==='number') ? s.trackSel : null;
-      trackOldFirst = !!s.trackOldFirst;
+      trackNewFirst = !!s.trackNewFirst;
       if (s.hero && typeof s.hero==='object') hero=cleanHero(s.hero);
       if (typeof s.streakKeepAt==='number' && isFinite(s.streakKeepAt)) streakKeepAt=s.streakKeepAt;
       if (typeof s.journalDays==='number' && isFinite(s.journalDays)) journalDays=clamp(Math.round(s.journalDays),1,3650);
