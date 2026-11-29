@@ -927,6 +927,10 @@
     background:transparent; border:0; color:#e6e3ec; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere;
     padding:4px 2px; font:400 clamp(16px,1.9vw,21px)/1.6 ui-sans-serif,system-ui,sans-serif; }
   #ff-read{ height:auto; }
+  #field-focus .tf-box > .ta-wrap{ width:100%; }
+  #field-focus .rt-cm .CodeMirror .CodeMirror-cursor{ border-left-color:#e6e3ec; }
+  #field-focus .ta-pin{ background:rgba(255,255,255,.08); color:rgba(255,255,255,.6); border-color:rgba(255,255,255,.22); opacity:1; }
+  #field-focus .ta-vim.on{ color:#fff; background:color-mix(in srgb, var(--accent) 55%, transparent); border-color:var(--accent); }
   #ff-read.tall{ height:68vh; }   /* same height as the box it swaps with, so the button stays put */
   #ff-read a{ color:var(--accent); text-decoration:underline; text-underline-offset:2px; }
   #ff-render{ align-self:flex-end; font:600 11px/1 ui-sans-serif,system-ui,sans-serif; color:rgba(255,255,255,.55);
@@ -4616,13 +4620,16 @@
   // the inline brainstorms (Doing, Short List, a project's pad, a track's), a ticket's notes,
   // and a track's notes. The sheet's main text joins them only for notes (see rtWants).
   const RT_SEL='#brain-input, #tf-brain, #quick-brain, #qnote-text, .dg-brain, textarea[data-fkey^="sl-brain:"], '
-    +'.proj-note-input:not(.proj-dod-input), .nedit, .tk-ta';
+    +'.proj-note-input:not(.proj-dod-input), .nedit, .tk-ta, #ff-edit';
   let rtVim=false, rtMd=false;
   let rtLib=null;        // null (not asked for), 'loading', 'ok' or 'fail'
   let rtCur=null;        // { ta, cm, wrap } — the field being typed in through the editor
   let rtSwapping=null;   // the textarea whose caret is being handed to the editor
   try{ rtVim=localStorage.getItem('tier-table-rt-vim')==='1'; rtMd=localStorage.getItem('tier-table-rt-md')==='1'; }catch(_){ }
   const rtOn=()=>rtVim||rtMd;
+  // The full-screen box always opens in Vim; every other field follows the setting.
+  const rtVimFor = ta => rtVim || (!!ta && ta.id==='ff-edit');
+  const rtOnFor = ta => rtVimFor(ta) || rtMd;
   // Esc in insert / visual mode belongs to Vim and to nothing else: registered first, so no
   // sheet's or field's own Esc ever sees it. Esc in normal mode is left alone and does what it
   // does in any field (leaves it; a second Esc closes the sheet).
@@ -4640,7 +4647,7 @@
   }
   function rtFocusIn(e){
     const ta=e.target;
-    if (!rtOn() || !rtWants(ta)) return;
+    if (!rtWants(ta) || !rtOnFor(ta)) return;
     if (rtCur && rtCur.ta===ta) return;
     const host=ta.closest('.ta-wrap'); if (host) syncVimButton(ta, host);
     if (rtLib!=='ok'){ rtPending=ta; rtLoad(); return; }   // the editor takes over once it has loaded
@@ -4659,25 +4666,34 @@
       btn.addEventListener('pointerdown', e=>{ e.preventDefault(); e.stopPropagation(); rtToggleVim(ta); });
       host.append(btn);
     }
-    btn.classList.toggle('on', rtVim);
-    btn.title = rtVim ? 'Vim keys are on — click to turn them off' : 'Turn on Vim keys for brainstorms and notes';
+    rtVimBtnState(btn, rtCur && rtCur.ta===ta ? rtCur.vim : rtVimFor(ta));
+  }
+  function rtVimBtnState(btn, on){
+    btn.classList.toggle('on', on);
+    btn.title = on ? 'Vim keys are on — click (or :q) to turn them off' : 'Turn on Vim keys for brainstorms and notes';
+  }
+  // Vim on or off for the box being typed in, where it stands, without leaving it. :q turns it
+  // off this way — for this box until it is left; the setting itself is unchanged.
+  function rtSetVim(st, on){
+    st.vim=on;
+    const cm=st.cm;
+    cm.setOption('keyMap', on ? 'vim' : 'default');
+    st.wrap.classList.toggle('rt-vim', on);
+    if (on && CodeMirror.Vim) CodeMirror.Vim.handleKey(cm, 'i', 'user');
+    const b=st.ta.closest('.ta-wrap')?.querySelector(':scope > .ta-vim');
+    if (b) rtVimBtnState(b, on);
+    cm.focus();
   }
   function rtToggleVim(ta){
+    const st = rtCur && rtCur.ta===ta ? rtCur : null;
+    // the full-screen box is always opened in Vim: its button only flips it for this time
+    if (ta.id==='ff-edit'){ if (st) rtSetVim(st, !st.vim); return; }
     rtVim=!rtVim; rtApply();
-    for (const b of document.querySelectorAll('.ta-vim')){ b.classList.toggle('on', rtVim);
-      b.title = rtVim ? 'Vim keys are on — click to turn them off' : 'Turn on Vim keys for brainstorms and notes'; }
-    if (rtCur && rtCur.ta===ta){
-      // already in the editor: switch its keys where it stands, without leaving the field
-      const cm=rtCur.cm;
-      cm.setOption('keyMap', rtVim ? 'vim' : 'default');
-      rtCur.wrap.classList.toggle('rt-vim', rtVim);
-      if (rtVim && CodeMirror.Vim) CodeMirror.Vim.handleKey(cm, 'i', 'user');
-      cm.focus();
-      return;
-    }
+    for (const b of document.querySelectorAll('.ta-vim')) if (!b.closest('#field-focus')) rtVimBtnState(b, rtVim);
+    if (st){ rtSetVim(st, rtVim); return; }
     if (!ta.isConnected) return;
-    if (document.activeElement===ta && rtOn() && rtLib==='ok') rtStart(ta);
-    else if (rtOn() && rtLib!=='ok') rtPending=ta;
+    if (document.activeElement===ta && rtOnFor(ta) && rtLib==='ok') rtStart(ta);
+    else if (rtOnFor(ta) && rtLib!=='ok') rtPending=ta;
     else ta.focus();
   }
   function rtLoad(){
@@ -4696,7 +4712,7 @@
         if (--left!==0 || rtLib!=='loading') return;
         rtLib='ok'; rtDefineEx(); rtSyncNote();
         const ta=rtPending; rtPending=null;
-        if (ta && ta.isConnected && rtOn()){ if (document.activeElement===ta) rtStart(ta); else ta.focus(); }
+        if (ta && ta.isConnected && rtOnFor(ta)){ if (document.activeElement===ta) rtStart(ta); else ta.focus(); }
       };
       s.onerror=()=>{ rtLib='fail'; rtSyncNote(); };
       document.head.append(s);
@@ -4706,26 +4722,21 @@
     const el=document.getElementById('rt-note'); if (!el) return;
     el.textContent = !rtOn() ? ''
       : rtLib==='fail' ? 'The editor could not be loaded (offline?) — the fields stay plain text. Reload to try again.'
-      : (rtVim ? 'Vim: a field opens in insert mode. Esc → normal mode; Esc again or :q leaves the field, :wq leaves it keeping the text, :w saves. ' : '')
+      : (rtVim ? 'Vim: a field opens in insert mode. Esc → normal mode, Esc again leaves the field; :q turns Vim off in the box you are in, :wq leaves it keeping the text, :w saves. ' : '')
         + (rtMd ? 'Markdown: # headings, **bold**, *italic*, `code`, - lists and > quotes are styled as you type. ' : '')
         + (rtLib==='loading' ? 'Loading the editor…' : '');
   }
-  // :w saves; :q is Esc in normal mode (leaves the field — and a track note being edited is
-  // dropped, as Esc drops it); :wq and :x leave the field keeping what was typed.
+  // :w saves; :q quits Vim — the box stays, typed in plainly (Vim comes back with the button,
+  // or the next time the box is picked up); :wq and :x leave the field keeping what was typed.
   function rtDefineEx(){
     const V=window.CodeMirror && CodeMirror.Vim;
     if (!V) return;
-    const leave=(cm, keep)=>setTimeout(()=>{
-      const st=rtCur; if (!st || st.cm!==cm) return;
-      if (keep){ st.ta.blur(); return; }
-      cm.focus();
-      cm.getInputField().dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true }));
-    }, 0);
+    const later=(cm, fn)=>setTimeout(()=>{ const st=rtCur; if (st && st.cm===cm) fn(st); }, 0);
     CodeMirror.commands.save=()=>persistNow();
     V.defineEx('write','w',()=>persistNow());
-    V.defineEx('quit','q',cm=>leave(cm, false));
-    V.defineEx('wq','wq',cm=>{ persistNow(); leave(cm, true); });
-    V.defineEx('xit','x',cm=>{ persistNow(); leave(cm, true); });
+    V.defineEx('quit','q',cm=>later(cm, st=>rtSetVim(st, false)));
+    V.defineEx('wq','wq',cm=>{ persistNow(); later(cm, st=>st.ta.blur()); });
+    V.defineEx('xit','x',cm=>{ persistNow(); later(cm, st=>st.ta.blur()); });
   }
   const RT_TA=HTMLTextAreaElement.prototype;
   const RT_VALUE=Object.getOwnPropertyDescriptor(RT_TA,'value');
@@ -4743,14 +4754,15 @@
       taWrapFor(ta);   // give the field its corner box now, so nothing moves it mid-edit
       const cs=getComputedStyle(ta);
       const wrap=document.createElement('div');
-      wrap.className='rt-cm'+(rtMd?' rt-md':'')+(rtVim?' rt-vim':'');
+      const vim=rtVimFor(ta);
+      wrap.className='rt-cm'+(rtMd?' rt-md':'')+(vim?' rt-vim':'');
       for (const p of RT_STYLE) wrap.style[p]=cs[p];
       wrap.style.minHeight=ta.offsetHeight+'px';
       ta.after(wrap);
       const cm=CodeMirror(wrap, {
         value:ta.value,
         mode: rtMd ? { name:'markdown', highlightFormatting:true, strikethrough:true, taskLists:true } : null,
-        keyMap: rtVim ? 'vim' : 'default',
+        keyMap: vim ? 'vim' : 'default',
         lineWrapping:true, viewportMargin:Infinity, inputStyle:'contenteditable', spellcheck:true,
         placeholder: ta.placeholder||'', showCursorWhenSelecting:true,
         extraKeys:{ Tab:false, 'Shift-Tab':false },   // Tab moves between fields, as it did
@@ -4761,15 +4773,16 @@
         cm.getScrollerElement().style.maxHeight=Math.max(40, maxH-padV)+'px';
       }
       ta.classList.add('rt-under');
-      const st={ ta, cm, wrap, quiet:false };
+      const st={ ta, cm, wrap, quiet:false, vim };
       rtCur=st;
       rtHook(st);
       cm.focus();
       const len=ta.value.length;
       cm.setSelection(cm.posFromIndex(s0!=null ? s0 : len), cm.posFromIndex(e0!=null ? e0 : len));
       // focusing a field means writing in it, so Vim starts in insert mode; Esc for normal
-      if (rtVim && CodeMirror.Vim) CodeMirror.Vim.handleKey(cm, 'i', 'user');
+      if (vim && CodeMirror.Vim) CodeMirror.Vim.handleKey(cm, 'i', 'user');
       wrap.classList.add('rt-focus');
+      const vb=ta.closest('.ta-wrap')?.querySelector(':scope > .ta-vim'); if (vb) rtVimBtnState(vb, vim);
     } finally { rtSwapping=null; }
   }
   function rtHook(st){
@@ -4818,7 +4831,7 @@
   function rtForwardKey(st, e){
     const ta=st.ta, h=ta.onkeydown;
     if (!h) return;
-    if (rtVim){
+    if (st.vim){
       const vs=st.cm.state.vim;
       if (vs && !vs.insertMode && !(e.key==='Escape' || e.ctrlKey || e.metaKey || e.altKey)) return;
     }
@@ -4830,9 +4843,20 @@
     h.call(ta, fwd);
   }
   function rtKeyCapture(e){
-    if (!rtCur || !rtVim || !e.isTrusted) return;
+    if (!rtCur || !rtCur.vim || !e.isTrusted) return;
     const t=e.target;
     if (!t || !t.closest || !rtCur.wrap.contains(t) || t.closest('.CodeMirror-dialog')) return;
+    // ":q" then Enter while inserting quits Vim too — the ":q" is taken back out of the text
+    if (e.key==='Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey){
+      const cm=rtCur.cm, vs=cm.state.vim;
+      if (!vs || !vs.insertMode || cm.somethingSelected()) return;
+      const c=cm.getCursor(), before=cm.getLine(c.line).slice(0, c.ch);
+      if (!/(^|\s):q$/.test(before)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      cm.replaceRange('', { line:c.line, ch:c.ch-2 }, c);
+      rtSetVim(rtCur, false);
+      return;
+    }
     if (!(e.key==='Escape' || (e.key==='[' && e.ctrlKey))) return;
     const vs=rtCur.cm.state.vim, is=vs && vs.inputState;
     const busy = vs && (vs.insertMode || vs.visualMode
@@ -19102,7 +19126,7 @@
     let btn=host.querySelector(':scope > .ta-ffocus');
     // the journal's daily boxes, and every brainstorm and note (the fields the Vim/Markdown
     // editor covers — see rtWants)
-    if (!(ta.matches('#journal textarea[data-jr-field]') || rtWants(ta))){ if (btn) btn.remove(); return; }
+    if (ta.id==='ff-edit' || !(ta.matches('#journal textarea[data-jr-field]') || rtWants(ta))){ if (btn) btn.remove(); return; }
     if (!btn){
       btn=document.createElement('button');
       btn.type='button'; btn.className='ta-pin ta-ffocus';
@@ -22099,6 +22123,7 @@
   let ffOver=null;
   let ffEditable=false;
   const ffRender=$('#ff-render');
+  const FF_EDIT_HINT='Vim: <kbd>Esc</kbd> normal mode · <kbd>:q</kbd> plain typing · <kbd>Alt+R</kbd> to render · <kbd>Esc</kbd> in normal mode to return — what you write is saved';
   // read-only text shown as the app renders it elsewhere: emphasis, links, tag chips
   function ffShowRich(text){
     ffRead.textContent='';
@@ -22106,11 +22131,12 @@
     linkifyHashtags(ffRead);
   }
   function ffSetRendered(on){
+    if (on && rtCur && rtCur.ta===ffEdit) rtEnd(rtCur);
     if (on){ ffShowRich(ffEdit.value.trim() || '(empty)'); }
     ffEdit.hidden=on; ffRead.hidden=!on;
     ffRender.textContent = on ? 'Edit (R)' : 'Render (Alt+R)';
     ffRender.title = on ? 'Back to editing' : 'Show this field rendered (tags, links, emphasis)';
-    $('#ff-hint').innerHTML = on ? '<kbd>R</kbd> to edit · <kbd>Esc</kbd> to return' : '<kbd>Alt+R</kbd> to render · <kbd>Esc</kbd> to return — what you write is saved';
+    $('#ff-hint').innerHTML = on ? '<kbd>R</kbd> to edit · <kbd>Esc</kbd> to return' : FF_EDIT_HINT;
     (on ? ffRead : ffEdit).focus();
     if (!on) ffEdit.setSelectionRange(ffEdit.value.length, ffEdit.value.length);
   }
@@ -22158,7 +22184,7 @@
     ffEdit.hidden=!editable; ffRead.hidden=editable; ffRender.hidden=!editable; ffRead.classList.toggle('tall',editable); ffRender.textContent='Render (Alt+R)';
     if (editable){ ffEdit.value=t.value; }
     else ffShowRich((t.tagName==='TEXTAREA' ? t.value : t.innerText).trim() || '(empty)');
-    $('#ff-hint').innerHTML = editable ? '<kbd>Alt+R</kbd> to render · <kbd>Esc</kbd> to return — what you write is saved' : '<kbd>Enter</kbd> or <kbd>Esc</kbd> to return';
+    $('#ff-hint').innerHTML = editable ? FF_EDIT_HINT : '<kbd>Enter</kbd> or <kbd>Esc</kbd> to return';
     ffHide(); ffEl.hidden=false;
     const f=editable ? ffEdit : ffRead;
     f.focus();
