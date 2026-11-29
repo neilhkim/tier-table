@@ -4808,20 +4808,59 @@
     // the panel around it does (a Reference note, a note, a brainstorm…), so the cursor line is
     // put at the middle / top / bottom of whatever actually scrolls: the editor if it can, else
     // the nearest scrolling box around it, else the page.
-    V.defineAction('scrollToCursor', (cm, args)=>{
-      const pos=args.position||'center';
-      const line=cm.charCoords({line:cm.getCursor().line, ch:0}, 'window');
+    // what scrolls for this editor, its visible band (window coordinates), and a scroll-by
+    const view=cm=>{
       const sc=cm.getScrollerElement();
       let box = sc.scrollHeight > sc.clientHeight+1 ? sc : null;
       for (let el=cm.getWrapperElement().parentElement; !box && el && el!==document.body; el=el.parentElement){
         const oy=getComputedStyle(el).overflowY;
         if ((oy==='auto' || oy==='scroll') && el.scrollHeight > el.clientHeight+1) box=el;
       }
-      const vr = box ? box.getBoundingClientRect() : { top:0, height:window.innerHeight };
+      const r = box ? box.getBoundingClientRect() : { top:0, height:window.innerHeight };
+      // only the part of the band the editor covers counts (a short box in a tall panel)
+      const wr=cm.getWrapperElement().getBoundingClientRect();
+      const top=Math.max(r.top, 0), bot=Math.min(r.top+r.height, window.innerHeight);
+      return { box, top, bot, h:bot-top, wtop:wr.top, wbot:wr.bottom,
+               by:dy=>{ if (box) box.scrollTop+=dy; else window.scrollBy(0, dy); } };
+    };
+    V.defineAction('scrollToCursor', (cm, args)=>{
+      const pos=args.position||'center', v=view(cm);
+      const line=cm.charCoords({line:cm.getCursor().line, ch:0}, 'window');
       const lh=line.bottom-line.top;
-      const want = pos==='top' ? vr.top : pos==='bottom' ? vr.top+vr.height-lh : vr.top+(vr.height-lh)/2;
-      const dy=line.top-want;
-      if (box) box.scrollTop+=dy; else window.scrollBy(0, dy);
+      const want = pos==='top' ? v.top : pos==='bottom' ? v.bot-lh : v.top+(v.h-lh)/2;
+      v.by(line.top-want);
+    });
+    // Ctrl+D / U (half a screen; a count sets the lines), Ctrl+F / B (a screen): the cursor keeps
+    // its place on screen while the text moves under it
+    const moveBy=(cm, head, dy)=>{
+      const v=view(cm), lh=cm.defaultTextHeight();
+      const c0=cm.charCoords(head, 'window');
+      v.by(dy);
+      // what the scroll could not do (the end of the text) the cursor still travels
+      const c1=cm.charCoords(head, 'window'), left=dy-(c0.top-c1.top);
+      const r=cm.getWrapperElement().getBoundingClientRect();
+      const lo=Math.max(v.top, r.top), hi=Math.min(v.bot, r.bottom);
+      const y=Math.min(Math.max(c0.top+left+lh/2, lo+1), hi-1);
+      return cm.coordsChar({ left:c0.left, top:y }, 'window');
+    };
+    V.defineMotion('moveByScroll', (cm, head, args, vim)=>{
+      const v=view(cm), lh=cm.defaultTextHeight();
+      if (args.repeatIsExplicit) vim.lastHalfPageLines=args.repeat;
+      const dy=(vim.lastHalfPageLines ? vim.lastHalfPageLines*lh : Math.floor(v.h/2/lh)*lh)*(args.forward?1:-1);
+      return moveBy(cm, head, dy);
+    });
+    V.defineMotion('moveByPage', (cm, head, args)=>{
+      const v=view(cm), lh=cm.defaultTextHeight();
+      return moveBy(cm, head, Math.max(lh, v.h-2*lh)*(args.repeat||1)*(args.forward?1:-1));
+    });
+    // Ctrl+E / Y: the text moves a line, the cursor stays unless it would leave the screen
+    V.defineAction('scroll', (cm, args)=>{
+      const v=view(cm), lh=cm.defaultTextHeight();
+      v.by(lh*(args.repeat||1)*(args.forward?1:-1));
+      const cur=cm.getCursor(), c=cm.charCoords(cur, 'window');
+      const lo=Math.max(v.top, v.wtop), hi=Math.min(v.bot, v.wbot);
+      if (c.top < lo) cm.setCursor(cm.coordsChar({ left:c.left, top:lo+lh/2 }, 'window'));
+      else if (c.bottom > hi) cm.setCursor(cm.coordsChar({ left:c.left, top:hi-lh/2 }, 'window'));
     });
   }
   const RT_TA=HTMLTextAreaElement.prototype;
