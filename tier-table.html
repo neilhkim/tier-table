@@ -769,6 +769,16 @@
   .proj-prog-bar.done .proj-prog-fill{ background:var(--tag-started); }
   .proj-prog-pct{ flex:0 0 auto; width:38px; text-align:right; font:800 11px/1 ui-monospace,monospace;
     color:var(--ink-soft); font-variant-numeric:tabular-nums; cursor:pointer; }
+  /* the folded properties: one short line under the header */
+  .proj-pbar{ flex:0 0 auto; border-bottom:1px solid var(--line-2); }
+  .proj-pbar-lbl{ display:flex; align-items:center; gap:6px; padding:1px 9px; min-width:0; cursor:pointer;
+    font:600 10.5px/1.7 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); }
+  .proj-pbar-lbl:hover{ color:var(--ink); }
+  .proj-pbar-lbl .fold{ flex:0 0 auto; font-size:9px; color:var(--muted); }
+  .proj-pbar-dot{ flex:0 0 auto; width:8px; height:8px; border-radius:50%; }
+  .proj-pbar-txt{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .proj-pbar-txt.empty{ color:var(--muted); font-style:italic; font-weight:500; }
+  .proj-pbar.open > .proj-top, .proj-pbar.open > .proj-prow, .proj-pbar.open > .proj-dod{ border-bottom:0; }
   .proj-dod-lbl{ display:flex; align-items:center; gap:5px; cursor:pointer;
     font-weight:700; font-size:8.5px; line-height:1; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); }
   .proj-dod-lbl .fold{ font-weight:800; font-size:8px; line-height:1; transition:transform .15s ease; }
@@ -990,7 +1000,8 @@
   .proj-pj .proj-done-lbl{ position:relative; }
   .proj-pj .pj-add{ margin-left:auto; padding:2px 7px; font-size:10px; letter-spacing:0; text-transform:none; }
   .proj-pj .proj-done-row{ border-left-color:var(--sp); cursor:pointer; align-items:flex-start; }
-  .proj-pj .pj-t1{ white-space:normal; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  /* a note is not a finished ticket: no strike-through */
+  .proj-pj .pj-t1{ text-decoration:none; white-space:normal; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
   .pj-empty{ font-size:10.5px; color:var(--muted); padding:2px 2px; }
   .pd-when{ display:flex; align-items:baseline; gap:5px; font-size:10.5px; font-weight:700; line-height:1.2;
     color:var(--ink-soft); font-variant-numeric:tabular-nums; }
@@ -12378,6 +12389,7 @@
   // Definition-of-done pads are folded away by default unless there is something in them —
   // view state only, deliberately not saved: it is chrome, not a fact about the project.
   const projDodOpen={};
+  const projPropsOpen={};   // project name → its properties (priority, colour, category, done-when) unfolded
   const dodIsOpen = p => !!projDodOpen[p.name];   // folded to one line until expanded
   // Completed tickets belong to the project that finished them — the column is the natural
   // place to see what a project has actually shipped. They are snapshots in `completed`, so
@@ -12975,17 +12987,23 @@
         }
       }
       // ── PJ notes: notes that belong to this project and to nothing else ──
+      // Project notes are the project ticket's own notes — the Notes of its info panel — listed
+      // here. Project-note tickets made before that (kind 'pjnote') still show under them.
       const pjList=pjNotesOf(name);
+      const ownNotes = pticket ? (pticket.notes||[]).filter(n=>(n.text||'').trim() || (n.imgs&&n.imgs.length)) : [];
+      const pjCount=ownNotes.length+pjList.length;
       const pjWrap=document.createElement('div'); pjWrap.className='proj-done proj-pj';
-      const pjOpen=projPjOpen[name] ?? pjList.length>0;
+      const pjOpen=projPjOpen[name] ?? pjCount>0;
       const pjLbl=document.createElement('div'); pjLbl.className='proj-done-lbl'+(pjOpen?'':' closed');
       const pjFold=document.createElement('span'); pjFold.className='fold'; pjFold.textContent='▼';
-      const pjTxt=document.createElement('span'); pjTxt.className='pd-lead'; pjTxt.textContent='Project notes ('+pjList.length+')';
+      const pjTxt=document.createElement('span'); pjTxt.className='pd-lead'; pjTxt.textContent='Project notes ('+pjCount+')';
       const pjAdd=document.createElement('button'); pjAdd.className='rl-btn pj-add'; pjAdd.textContent='+ note';
-      pjAdd.title='Add a project note — it lives in this project only, and is archived with it when the project is completed';
+      pjAdd.title='Add a note to the project ticket — written in its info panel, listed here';
       pjAdd.addEventListener('pointerdown', e=>e.stopPropagation());
       pjAdd.onclick=e=>{ e.stopPropagation(); projPjOpen[name]=true;
-        createTicketAt(null, null, { kind:'pjnote', project:name, projectOrder:pjNextOrder(name) }); };
+        // the project ticket's info panel, with a new note open in its Notes
+        if (pticket){ openDetail(pticket); $('#note-add').click(); }
+        else createTicketAt(null, null, { kind:'pjnote', project:name, projectOrder:pjNextOrder(name) }); };
       pjLbl.append(pjFold,pjTxt,pjAdd);
       pjLbl.title='Notes kept with this project — click to show/hide';
       pjLbl.addEventListener('pointerdown', e=>e.stopPropagation());
@@ -12993,9 +13011,21 @@
       pjWrap.append(pjLbl);
       if (pjOpen){
         const pl=document.createElement('div'); pl.className='proj-done-list pj-list';
-        if (!pjList.length){
-          const em=document.createElement('div'); em.className='pj-empty'; em.textContent='No project notes yet — “+ note”, or right-click any ticket ▸ Turn into note ▸ Project note.';
+        if (!pjCount){
+          const em=document.createElement('div'); em.className='pj-empty'; em.textContent='No project notes yet — “+ note” adds one to the project ticket.';
           pl.append(em);
+        }
+        for (const n of ownNotes){
+          const row=document.createElement('div'); row.className='proj-done-row pj-row';
+          if (n.color) row.style.borderLeftColor=noteColorHex(n.color);
+          const t1=document.createElement('div'); t1.className='pd-t1 pj-t1'; t1.textContent=(n.text||'').trim() || '(image)';
+          row.append(t1);
+          const lastEd=(n.history||[]).reduce((m,h)=>Math.max(m, h.t||0), 0);
+          if (lastEd){ const when=document.createElement('div'); when.className='pd-when'; when.textContent=dayStamp(lastEd); row.append(when); }
+          row.title=(n.text||'')+'\n\nA note of the project ticket “'+name+'” · click to open it';
+          row.addEventListener('pointerdown', e=>e.stopPropagation());
+          row.onclick=e=>{ e.stopPropagation(); openDetail(pticket); };
+          pl.append(row);
         }
         for (const n of pjList){
           const row=document.createElement('div'); row.className='proj-done-row pj-row';
@@ -13018,8 +13048,30 @@
       // leaves no gap — the notes simply come up under it.
       const more=document.createElement('div'); more.className='proj-more';
       more.append(pjWrap,props,noteWrap,doneWrap);
+      // Priority, colour, category and the definition of done fold into one line under the
+      // header — what is set reads off it — and unfold to the three rows to change them.
+      const pOpen=!!projPropsOpen[name];
+      const pbar=document.createElement('div'); pbar.className='proj-pbar'+(pOpen?' open':'');
+      const pLbl=document.createElement('div'); pLbl.className='proj-pbar-lbl';
+      const pFold=document.createElement('span'); pFold.className='fold'; pFold.textContent=pOpen?'▾':'▸';
+      pLbl.append(pFold);
+      const pri=PRIORITIES.find(x=>x.key===proj.priority), cat=allCats().find(c=>c.key===proj.category);
+      const col=PROJECT_COLORS.find(c=>c.key===proj.color);
+      if (col){ const d=document.createElement('span'); d.className='proj-pbar-dot'; d.style.background=col.css; pLbl.append(d); }
+      const bits=[];
+      if (pri) bits.push(pri.label);
+      if (cat) bits.push((cat.glyph?cat.glyph+' ':'')+cat.label);
+      if ((proj.dod||'').trim()) bits.push('Done when: '+proj.dod.trim().split('\n')[0]);
+      const pTxt=document.createElement('span'); pTxt.className='proj-pbar-txt'+(bits.length?'':' empty');
+      pTxt.textContent = bits.length ? bits.join(' · ') : 'Priority · colour · category · definition of done';
+      pLbl.append(pTxt);
+      pLbl.title = pOpen ? 'Fold the properties to one line' : 'Priority, colour, category and definition of done — click to change';
+      pLbl.addEventListener('pointerdown', e=>e.stopPropagation());
+      pLbl.onclick=e=>{ e.stopPropagation(); projPropsOpen[name]=!pOpen; renderProjects(); };
+      pbar.append(pLbl);
+      if (pOpen) pbar.append(topRow, catRow, dodWrap);
       if (tlOn) panel.append(head, buildProjTimeline(name));
-      else panel.append(head,topRow,catRow,dodWrap,body,more);
+      else panel.append(head,pbar,body,more);
       cols.append(panel);
     }
 
