@@ -21541,7 +21541,11 @@
         el.append(ta);
         renderNoteImages(el, task, grid, n, true);
         el.append(tools);
-        if (n._focus){ delete n._focus; requestAnimationFrame(()=>ta.focus()); }
+        if (n._focus){
+          delete n._focus;
+          const zz=!!n._zz; delete n._zz;
+          requestAnimationFrame(()=>{ ta.focus(); if (zz) noteEditZz(ta); });
+        }
       } else {
         const txt=document.createElement('div'); txt.className='ntxt'+(n.text.trim()?'':' empty');
         const hasImgs=!!(n.imgs && n.imgs.length);
@@ -22025,7 +22029,31 @@
     const done=ok=>{ const was=btn.textContent; btn.textContent=ok?'✓':'✕'; btn.classList.add('copied'); setTimeout(()=>{ btn.textContent=was; btn.classList.remove('copied'); }, 1100); };
     try{ navigator.clipboard.writeText(String(text).trim()).then(()=>done(true), ()=>done(false)); }catch(_){ done(false); }
   }
-  function enterNoteEdit(task,grid,n){ n._orig=n.text; n.edit=true; n.expanded=true; n._focus=true; renderNotesInto(grid,task); }
+  function enterNoteEdit(task,grid,n){ n._orig=n.text; n.edit=true; n.expanded=true; n._focus=true; n._zz=true; renderNotesInto(grid,task); }
+  // Opening a note to edit puts the cursor on its first line; that line is then brought to the
+  // middle of the screen (Vim's zz), in whatever scrolls around the note. Once the editor has
+  // taken over the box (it may still be loading), its own first line is the one measured.
+  function noteEditZz(ta){
+    const run=()=>{
+      if (!ta.isConnected) return;
+      const st=rtCur && rtCur.ta===ta ? rtCur : null;
+      if (st && st.cm.getCursor().line!==0) return;   // only when the cursor is at the top
+      const r = st ? st.cm.charCoords({line:0, ch:0}, 'window')
+                   : (()=>{ const b=ta.getBoundingClientRect(), lh=parseFloat(getComputedStyle(ta).lineHeight)||20, pt=parseFloat(getComputedStyle(ta).paddingTop)||0; return { top:b.top+pt, bottom:b.top+pt+lh }; })();
+      let box=null;
+      for (let el=ta.parentElement; el && el!==document.body; el=el.parentElement){
+        const oy=getComputedStyle(el).overflowY;
+        if ((oy==='auto' || oy==='scroll') && el.scrollHeight>el.clientHeight+1){ box=el; break; }
+      }
+      const vr = box ? box.getBoundingClientRect() : { top:0, height:innerHeight };
+      const top=Math.max(vr.top,0), bot=Math.min(vr.top+vr.height, innerHeight);
+      const dy=r.top-(top+(bot-top-(r.bottom-r.top))/2);
+      if (box) box.scrollTop+=dy; else scrollBy(0, dy);
+    };
+    // after the editor swaps in (synchronously when loaded, or once it has loaded)
+    setTimeout(run, 30);
+    if (rtLib==='loading'){ let k=0; const t=setInterval(()=>{ if (rtLib!=='loading' || ++k>40){ clearInterval(t); setTimeout(run, 30); } }, 100); }
+  }
   function openNoteHistory(task,grid,n){
     const w=$('#nhist-list'); w.innerHTML=''; const h=n.history||[];
     if (!h.length){ w.innerHTML='<div class="hist-empty">No previous versions.</div>'; }
