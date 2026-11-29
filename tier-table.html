@@ -4077,6 +4077,12 @@
   html[data-gray] #streak.blaze{ text-shadow:none; }
   html[data-gray] #streak.blaze #streak-ico{ filter:none; }
   @media (prefers-reduced-motion: reduce){ #streak *, #streak, #xp, #xp *{ animation:none !important; } }
+#catman .catman-use{font-size:11px;padding:2px 8px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer;white-space:nowrap}
+#catman .catman-use.use-task{color:var(--text)}
+#catman .catman-use.use-ref{color:var(--perm);border-color:var(--perm)}
+#catman .catman-use.use-both{color:var(--text);border-style:dashed}
+#catman .catman-use:disabled{cursor:default;opacity:.7}
+#viewfilter.vf-ref{box-shadow:inset 0 0 0 1px var(--perm)}
 </style>
 </head>
 <body>
@@ -5155,6 +5161,22 @@
   const catLabel = k => (catByKey(k)||{}).label || k || '';
   const catColor = k => (catByKey(k)||{}).color || 'var(--cat-none)';
   const catGlyph = k => (catByKey(k)||{}).glyph || '';
+  // What a category is for: 'task' (the toolbar bar in every task view, and task pickers),
+  // 'ref' (the bar in Reference Notes, and Reference-note pickers) or 'both'. Work and Life are
+  // task categories. A ticket keeps whatever category it has; this only decides where it is offered.
+  const catUse = c => (c && c.use) || (c && c.builtin ? 'task' : 'both');
+  const catForTasks = c => catUse(c)!=='ref';
+  const catForRefs  = c => catUse(c)!=='task';
+  const catsFor = refs => allCats().filter(refs ? catForRefs : catForTasks);
+  // the categories offered for one ticket (or its draft kind): Reference notes get the reference ones
+  const catsForKind = kind => catsFor(kind==='perm');
+  // A category saved before it had a use is given one from what is filed under it: only Reference
+  // notes → reference, only other tickets → task, both or nothing → both.
+  function inferCatUse(c){
+    const ts=tasks.filter(t=>t.category===c.key);
+    const refs=ts.some(isPerm), others=ts.some(t=>!isPerm(t));
+    return refs && !others ? 'ref' : others && !refs ? 'task' : 'both';
+  }
   // a label becomes a key once: lowercase, spaces to dashes, and anything else dropped. A
   // collision (or a label that reduces to nothing) gets a numeric suffix rather than silently
   // merging two categories into one.
@@ -5182,12 +5204,22 @@
     userCats=userCats.filter(c=>c.key!==key);
     catBarHidden=catBarHidden.filter(k=>k!==key);
     if (catFilter===key) catFilter=null;
+    if (refCatFilter===key) refCatFilter=null;
     return true;
   }
   // Categories left off the toolbar's row of buttons (keys). They stay one click away in its
   // ▾ dropdown; which ones sit on the bar is set in the Categories manager.
   let catBarHidden = [];
   let catFilter = null;    // null | a category key
+  // the Reference Notes view has its own category pick, from the reference categories
+  let refCatFilter = null;
+  // what the toolbar's category bar is showing and setting right now
+  const barIsRef = () => view==='notes';
+  const barCat = () => barIsRef() ? refCatFilter : catFilter;
+  function setBarCat(k){
+    if (barIsRef()){ refCatFilter = (refCatFilter===k) ? null : k; if (refCatFilter!=null) notesUnfiled=false; }
+    else catFilter = (catFilter===k) ? null : k;
+  }
   // Near forget (⏳ on the bar): like a category, a filter every view honours — only the live
   // tickets whose auto-forget timer is nearly up. Replaced the "About to forget" drawer.
   let nearForgetFilter = false;
@@ -7535,8 +7567,8 @@
   // are set). Clearing the scope (Find revealing a hidden note) clears both.
   let notesUnfiled=false;
   const notesScope={
-    get only(){ return catFilter!=null ? [catFilter] : notesUnfiled ? [null] : []; },
-    set only(v){ if (!v || !v.length){ notesUnfiled=false; if (catFilter!=null){ catFilter=null; renderCatFilterButtons(); } } },
+    get only(){ return refCatFilter!=null ? [refCatFilter] : notesUnfiled ? [null] : []; },
+    set only(v){ if (!v || !v.length){ notesUnfiled=false; if (refCatFilter!=null){ refCatFilter=null; renderCatFilterButtons(); } } },
   };
   let graphScope={ only:[] };
   const inScope = (t, sc) => !sc.only.length || sc.only.includes(t.category||null);
@@ -8136,7 +8168,7 @@
     pick(seg('Urgency'), 'emUrgency',
       [['high','Urgent','var(--tier-S)'], ['low','Not urgent',null], [null,'\u2014',null]]);
     pick(seg('Category'), 'category',
-      [...allCats().map(c=>[c.key, c.glyph||c.label, c.color]), [null,'Unassigned',null]]);
+      [...catsForKind(t.kind).concat(catByKey(t.category) && !catsForKind(t.kind).includes(catByKey(t.category)) ? [catByKey(t.category)] : []).map(c=>[c.key, c.glyph||c.label, c.color]), [null,'Unassigned',null]]);
     pick(seg('When','Business days, weekends, or any day'), 'timec',
       [['business','Business',null], ['weekend','Weekend',null], [null,'Anytime',null]]);
     pick(seg('Difficulty'), 'difficulty',
@@ -8300,14 +8332,14 @@
     const tools=document.createElement('div'); tools.className='nv-tools';
     // categories come from the toolbar bar; only "no category" needs a button here
     const unf=document.createElement('button');
-    unf.className='nv-toggle'+(catFilter==null && notesUnfiled?' on':'');
+    unf.className='nv-toggle'+(refCatFilter==null && notesUnfiled?' on':'');
     unf.textContent='Unfiled';
     unf.title=notesUnfiled ? 'Showing only notes with no category — click for all'
                            : 'Show only notes with no category (the category bar above picks the rest)';
     unf.onclick=()=>{
-      const turnOn = catFilter!=null || !notesUnfiled;
+      const turnOn = refCatFilter!=null || !notesUnfiled;
       notesUnfiled=turnOn;
-      if (catFilter!=null){ catFilter=null; renderCatFilterButtons(); }
+      if (refCatFilter!=null){ refCatFilter=null; renderCatFilterButtons(); }
       persist(); renderNotesView();
     };
     tools.append(unf, markBtn, starBtn, sortSel, addBtn, memBtn);
@@ -15005,7 +15037,7 @@
   }
   function renderQuickCat(){
     const w=$('#quick-cat'); w.innerHTML='';
-    const rows=[...allCats().map(c=>[c.key, c.glyph||c.label, c.label, c.color]), ['','Unassigned','Unassigned',null]];
+    const rows=[...catsFor(false).map(c=>[c.key, c.glyph||c.label, c.label, c.color]), ['','Unassigned','Unassigned',null]];
     for (const [val,label,title,color] of rows){
       const on=(quickCat||'')===val; const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label;
       b.title=title;
@@ -15560,6 +15592,7 @@
     if (v==='sl' && prev!=='sl') slLevel=1;   // Short List always opens at its simplest
     view=v;
     syncViewSwitch();
+    if ((prev==='notes')!==(v==='notes')) renderCatFilterButtons();
     renderNoPush();
   }
   document.querySelectorAll('#viewswitch button').forEach(b=>{ b.onclick=()=>setView(b.dataset.v); });
@@ -19919,7 +19952,9 @@
       if (on) b.style.background= color || 'var(--cat-none)';
       b.onclick=()=>{ draftCat=val||null; renderCatBtns(); }; w.append(b);
     };
-    for (const c of allCats()) mk(c.key, c.glyph||c.label, c.label, c.color);
+    for (const c of catsForKind(draftKind)) mk(c.key, c.glyph||c.label, c.label, c.color);
+    // filed under a category meant for the other kind: it still shows, so it is not lost
+    { const c=catByKey(draftCat); if (c && !catsForKind(draftKind).includes(c)) mk(c.key, c.glyph||c.label, c.label, c.color); }
     // a ticket already filed under a category that has since been removed still says so, or
     // the sheet would quietly show it as unassigned and write that back on the next save
     if (draftCat && !catByKey(draftCat)) mk(draftCat, draftCat, draftCat+' (removed category)', 'var(--cat-none)');
@@ -25278,18 +25313,22 @@ const SPRITES = {
   function renderCatFilterButtons(){
     const box=$('#viewfilter'); if(!box) return;
     box.innerHTML='';
-    const all=document.createElement('button'); all.className='vf-all'; all.textContent='All'; all.title='No category filter — every ticket';
+    const refs=barIsRef(), cur=barCat();
+    box.classList.toggle('vf-ref', refs);
+    const all=document.createElement('button'); all.className='vf-all'; all.textContent='All';
+    all.title=refs ? 'Reference categories — no category filter, every Reference note' : 'No category filter — every ticket';
     box.append(all);
-    const hiddenCats=allCats().filter(c=>catBarHidden.includes(c.key));
-    for (const c of allCats()){
+    const shownCats=catsFor(refs);
+    const hiddenCats=shownCats.filter(c=>catBarHidden.includes(c.key));
+    for (const c of shownCats){
       // a hidden category still gets its button while it is the active filter, so the bar
       // always says what it is filtering on
-      if (catBarHidden.includes(c.key) && catFilter!==c.key) continue;
+      if (catBarHidden.includes(c.key) && cur!==c.key) continue;
       const b=document.createElement('button');
       b.dataset.c=c.key;
       b.textContent=c.glyph || c.label;
       b.title=c.label+' only'+(catBarHidden.includes(c.key)?' (normally in the ▾ list)':'')+'\nRight-click to edit categories';
-      b.onclick=()=>{ catFilter = (catFilter===c.key) ? null : c.key; afterFilterChange(); };
+      b.onclick=()=>{ setBarCat(c.key); afterFilterChange(); };
       b.addEventListener('contextmenu', e=>{ e.preventDefault(); openCatManager(c.key); });
       box.append(b);
     }
@@ -25299,8 +25338,8 @@ const SPRITES = {
       more.onclick=()=>{
         const r=more.getBoundingClientRect();
         openCtxMenu(r.left, r.bottom+4, [
-          ...hiddenCats.map(c=>({ label:(c.glyph?c.glyph+' ':'')+c.label, swatch:c.color, active:catFilter===c.key,
-            fn:()=>{ catFilter = (catFilter===c.key) ? null : c.key; afterFilterChange(); } })),
+          ...hiddenCats.map(c=>({ label:(c.glyph?c.glyph+' ':'')+c.label, swatch:c.color, active:cur===c.key,
+            fn:()=>{ setBarCat(c.key); afterFilterChange(); } })),
           { label:'Edit categories…', icon:'✎', iconColor:'#9782d6', cls:'ctx-customize', fn:()=>openCatManager() },
         ]);
       };
@@ -25426,6 +25465,22 @@ const SPRITES = {
         };
         head.append(bar);
       }
+      // what it is for: tasks, Reference notes, or both (Work and Life are task categories)
+      if (c){
+        const USE={ task:['Tasks','Offered for tasks and on the bar in task views'], ref:['Reference','Offered for Reference notes and on the bar in Reference Notes'], both:['Both','Offered for tasks and Reference notes alike'] };
+        const u=catUse(c);
+        const ub=document.createElement('button'); ub.className='catman-use use-'+u; ub.textContent=USE[u][0];
+        if (c.builtin){ ub.disabled=true; ub.title='Built-in task category'; }
+        else {
+          ub.title=USE[u][1]+' — click to change';
+          ub.onclick=()=>{
+            const r=ub.getBoundingClientRect();
+            openCtxMenu(r.left, r.bottom+4, Object.entries(USE).map(([k,[l,tt]])=>({ label:l, active:u===k, title:tt,
+              fn:()=>{ c.use=k; if (catFilter===c.key && !catForTasks(c)) catFilter=null; if (refCatFilter===c.key && !catForRefs(c)) refCatFilter=null; afterCatChange(); } })));
+          };
+        }
+        head.append(ub);
+      }
       const n=document.createElement('span'); n.className='catman-n'; n.textContent=items.length; n.title=items.length+' live ticket'+(items.length===1?'':'s');
       head.append(n);
       if (c && !c.builtin){
@@ -25480,12 +25535,12 @@ const SPRITES = {
   }
   function renderViewFilter(){
     // Category's "All" is lit when no category is picked; the clear button while any filter is on
-    $('#viewfilter .vf-all')?.classList.toggle('on', catFilter==null);
-    $('#b-clearf').classList.toggle('on', catFilter!=null || projFilter!=null || nearForgetFilter || fltDdCount()>0);
+    $('#viewfilter .vf-all')?.classList.toggle('on', barCat()==null);
+    $('#b-clearf').classList.toggle('on', barCat()!=null || projFilter!=null || nearForgetFilter || fltDdCount()>0);
     $('#b-fading').classList.toggle('on', nearForgetFilter);
     renderProjPopBtn();
     document.querySelectorAll('#viewfilter button[data-c]').forEach(b=>{
-      const on=catFilter===b.dataset.c; b.classList.toggle('on',on);
+      const on=barCat()===b.dataset.c; b.classList.toggle('on',on);
       b.style.background = on ? catColor(b.dataset.c) : '';
     });
     renderFltDd();
@@ -25503,7 +25558,7 @@ const SPRITES = {
     for (const k in flagFilter) flagFilter[k]=false;
     relFilter.highest=false; relFilter.lowest=false;
   }
-  function clearFilters(){ catFilter=null; projFilter=null; nearForgetFilter=false; clearFltDd(); afterFilterChange(); }
+  function clearFilters(){ if (barIsRef()){ refCatFilter=null; notesUnfiled=false; } else catFilter=null; projFilter=null; nearForgetFilter=false; clearFltDd(); afterFilterChange(); }
   $('#b-clearf').onclick=clearFilters;
 
   // ── the Projects popup ──
@@ -25621,7 +25676,7 @@ const SPRITES = {
   // Category's All clears the category (its buttons are rebuilt, so this is delegated)
   $('#bar').addEventListener('click', e=>{
     if (!e.target.closest('#viewfilter .vf-all')) return;
-    catFilter=null; afterFilterChange();
+    if (barIsRef()){ refCatFilter=null; notesUnfiled=false; } else catFilter=null; afterFilterChange();
   });
 
   // ── the Filter dropdown: every filter but Category, as check boxes ──
@@ -25996,7 +26051,7 @@ const SPRITES = {
     clearAutoPushTimer();
   }
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, tierOverflow, noteCols,
-    catFilter, projFilter, timeFilter, actionFilter, flagFilter, startedFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
+    catFilter, refCatFilter, projFilter, timeFilter, actionFilter, flagFilter, startedFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesScope, graphScope, sortsKey, sortsAsc, userCats, catBarHidden, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, tracks, trackSel, trackNewFirst, hero, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, projTl, projCols, projPanelSize, forgetDaysProj, graphOpts, recurring,
@@ -26094,10 +26149,12 @@ const SPRITES = {
         ? s.userCats.filter(c=>c && typeof c==='object' && typeof c.key==='string' && c.key
                                 && !BUILTIN_CATS.some(b=>b.key===c.key))
                     .map(c=>({ key:c.key, label:typeof c.label==='string'&&c.label?c.label:c.key,
-                               color:typeof c.color==='string'&&c.color?c.color:'var(--cat-none)' }))
+                               color:typeof c.color==='string'&&c.color?c.color:'var(--cat-none)',
+                               ...(['task','ref','both'].includes(c.use) ? { use:c.use } : {}) }))
         : [];
       catBarHidden = Array.isArray(s.catBarHidden) ? s.catBarHidden.filter(k=>typeof k==='string' && catByKey(k)) : [];
       catFilter  = (typeof s.catFilter==='string' && catByKey(s.catFilter)) ? s.catFilter : null;
+      refCatFilter = (typeof s.refCatFilter==='string' && catByKey(s.refCatFilter)) ? s.refCatFilter : null;
       // the tag being read is remembered; if it has since gone out of use the view picks
       // the commonest one instead, so a stale name cannot leave the pane blank
       tagsSelected = (typeof s.tagsSelected==='string' && s.tagsSelected) ? s.tagsSelected : null;
@@ -26417,6 +26474,10 @@ const SPRITES = {
     // older project-note tickets become notes of their project tickets — a change of our own, so
     // it is written and pushed (after the caller, which may mark the load as already in sync)
     if (foldPjNotes()) setTimeout(()=>{ persistNow(); markPushPending(); }, 0);
+    // categories saved before they had a use get one from what is filed under them (once; it syncs)
+    { let set=0;
+      for (const c of userCats) if (!c.use){ c.use = c.label==='부동산' ? 'both' : inferCatUse(c); set++; }
+      if (set) setTimeout(()=>{ persistNow(); markPushPending(); renderCatFilterButtons(); }, 0); }
     sweep(); renderNoPush(); // caller decides whether this represents a real local change worth pushing
   }
   // One-time bridge from the old free-placement canvas to project columns. A save from before
