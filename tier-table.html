@@ -830,7 +830,42 @@
   .ta-pin.on{ opacity:1; color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
   /* the focus button rides beside the pin, in the same corner stack */
   .ta-ffocus{ right:22px; font-size:11px; }
+  /* Vim on/off, in the corner of the fields that can take it (beside the pin) */
+  .ta-vim{ right:22px; width:auto; padding:0 4px; font:700 9px/1 ui-monospace,monospace; letter-spacing:.02em; }
   /* REMNANT: the read view's styles (#ta-read, .tr-*) sat here. */
+
+  /* ── Vim keys / Markdown styling (Settings) ── while a brainstorm or note is typed in, an
+     editor stands in for it (see rtStart). The textarea stays in the DOM, laid out but unseen,
+     so its own sizing keeps working and it comes back exactly where it was. The editor's box
+     takes the field's border, padding and type off the textarea when it is built. Selectors
+     carry an extra class because CodeMirror's stylesheet loads after this one. */
+  textarea.rt-under{ position:absolute !important; left:0; top:0; visibility:hidden !important; pointer-events:none !important; }
+  .rt-cm{ display:block; width:100%; position:relative; cursor:text; text-align:left; }
+  .rt-cm.rt-focus{ border-color:var(--accent) !important; }
+  .rt-cm .CodeMirror{ height:auto; font:inherit; line-height:inherit; color:inherit; background:transparent; z-index:0; }
+  .rt-cm .CodeMirror-lines{ padding:0; }
+  .rt-cm .CodeMirror pre.CodeMirror-line, .rt-cm .CodeMirror pre.CodeMirror-line-like{ padding:0; font:inherit; color:inherit; }
+  .rt-cm .CodeMirror .CodeMirror-cursor{ border-left-color:var(--ink); }
+  .rt-cm .CodeMirror .CodeMirror-selected, .rt-cm .CodeMirror-focused .CodeMirror-selected{ background:color-mix(in srgb, var(--accent) 30%, transparent) !important; }
+  .rt-cm .cm-fat-cursor .CodeMirror-cursor{ background:var(--accent) !important; opacity:.6; }
+  .rt-cm .CodeMirror .CodeMirror-placeholder{ color:var(--muted) !important; }
+  .rt-cm .CodeMirror .CodeMirror-dialog{ background:var(--surface) !important; color:var(--ink); border-color:var(--line) !important; font:12px/1.6 ui-monospace,"Cascadia Mono",Consolas,monospace; }
+  .rt-cm .CodeMirror .CodeMirror-dialog input{ color:var(--ink); background:transparent; border:0; box-shadow:none; padding:0; font:inherit; outline:none; }
+  .rt-cm.rt-md .CodeMirror .cm-header{ color:var(--ink); font-weight:700; }
+  .rt-cm.rt-md .CodeMirror .cm-header-1{ font-size:1.3em; }
+  .rt-cm.rt-md .CodeMirror .cm-header-2{ font-size:1.17em; }
+  .rt-cm.rt-md .CodeMirror .cm-header-3{ font-size:1.07em; }
+  .rt-cm.rt-md .CodeMirror .cm-strong{ font-weight:700; color:inherit; }
+  .rt-cm.rt-md .CodeMirror .cm-em{ font-style:italic; color:inherit; }
+  .rt-cm.rt-md .CodeMirror .cm-strikethrough{ text-decoration:line-through; color:var(--ink-soft); }
+  .rt-cm.rt-md .CodeMirror .cm-link, .rt-cm.rt-md .CodeMirror .cm-url{ color:var(--accent); text-decoration:none; }
+  .rt-cm.rt-md .CodeMirror .cm-quote{ color:var(--ink-soft); font-style:italic; }
+  .rt-cm.rt-md .CodeMirror .cm-comment{ color:inherit; font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; font-size:.92em;
+    background:color-mix(in srgb, var(--ink) 9%, transparent); border-radius:3px; }
+  .rt-cm.rt-md .CodeMirror .cm-variable-2, .rt-cm.rt-md .CodeMirror .cm-variable-3, .rt-cm.rt-md .CodeMirror .cm-keyword{ color:inherit; }
+  .rt-cm.rt-md .CodeMirror .cm-hr{ color:var(--muted); }
+  .rt-cm.rt-md .CodeMirror .cm-formatting{ color:var(--muted); font-style:normal; }
+  .rt-cm.rt-md .CodeMirror .cm-formatting-list, .rt-cm.rt-md .CodeMirror .cm-formatting-task{ color:var(--accent); font-weight:700; }
   /* ── title focus ── the ticket's title alone, large, on a dark blurred screen. Read-only. */
   #title-focus{ z-index:95; padding:24px;
     background:radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--accent) 6%, rgba(12,12,16,.86)) 0%, rgba(8,8,12,.92) 72%);
@@ -4421,6 +4456,9 @@
       <div class="ghnote small" id="tier-overflow-note"></div>
       <div class="setting"><label><input type="checkbox" id="show-row-btns" checked style="margin-right:6px">Show tier row buttons (list / random focus / reorder / undo reorder)</label></div>
       <div class="setting"><label><input type="checkbox" id="jr-timeline" checked style="margin-right:6px">JList as a timeline</label></div>
+      <div class="setting"><label><input type="checkbox" id="rt-vim" style="margin-right:6px">Vim keys in brainstorms and notes</label></div>
+      <div class="setting"><label><input type="checkbox" id="rt-md" style="margin-right:6px">Markdown styling in brainstorms and notes</label></div>
+      <div class="ghnote small" id="rt-note"></div>
       <div class="field-label" style="margin-top:2px">Marking up text</div>
       <div class="ghnote small">Journal fields and a ticket's brainstorm read the marks below. What is
         saved is always exactly what you type — the marks are only interpreted when the field is
@@ -4521,6 +4559,287 @@
   // The keyboard layer's hints own the keys while they are up; registered first, so this runs
   // before the context menu's and the confirm popup's own capture handlers (see kbCapture).
   window.addEventListener('keydown', e=>kbCapture(e), true);
+
+  // ── Vim keys and Markdown styling in brainstorms and notes (Settings) ─────────────────────
+  // While one of these fields has the caret, a CodeMirror editor (the one the nbooks notes
+  // box uses) stands in for it: Vim's keymap, and/or the markdown mode, which styles the
+  // markers in place as they are typed (# headings, **bold**, - lists…). The moment the field
+  // is left, the editor goes and the textarea is back — so autogrow, the pins, the formatted
+  // preview and every view's own handling of the field never meet the editor at all.
+  //
+  // The textarea stays the field throughout. It keeps the value (written on every change,
+  // with a real 'input' event, so each field's own oninput persists it as before), its
+  // onkeydown is handed the keys typed into the editor, and it is blurred when the editor is
+  // left. While the editor is up, the field's value / selection / focus() / blur() are routed
+  // to it, so code that drives the textarea by hand keeps working.
+  //
+  // The library comes from cdnjs, only once one of the two settings is on; offline, the plain
+  // textarea simply stays.
+  const RT_CDN='https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/';
+  // The ticket sheet's brainstorm, the title-focus and quick-add brainstorms, the quick note,
+  // the inline brainstorms (Doing, Short List, a project's pad, a track's), a ticket's notes,
+  // and a track's notes. The sheet's main text joins them only for notes (see rtWants).
+  const RT_SEL='#brain-input, #tf-brain, #quick-brain, #qnote-text, .dg-brain, textarea[data-fkey^="sl-brain:"], '
+    +'.proj-note-input:not(.proj-dod-input), .nedit, .tk-ta';
+  let rtVim=false, rtMd=false;
+  let rtLib=null;        // null (not asked for), 'loading', 'ok' or 'fail'
+  let rtCur=null;        // { ta, cm, wrap } — the field being typed in through the editor
+  let rtSwapping=null;   // the textarea whose caret is being handed to the editor
+  try{ rtVim=localStorage.getItem('tier-table-rt-vim')==='1'; rtMd=localStorage.getItem('tier-table-rt-md')==='1'; }catch(_){ }
+  const rtOn=()=>rtVim||rtMd;
+  // Esc in insert / visual mode belongs to Vim and to nothing else: registered first, so no
+  // sheet's or field's own Esc ever sees it. Esc in normal mode is left alone and does what it
+  // does in any field (leaves it; a second Esc closes the sheet).
+  window.addEventListener('keydown', e=>rtKeyCapture(e), true);
+  // Handing the caret to the editor blurs the textarea, and wrapping it refocuses it — neither
+  // is the user arriving or leaving, so the field's own focus/blur handlers must not hear them.
+  for (const type of ['focus','focusin','blur','focusout'])
+    window.addEventListener(type, e=>{ if (rtSwapping && e.target===rtSwapping) e.stopImmediatePropagation(); }, true);
+  window.addEventListener('focusin', e=>rtFocusIn(e), true);
+
+  function rtWants(ta){
+    if (!ta || ta.tagName!=='TEXTAREA' || ta.readOnly || ta.disabled || !ta.isConnected) return false;
+    if (ta.id==='detail-text') return !!ta.closest('#detail.kind-note');   // a note's body, never a task's title
+    return ta.matches(RT_SEL);
+  }
+  function rtFocusIn(e){
+    const ta=e.target;
+    if (!rtOn() || !rtWants(ta)) return;
+    if (rtCur && rtCur.ta===ta) return;
+    const host=ta.closest('.ta-wrap'); if (host) syncVimButton(ta, host);
+    if (rtLib!=='ok'){ rtPending=ta; rtLoad(); return; }   // the editor takes over once it has loaded
+    rtStart(ta);
+  }
+  let rtPending=null;   // the field that had the caret while the editor was loading
+  // The "Vim" button in the corner of each field that can take the editor. It flips the same
+  // switch as Settings, and carries the caret straight into the field in the new mode.
+  function syncVimButton(ta, host){
+    let btn=host.querySelector(':scope > .ta-vim');
+    if (!rtWants(ta)){ if (btn) btn.remove(); return; }
+    if (!btn){
+      btn=document.createElement('button');
+      btn.type='button'; btn.className='ta-pin ta-vim'; btn.tabIndex=-1; btn.textContent='Vim';
+      // pointerdown + preventDefault: the field keeps the caret through the click
+      btn.addEventListener('pointerdown', e=>{ e.preventDefault(); e.stopPropagation(); rtToggleVim(ta); });
+      host.append(btn);
+    }
+    btn.classList.toggle('on', rtVim);
+    btn.title = rtVim ? 'Vim keys are on — click to turn them off' : 'Turn on Vim keys for brainstorms and notes';
+  }
+  function rtToggleVim(ta){
+    rtVim=!rtVim; rtApply();
+    for (const b of document.querySelectorAll('.ta-vim')){ b.classList.toggle('on', rtVim);
+      b.title = rtVim ? 'Vim keys are on — click to turn them off' : 'Turn on Vim keys for brainstorms and notes'; }
+    if (rtCur && rtCur.ta===ta){
+      // already in the editor: switch its keys where it stands, without leaving the field
+      const cm=rtCur.cm;
+      cm.setOption('keyMap', rtVim ? 'vim' : 'default');
+      rtCur.wrap.classList.toggle('rt-vim', rtVim);
+      if (rtVim && CodeMirror.Vim) CodeMirror.Vim.handleKey(cm, 'i', 'user');
+      cm.focus();
+      return;
+    }
+    if (!ta.isConnected) return;
+    if (document.activeElement===ta && rtOn() && rtLib==='ok') rtStart(ta);
+    else if (rtOn() && rtLib!=='ok') rtPending=ta;
+    else ta.focus();
+  }
+  function rtLoad(){
+    if (rtLib) return;
+    rtLib='loading'; rtSyncNote();
+    for (const f of ['codemirror.min.css','addon/dialog/dialog.min.css']){
+      const l=document.createElement('link'); l.rel='stylesheet'; l.href=RT_CDN+f; document.head.append(l);
+    }
+    const files=['codemirror.min.js','addon/dialog/dialog.min.js','addon/search/searchcursor.min.js',
+                 'addon/display/placeholder.min.js','mode/markdown/markdown.min.js','keymap/vim.min.js'];
+    let left=files.length;
+    for (const f of files){
+      const s=document.createElement('script');
+      s.src=RT_CDN+f; s.async=false;   // run in the order listed: everything after the first needs it
+      s.onload=()=>{
+        if (--left!==0 || rtLib!=='loading') return;
+        rtLib='ok'; rtDefineEx(); rtSyncNote();
+        const ta=rtPending; rtPending=null;
+        if (ta && ta.isConnected && rtOn()){ if (document.activeElement===ta) rtStart(ta); else ta.focus(); }
+      };
+      s.onerror=()=>{ rtLib='fail'; rtSyncNote(); };
+      document.head.append(s);
+    }
+  }
+  function rtSyncNote(){
+    const el=document.getElementById('rt-note'); if (!el) return;
+    el.textContent = !rtOn() ? ''
+      : rtLib==='fail' ? 'The editor could not be loaded (offline?) — the fields stay plain text. Reload to try again.'
+      : (rtVim ? 'Vim: a field opens in insert mode. Esc → normal mode; Esc again or :q leaves the field, :wq leaves it keeping the text, :w saves. ' : '')
+        + (rtMd ? 'Markdown: # headings, **bold**, *italic*, `code`, - lists and > quotes are styled as you type. ' : '')
+        + (rtLib==='loading' ? 'Loading the editor…' : '');
+  }
+  // :w saves; :q is Esc in normal mode (leaves the field — and a track note being edited is
+  // dropped, as Esc drops it); :wq and :x leave the field keeping what was typed.
+  function rtDefineEx(){
+    const V=window.CodeMirror && CodeMirror.Vim;
+    if (!V) return;
+    const leave=(cm, keep)=>setTimeout(()=>{
+      const st=rtCur; if (!st || st.cm!==cm) return;
+      if (keep){ st.ta.blur(); return; }
+      cm.focus();
+      cm.getInputField().dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true }));
+    }, 0);
+    CodeMirror.commands.save=()=>persistNow();
+    V.defineEx('write','w',()=>persistNow());
+    V.defineEx('quit','q',cm=>leave(cm, false));
+    V.defineEx('wq','wq',cm=>{ persistNow(); leave(cm, true); });
+    V.defineEx('xit','x',cm=>{ persistNow(); leave(cm, true); });
+  }
+  const RT_TA=HTMLTextAreaElement.prototype;
+  const RT_VALUE=Object.getOwnPropertyDescriptor(RT_TA,'value');
+  const RT_STYLE=['fontFamily','fontSize','fontWeight','fontStyle','lineHeight','letterSpacing','color','backgroundColor',
+    'borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth',
+    'borderTopStyle','borderRightStyle','borderBottomStyle','borderLeftStyle',
+    'borderTopColor','borderRightColor','borderBottomColor','borderLeftColor',
+    'borderTopLeftRadius','borderTopRightRadius','borderBottomLeftRadius','borderBottomRightRadius',
+    'paddingTop','paddingRight','paddingBottom','paddingLeft','marginTop','marginBottom','boxSizing'];
+  function rtStart(ta){
+    if (rtCur) rtEnd(rtCur);
+    const s0=ta.selectionStart, e0=ta.selectionEnd;
+    rtSwapping=ta;
+    try{
+      taWrapFor(ta);   // give the field its corner box now, so nothing moves it mid-edit
+      const cs=getComputedStyle(ta);
+      const wrap=document.createElement('div');
+      wrap.className='rt-cm'+(rtMd?' rt-md':'')+(rtVim?' rt-vim':'');
+      for (const p of RT_STYLE) wrap.style[p]=cs[p];
+      wrap.style.minHeight=ta.offsetHeight+'px';
+      ta.after(wrap);
+      const cm=CodeMirror(wrap, {
+        value:ta.value,
+        mode: rtMd ? { name:'markdown', highlightFormatting:true, strikethrough:true, taskLists:true } : null,
+        keyMap: rtVim ? 'vim' : 'default',
+        lineWrapping:true, viewportMargin:Infinity, inputStyle:'contenteditable', spellcheck:true,
+        placeholder: ta.placeholder||'', showCursorWhenSelecting:true,
+        extraKeys:{ Tab:false, 'Shift-Tab':false },   // Tab moves between fields, as it did
+      });
+      const maxH=parseFloat(cs.maxHeight);
+      if (isFinite(maxH)){
+        const padV=parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom)+parseFloat(cs.borderTopWidth)+parseFloat(cs.borderBottomWidth);
+        cm.getScrollerElement().style.maxHeight=Math.max(40, maxH-padV)+'px';
+      }
+      ta.classList.add('rt-under');
+      const st={ ta, cm, wrap, quiet:false };
+      rtCur=st;
+      rtHook(st);
+      cm.focus();
+      const len=ta.value.length;
+      cm.setSelection(cm.posFromIndex(s0!=null ? s0 : len), cm.posFromIndex(e0!=null ? e0 : len));
+      // focusing a field means writing in it, so Vim starts in insert mode; Esc for normal
+      if (rtVim && CodeMirror.Vim) CodeMirror.Vim.handleKey(cm, 'i', 'user');
+      wrap.classList.add('rt-focus');
+    } finally { rtSwapping=null; }
+  }
+  function rtHook(st){
+    const { ta, cm, wrap }=st;
+    Object.defineProperty(ta, 'value', { configurable:true,
+      get(){ return RT_VALUE.get.call(ta); },
+      set(v){
+        v = v==null ? '' : String(v);
+        RT_VALUE.set.call(ta, v);
+        if (cm.getValue()===v) return;
+        st.quiet=true;
+        try{ const c=cm.getCursor(); cm.setValue(v); cm.setCursor(c); } finally { st.quiet=false; }
+      } });
+    Object.defineProperty(ta, 'selectionStart', { configurable:true,
+      get(){ return cm.indexFromPos(cm.getCursor('from')); },
+      set(v){ ta.setSelectionRange(v, Math.max(v, ta.selectionEnd)); } });
+    Object.defineProperty(ta, 'selectionEnd', { configurable:true,
+      get(){ return cm.indexFromPos(cm.getCursor('to')); },
+      set(v){ ta.setSelectionRange(Math.min(ta.selectionStart, v), v); } });
+    ta.setSelectionRange=(a, b)=>{ cm.setSelection(cm.posFromIndex(a), cm.posFromIndex(b==null ? a : b)); };
+    ta.focus=()=>cm.focus();
+    ta.blur=()=>cm.getInputField().blur();
+    cm.on('changes', ()=>{
+      if (st.quiet) return;
+      RT_VALUE.set.call(ta, cm.getValue());
+      ta.dispatchEvent(new Event('input', { bubbles:true }));
+    });
+    cm.on('keydown', (_cm, e)=>rtForwardKey(st, e));
+    // a click in the editor is a click in the field: nothing underneath starts a drag or a pan
+    wrap.addEventListener('pointerdown', e=>e.stopPropagation());
+    // an image pasted into the editor goes where one pasted into the field always went
+    wrap.addEventListener('paste', e=>{
+      const items=[...(e.clipboardData?.items||[])];
+      if (!items.some(it=>it.kind==='file' && /^image\//.test(it.type))) return;
+      e.preventDefault(); e.stopPropagation();
+      ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData:e.clipboardData, cancelable:true }));
+    }, true);
+    wrap.addEventListener('focusout', e=>{
+      if (e.relatedTarget && wrap.contains(e.relatedTarget)) return;   // into the : prompt and back
+      setTimeout(()=>rtMaybeEnd(st), 0);
+    });
+  }
+  // The field's own key handling (Esc to leave, Ctrl+Enter to commit, Enter to add…) is
+  // handed each key typed into the editor, seeing the textarea as its target. In Vim's normal
+  // and visual modes the letters are commands, so only Esc and chords are passed on.
+  function rtForwardKey(st, e){
+    const ta=st.ta, h=ta.onkeydown;
+    if (!h) return;
+    if (rtVim){
+      const vs=st.cm.state.vim;
+      if (vs && !vs.insertMode && !(e.key==='Escape' || e.ctrlKey || e.metaKey || e.altKey)) return;
+    }
+    const fwd=new Proxy(e, { get(o, k){
+      if (k==='target' || k==='currentTarget' || k==='srcElement') return ta;
+      const v=o[k];
+      return typeof v==='function' ? v.bind(o) : v;
+    } });
+    h.call(ta, fwd);
+  }
+  function rtKeyCapture(e){
+    if (!rtCur || !rtVim || !e.isTrusted) return;
+    const t=e.target;
+    if (!t || !t.closest || !rtCur.wrap.contains(t) || t.closest('.CodeMirror-dialog')) return;
+    if (!(e.key==='Escape' || (e.key==='[' && e.ctrlKey))) return;
+    const vs=rtCur.cm.state.vim, is=vs && vs.inputState;
+    const busy = vs && (vs.insertMode || vs.visualMode
+      || (is && (is.operator || is.motion || (is.keyBuffer && is.keyBuffer.length) || (is.prefixRepeat && is.prefixRepeat.length))));
+    if (!busy) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    CodeMirror.Vim.handleKey(rtCur.cm, '<Esc>', 'user');
+  }
+  function rtMaybeEnd(st){
+    if (rtCur!==st) return;
+    const a=document.activeElement;
+    if (a && st.wrap.contains(a)) return;   // back in the editor
+    // Switching to another tab or window takes the caret with it but is not leaving the field:
+    // the editor stays as it is, and the caret comes back to it with the window.
+    if (!document.hasFocus()) return;
+    rtEnd(st);
+  }
+  function rtEnd(st){
+    if (rtCur!==st) return;
+    rtCur=null;
+    const { ta, cm, wrap }=st;
+    const v=cm.getValue();
+    for (const k of ['value','selectionStart','selectionEnd','setSelectionRange','focus','blur']) delete ta[k];
+    if (ta.value!==v) ta.value=v;
+    ta.classList.remove('rt-under');
+    wrap.remove();
+    // the field is left now: its own blur handling (save, commit, preview, shrink) runs
+    if (ta.isConnected){
+      ta.dispatchEvent(new FocusEvent('blur'));
+      ta.dispatchEvent(new FocusEvent('focusout', { bubbles:true }));
+    }
+  }
+  // Settings ▸ the two checkboxes. Per device, like the theme.
+  function rtApply(){
+    try{ localStorage.setItem('tier-table-rt-vim', rtVim?'1':'0'); localStorage.setItem('tier-table-rt-md', rtMd?'1':'0'); }catch(_){ }
+    document.getElementById('rt-vim').checked=rtVim;
+    document.getElementById('rt-md').checked=rtMd;
+    if (rtOn()) rtLoad();
+    rtSyncNote();
+  }
+  document.getElementById('rt-vim').onchange=e=>{ rtVim=e.target.checked; rtApply(); };
+  document.getElementById('rt-md').onchange=e=>{ rtMd=e.target.checked; rtApply(); };
+  rtApply();
 
   const TIER_UNIVERSE = ['S','A','B','C','D','E'];   // full set, highest → lowest
   let activeTiers = ['S','A','B','D'];               // which rows are shown
@@ -5523,7 +5842,9 @@
     return null;
   }
   function captureFocus(){
-    const el=document.activeElement;
+    let el=document.activeElement;
+    // typing through the Vim/Markdown editor: the field it stands in for is what gets restored
+    if (el && rtCur && rtCur.wrap.contains(el)) el=rtCur.ta;
     if (!el || !/^(INPUT|TEXTAREA)$/.test(el.tagName)) return null;
     // only fields inside a re-rendered view are at risk; modals and the toolbar survive
     if (!el.closest(RERENDERED)) return null;
@@ -5668,7 +5989,8 @@
         };
         trackBrainEdits(ta, ()=>findTask(t.id));
         ta.onblur=()=>save();
-        ta.addEventListener('keydown', e=>{ e.stopPropagation(); if (e.key==='Escape') ta.blur(); });
+        // onkeydown, not a listener: the Vim/Markdown editor hands keys to the field's onkeydown (rtForwardKey)
+        ta.onkeydown=e=>{ e.stopPropagation(); if (e.key==='Escape') ta.blur(); };
         // the brainstorm starts folded to one line (its first line, if any); click to write
         const tog=document.createElement('button'); tog.className='dg-btog'; tog.title='Show / hide the brainstorm';
         const caret=document.createElement('span'); caret.className='dg-caret'; caret.textContent='▸';
@@ -14111,7 +14433,7 @@
     host.dispatchEvent(new Event('input', { bubbles:true }));
     host.focus();
   }
-  const tagACHost = el => el && (el.tagName==='TEXTAREA'
+  const tagACHost = el => el && !el.classList.contains('rt-under') && (el.tagName==='TEXTAREA'
     || (el.tagName==='INPUT' && /^(text|search)$/i.test(el.type||'text')));
 
   // ── Ctrl/Cmd+K: put a link on the selection ─────────────────────────────────────────────
@@ -16276,6 +16598,8 @@
         ta.onblur=()=>{
           // a re-render replacing this box is not the user leaving it
           if (!ta.isConnected || trackEditNote!==n.id) return;
+          // nor is switching to another tab or window: the caret comes back here with it
+          if (!document.hasFocus()) return;
           trackEditNote=null; trackEditDraft=null;
           const v=ta.value.trim();
           if (!cancelled && v!==(n.text||'').trim()){
@@ -17063,11 +17387,12 @@
   }
   $('#qnote-ok').onclick=commitQuickNote;
   $('#qnote-cancel').onclick=closeQuickNote;
-  qnoteText.addEventListener('keydown',e=>{
+  // onkeydown so the Vim/Markdown editor's keys reach it too (rtForwardKey)
+  qnoteText.onkeydown=e=>{
     if (e.isComposing) return;
     if (e.key==='Enter' && !e.shiftKey){ e.preventDefault(); commitQuickNote(); }
     else if (e.key==='Escape'){ e.preventDefault(); closeQuickNote(); }
-  });
+  };
   window.addEventListener('pointerdown', e=>{ if(!qnote.hidden && !qnote.contains(e.target)) closeQuickNote(); }, true);
   boardEl.addEventListener('contextmenu', e=>{
     const card=e.target.closest('.card'); if(!card) return;
@@ -18499,7 +18824,7 @@
     // The focus button asks nothing of the field's identity, so it is offered even where a pin
     // cannot be keyed and persisted.
     const rhost=taWrapFor(ta);
-    if (rhost) syncReadButton(ta, rhost);
+    if (rhost){ syncReadButton(ta, rhost); syncVimButton(ta, rhost); }
     const k=pinKeyOf(ta);
     if (!k || !ta.parentElement) return;
     // The button is absolutely positioned against its offset parent, so it needs a box that
@@ -18581,6 +18906,7 @@
     for (const ta of document.querySelectorAll('textarea')){
       if (farDays.size){ const d=ta.closest('.jr-day'); if (d && farDays.has(d)) continue; }
       if (!ta.offsetParent && ta.style.position!=='fixed') continue;   // in a hidden view
+      if (ta.classList.contains('rt-under')) continue;                  // the Vim/Markdown editor stands over it
       const r=ta.getBoundingClientRect();
       if (r.bottom < -PIN_VIEWPORT_MARGIN || r.top > h+PIN_VIEWPORT_MARGIN) continue;
       out.push(ta);
@@ -21370,9 +21696,10 @@
     }
   }
   detailText.addEventListener('input', ()=>{ updateDetailTitle(); dcSyncMotherField(); scSyncSelfField(); });
-  detailText.addEventListener('keydown', e=>{
+  // onkeydown so the Vim/Markdown editor's keys reach it too (rtForwardKey)
+  detailText.onkeydown=e=>{
     if ((e.ctrlKey||e.metaKey) && e.altKey && e.shiftKey && e.key==='Enter'){ e.preventDefault(); $('#detail-complete').click(); return; }
-  });
+  };
   // Ctrl/Cmd+Enter means "I am done here" anywhere in the info panel, not only in the title:
   // whichever field is being typed into, it finishes the edit exactly as Esc does. Bound on
   // the panel in the capture phase so it reaches fields the panel rebuilds — but the daughter
