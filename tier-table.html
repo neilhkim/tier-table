@@ -4135,6 +4135,14 @@
 .tk-tl .tk-sub{ font-size:15.5px; line-height:1.65; }
 .tk-tl .tk-sub-add{ opacity:1; font-size:13px; }
 .tk-tl .tk-ta{ font-size:15.5px; line-height:1.65; }
+/* a note's ✎ edit and ⧉ copy, top-right */
+.note:not(.edit){ padding-right:64px; }
+.note-acts{ position:absolute; top:5px; right:5px; display:flex; gap:3px; opacity:.45; transition:opacity .12s; }
+.note:hover .note-acts, .note-acts:focus-within{ opacity:1; }
+.note-act{ border:1px solid var(--line); background:var(--surface); color:var(--ink-soft); border-radius:6px; padding:2px 7px; font-size:12px; line-height:1.3; cursor:pointer; }
+.note-act:hover{ color:var(--accent); border-color:var(--accent); }
+.note-act.copied{ color:var(--accent); border-color:var(--accent); }
+.note.view .note-speak{ margin-right:2px; }
 </style>
 </head>
 <body>
@@ -17310,6 +17318,7 @@
         else {
           if (rest){ const t=textEl(rest); t.title='Click to edit'; t.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; trackEditNote=n.id; trackEditDraft=null; renderTrackView(); }; body.append(t); }
           act('✎ Edit', 'Edit this note', ()=>{ trackEditNote=n.id; trackEditDraft=null; renderTrackView(); });
+          act('⧉ Copy', 'Copy its text', ()=>{ try{ navigator.clipboard.writeText(String(n.text||'').trim()); }catch(_){ } });
           body.append(acts);
         }
         sec('Notes', trackSubsEl(tr, n));
@@ -21541,7 +21550,16 @@
         // an image-only note is not an empty note, so it gets no placeholder
         renderNoteImages(el, task, grid, n, false);
         if (isView && n.text.trim()){ const say=document.createElement('button'); say.className='speak-btn note-speak'; say.textContent='🔊'; say.title='Read this note aloud'; say.onclick=ev=>{ ev.stopPropagation(); speakText(n.text); }; el.prepend(say); }
-        if (isView) el.addEventListener('click',ev=>{ if (ev.target.closest('a, .drag')) return; setNoteExpanded(task,grid,n,false); });   // click collapses
+        if (isView) el.addEventListener('click',ev=>{ if (ev.target.closest('a, .drag, .note-acts')) return; setNoteExpanded(task,grid,n,false); });   // click collapses
+        // ✎ edit and ⧉ copy, in the corner of every note that is not being edited
+        const acts=document.createElement('div'); acts.className='note-acts';
+        const ed=document.createElement('button'); ed.type='button'; ed.className='note-act'; ed.textContent='✎'; ed.title='Edit this note';
+        ed.onclick=ev=>{ ev.stopPropagation(); enterNoteEdit(task,grid,n); };
+        const cp=document.createElement('button'); cp.type='button'; cp.className='note-act'; cp.textContent='⧉'; cp.title='Copy its text';
+        cp.onclick=ev=>{ ev.stopPropagation(); copyNoteText(cp, n.text||''); };
+        for (const b of [ed,cp]) b.addEventListener('pointerdown', ev=>ev.stopPropagation());
+        acts.append(ed,cp);
+        el.append(acts);
       }
       // the reorder handle works whatever state the note is in (see attachNotesDrag)
       const grip=document.createElement('span'); grip.className='drag'; grip.textContent='⠿'; grip.title='Drag to reorder';
@@ -22001,6 +22019,11 @@
   function cancelNote(task,grid,n){
     if (n._new){ task.notes=task.notes.filter(x=>x!==n); renderNotesInto(grid,task); save(); return; }
     if (n._orig!==undefined) n.text=n._orig; delete n._orig; n.edit=false; n.expanded=true; renderNotesInto(grid,task); save();
+  }
+  // copy a note's text, and say so on the button for a moment
+  function copyNoteText(btn, text){
+    const done=ok=>{ const was=btn.textContent; btn.textContent=ok?'✓':'✕'; btn.classList.add('copied'); setTimeout(()=>{ btn.textContent=was; btn.classList.remove('copied'); }, 1100); };
+    try{ navigator.clipboard.writeText(String(text).trim()).then(()=>done(true), ()=>done(false)); }catch(_){ done(false); }
   }
   function enterNoteEdit(task,grid,n){ n._orig=n.text; n.edit=true; n.expanded=true; n._focus=true; renderNotesInto(grid,task); }
   function openNoteHistory(task,grid,n){
