@@ -17455,7 +17455,7 @@
     if (opt.placeholder) ta.placeholder=opt.placeholder;
     let cancelled=false, next=false;
     ta.onkeydown=ev=>{
-      if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); cancelled=true; ta.blur(); }
+      if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); ta.blur(); }   // leaving keeps the change
       else if (ev.key==='Enter' && (ev.ctrlKey||ev.metaKey)){ ev.preventDefault(); next=!!opt.next; ta.blur(); }
     };
     ta.oninput=()=>{ trackEditDraft=ta.value; trackGrow(ta); trackKeepInView(ta); };
@@ -21549,6 +21549,9 @@
       if (isEdit){
         const ta=document.createElement('textarea'); ta.className='nedit'; ta.value=n.text; ta.placeholder='Write a note…';
         ta.oninput=()=>{ n.text=ta.value; save(); };
+        // Esc leaves the note and its edit mode together, keeping what was typed (as OK does).
+        // In Vim, the Esc that leaves insert mode stays Vim's; the next one (in normal mode) is this.
+        ta.onkeydown=ev=>{ if (ev.key==='Escape' && !ev.ctrlKey && !ev.altKey && !ev.metaKey){ ev.preventDefault(); ev.stopPropagation(); okNote(task,grid,n); } };
         ta.addEventListener('paste', ev=>{
           const files=imagesFromPaste(ev);
           if (!files.length) return;      // plain text paste keeps its normal behaviour
