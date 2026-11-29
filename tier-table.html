@@ -22252,11 +22252,20 @@
       const d=dx*dx+dy*dy*4;   // rows matter more than columns
       if (d<bestD){ bestD=d; best=r; bestI=i; }
     });
-    const after = x > best.left+best.width/2;
+    // one column (the notes are stacked): above or below a note, marked by a line across it;
+    // side by side: left or right of it, marked by an upright bar
+    const oneCol = getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length<=1;
+    const after = oneCol ? y > best.top+best.height/2 : x > best.left+best.width/2;
     nDrag.overIndex = bestI + (after?1:0);   // index among the notes without the dragged one
-    const bx = after ? best.right+3 : best.left-6;
     ins.style.display='block';
-    ins.style.left=bx+'px'; ins.style.top=(best.top+2)+'px'; ins.style.height=Math.max(16,best.height-4)+'px';
+    if (oneCol){
+      ins.style.left=(best.left+4)+'px'; ins.style.width=Math.max(16,best.width-8)+'px';
+      ins.style.top=(after ? best.bottom+2 : best.top-5)+'px'; ins.style.height='3px';
+    } else {
+      const bx = after ? best.right+3 : best.left-6;
+      ins.style.width='3px';
+      ins.style.left=bx+'px'; ins.style.top=(best.top+2)+'px'; ins.style.height=Math.max(16,best.height-4)+'px';
+    }
   }
   function attachNotesDrag(grid){
     // collapsed note: tap=edit-view, hold 0.3s+move=drag, hold 0.6s still=menu, swipe=scroll
