@@ -7615,7 +7615,7 @@
     nhead.append(nh);
     if (selT){
       const addBtn=document.createElement('button'); addBtn.className='rl-btn'; addBtn.textContent='+ Add note';
-      addBtn.onclick=()=>{ selT.notes.unshift({id:noteSeq++, text:'', hl:false, color:null, expanded:true, edit:true, _new:true, _orig:'', _focus:true, history:[]}); renderNotesInto(nbody,selT); save(); };
+      addBtn.onclick=()=>{ closeOtherNoteEdits(selT, null); selT.notes.unshift({id:noteSeq++, text:'', hl:false, color:null, expanded:true, edit:true, _new:true, _orig:'', _focus:true, history:[]}); renderNotesInto(nbody,selT); save(); };
       nhead.append(addBtn);
     }
     const nbody=document.createElement('div'); nbody.className='notes-grid'; nbody.style.width='100%';
@@ -21544,7 +21544,7 @@
         if (n._focus){
           delete n._focus;
           const zz=!!n._zz; delete n._zz;
-          requestAnimationFrame(()=>{ ta.focus(); if (zz) noteEditZz(ta); });
+          requestAnimationFrame(()=>{ if (zz){ try{ ta.setSelectionRange(0,0); }catch(_){ } } ta.focus(); if (zz){ try{ ta.setSelectionRange(0,0); }catch(_){ } noteEditZz(ta); } });
         }
       } else {
         const txt=document.createElement('div'); txt.className='ntxt'+(n.text.trim()?'':' empty');
@@ -22029,7 +22029,20 @@
     const done=ok=>{ const was=btn.textContent; btn.textContent=ok?'✓':'✕'; btn.classList.add('copied'); setTimeout(()=>{ btn.textContent=was; btn.classList.remove('copied'); }, 1100); };
     try{ navigator.clipboard.writeText(String(text).trim()).then(()=>done(true), ()=>done(false)); }catch(_){ done(false); }
   }
-  function enterNoteEdit(task,grid,n){ n._orig=n.text; n.edit=true; n.expanded=true; n._focus=true; n._zz=true; renderNotesInto(grid,task); }
+  // One note is edited at a time: opening another (or adding one) closes the rest as OK does —
+  // what was typed stays, the change goes into its history, and a note left empty goes.
+  function closeOtherNoteEdits(task, keep){
+    let any=false;
+    for (const x of task.notes.slice()){
+      if (x===keep || !x.edit) continue;
+      any=true;
+      if (!(x.text||'').trim() && !(x.imgs && x.imgs.length)){ task.notes=task.notes.filter(y=>y!==x); continue; }
+      if (!x._new && x.text!==x._orig){ x.history=x.history||[]; x.history.unshift({t:now(), text:x._orig||''}); logNoteEdit(task, x._orig, x.text); }
+      delete x._orig; delete x._new; x.edit=false; x.expanded=true;
+    }
+    if (any) save();
+  }
+  function enterNoteEdit(task,grid,n){ closeOtherNoteEdits(task, n); n._orig=n.text; n.edit=true; n.expanded=true; n._focus=true; n._zz=true; renderNotesInto(grid,task); }
   // Opening a note to edit puts the cursor on its first line; that line is then brought to the
   // middle of the screen (Vim's zz), in whatever scrolls around the note. Once the editor has
   // taken over the box (it may still be loading), its own first line is the one measured.
@@ -22260,7 +22273,7 @@
   window.addEventListener('pointerup', ()=>endNote(false));
   window.addEventListener('pointercancel', ()=>endNote(true));
   attachNotesDrag(notesGrid);
-  $('#note-add').onclick=()=>{ editing.notes.unshift({id:noteSeq++, text:'', hl:false, color:null, expanded:true, edit:true, _new:true, _orig:'', _focus:true, history:[]}); renderNotes(); save(); };
+  $('#note-add').onclick=()=>{ closeOtherNoteEdits(editing, null); editing.notes.unshift({id:noteSeq++, text:'', hl:false, color:null, expanded:true, edit:true, _new:true, _orig:'', _focus:true, history:[]}); renderNotes(); save(); };
   $('#note-expand').onclick=()=>{ editing.notes.forEach(n=>n.expanded=true); renderNotes(); save(); };
   $('#note-collapse').onclick=()=>{ editing.notes.forEach(n=>n.expanded=false); renderNotes(); save(); };
 
