@@ -834,7 +834,7 @@
   /* the focus button rides beside the pin, in the same corner stack */
   .ta-ffocus{ right:22px; font-size:11px; }
   /* Vim on/off, in the corner of the fields that can take it (beside the pin) */
-  .ta-vim{ right:22px; width:auto; padding:0 4px; font:700 9px/1 ui-monospace,monospace; letter-spacing:.02em; }
+  .ta-vim{ right:42px; width:auto; padding:0 4px; font:700 9px/1 ui-monospace,monospace; letter-spacing:.02em; }
   /* REMNANT: the read view's styles (#ta-read, .tr-*) sat here. */
 
   /* ── Vim keys / Markdown styling (Settings) ── while a brainstorm or note is typed in, an
@@ -964,7 +964,8 @@
   /* the progress bar stays pinned to the row's bottom edge */
   .proj-body .card .card-prog{ position:absolute; left:0; right:0; bottom:0; }
   .proj-body .card .wgrip{ display:none; }
-  .proj-empty{ color:var(--muted); font-size:12px; font-style:italic; padding:6px 4px; }
+  .proj-empty{ color:var(--muted); font-size:11px; line-height:1.4; font-style:italic; padding:2px 4px; }
+  .proj-panel > .proj-body.is-empty{ flex:0 0 auto; min-height:0; padding-top:2px; padding-bottom:2px; }
   .proj-addhint{ align-self:stretch; text-align:center; padding:5px 0; color:var(--muted);
     font-weight:700; font-size:calc(15px * var(--scale)); line-height:1; opacity:.35; cursor:pointer; }
   .proj-addhint:hover{ opacity:.85; color:var(--ink-soft); }
@@ -12892,6 +12893,7 @@
         const e=document.createElement('div'); e.className='proj-empty';
         e.textContent='Empty — click to add a ticket, or drag one in from the right.';
         body.append(e);
+        body.classList.add('is-empty');
       }
       // several actions and none named: say so at the top of the list, where it is seen
       if (!nextT && nActs>1){
@@ -16719,6 +16721,8 @@
       if (!ta.isConnected || trackEditNote!==n.id) return;
       // nor is switching to another tab or window: the caret comes back here with it
       if (!document.hasFocus()) return;
+      // nor is going full screen on it (◎): field focus writes through to this box
+      if (ffSrc===ta) return;
       trackEditNote=null; trackEditDraft=null;
       const v=ta.value.trim(), was=(n.text||'').trim();
       if (!was && (cancelled || !v)){ n.off=now(); n.ed=n.off; save(); }        // never written
@@ -18999,7 +19003,9 @@
   // read-only, on every textarea in the app. Field focus replaced it.
   function syncReadButton(ta, host){
     let btn=host.querySelector(':scope > .ta-ffocus');
-    if (!ta.matches('#journal textarea[data-jr-field]')){ if (btn) btn.remove(); return; }
+    // the journal's daily boxes, and every brainstorm and note (the fields the Vim/Markdown
+    // editor covers — see rtWants)
+    if (!(ta.matches('#journal textarea[data-jr-field]') || rtWants(ta))){ if (btn) btn.remove(); return; }
     if (!btn){
       btn=document.createElement('button');
       btn.type='button'; btn.className='ta-pin ta-ffocus';
@@ -22024,7 +22030,12 @@
   function ffLabel(t){
     if (t.tagName==='TEXTAREA'){
       const l=t.closest('.jr-sec')?.querySelector(':scope > .jr-lbl');
-      return l ? l.firstChild.textContent : '';
+      if (l) return l.firstChild.textContent;
+      if (t.matches('.tk-edit')) return t.closest('.tk-sub') ? 'Subnote' : 'Track note';
+      if (t.matches('.nedit, #detail-text')) return 'Note';
+      if (t.matches('#qnote-text')) return 'Quick note';
+      if (t.matches('.tk-ta')) return t.dataset.fkey?.startsWith('tk:draft:') ? 'New track note' : 'Brainstorm';
+      return rtWants(t) ? 'Brainstorm' : '';
     }
     const day=t.closest('.jr-only-row, .jr-all-day')?.querySelector('.jr-only-d')?.textContent || '';
     const lbl=t.parentElement.querySelector('.jr-all-lbl')?.textContent || (journalOnly && journalOnly!==ONLY_ALL ? onlyLabel(journalOnly) : '');
@@ -22059,8 +22070,8 @@
   function closeFieldFocus(){
     if (ffEl.hidden) return;
     ffEl.hidden=true;
-    if (ffSrc && ffSrc.isConnected && ffEditable) ffSrc.dispatchEvent(new Event('blur'));   // the box's own save-on-blur
-    ffSrc=null;
+    const src=ffSrc; ffSrc=null;
+    if (src && src.isConnected && ffEditable) src.dispatchEvent(new Event('blur'));   // the box's own save-on-blur
   }
   // typing goes through the real box's own input handler, so it saves and resizes as usual
   ffEdit.addEventListener('input', ()=>{
