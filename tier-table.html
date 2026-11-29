@@ -15786,6 +15786,7 @@
   // Journal turns journalOnly off; JList turns it on, back on the field last read.
   let journalOnlyLast=null;
   function setView(v){
+    trackEditNote=null; trackEditDraft=null;   // no edit box carries over into another view
     if (v==='jlist' || v==='journal'){
       if (v==='jlist'){ journalScope='day'; journalAnchor=null; journalOnly=journalOnly||journalOnlyLast||ONLY_ALL; }
       else if (journalOnly){ journalOnlyLast=journalOnly; journalOnly=null; journalOnlyPerson=null; }
@@ -19824,6 +19825,9 @@
       tasks=tasks.filter(x=>x!==old); someday=someday.filter(x=>x!==old);
     }
     editing=t; touch(t); syncCompLabel(); estAskFor=null;
+    // a ticket always opens with its notes read, not edited: one left open for editing (closed
+    // some other way, or saved like that) is closed as OK would — "+ note" opens its new one after
+    if ((t.notes||[]).some(n=>n.edit)) closeOtherNoteEdits(t, null);
     // the panel is about to be refilled by assignment, which fires no event: drop any preview
     // still standing over the ticket that was open
     clearFmtPreviews(detail);
@@ -26897,7 +26901,7 @@ const SPRITES = {
     migrateProjectOrder();
     reconcileProjectTickets();   // a project from an older save has no ticket yet; build it now
     for (const arr of [forgotten, completed]){ for (const t of arr){ t.notes||=[]; t.tags||=[]; t.highlight=(t.highlight?1:0); t.kind = t.kind==='perm'?'note':(t.kind==='note'?'note':'task'); delete t.permanent; migrateStatus(t); if (!t.emImportance) t.emImportance=null; if (!t.emUrgency) t.emUrgency=null; } }
-    for (const t of tasks) for (const n of t.notes){ if (n.id==null) n.id=noteSeq++; else noteSeq=Math.max(noteSeq,(+n.id||0)+1); n.history||=[]; n.hl=(n.hl?1:0); n.color=n.color||null; }
+    for (const t of tasks) for (const n of t.notes){ if (n.id==null) n.id=noteSeq++; else noteSeq=Math.max(noteSeq,(+n.id||0)+1); n.history||=[]; n.hl=(n.hl?1:0); n.color=n.color||null; if (n.edit){ n.edit=false; delete n._orig; delete n._new; delete n._focus; } }
     // older project-note tickets become notes of their project tickets — a change of our own, so
     // it is written and pushed (after the caller, which may mark the load as already in sync)
     if (foldPjNotes()) setTimeout(()=>{ persistNow(); markPushPending(); }, 0);
