@@ -18961,7 +18961,8 @@
   dsecApply();
   // ● on a section's label when it holds a value, ○ when nothing is filled in or selected, so a
   // folded sheet still shows at a glance what this ticket has. Sections that always hold a value
-  // (Type, Tier, Auto-forget) or are not fields (Actions, History) get no mark.
+  // (Type, Tier) or are not fields (Actions, History) get no mark. Auto-forget counts as filled
+  // only when Never forget is on.
   const DSEC_FILLED={
     'estimated-time': ()=>draftEst!=null,
     'do-on': ()=>!!(editing && editing.doOn),
@@ -18983,6 +18984,7 @@
     highlight: ()=>(+draftHl||0)>0,
     colour: ()=>!!draftNoteColor,
     tags: ()=>draftTags.length>0,
+    'auto-forget': ()=>!!draftExempt,   // auto-forget is the default; only Never forget fills it
   };
   // ── Filled only / Empty only ── show just the fields this ticket has filled in or selected,
   // or just the ones it has left empty, every one of them open. Actions and History are not
@@ -22523,10 +22525,14 @@
   }
   function renderForgetRow(){
     const w=$('#forget-row'); w.innerHTML='';
-    const mk=(val,label,color,txt)=>{ const on=draftExempt===val; const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label;
-      if (on){ b.style.background=color; b.style.color=txt; }
-      b.onclick=()=>{ draftExempt=val; renderForgetRow(); renderForgetNote(); }; w.append(b); };
-    mk(false,'Auto-forget','#8b8f99','#171719'); mk(true,'Never forget','#2f4b7c','#ffffff');
+    // Auto-forget is simply what happens; the one choice to make is opting out of it. So the field
+    // is one toggle, and stays unfilled (○) until Never forget is pressed.
+    const b=document.createElement('button'); b.className=draftExempt?'on':''; b.textContent='Never forget';
+    b.title=draftExempt ? 'This ticket is never auto-forgotten — click to let it be forgotten again when left untouched'
+                        : 'Keep this ticket from being auto-forgotten';
+    if (draftExempt){ b.style.background='#2f4b7c'; b.style.color='#ffffff'; }
+    b.onclick=()=>{ draftExempt=!draftExempt; renderForgetRow(); renderForgetNote(); dsecMarkSoon(); };
+    w.append(b);
   }
   /* ── REMNANT: the Removability picker ──
      Removability is gone: forgotten tickets are never permanent (you remove them when you
