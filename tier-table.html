@@ -4083,8 +4083,8 @@
 #catman .catman-use.use-both{color:var(--text);border-style:dashed}
 #catman .catman-use:disabled{cursor:default;opacity:.7}
 #viewfilter.vf-ref{box-shadow:inset 0 0 0 1px var(--perm)}
-#hist .hist-more{display:block;margin:6px 0 2px;padding:3px 10px;font-size:12px;border:1px dashed var(--line);border-radius:8px;background:transparent;color:var(--muted);cursor:pointer}
-#hist .hist-more:hover{color:var(--text);border-style:solid}
+#hist .hist-more, #detail-titlehist .hist-more{display:block;margin:6px 0 2px;padding:3px 10px;font-size:12px;border:1px dashed var(--line);border-radius:8px;background:transparent;color:var(--muted);cursor:pointer}
+#hist .hist-more:hover, #detail-titlehist .hist-more:hover{color:var(--text);border-style:solid}
 </style>
 </head>
 <body>
@@ -22216,8 +22216,16 @@
   }
   // Past titles, newest first. Each 'text' history entry stores the title as it was BEFORE that
   // edit, so the list reads as a trail of former names; hidden entirely if the title never changed.
+  // only the latest shows; the rest fold under a button (each ticket opens folded)
+  let thOpenFor=null, thExpanded=false;
   function renderTitleHistory(){
     const w=$('#detail-titlehist'); if(!w) return;
+    if (thOpenFor!==editing.id){ thOpenFor=editing.id; thExpanded=false; }
+    const foldBtn=(label, title, on)=>{
+      const b=document.createElement('button'); b.type='button'; b.className='hist-more'; b.textContent=label; b.title=title;
+      b.onclick=e=>{ e.stopPropagation(); thExpanded=on; renderTitleHistory(); };
+      w.append(b);
+    };
     const past=(editing.history||[]).filter(h=>h.type==='text');
     w.innerHTML=''; w.hidden=!past.length;
     if (!past.length) return;
@@ -22234,7 +22242,9 @@
       r.title='Restore this title — saved when you close the ticket';
       r.onclick=e=>{ e.stopPropagation(); restoreTitle(h.text); };
       row.append(when,txt,r); w.append(row);
+      if (i===past.length-1 && i>0 && !thExpanded){ foldBtn('▸ Show '+i+' earlier title'+(i===1?'':'s'), 'Unfold every past title', true); return; }
     }
+    if (past.length>1) foldBtn('▴ Show only the latest', 'Fold the earlier titles', false);
   }
   // Puts an old title back in the title box. Like any typing there, it is saved when the ticket
   // closes, and the title it replaces goes into History, so a restore can itself be undone.
