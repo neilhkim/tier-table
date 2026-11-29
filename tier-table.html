@@ -5080,6 +5080,16 @@
     if (!rtCur || !rtCur.vim || !e.isTrusted) return;
     const t=e.target;
     if (!t || !t.closest || !rtCur.wrap.contains(t) || t.closest('.CodeMirror-dialog')) return;
+    // Ctrl+C (⌘C) copies what is selected — in insert mode, visual mode, anywhere — instead of
+    // being Vim's other Esc. With nothing selected it stays Vim's.
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key==='c' || e.key==='C') && rtCur.cm.somethingSelected()){
+      const text=rtCur.cm.getSelections().join(String.fromCharCode(10));
+      e.preventDefault(); e.stopImmediatePropagation();
+      const fallback=()=>{ const tmp=document.createElement('textarea'); tmp.value=text; tmp.style.cssText='position:fixed;left:-9999px;top:0'; const back=rtCur && rtCur.cm;
+        document.body.append(tmp); tmp.select(); try{ document.execCommand('copy'); }catch(_){ } tmp.remove(); if (back) back.focus(); };
+      try{ navigator.clipboard.writeText(text).catch(fallback); }catch(_){ fallback(); }
+      return;
+    }
     // ":q" then Enter while inserting quits Vim too — the ":q" is taken back out of the text
     if (e.key==='Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey){
       const cm=rtCur.cm, vs=cm.state.vim;
