@@ -4853,6 +4853,31 @@
       const v=view(cm), lh=cm.defaultTextHeight();
       return moveBy(cm, head, Math.max(lh, v.h-2*lh)*(args.repeat||1)*(args.forward?1:-1));
     });
+    // H / M / L. In the full-screen box (which scrolls itself) they are Vim's: the top, middle
+    // and bottom line on screen. In a box that grows with its text, H goes to its first line and
+    // L to its last (a count counts in from there) — and when the box is taller than the screen,
+    // that line is also brought to the top (zt) or the bottom (zb). M is the middle of the screen.
+    const firstNB=(cm, line)=>({ line, ch:Math.max(0, (cm.getLine(line)||'').search(/\S/)) });
+    const screenLine=(cm, frac, off)=>{
+      const v=view(cm), r=cm.getWrapperElement().getBoundingClientRect(), lh=cm.defaultTextHeight();
+      const lo=Math.max(v.top, r.top), hi=Math.min(v.bot, r.bottom);
+      const y=Math.min(Math.max(lo+(hi-lo)*frac+off*lh, lo+1), hi-1);
+      return firstNB(cm, cm.coordsChar({ left:r.left+4, top:y }, 'window').line);
+    };
+    const edgeLine=(cm, args, top)=>{
+      const v=view(cm), lh=cm.defaultTextHeight(), n=(args.repeat||1)-1;
+      if (v.box===cm.getScrollerElement()) return screenLine(cm, top?0:1, top ? n+.5 : -n-.5);
+      const line=top ? Math.min(n, cm.lastLine()) : Math.max(0, cm.lastLine()-n);
+      const r=cm.getWrapperElement().getBoundingClientRect();
+      if (r.height > v.h) setTimeout(()=>{
+        const c=cm.charCoords({line, ch:0}, 'window');
+        view(cm).by(top ? c.top-v.top : c.bottom-v.bot);
+      }, 0);
+      return firstNB(cm, line);
+    };
+    V.defineMotion('moveToTopLine', (cm, head, args)=>edgeLine(cm, args, true));
+    V.defineMotion('moveToBottomLine', (cm, head, args)=>edgeLine(cm, args, false));
+    V.defineMotion('moveToMiddleLine', cm=>screenLine(cm, .5, 0));
     // Ctrl+E / Y: the text moves a line, the cursor stays unless it would leave the screen
     V.defineAction('scroll', (cm, args)=>{
       const v=view(cm), lh=cm.defaultTextHeight();
@@ -4871,6 +4896,9 @@
     'borderTopColor','borderRightColor','borderBottomColor','borderLeftColor',
     'borderTopLeftRadius','borderTopRightRadius','borderBottomLeftRadius','borderBottomRightRadius',
     'paddingTop','paddingRight','paddingBottom','paddingLeft','marginTop','marginBottom','boxSizing'];
+  // the last press on a box, so a field picked up by a click keeps the cursor where it landed
+  const rtClickAt={ ta:null, t:0 };
+  document.addEventListener('pointerdown', e=>{ const ta=e.target.closest?.('textarea'); if (ta){ rtClickAt.ta=ta; rtClickAt.t=Date.now(); rtClickAt.x=e.clientX; rtClickAt.y=e.clientY; } }, true);
   function rtStart(ta){
     if (rtCur) rtEnd(rtCur);
     const s0=ta.selectionStart, e0=ta.selectionEnd;
@@ -4902,8 +4930,15 @@
       rtCur=st;
       rtHook(st);
       cm.focus();
+      // picked up by a click, or handed a place to start (full screen keeps the box's cursor):
+      // the cursor goes there; a box merely focused (Tab, a shortcut, a box opening) has its
+      // cursor parked after the last character, and starts on the first line instead
       const len=ta.value.length;
-      cm.setSelection(cm.posFromIndex(s0!=null ? s0 : len), cm.posFromIndex(e0!=null ? e0 : len));
+      const clicked = rtClickAt.ta===ta && Date.now()-rtClickAt.t < 800;
+      // (the focus comes before the click has moved the caret, so a click is placed from where it landed)
+      if (clicked) cm.setCursor(cm.coordsChar({ left:rtClickAt.x, top:rtClickAt.y }, 'window'));
+      else if (s0!=null && !(s0===len && (e0==null || e0===len))) cm.setSelection(cm.posFromIndex(s0), cm.posFromIndex(e0!=null ? e0 : s0));
+      else cm.setCursor({line:0, ch:0});
       // focusing a field means writing in it, so Vim starts in insert mode; Esc for normal
       if (vim && CodeMirror.Vim) CodeMirror.Vim.handleKey(cm, 'i', 'user');
       wrap.classList.add('rt-focus');
