@@ -20791,7 +20791,7 @@
     // the daughter each mother has named as her next action (mother key → daughter key); a draft like the rest
     const next=new Map();
     for (const n of nodes.values()) if (n.t && n.t.nextChildId!=null && nodes.has(n.t.nextChildId)) next.set(n.key, n.t.nextChildId);
-    famInfo=false;
+    famInfo=false; famPick=null; famEl.querySelectorAll('#fam-pick').forEach(x=>x.remove());
     fam={ focusId:t.id, tier, nodes, seq:0, onAfter, project, next };
     $('#fam-msg').textContent=''; $('#fam-msg').classList.remove('note');
     famEl.hidden=false;
@@ -20808,11 +20808,17 @@
     famSplitNext();
   }
   function famSplitNext(){
-    const key=famAddPh(fam.focusId);
-    renderFamily();
-    const box=famStage.querySelector('.fam-node[data-key="'+cssEscape(String(key))+'"]');
     const m=$('#fam-msg'); m.textContent='Name each part, Enter for the next. Enter on an empty box (or Esc) to stop, then Done.'; m.classList.add('note');
-    if (box) famEdit(fam.nodes.get(key), box);
+    famAddNamed(()=>{ const key=famAddPh(fam.focusId); return { key, undo:()=>fam.nodes.delete(key) }; });
+  }
+  // Adds a box and opens its title field at once. Left unnamed (Esc, a click away, Enter on an
+  // empty field), the box and any link made for it are taken back, so nothing is left in the tree.
+  // add() makes the box and returns { key, undo }.
+  function famAddNamed(add){
+    const r=add();
+    renderFamily();
+    const box=famStage.querySelector('.fam-node[data-key="'+cssEscape(String(r.key))+'"]');
+    if (box) famEdit(fam.nodes.get(r.key), box, r.undo); else r.undo();
   }
   function famAddPh(parent){
     const key='ph'+(++fam.seq);
@@ -20825,7 +20831,7 @@
     // a project sits at the top: it only takes daughters
     if (!famIsPh(n) && isProject(n.t)){
       items.push({ label:'Project info', key:'i', fn:()=>famShowInfo(n.t) });
-      items.push({ label:'Add daughter', key:'d', fn:()=>{ famAddPh(n.key); renderFamily(); } });
+      items.push({ label:'Add daughter', key:'d', fn:()=>famAddNamed(()=>{ const k=famAddPh(n.key); return { key:k, undo:()=>fam.nodes.delete(k) }; }) });
       openCtxMenu(ev.clientX, ev.clientY, items); return;
     }
     if (!famIsPh(n)) items.push({ label:'Ticket info', key:'i', fn:()=>famShowInfo(n.t) });
@@ -20837,12 +20843,17 @@
       items.push(on ? { label:'Clear next action of “'+who+'”', key:'a', fn:()=>{ fam.next.delete(pn.key); renderFamily(); } }
                     : { label:'➜ Make next action of “'+who+'”', key:'a', fn:()=>{ fam.next.set(pn.key, n.key); renderFamily(); } });
     }
-    if (n.parent==null) items.push({ label:'Add parent', key:'p', fn:()=>{ n.parent=famAddPh(null); renderFamily(); } });
-    items.push({ label:'Add daughter', key:'d', fn:()=>{ famAddPh(n.key); renderFamily(); } });
-    items.push({ label:'Add sister', key:'s', fn:()=>{
-      if (n.parent==null) n.parent=famAddPh(null);   // an orphan's sister needs a shared (blank) parent
-      famAddPh(n.parent); renderFamily();
-    } });
+    if (n.parent==null) items.push({ label:'Add parent', key:'p', fn:()=>famAddNamed(()=>{
+      const k=famAddPh(null); n.parent=k;
+      return { key:k, undo:()=>{ fam.nodes.delete(k); n.parent=null; } };
+    }) });
+    items.push({ label:'Add daughter', key:'d', fn:()=>famAddNamed(()=>{ const k=famAddPh(n.key); return { key:k, undo:()=>fam.nodes.delete(k) }; }) });
+    items.push({ label:'Add sister', key:'s', fn:()=>famAddNamed(()=>{
+      let shared=null;
+      if (n.parent==null){ shared=famAddPh(null); n.parent=shared; }   // an orphan's sister needs a shared (blank) parent
+      const k=famAddPh(n.parent);
+      return { key:k, undo:()=>{ fam.nodes.delete(k); if (shared){ fam.nodes.delete(shared); n.parent=null; } } };
+    }) });
     if (famIsPh(n)) items.push({ label:'Remove', key:'x', danger:true, fn:()=>{
       for (const k of famKids(n.key)) k.parent=n.parent;   // its daughters move up a level
       fam.nodes.delete(n.key); renderFamily();
@@ -20886,8 +20897,13 @@
   // order), ↑/↓ to move, Enter or click to pick, Esc to close. The last row makes a new ticket
   // with the typed title. e.g. type "sink fix", Enter on "Fix the kitchen sink".
   let famPick=null;   // { n, pop, inp, list, rows, cur, box }
-  function famPickClose(){ if (!famPick) return; famPick.pop.remove(); famPick.box?.classList.remove('picking'); famPick=null; }
-  function famEdit(n, box){
+  function famPickClose(){
+    if (!famPick) return;
+    const undo=famPick.cancel;
+    famPick.pop.remove(); famPick.box?.classList.remove('picking'); famPick=null;
+    if (undo){ undo(); if (fam) renderFamily(); }   // closed without a title: the new box goes
+  }
+  function famEdit(n, box, cancel){
     famPickClose();
     const pop=document.createElement('div'); pop.id='fam-pick';
     const inp=document.createElement('input'); inp.value=n.text; inp.placeholder='Search tickets, or type a new title';
@@ -20895,6 +20911,9 @@
     const hint=document.createElement('div'); hint.className='fp-hint'; hint.textContent='↑ ↓ move · Enter pick · Esc close';
     pop.append(inp, list, hint); famEl.append(pop);
     box.classList.add('picking');
+    const r=box.getBoundingClientRect(), W=Math.min(400, innerWidth-16);
+    pop.style.width=W+'px';
+    pop.style.left=Math.max(8, Math.min(innerWidth-W-8, r.left+r.width/2-W/2))+'px';
     // Under the box, anchored by its top edge, so the input stays put while the list grows or
     // shrinks as you type. With little room below, the whole popup sits higher (over the box).
     // e.g. a box near the screen bottom: the input moves up once, when it opens, not per key.
@@ -20907,7 +20926,7 @@
     const taken=new Set();
     for (const m of fam.nodes.values()){ if (m.t) taken.add(m.t.id); if (m!==n && m.link) taken.add(m.link.id); }
     const pool=tasks.filter(t=>(t.text||'').trim() && !isPerm(t) && !isProject(t) && !isPJ(t) && !taken.has(t.id));
-    famPick={ n, pop, inp, list, rows:[], cur:0, box };
+    famPick={ n, pop, inp, list, rows:[], cur:0, box, cancel };
     const esc=x=>x.replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
     // Fuzzy match: each typed word must appear in the title, whole or with its letters in order
     // and a few gaps (fuzzyCost). e.g. "kchn snk" finds "Fix the kitchen sink". Returns the cost
@@ -20962,11 +20981,13 @@
     inp.focus(); inp.select();
   }
   function famPickRow(row){
-    const n=famPick.n;
+    const n=famPick.n, undo=famPick.cancel;
+    famPick.cancel=null;   // a title was given: keep the box (unless the name is refused, below)
     $('#fam-msg').textContent='';
     $('#fam-msg').classList.remove('note');
     if (row.kind==='link'){ n.text=row.t.text; n.link=row.t; }
     else famName(n, row.text);
+    if (undo && !n.text) undo();   // e.g. the title was already in this family
     famPickClose(); renderFamily();
     // splitting: a named daughter opens the box for the next one
     if (fam.splitting && n.text && n.parent===fam.focusId && !$('#fam-msg').textContent) famSplitNext();
@@ -21068,7 +21089,7 @@
     const fp=pos.get(fam.focusId), wrap=$('#fam-wrap');
     if (fp) wrap.scrollLeft=Math.max(0, fp.x+W/2-wrap.clientWidth/2);
   }
-  function closeFamily(){ famPickClose(); famEl.hidden=true; fam=null; famStage.innerHTML=''; closeCtx(); }
+  function closeFamily(){ famPickClose(); famEl.hidden=true; fam=null; famStage.innerHTML=''; famEl.querySelectorAll('#fam-pick').forEach(x=>x.remove()); closeCtx(); }
   function commitFamily(){
     const focus=findTask(fam.focusId);
     const tier=fam.tier;
