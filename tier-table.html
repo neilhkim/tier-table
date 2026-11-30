@@ -3721,6 +3721,8 @@
   #fam-pick .fp-sub{ display:block; font-size:10.5px; font-weight:500; color:var(--muted); margin-top:2px; }
   #fam-pick .fp-empty, #fam-pick .fp-hint{ font-size:10.5px; color:var(--muted); padding:2px 6px; }
   .fam-node.picking{ border-color:var(--accent); border-style:solid; }
+  .fam-node.dragging{ opacity:.4; }
+  .fam-node.dropt{ border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
   .fam-tier{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
   .fam-tier-lbl{ font-weight:700; font-size:10px; letter-spacing:.13em; text-transform:uppercase; color:var(--muted); }
   .fam-tier-note{ font-size:11px; color:var(--muted); }
@@ -4428,7 +4430,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   <div id="fam" class="overlay" hidden>
     <div class="sheet">
       <h3>Family</h3>
-      <div id="fam-help">Click a ticket to add a parent, daughter or sister. Click a dashed box to pick an existing ticket or name a new one. Nothing changes until Done.</div>
+      <div id="fam-help">Click a ticket to add a parent, daughter or sister. Click a dashed box to pick an existing ticket or name a new one. Drag a ticket onto another to make that one its parent. Nothing changes until Done.</div>
       <div class="fam-tier"><span class="fam-tier-lbl">Tier</span><div class="seg" id="fam-tier-row"></div><span class="fam-tier-note">The whole family moves together</span></div>
       <div id="fam-wrap"><div id="fam-stage"></div></div>
       <div class="fam-foot"><span class="fam-msg" id="fam-msg"></span><button class="btn" id="fam-cancel">Cancel</button><button class="btn primary" id="fam-done">Done</button></div>
@@ -20957,6 +20959,44 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const box=famStage.querySelector('.fam-node[data-key="'+cssEscape(String(r.key))+'"]');
     if (box) famEdit(fam.nodes.get(r.key), box, r.undo); else r.undo();
   }
+  // Drag a box onto another: the other becomes its parent, and the dragged box's own daughters go
+  // with it. If the target hangs below the dragged box, the target first takes the dragged box's
+  // place, so no loop forms. e.g. A→B→C, drop A on C: C takes A's spot (top), then C→A, A→B.
+  let famDragKey=null;
+  const famCanDrop = (kid, mom) => !!kid && !!mom && kid!==mom && kid.parent!==mom.key;
+  function famDragWire(n, box){
+    const isProj = !famIsPh(n) && isProject(n.t);
+    if (!isProj){
+      box.draggable=true;
+      box.ondragstart=e=>{
+        famPickClose(); closeCtx();
+        famDragKey=n.key; box.classList.add('dragging');
+        e.dataTransfer.effectAllowed='move'; e.dataTransfer.setData('text/fam-node', String(n.key));
+      };
+      box.ondragend=()=>{ famDragKey=null; box.classList.remove('dragging'); famStage.querySelectorAll('.dropt').forEach(x=>x.classList.remove('dropt')); };
+    }
+    const ok=()=>famDragKey!=null && famCanDrop(fam.nodes.get(famDragKey), n);
+    box.ondragover=e=>{ if (!ok()) return; e.preventDefault(); e.dataTransfer.dropEffect='move'; box.classList.add('dropt'); };
+    box.ondragleave=e=>{ if (!box.contains(e.relatedTarget)) box.classList.remove('dropt'); };
+    box.ondrop=e=>{
+      e.preventDefault(); box.classList.remove('dropt');
+      if (ok()) famDrop(fam.nodes.get(famDragKey), n);
+      famDragKey=null;
+    };
+  }
+  function famDrop(kid, mom){
+    let below=false;
+    for (let k=mom.parent, g=0; k!=null && g++<999; k=fam.nodes.get(k)?.parent) if (k===kid.key){ below=true; break; }
+    if (below) mom.parent=kid.parent;
+    kid.parent=mom.key;
+    // a next action stays only while that daughter still hangs from the mother who named it
+    for (const [mk,ck] of [...fam.next]) if (fam.nodes.get(ck)?.parent!==mk) fam.next.delete(mk);
+    const nm=x=>'“'+(x.text||'new ticket').split('\n')[0].slice(0,40)+'”';
+    const msg=$('#fam-msg');
+    msg.textContent = below ? nm(mom)+' takes the place of '+nm(kid)+', and '+nm(kid)+' becomes its daughter.' : nm(kid)+' now hangs from '+nm(mom)+'.';
+    msg.classList.add('note');
+    renderFamily();
+  }
   function famAddPh(parent){
     const key='ph'+(++fam.seq);
     fam.nodes.set(key, { key, t:null, text:'', link:null, parent });
@@ -21232,6 +21272,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (isNx){ box.classList.add('next'); const k=document.createElement('span'); k.className='fam-kind fam-next'; k.textContent='➜ Next action'; box.prepend(k); }
       box.onclick=e=>{ e.stopPropagation(); famMenu(n,e,box); };
       box.oncontextmenu=e=>{ e.preventDefault(); e.stopPropagation(); famMenu(n,e,box); };
+      famDragWire(n, box);
       famStage.append(box);
     }
     // keep the ticket being edited in view
@@ -21256,18 +21297,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         tasks.push(t); idOf.set(n.key, t.id);
       }
     }
-    // links that end a parenthood go first: a flipped pair (A→B becomes B→A) would otherwise look like a loop
-    const toSet=[...fam.nodes.values()].sort((a,b)=>(real(a.parent)?1:0)-(real(b.parent)?1:0) || 0);
-    for (const n of toSet){
+    // Every ticket whose parent changes is detached first, then given its new parent. A drag or a
+    // flip can swap a pair (A→B becomes B→A), which would look like a loop if done one by one.
+    const changes=[];
+    for (const n of fam.nodes.values()){
       const id=idOf.get(n.key); if (id==null) continue;
       const t=findTask(id); if (!t) continue;
       const p = n.parent==null ? null : real(n.parent);
       const pid = p ? (idOf.get(p.key) ?? null) : null;
-      if ((t.parentId??null)!==pid && (pid==null || canSetParent(t.id,pid))){
-        t.parentId=pid;
-        t.history.push({ type:'tag', t:now(), label: pid==null ? 'Parent removed' : 'Parent: '+(findTask(pid)?.text||'') });
-        touch(t);
-      }
+      if ((t.parentId??null)!==pid) changes.push({ t, pid, was:t.parentId??null });
+    }
+    for (const c of changes) c.t.parentId=null;
+    for (const c of changes){
+      if (c.pid!=null && !canSetParent(c.t.id,c.pid)){ c.t.parentId=c.was; continue; }
+      c.t.parentId=c.pid;
+      c.t.history.push({ type:'tag', t:now(), label: c.pid==null ? 'Parent removed' : 'Parent: '+(findTask(c.pid)?.text||'') });
+      touch(c.t);
     }
     // each mother's chosen next action (only while that daughter is still hers)
     for (const n of fam.nodes.values()){
