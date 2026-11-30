@@ -5156,7 +5156,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       || (is && (is.operator || is.motion || (is.keyBuffer && is.keyBuffer.length) || (is.prefixRepeat && is.prefixRepeat.length))));
     if (!busy) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    CodeMirror.Vim.handleKey(rtCur.cm, '<Esc>', 'user');
+    const cm=rtCur.cm;
+    CodeMirror.Vim.handleKey(cm, '<Esc>', 'user');
+    // Leaving insert mode can drop the browser's focus from the editor (contenteditable input),
+    // which read as leaving the field: the editor closed instead of going to normal mode.
+    // Put the focus straight back, so Esc only changes the mode.
+    if (!cm.hasFocus()) cm.focus();
   }
   function rtMaybeEnd(st){
     if (rtCur!==st) return;
@@ -28596,6 +28601,8 @@ const SPRITES = {
     for (const [x,y] of [[(L+R)/2,(T+B)/2],[L+3,T+3],[R-3,T+3],[L+3,B-3],[R-3,B-3]]){
       const h=document.elementFromPoint(x,y);
       if (h && (h===el || el.contains(h) || (h.tagName==='LABEL' && h.control===el))) return {x,y};
+      // a brainstorm or journal box put down shows its formatted preview over itself: that is still the box
+      if (h && el.tagName==='TEXTAREA' && h.closest('.fmt-view') && h.closest('.ta-wrap')===el.closest('.ta-wrap')) return {x,y};
     }
     return null;
   }
