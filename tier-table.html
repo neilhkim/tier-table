@@ -16230,6 +16230,8 @@
         const fn=ctxFallbackKeys[k];
         if (fn){ e.preventDefault(); e.stopPropagation(); closeCtx(); fn(); }
       }
+      // the menu owns the keyboard: a key it has no item for must not reach the page under it
+      if (!hit && !e.ctrlKey && !e.metaKey && !e.altKey && e.key!=='Escape') e.stopImmediatePropagation();
     }
   }, true);
 
@@ -21022,7 +21024,14 @@
   famEl.addEventListener('pointerdown', e=>{ if (e.target===famEl) closeFamily(); });
   // Esc cancels, before the page-wide Esc can close the ticket sheet underneath
   window.addEventListener('keydown', e=>{
-    if (famEl.hidden || e.key!=='Escape' || !ctx.hidden || !ctxSub.hidden) return;
+    if (famEl.hidden || !ctx.hidden || !ctxSub.hidden) return;
+    if (e.key!=='Escape'){
+      // the popup owns the keyboard: bare letters must not reach the board or the sheet under it
+      const a=document.activeElement;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !(a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))))
+        e.stopImmediatePropagation();
+      return;
+    }
     e.preventDefault(); e.stopImmediatePropagation();
     if (famPick) famPickClose(); else closeFamily();
   }, true);
@@ -28465,7 +28474,8 @@ const SPRITES = {
   function kbSheetOpen(){
     return [detail, settings, drawer, quick, qnote, ctx, ctxSub, picker, dpop, findEl, kbHelp,
       $('#daypop'), $('#preview'), $('#scratch'), $('#askc'), $('#askt'), $('#padd'), $('#nhist'),
-      $('#lightbox'), $('#title-focus'), $('#field-focus'), $('#fam')].some(n=>n && !n.hidden);
+      $('#lightbox'), $('#title-focus'), $('#field-focus'), $('#fam')].some(n=>n && !n.hidden)
+      || !!document.querySelector('.overlay:not([hidden])');   // and any other popup (Someday, images, categories…)
   }
   // the scroller under the middle of the screen — each view scrolls a different element
   function kbScroller(axis){
@@ -29017,7 +29027,8 @@ const SPRITES = {
   // with a ticket sheet, a list or the Projects popup open, so those can be marked too. Menus
   // and dialogs read letters of their own, so with one of them up, marks stand aside.
   const markBlocked = () => [ctx, ctxSub, quick, qnote, picker, dpop, findEl, kbHelp, settings,
-    $('#askc'), $('#askt'), $('#preview'), $('#scratch'), $('#lightbox'), $('#fam')].some(n=>n && !n.hidden);
+    $('#askc'), $('#askt'), $('#preview'), $('#scratch'), $('#lightbox'), $('#fam')].some(n=>n && !n.hidden)
+    || !!document.querySelector('.overlay:not([hidden])');
   window.addEventListener('keydown', e=>{
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (kbTyping(document.activeElement) || focusJustLost() || markBlocked()){ kbMarkPend=null; return; }
