@@ -2777,13 +2777,15 @@
   .doon-btn.clear{ color:var(--muted); }
   .doon-state{ font:800 11px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; color:var(--ink-soft); padding:5px 8px; border-radius:6px; background:var(--surface-2); }
   .doon-state.late{ color:#fff; background:var(--tier-S); }
-  .doon-state.today{ color:#1b1b1f; background:#ffcc33; letter-spacing:.12em; animation:day-glow 1.6s ease-in-out infinite; }
+  .doon-state.today{ color:#1b1b1f; background:#ffcc33; letter-spacing:.12em; animation:day-ring 1.6s ease-in-out infinite; }
   .doon-due{ flex-basis:100%; font:600 11px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
   .doon-due.today{ color:#c98a00; font-weight:800; }
   #detail .dsec.doon-today{ background:linear-gradient(90deg, rgba(255,204,51,.30), rgba(255,204,51,.06)); border-left:4px solid #ffcc33; border-radius:8px;
-    box-shadow:0 0 0 1px rgba(255,204,51,.55), 0 0 22px rgba(255,190,40,.35); padding-top:4px; }
+    box-shadow:inset 0 0 0 1px rgba(255,204,51,.55); padding-top:4px; }   /* a ring inside the box: nothing spills onto the rows around it */
   #detail .dsec.doon-today > .dsec-head{ color:#c98a00; }
   #detail .dsec.doon-late{ background:color-mix(in srgb, var(--tier-S) 10%, transparent); border-left-color:var(--tier-S); border-radius:8px; }
+  /* the chip's pulse: a ring a few pixels wide, no blur */
+  @keyframes day-ring{ 0%,100%{ box-shadow:0 0 0 0 rgba(255,204,51,0); } 50%{ box-shadow:0 0 0 3px rgba(255,204,51,.45); } }
   @keyframes day-glow{ 0%,100%{ box-shadow:0 0 0 0 rgba(255,204,51,.0), 0 0 10px rgba(255,190,40,.45); } 50%{ box-shadow:0 0 0 3px rgba(255,204,51,.35), 0 0 22px rgba(255,190,40,.8); } }
   /* a card's date chip; the card itself lights up on the day */
   .cdate{ font:800 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.03em; padding:2px 5px; border-radius:4px; color:var(--ink-soft); border:1px solid var(--line); background:var(--surface-2); white-space:nowrap; }
@@ -3721,7 +3723,10 @@
   #fam-pick .fp-sub{ display:block; font-size:10.5px; font-weight:500; color:var(--muted); margin-top:2px; }
   #fam-pick .fp-empty, #fam-pick .fp-hint{ font-size:10.5px; color:var(--muted); padding:2px 6px; }
   .fam-node.picking{ border-color:var(--accent); border-style:solid; }
+  .fam-node.can-drag{ user-select:none; touch-action:none; }
   .fam-node.dragging{ opacity:.4; }
+  .fam-node.fam-ghost{ position:fixed; z-index:47; pointer-events:none; opacity:.9; cursor:grabbing; box-shadow:0 12px 30px rgba(0,0,0,.45); }
+  #fam.fam-dragging, #fam.fam-dragging .fam-node{ cursor:grabbing; }
   .fam-node.dropt{ border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
   .fam-tier{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
   .fam-tier-lbl{ font-weight:700; font-size:10px; letter-spacing:.13em; text-transform:uppercase; color:var(--muted); }
@@ -19226,7 +19231,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     'estimated-time': ()=>draftEst!=null,
     'do-on': ()=>!!(editing && editing.doOn),
     brainstorm: ()=>!!$('#brain-input').value.trim(),
-    family: ()=>(editing.parentId!=null && !!findTask(editing.parentId)) || childrenOf(editing.id).length>0,
+    family: ()=>(editing.parentId!=null && !!findTask(editing.parentId)) || famKidsOf(editing).length>0,   // a project's filed tickets count as daughters
     flags: ()=>draftSpecial.length>0,
     'physical-action': ()=>!!draftAction,
     progress: ()=>(+draftProgress||0)>0,
@@ -20779,6 +20784,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // A tiny picture of the ticket's whole live family (top ancestor down), next to the Family
   // button: one small block per ticket in its tier colour, this ticket outlined. Hover a block
   // for its title, click it to open that ticket; click elsewhere on it to open the Family popup.
+  // A ticket's daughters. A project's daughters are also the top tickets filed in it, since
+  // those hang from the project by its name, not by a parent link.
+  function famKidsOf(x){
+    const ks=childrenOf(x.id);
+    const nm=isProject(x) ? projectOf(x)?.name : null;
+    if (nm) for (const m of tasks)
+      if (m.project===nm && !isProject(m) && (m.parentId==null || !findTask(m.parentId)) && !ks.includes(m)) ks.push(m);
+    return ks;
+  }
   function famMini(t){
     const box=document.createElement('span'); box.className='fam-mini'; box.title='Open the Family view';
     box.onclick=()=>openFamily(editing);
@@ -20787,7 +20801,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // a family filed in a project gets the project as one more block on top (V), drawn only
     const projName = isProject(top) ? (projectOf(top)?.name||null) : (top.project && findProject(top.project) ? top.project : null);
     const V = projName && !isProject(top) ? { id:'\u0000project' } : null;
-    const kids=x=> x===V ? [top] : childrenOf(x.id).sort((a,b)=>(a.order||0)-(b.order||0));
+    const kids=x=> x===V ? [top] : famKidsOf(x).sort((a,b)=>(a.order||0)-(b.order||0));
     if (top===t && !kids(t).length && !V){
       const a=document.createElement('span'); a.className='fm-alone'; a.textContent='No family yet';
       box.append(a); return box;
@@ -20914,12 +20928,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!t || !findTask(t.id)) return;
     let top=t, guard=0;
     while (top.parentId!=null && findTask(top.parentId) && guard++<2000) top=findTask(top.parentId);
-    const nodes=new Map(), stack=[top];
+    const nodes=new Map(), stack=[[top,null]];
     while (stack.length){
-      const x=stack.pop(); if (nodes.has(x.id)) continue;
-      nodes.set(x.id, { key:x.id, t:x, text:x.text, link:null, parent: x===top ? null : x.parentId });
+      const [x,pk]=stack.pop(); if (nodes.has(x.id)) continue;
+      nodes.set(x.id, { key:x.id, t:x, text:x.text, link:null, parent: pk });
       if (editing===x && !detail.hidden && detailText.value.trim()) nodes.get(x.id).text=detailText.value.trim();
-      for (const c of childrenOf(x.id).sort((a,b)=>(b.order||0)-(a.order||0))) stack.push(c);
+      for (const c of famKidsOf(x).sort((a,b)=>(b.order||0)-(a.order||0))) stack.push([c, x.id]);
     }
     // start from the tier picked in the open sheet, if this is that ticket. A project has no
     // tier, so opened on one it starts from the tier of its first ticket.
@@ -20962,29 +20976,82 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Drag a box onto another: the other becomes its parent, and the dragged box's own daughters go
   // with it. If the target hangs below the dragged box, the target first takes the dragged box's
   // place, so no loop forms. e.g. A→B→C, drop A on C: C takes A's spot (top), then C→A, A→B.
-  let famDragKey=null;
-  const famCanDrop = (kid, mom) => !!kid && !!mom && kid!==mom && kid.parent!==mom.key;
-  function famDragWire(n, box){
-    const isProj = !famIsPh(n) && isProject(n.t);
-    if (!isProj){
-      box.draggable=true;
-      box.ondragstart=e=>{
-        famPickClose(); closeCtx();
-        famDragKey=n.key; box.classList.add('dragging');
-        e.dataTransfer.effectAllowed='move'; e.dataTransfer.setData('text/fam-node', String(n.key));
-      };
-      box.ondragend=()=>{ famDragKey=null; box.classList.remove('dragging'); famStage.querySelectorAll('.dropt').forEach(x=>x.classList.remove('dropt')); };
-    }
-    const ok=()=>famDragKey!=null && famCanDrop(fam.nodes.get(famDragKey), n);
-    box.ondragover=e=>{ if (!ok()) return; e.preventDefault(); e.dataTransfer.dropEffect='move'; box.classList.add('dropt'); };
-    box.ondragleave=e=>{ if (!box.contains(e.relatedTarget)) box.classList.remove('dropt'); };
-    box.ondrop=e=>{
-      e.preventDefault(); box.classList.remove('dropt');
-      if (ok()) famDrop(fam.nodes.get(famDragKey), n);
-      famDragKey=null;
-    };
+  // It is a pointer drag, like the other drags in this app (the browser's own drag and drop
+  // refused drops here). Move 6px to start; Esc or a cancel drops nothing.
+  // The drawn project box above the family is a target too: a ticket dropped there leaves its
+  // parent and hangs straight from the project.
+  const FAM_PK={ pk:true };
+  let famDrag=null;   // { key, x, y, dx, dy, moved, ghost, box, over }
+  let famDragJust=false;   // swallows the click that ends a drag
+  const famCanDrop = (kid, mom) => !!kid && !!mom && kid!==mom
+    && (mom===FAM_PK ? kid.parent!=null : kid.parent!==mom.key);
+  function famNodeAt(el){
+    const box=(el && el.nodeType===1 ? el : el && el.parentElement)?.closest('.fam-node');
+    if (!box || !famStage.contains(box)) return null;
+    if (box.dataset.pk!=null) return FAM_PK;
+    const k=box.dataset.key;
+    return k==null ? null : [...fam.nodes.values()].find(m=>String(m.key)===k) || null;
   }
+  const famBoxOf = n => n===FAM_PK ? famStage.querySelector('.fam-node[data-pk]')
+    : famStage.querySelector('.fam-node[data-key="'+cssEscape(String(n.key))+'"]');
+  // a project box cannot be dragged; every other box can
+  const famDragWire = (n, box) => { if (famIsPh(n) || !isProject(n.t)) box.classList.add('can-drag'); };
+  function famDragEnd(){
+    if (!famDrag) return;
+    famDrag.ghost?.remove();
+    famStage.querySelectorAll('.dragging,.dropt').forEach(x=>x.classList.remove('dragging','dropt'));
+    famEl.classList.remove('fam-dragging');
+    famDrag=null;
+  }
+  famStage.addEventListener('pointerdown', e=>{
+    if (!fam || e.button!==0) return;
+    const n=famNodeAt(e.target);
+    if (!n || n===FAM_PK || (!famIsPh(n) && isProject(n.t))) return;
+    const box=famBoxOf(n), r=box.getBoundingClientRect();
+    famDrag={ key:n.key, x:e.clientX, y:e.clientY, dx:e.clientX-r.left, dy:e.clientY-r.top, moved:false, ghost:null, box, over:null };
+  });
+  window.addEventListener('pointermove', e=>{
+    if (!famDrag) return;
+    if (!fam){ famDragEnd(); return; }
+    if (!famDrag.moved){
+      if (Math.hypot(e.clientX-famDrag.x, e.clientY-famDrag.y)<6) return;
+      famDrag.moved=true; famPickClose(); closeCtx();
+      const g=famDrag.box.cloneNode(true);
+      g.classList.add('fam-ghost'); g.classList.remove('focus','can-drag');
+      g.style.width=famDrag.box.offsetWidth+'px';
+      famEl.append(g); famDrag.ghost=g;
+      famDrag.box.classList.add('dragging'); famEl.classList.add('fam-dragging');
+    }
+    e.preventDefault();
+    famDrag.ghost.style.left=(e.clientX-famDrag.dx)+'px';
+    famDrag.ghost.style.top=(e.clientY-famDrag.dy)+'px';
+    const mom=famNodeAt(document.elementFromPoint(e.clientX, e.clientY));
+    const ok=famCanDrop(fam.nodes.get(famDrag.key), mom);
+    famDrag.over = ok ? mom : null;
+    famStage.querySelectorAll('.dropt').forEach(x=>x.classList.remove('dropt'));
+    if (ok) famBoxOf(mom)?.classList.add('dropt');
+    // near the edge of the tree area, scroll it so a far box can be reached
+    const w=$('#fam-wrap'), r=w.getBoundingClientRect();
+    if (e.clientX<r.left+30) w.scrollLeft-=12; else if (e.clientX>r.right-30) w.scrollLeft+=12;
+    if (e.clientY<r.top+30) w.scrollTop-=12; else if (e.clientY>r.bottom-30) w.scrollTop+=12;
+  });
+  window.addEventListener('pointerup', ()=>{
+    if (!famDrag) return;
+    const d=famDrag; famDragEnd();
+    if (!d.moved || !fam) return;
+    famDragJust=true; setTimeout(()=>{ famDragJust=false; }, 0);
+    if (d.over) famDrop(fam.nodes.get(d.key), d.over);
+  });
+  window.addEventListener('pointercancel', famDragEnd);
+  window.addEventListener('keydown', e=>{ if (famDrag && e.key==='Escape'){ e.preventDefault(); e.stopImmediatePropagation(); famDragEnd(); } }, true);
+  famEl.addEventListener('click', e=>{ if (famDragJust){ e.preventDefault(); e.stopPropagation(); } }, true);
   function famDrop(kid, mom){
+    if (mom===FAM_PK){
+      kid.parent=null;
+      for (const [mk,ck] of [...fam.next]) if (fam.nodes.get(ck)?.parent!==mk) fam.next.delete(mk);
+      const msg=$('#fam-msg'); msg.textContent='“'+(kid.text||'new ticket').split('\n')[0].slice(0,40)+'” now hangs from the project.'; msg.classList.add('note');
+      renderFamily(); return;
+    }
     let below=false;
     for (let k=mom.parent, g=0; k!=null && g++<999; k=fam.nodes.get(k)?.parent) if (k===kid.key){ below=true; break; }
     if (below) mom.parent=kid.parent;
@@ -21077,6 +21144,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (fam.nodes.has(dup.id) || [...fam.nodes.values()].some(m=>m!==n && m.link===dup)){
         $('#fam-msg').textContent='"'+v+'" is already in this family.'; n.text=''; return;
       }
+      if (isProject(dup) && n.parent!=null){ $('#fam-msg').textContent='A project can only sit at the top of a family.'; n.text=''; return; }
       n.link=dup;
     } else if ([...fam.nodes.values()].some(m=>m!==n && famIsPh(m) && titleKey(m.text)===titleKey(v))){
       $('#fam-msg').textContent='Two new boxes cannot share the title "'+v+'".'; n.text='';
@@ -21114,7 +21182,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // tickets already in this family (as boxes or as other picks) are not offered
     const taken=new Set();
     for (const m of fam.nodes.values()){ if (m.t) taken.add(m.t.id); if (m!==n && m.link) taken.add(m.link.id); }
-    const pool=tasks.filter(t=>(t.text||'').trim() && !isPerm(t) && !isProject(t) && !isPJ(t) && !taken.has(t.id));
+    // a box at the top may also take an existing project: it becomes the family's parent
+    const pool=tasks.filter(t=>(t.text||'').trim() && !isPerm(t) && (n.parent==null || !isProject(t)) && !isPJ(t) && !taken.has(t.id));
     famPick={ n, pop, inp, list, rows:[], cur:0, box, cancel };
     const esc=x=>x.replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
     // Fuzzy match: each typed word must appear in the title, whole or with its letters in order
@@ -21143,7 +21212,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           b.style.borderLeftColor=tierVar(t.tier);
           b.innerHTML=mark(t.text, row.hit);
           const sub=document.createElement('span'); sub.className='fp-sub';
-          sub.textContent=(t.tier?'Tier '+t.tier:'Backlog')+(t.project?' · '+t.project:'')+(par?' · now under “'+par.text+'”':'');
+          sub.textContent=isProject(t) ? 'Project' : (t.tier?'Tier '+t.tier:'Backlog')+(t.project?' · '+t.project:'')+(par?' · now under “'+par.text+'”':'');
           b.append(sub);
         }
         b.onpointerenter=()=>{ if (famPick.cur!==i){ famPick.cur=i; list.querySelectorAll('.fp-row').forEach((x,j)=>x.classList.toggle('cur', j===i)); } };
@@ -21202,7 +21271,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const roots=all.filter(n=>n.parent==null || !fam.nodes.has(n.parent));
     // the family's project, drawn as one more box above every top ticket. It is not a node:
     // Done never writes it, since every member already files under it.
-    const PK='\u0000project', projBox = fam.project ? { key:PK } : null;
+    const PK='\u0000project';
+    // a project already in the tree (its own box, or one picked as a parent) replaces the drawn one
+    const hasProj=all.some(n=>(n.t && isProject(n.t)) || (n.link && isProject(n.link)));
+    const projBox = fam.project && !hasProj ? { key:PK } : null;
     const kidsOf = k => k===PK ? roots : famKids(k);
     const parentKey = n => roots.includes(n) ? (projBox ? PK : null) : n.parent;
     const width=new Map();
@@ -21241,7 +21313,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const k=document.createElement('span'); k.className='fam-kind'; k.textContent='Project';
       box.append(k, fam.project);
       box.style.setProperty('--ft', projectColorOf(fam.project) || 'var(--accent)');
-      box.title='The project this family is filed in';
+      box.title='The project this family is filed in. Drop a ticket here to hang it straight from the project.'; box.dataset.pk='';
       famStage.append(box);
     }
     for (const n of all){
@@ -21305,6 +21377,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const t=findTask(id); if (!t) continue;
       const p = n.parent==null ? null : real(n.parent);
       const pid = p ? (idOf.get(p.key) ?? null) : null;
+      // a top ticket filed in a project is shown under it, but needs no parent link to stay there
+      const pt=pid!=null ? findTask(pid) : null;
+      if (pt && isProject(pt) && t.parentId==null && t.project && t.project===projectOf(pt)?.name) continue;
       if ((t.parentId??null)!==pid) changes.push({ t, pid, was:t.parentId??null });
     }
     for (const c of changes) c.t.parentId=null;
@@ -21321,6 +21396,30 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const nk=fam.next.get(n.key), kid=nk!=null ? findTask(idOf.get(nk)) : null;
       const nid = kid && kid.parentId===t.id ? kid.id : null;
       if ((t.nextChildId??null)!==nid){ t.nextChildId=nid; touch(t); }
+    }
+    // a ticket that now hangs below a project ticket is filed in that project
+    if (focus) for (const m of familyOf(focus.id)){
+      if (isProject(m)) continue;
+      let top=m, g=0;
+      while (top.parentId!=null && findTask(top.parentId) && g++<2000) top=findTask(top.parentId);
+      const name=isProject(top) ? projectOf(top)?.name : null;
+      if (name && m.project!==name){
+        m.history.push({ type:'tag', t:now(), label:'Project: '+(m.project||'—')+' → '+name+' (in the family editor)' });
+        m.project=name; m.projectOrder=projOrderForInsert(name, null, m.id); touch(m);
+      }
+    }
+    // a project's tickets are its daughters: one taken out of a project's tree here leaves the project
+    const projNames=new Set([...fam.nodes.values()].map(n=>n.t||n.link).filter(x=>x && isProject(x)).map(x=>projectOf(x)?.name).filter(Boolean));
+    for (const n of fam.nodes.values()){
+      const m=findTask(idOf.get(n.key));
+      if (!m || isProject(m) || !projNames.has(m.project)) continue;
+      // walk up the tree as drawn here: under a project anywhere above, it stays in the project
+      let q=n, g=0;
+      while (q.parent!=null && real(q.parent) && g++<2000) q=real(q.parent);
+      const top=findTask(idOf.get(q.key));
+      if (top && isProject(top)) continue;
+      m.history.push({ type:'tag', t:now(), label:'Left project "'+m.project+'" (in the family editor)' });
+      m.project=null; m.projectOrder=null; touch(m);
     }
     // a project has no tier, so its first ticket carries the family's tier instead
     const anchor = focus && isProject(focus) ? familyOf(focus.id).find(m=>!isProject(m)) : focus;
