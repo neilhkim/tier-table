@@ -20849,17 +20849,16 @@
       return { key:k, undo:()=>{ fam.nodes.delete(k); n.parent=was; } };
     }) });
     items.push({ label:'Add daughter', key:'d', fn:()=>famAddNamed(()=>{ const k=famAddPh(n.key); return { key:k, undo:()=>fam.nodes.delete(k) }; }) });
-    // a lone pair can swap roles: the daughter becomes the parent
-    if (fam.nodes.size===2 && n.parent!=null && fam.nodes.has(n.parent) && !(n.t && isProject(n.t)) && !(pn && pn.t && isProject(pn.t)))
-      items.push({ label:'Flip parent and daughter', key:'f', fn:()=>{
-        const mom=fam.nodes.get(n.parent);
-        mom.parent=n.key; n.parent=null; fam.next.clear(); renderFamily();
-      } });
-    else if (fam.nodes.size===2 && n.parent==null && !(n.t && isProject(n.t))){
+    // a daughter and her parent can swap places: she takes the parent's spot, the parent becomes her
+    // daughter, and everyone else keeps the ticket they hang from. e.g. A→(B, C, D), flip B: B→A, A→(C, D).
+    // A lone pair can be flipped from either box.
+    const flip=(kid, mom)=>{ kid.parent=mom.parent; mom.parent=kid.key; fam.next.clear(); renderFamily(); };
+    const notProj=x=>!(x && x.t && isProject(x.t));
+    if (n.parent!=null && fam.nodes.has(n.parent) && notProj(n) && notProj(pn))
+      items.push({ label:'Flip with parent', key:'f', fn:()=>flip(n, pn) });
+    else if (fam.nodes.size===2 && n.parent==null && notProj(n)){
       const kid=[...fam.nodes.values()].find(m=>m.parent===n.key);
-      if (kid && !(kid.t && isProject(kid.t))) items.push({ label:'Flip parent and daughter', key:'f', fn:()=>{
-        n.parent=kid.key; kid.parent=null; fam.next.clear(); renderFamily();
-      } });
+      if (kid && notProj(kid)) items.push({ label:'Flip with daughter', key:'f', fn:()=>flip(kid, n) });
     }
     items.push({ label:'Add sister', key:'s', fn:()=>famAddNamed(()=>{
       let shared=null;
