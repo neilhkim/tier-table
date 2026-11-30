@@ -20843,9 +20843,10 @@
       items.push(on ? { label:'Clear next action of “'+who+'”', key:'a', fn:()=>{ fam.next.delete(pn.key); renderFamily(); } }
                     : { label:'➜ Make next action of “'+who+'”', key:'a', fn:()=>{ fam.next.set(pn.key, n.key); renderFamily(); } });
     }
-    if (n.parent==null) items.push({ label:'Add parent', key:'p', fn:()=>famAddNamed(()=>{
-      const k=famAddPh(null); n.parent=k;
-      return { key:k, undo:()=>{ fam.nodes.delete(k); n.parent=null; } };
+    // a ticket that already has a parent gets the new one squeezed in between: B→A becomes B→C→A
+    items.push({ label:'Add parent', key:'p', fn:()=>famAddNamed(()=>{
+      const was=n.parent, k=famAddPh(was); n.parent=k;
+      return { key:k, undo:()=>{ fam.nodes.delete(k); n.parent=was; } };
     }) });
     items.push({ label:'Add daughter', key:'d', fn:()=>famAddNamed(()=>{ const k=famAddPh(n.key); return { key:k, undo:()=>fam.nodes.delete(k) }; }) });
     items.push({ label:'Add sister', key:'s', fn:()=>famAddNamed(()=>{
