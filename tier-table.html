@@ -4915,6 +4915,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     V.defineEx('quit','q',cm=>later(cm, st=>rtSetVim(st, false)));
     V.defineEx('wq','wq',cm=>{ persistNow(); later(cm, st=>st.ta.blur()); });
     V.defineEx('xit','x',cm=>{ persistNow(); later(cm, st=>st.ta.blur()); });
+    // :full opens this box in field focus; typed in the focus box itself, it goes back
+    V.defineEx('full','full',cm=>later(cm, st=>fieldFocusToggle(st.ta)));
     // zz / zt / zb (and z. z<CR> z-): an editor that grows with its text never scrolls itself —
     // the panel around it does (a Reference note, a note, a brainstorm…), so the cursor line is
     // put at the middle / top / bottom of whatever actually scrolls: the editor if it can, else
@@ -20005,7 +20007,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       btn.type='button'; btn.className='ta-pin ta-ffocus';
       btn.tabIndex=-1;
       btn.textContent='◎';
-      btn.title='Focus on this field';
+      btn.title='Focus on this field  ( Alt+F, or :full in Vim )';
       // pointerdown for the same reason the pin uses it: click lands after blur has already
       // reshaped the field underneath
       btn.addEventListener('pointerdown', e=>{
@@ -23233,7 +23235,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let ffOver=null;
   let ffEditable=false;
   const ffRender=$('#ff-render');
-  const FF_EDIT_HINT='Vim: <kbd>Esc</kbd> normal mode · <kbd>:q</kbd> plain typing · <kbd>Alt+R</kbd> to render · <kbd>Esc</kbd> in normal mode to return — what you write is saved';
+  const FF_EDIT_HINT='Vim: <kbd>Esc</kbd> normal mode · <kbd>:q</kbd> plain typing · <kbd>Alt+R</kbd> to render · <kbd>Esc</kbd> in normal mode, <kbd>Alt+F</kbd> or <kbd>:full</kbd> to return — what you write is saved';
   // read-only text shown as the app renders it elsewhere: emphasis, links, tag chips
   function ffShowRich(text){
     ffRead.textContent='';
@@ -23326,6 +23328,21 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   ffEl.addEventListener('pointerdown', e=>{ if (!e.target.closest('.tf-box')) closeFieldFocus(); });
   ffBtn.addEventListener('pointerdown', e=>e.stopPropagation());
   ffBtn.onclick=()=>{ if (ffOver) openFieldFocus(ffOver); };
+  // the fields that have a ◎: journal boxes, and every brainstorm and note (see syncReadButton)
+  const canFieldFocus = t => !!t && t.id!=='ff-edit'
+    && (t.matches(FF_TARGET) || (t.tagName==='TEXTAREA' && (t.matches('#journal textarea[data-jr-field]') || rtWants(t))));
+  // Field focus for the box being typed in, or back out of it when already there.
+  // e.g. Alt+F (or :full in Vim) in a brainstorm opens it full screen; again returns to it.
+  function fieldFocusToggle(t){
+    if (!ffEl.hidden && (!t || t.id==='ff-edit' || ffEl.contains(t))){ closeFieldFocus(); return true; }
+    if (canFieldFocus(t)){ openFieldFocus(t); return true; }
+    return false;
+  }
+  window.addEventListener('keydown', e=>{
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code!=='KeyF' || e.repeat) return;
+    const t = rtCur ? rtCur.ta : document.activeElement;
+    if (fieldFocusToggle(t)){ e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
   $('#detail-prev').onclick=()=>gotoAdjacent(-1);
   $('#detail-next').onclick=()=>gotoAdjacent(1);
   detail.addEventListener('pointerdown',e=>{ if(e.target===detail) commitDetail(); });
@@ -28496,6 +28513,7 @@ const SPRITES = {
       [['Ctrl','Enter'],'Done typing: leave the field'],
       [['Ctrl','K'],'Wrap the selection as a link'],
       [['Ctrl','Alt','Shift','V'],'Vim keys on / off (brainstorms and notes) — from anywhere'],
+      [['Alt','F'],'Focus on this field (full screen) — again to return; :full in Vim does the same'],
       [['#'],'Tag autocomplete: ↑ ↓ to pick, Enter or Tab to take'],
       [['Alt','↑','↓'],'Move a draft line up / down (batch composers)'],
     ]],
