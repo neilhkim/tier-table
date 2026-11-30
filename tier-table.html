@@ -1279,6 +1279,16 @@
   .jr-sec-sub{ margin-top:2px; }
   /* a field folded to its heading; the chevron turns, the heading stays */
   .jr-sec.jr-folded > :not(.jr-lbl){ display:none !important; }
+  .jr-gone{ display:none !important; }
+  .jr-day-none{ display:none; font-size:12px; color:var(--muted); font-style:italic; padding:4px 2px; }
+  .jr-day.jr-allgone .jr-day-none{ display:block; }
+  /* a day's own fold modes, in its header */
+  .jr-dayfold{ display:flex; gap:3px; flex-wrap:wrap; align-self:center; }
+  .jr-dayfold-btn{ cursor:pointer; font:700 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.02em;
+    padding:4px 7px; color:var(--ink-soft); background:rgba(128,128,128,.10);
+    border:1px solid var(--line-2); border-radius:6px; }
+  .jr-dayfold-btn:hover{ color:var(--ink); border-color:var(--accent); }
+  .jr-dayfold-btn.on{ color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
   .jr-lbl.jr-foldable{ cursor:pointer; user-select:none; }
   .jr-lbl.jr-foldable:hover{ color:var(--ink-soft); }
   .jr-chev{ font-size:7px; line-height:1; transition:transform .15s ease; opacity:.7; }
@@ -9121,10 +9131,10 @@
       // REMNANT: a "One field" / "Full day" toggle sat here; the JList tab (and the o key) does it now
       const foldAll=document.createElement('button'); foldAll.className='rl-btn'; foldAll.textContent='▸ Fold all';
       foldAll.title='Fold every field of every day down to its heading';
-      foldAll.onclick=()=>{ jrFoldAll=true; jrFoldOv.clear(); renderJournalHoldingDay(); };
+      foldAll.onclick=()=>{ jrFoldAll=true; jrFoldOv.clear(); jrDayMode.clear(); renderJournalHoldingDay(); };
       const openAll=document.createElement('button'); openAll.className='rl-btn'; openAll.textContent='▾ Expand all';
       openAll.title='Open every field of every day';
-      openAll.onclick=()=>{ jrFoldAll=false; jrFoldOv.clear(); renderJournalHoldingDay(); };
+      openAll.onclick=()=>{ jrFoldAll=false; jrFoldOv.clear(); jrDayMode.clear(); renderJournalHoldingDay(); };
       nav.append(prev,next,today,foldAll,openAll);
       head.append(nav);
     } else {
@@ -10517,7 +10527,7 @@
     const rel=document.createElement('span'); rel.className='jr-rel'; rel.textContent=relDayLabel(key);
     const done=completedOn(key);
     const n=document.createElement('span'); n.className='jr-n'; n.textContent=journalDoneCount(key);
-    dh.append(dl,rel,n);
+    dh.append(dl,rel,jrDayFoldBar(key, sec),n);
     // Each day carries its own ‹ › — the toolbar's pair scrolls out of reach the moment you
     // move, so the controls have to travel with the thing they move between.
     dh.append(dayNavPair(key));
@@ -10537,6 +10547,9 @@
       list.append(e);
     }
     fillJournalDone(list, key);
+    // under Filled only, a day with no completed tickets drops the empty list too
+    list._jrFold=()=>list.classList.toggle('jr-gone',
+      jrDayMode.get(key)==='filled' && !completedOn(key).length && !projectsCompletedOn(key).length);
     // HTML5 drag is the mouse gesture; the pointer fallback below covers touch.
     list.addEventListener('dragover', e=>{
       if (![...(e.dataTransfer.types||[])].includes('text/journal-move')) return;
@@ -10562,6 +10575,8 @@
       sub.append(sl);
       sub.append(journalTextarea(key, spec.key, spec.placeholder, 2));
       renderImageStrip(sub, journalFieldImgsRO(key, spec.key), true, ()=>{ pruneJournal(); save(); renderJournal(); });
+      sub._jrFold=()=>sub.classList.toggle('jr-gone',
+        jrDayMode.get(key)==='filled' && !((journal[key]||{})[spec.key]||'').trim());
       doneWrap.append(sub);
     }
 
@@ -10581,6 +10596,10 @@
     for (const s of JOURNAL_SECTIONS) right.append(journalSection(key, s));
     cols.append(left,right);
     sec.append(cols);
+    const none=document.createElement('div'); none.className='jr-day-none';
+    none.textContent='Nothing written on this day.';
+    sec.append(none);
+    jrApplyDayFold(sec);
 
     // a second pair at the foot, so a long day does not have to be scrolled back up to move on
     const foot=document.createElement('div'); foot.className='jr-dayfoot';
@@ -10815,6 +10834,8 @@
   function journalProgressFold(key){
     const open=!!journalOpen[key];
     const wrap=document.createElement('div'); wrap.className='jr-sec jr-fold';
+    // the board as it stands, not something written on this day: out of a Filled only day
+    wrap._jrFold=()=>wrap.classList.toggle('jr-gone', jrDayMode.get(key)==='filled');
     const list=inProgressTasks();
     const lbl=document.createElement('div'); lbl.className='jr-lbl jr-foldlbl'+(open?'':' closed');
     const fold=document.createElement('span'); fold.className='fold'; fold.textContent='▼';
@@ -11327,7 +11348,54 @@
   // one field of that one day. View state only, this session.
   let jrFoldAll=false;
   const jrFoldOv=new Map();   // 'day|field' -> folded?
-  const jrIsFolded = (day, f) => jrFoldOv.has(day+'|'+f) ? jrFoldOv.get(day+'|'+f) : jrFoldAll;
+  // One day's own fold mode, set from the buttons in its header; it beats Fold all / Expand
+  // all for that day, and a heading click still beats it for that one field.
+  //   fold   — every field folded        open   — every field open
+  //   empty  — empty fields folded, filled ones open
+  //   filled — empty fields not shown at all, filled ones open
+  const jrDayMode=new Map();  // day -> 'fold' | 'open' | 'empty' | 'filled'
+  function jrIsFolded(day, f){
+    if (jrFoldOv.has(day+'|'+f)) return jrFoldOv.get(day+'|'+f);
+    const m=jrDayMode.get(day);
+    if (m==='fold') return true;
+    if (m==='open' || m==='filled') return false;
+    if (m==='empty') return !jrFieldFilled(day, f);
+    return jrFoldAll;
+  }
+  // Judged when the mode is applied, not on each keystroke: a field emptied while it is being
+  // worked in must not vanish from under the caret.
+  const jrHiddenEmpty = (day, f) => jrDayMode.get(day)==='filled' && !jrFieldFilled(day, f);
+  const JR_DAY_MODES=[
+    { m:'fold',   label:'Fold all',    title:'Fold every field of this day down to its heading' },
+    { m:'open',   label:'Expand all',  title:'Open every field of this day' },
+    { m:'empty',  label:'Fold empty',  title:'Fold the empty fields of this day; keep the written ones open' },
+    { m:'filled', label:'Filled only', title:'Show only the fields of this day that have something in them' },
+  ];
+  // The buttons in a day's header. Clicking the lit one hands the day back to the default.
+  function jrDayFoldBar(key, sec){
+    const bar=document.createElement('div'); bar.className='jr-dayfold';
+    const paint=()=>{ for (const b of bar.children) b.classList.toggle('on', jrDayMode.get(key)===b.dataset.m); };
+    for (const o of JR_DAY_MODES){
+      const b=document.createElement('button'); b.type='button'; b.className='jr-dayfold-btn';
+      b.dataset.m=o.m; b.textContent=o.label; b.title=o.title;
+      b.addEventListener('pointerdown', e=>e.stopPropagation());
+      b.onclick=()=>{
+        if (jrDayMode.get(key)===o.m) jrDayMode.delete(key); else jrDayMode.set(key, o.m);
+        for (const k of [...jrFoldOv.keys()]) if (k.startsWith(key+'|')) jrFoldOv.delete(k);
+        paint(); jrApplyDayFold(sec);
+      };
+      bar.append(b);
+    }
+    paint();
+    return bar;
+  }
+  // Re-run every section's own fold/hide rule in place, without rebuilding the day.
+  function jrApplyDayFold(sec){
+    for (const el of sec.querySelectorAll('.jr-sec, .jr-done-list')) if (el._jrFold) el._jrFold();
+    const any=[...sec.querySelectorAll('.jr-daycol > .jr-sec:not(.jr-fold)')].some(el=>!el.classList.contains('jr-gone'));
+    sec.classList.toggle('jr-allgone', !any);
+    if (sec.isConnected) for (const ta of sec.querySelectorAll('textarea.jr-input')) if (ta.offsetParent) growJournalInput(ta);
+  }
   // Whether a field of a day has anything in it — the heading lights up when it does, the same
   // ● / ○ the ticket sheet puts beside its field labels.
   // `textOnly` skips the day's completed tickets: they cannot change while you type, and
@@ -11362,7 +11430,11 @@
     const fold=document.createElement('span'); fold.className='jr-chev'; fold.textContent='▼';
     lbl.prepend(fold);
     lbl.classList.add('jr-foldable');
-    const apply=()=>wrap.classList.toggle('jr-folded', jrIsFolded(day, f));
+    const apply=()=>{
+      wrap.classList.toggle('jr-folded', jrIsFolded(day, f));
+      wrap.classList.toggle('jr-gone', jrHiddenEmpty(day, f));
+    };
+    wrap._jrFold=apply;
     apply();
     lbl.addEventListener('click', e=>{
       if (e.target.closest('button, input, textarea, a')) return;
