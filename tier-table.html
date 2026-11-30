@@ -4121,6 +4121,13 @@
 .proj-tl-foot:hover{ border-color:var(--accent); color:var(--accent); }
 .proj-tl-foot .ptl-n{ font:700 12px/1 ui-monospace,monospace; color:var(--muted); }
 .proj-tl-foot.ptl-empty{ opacity:.6; }
+#pcard-pop .sheet{ width:min(560px, calc(100% - 16px)); height:calc(100vh - 60px); display:flex; flex-direction:column; }
+#pcard-pop h3{ gap:8px; }
+#pcard-pop .pcard-t{ min-width:0; flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#pcard-pop .pcard-acts .btn{ white-space:nowrap; }
+#pcard-pop .pcard-acts{ flex:0 0 auto; }
+#pcard-pop .pcard-acts{ display:flex; gap:6px; margin-left:auto; align-items:center; }
+#pcard-pop .pcard-body{ flex:1 1 auto; min-height:0; display:flex; }
 #ptl-pop .sheet{ width:min(760px, calc(100% - 16px)); max-height:calc(100vh - 40px); display:flex; flex-direction:column; }
 #ptl-pop .ptl-pop-body{ overflow:auto; min-height:0; flex:1 1 auto; padding:4px 2px 10px; }
 /* track: a roomier timeline — entries fold to a readable top row */
@@ -4370,7 +4377,7 @@
     <input id="load-file" type="file" accept="application/json,.json" hidden />
   </div></div>
   <div id="doing" hidden><div id="doing-head" title="Fold / unfold"><span class="dg-dot"></span><span class="dg-n">Doing</span><span class="dg-fold">▾</span></div><div id="doing-list"></div></div>
-  <div id="nextup"><button id="b-scratch" class="tbtn" title="Scratch pad — one rough note per day, shared by every view, with search. Local to this device, never synced  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button><button id="nextup-go" class="tbtn" title="Feeling lucky  ( N )" aria-label="Feeling lucky">🎲</button><span id="nextup-said" hidden></span><button id="nextup-said-x" class="tbtn" title="Dismiss" aria-label="Dismiss" hidden>✕</button><button id="nextup-fold" class="tbtn" title="Fold this bar out of the way ( \ and N still work )" aria-label="Fold">▾</button></div>
+  <div id="nextup"><button id="b-scratch" class="tbtn" title="Scratch pad — one rough note per day, shared by every view, with search. Local to this device, never synced  ( \ )">✎ Scratch<span class="n" id="n-scratch" hidden>•</span></button><button id="b-pcard" class="tbtn" title="Project card — pick a project and see its card in a pop-up, over any view">▤ Project</button><button id="nextup-go" class="tbtn" title="Feeling lucky  ( N )" aria-label="Feeling lucky">🎲</button><span id="nextup-said" hidden></span><button id="nextup-said-x" class="tbtn" title="Dismiss" aria-label="Dismiss" hidden>✕</button><button id="nextup-fold" class="tbtn" title="Fold this bar out of the way ( \ and N still work )" aria-label="Fold">▾</button></div>
 
   <!-- detail modal -->
   <!-- image lightbox: one full-screen viewer shared by every pasted image in the table -->
@@ -6268,6 +6275,7 @@
     // REMNANT: if (view==='kanban') renderKanban(); else …
     // 'board' and 'tboard' both land in renderBoard(), which reads `view` for the orientation
     if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else if (view==='tags') renderTagsView(); else if (view==='books') renderBooksView(); else if (view==='sorts') renderSortsView(); else if (view==='recur') renderRecurView(); else if (view==='track') renderTrackView(); else if (view==='dates') renderDatesView(); else if (view==='float') renderFloat(); else renderBoard();
+    if (view!=='proj' && pcardOpen()) drawProjCardPop();   // the project card pop-up, over another view
     applyShrink();   // shrunk tickets become slivers — Board, Columns, Matrix and Projects only
     syncUndoBtn();   // Undo shows only while its step still matches the lists
     syncSelBar();
@@ -12339,7 +12347,7 @@
     touch(m); if (kid) touch(kid);
     save(); render(); if (editing && !detail.hidden) renderRelations();
   }
-  // Clicking a project in the Family preview: its ticket info, or its card in the Projects view.
+  // Clicking a project in the Family preview: its ticket info, its card in a pop-up, or the Projects view.
   function showProjectInProjects(name){
     commitDetail();
     setView('proj');
@@ -12355,7 +12363,8 @@
   function projectChoiceItems(name){
     return [
       { label:'Ticket info', key:'i', fn:()=>{ commitDetail(); if (!editing) openProjectDetail(name); } },
-      { label:'Show as a card in Projects view', key:'v', fn:()=>showProjectInProjects(name) },
+      { label:'Project card (pop-up)', key:'c', fn:()=>openProjCardPop(name) },
+      { label:'Show in Projects view', key:'v', fn:()=>showProjectInProjects(name) },
     ];
   }
   // a menu of the project's action tickets to pick its next action from
@@ -13094,10 +13103,17 @@
   }
 
   function renderProjects(){
-    showViewContainer('proj');
-    const root=$('#proj'); root.innerHTML='';
+    // an open project card pop-up is drawn again too; the view itself only while it is shown
+    if (pcardOpen()){ drawProjCardPop(); if (view!=='proj') return; }
+    renderProjectsInto($('#proj'), null);
+  }
+  // only: draw just that project's panel into root (the pop-up card), without the view's top bar
+  // and side column. Everything inside the panel works as in the view.
+  function renderProjectsInto(root, only){
+    if (!only) showViewContainer('proj');
+    root.innerHTML='';
     const wrap=document.createElement('div'); wrap.className='proj-main';
-    root.append(wrap, buildProjSide());
+    if (only) root.append(wrap); else root.append(wrap, buildProjSide());
 
     const top=document.createElement('div'); top.className='proj-topbar';
     top.addEventListener('pointerdown', e=>e.stopPropagation());
@@ -13122,7 +13138,7 @@
       persist(); renderProjects(); };
     rowsBox.append('Columns', rowsSeg);
     top.append(h,add,rowsBox,foldAll);
-    wrap.append(top);
+    if (!only) wrap.append(top);
 
     if (!projects.length){
       const e=document.createElement('div'); e.className='race-empty';
@@ -13135,7 +13151,7 @@
     // nothing telling you that more exist off the edge. These two arrows sit over the strip,
     // appear only when there is somewhere to scroll to, and page by roughly one screen.
     const strip=document.createElement('div'); strip.className='proj-strip';
-    const cols=document.createElement('div'); cols.className='proj-cols'; cols.id='proj-cols';
+    const cols=document.createElement('div'); cols.className='proj-cols'; if (!only) cols.id='proj-cols';
     const mkArrow=(dir,glyph,label)=>{
       const b=document.createElement('button'); b.className='proj-arrow '+dir; b.textContent=glyph;
       b.title=label; b.hidden=true;
@@ -13173,7 +13189,8 @@
 
     // The toolbar's category filter applies to project columns too, or filtering to Work
     // would leave a row of Life columns standing empty. An uncategorised project always shows.
-    const shown=projects.filter(p=>(!catFilter || !p.category || p.category===catFilter)
+    const shown = only ? projects.filter(p=>p.name===only)
+      : projects.filter(p=>(!catFilter || !p.category || p.category===catFilter)
       && (projFilter==null || projFilter===p.name));   // filtered to one project: only its column
     if (!shown.length){
       const e=document.createElement('div'); e.className='race-empty';
@@ -13187,7 +13204,7 @@
     cols.style.setProperty('--prows', Math.ceil(shown.length/nCols));
     cols.style.setProperty('--strip-h', (cols.clientHeight||600)+'px');
     cols.style.setProperty('--strip-w', (cols.clientWidth||900)+'px');
-    if (projPanelSize){ cols.style.setProperty('--proj-w', projPanelSize.w+'px'); cols.style.setProperty('--proj-h', projPanelSize.h+'px'); }
+    if (projPanelSize && !only){ cols.style.setProperty('--proj-w', projPanelSize.w+'px'); cols.style.setProperty('--proj-h', projPanelSize.h+'px'); }
     for (const proj of shown){
       const name=proj.name;
       const list=projectTasks(name).sort(byProjOrder);
@@ -13702,6 +13719,52 @@
       const moving=e.dataTransfer.getData('text/proj-move'); if(!moving) return;
       e.preventDefault(); reorderProjectBefore(moving, null);
     });
+  }
+  // ── a project's card in a pop-up, over any view ──
+  // The same panel the Projects view shows, for one project. e.g. from a family's preview, or
+  // the bottom bar's ▤ Project. Esc or a click on the backdrop closes it.
+  let pcardEl=null;
+  const pcardOpen = () => !!pcardEl && !pcardEl.hidden;
+  function openProjCardPop(name){
+    if (!findProject(name)) return;
+    if (!pcardEl){
+      pcardEl=document.createElement('div'); pcardEl.id='pcard-pop'; pcardEl.className='overlay'; pcardEl.hidden=true;
+      pcardEl.innerHTML='<div class="sheet"><h3><span class="pcard-t"></span><span class="pcard-acts">'
+        +'<button class="btn" data-a="info" title="The project ticket: notes, brainstorm, tags, history">Ticket info</button>'
+        +'<button class="btn" data-a="view" title="Close this and show the project in the Projects view">Projects view</button>'
+        +'<span class="x" title="Close (Esc)">×</span></span></h3><div class="pcard-body"></div></div>';
+      document.body.append(pcardEl);
+      pcardEl.addEventListener('pointerdown', e=>{ if (e.target===pcardEl) closeProjCardPop(); });
+      pcardEl.querySelector('.x').onclick=closeProjCardPop;
+      pcardEl.querySelector('[data-a="info"]').onclick=()=>openProjectDetail(pcardEl._name);
+      pcardEl.querySelector('[data-a="view"]').onclick=()=>{ const n=pcardEl._name; closeProjCardPop(); showProjectInProjects(n); };
+    }
+    pcardEl._name=name;
+    pcardEl.hidden=false;
+    drawProjCardPop();
+  }
+  function closeProjCardPop(){ if (pcardEl){ pcardEl.hidden=true; pcardEl._name=null; } }
+  function drawProjCardPop(){
+    if (!pcardOpen()) return;
+    const name=pcardEl._name;
+    if (!findProject(name)){ closeProjCardPop(); return; }   // completed, forgotten or renamed away
+    pcardEl.querySelector('.pcard-t').textContent='▤ '+name;
+    const body=pcardEl.querySelector('.pcard-body');
+    const sc=body.querySelector('.proj-cols'), keep=sc ? sc.scrollTop : 0;
+    renderProjectsInto(body, name);
+    const sc2=body.querySelector('.proj-cols'); if (sc2) sc2.scrollTop=keep;
+  }
+  // Esc closes the card when nothing sits over it
+  window.addEventListener('keydown', e=>{
+    if (e.key!=='Escape' || !pcardOpen() || topOverlay()!==pcardEl || !ctx.hidden || !ctxSub.hidden) return;
+    const a=document.activeElement;
+    if (a && pcardEl.contains(a) && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))){ a.blur(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+    e.preventDefault(); e.stopImmediatePropagation(); closeProjCardPop();
+  }, true);
+  // the projects to choose from, by rank; picking one opens its card
+  function projCardMenu(x, y){
+    if (!projects.length){ openCtxMenu(x, y, [{ label:'No projects yet', fn:()=>{} }]); return; }
+    openCtxMenu(x, y, projects.map((p,i)=>({ label:p.name, swatch:projectColorCss(p.color)||null, key:i<9 ? String(i+1) : undefined, fn:()=>openProjCardPop(p.name) })));
   }
   // A project's timeline in a pop-up, over the Projects view.
   function openProjTimelinePop(name){
@@ -19587,6 +19650,7 @@
     const ta=$('#scratch-ta'); ta.value=''; ta.focus();
   }
   $('#b-scratch').onclick=toggleScratch;
+  $('#b-pcard').onclick=e=>{ const r=e.currentTarget.getBoundingClientRect(); projCardMenu(r.left, r.top); };
   $('#scratch-x').onclick=closeScratch;
   $('#scratch-reset').onclick=resetScratch;
   $('#scratch-ta').oninput=e=>scratchSetText(e.target.value);
@@ -20757,6 +20821,29 @@
   // true after a ticket's info was opened from the popup: that sheet sits over the popup and owns the keys
   let famInfo=false;
   const famInfoOver = () => famInfo && !detail.hidden;
+  // The overlay shown last goes on top of every other open one, so a sheet opened from a popup is
+  // never hidden behind it. e.g. Family popup ▸ Ticket info: the ticket sheet covers the popup.
+  // An overlay keeps its own stylesheet level when that is higher already.
+  const ovBaseZ = el => { if (el.dataset.baseZ==null){ const z=el.style.zIndex; el.style.zIndex=''; el.dataset.baseZ=getComputedStyle(el).zIndex; el.style.zIndex=z; } return +el.dataset.baseZ||40; };
+  const ovZ = el => +el.style.zIndex || ovBaseZ(el);
+  function topOverlay(){
+    let top=null;
+    for (const o of document.querySelectorAll('.overlay:not([hidden])')) if (!top || ovZ(o)>=ovZ(top)) top=o;
+    return top;
+  }
+  new MutationObserver(ms=>{
+    let redraw=false;
+    for (const m of ms){
+      const el=m.target;
+      if (!el.classList || !el.classList.contains('overlay')) continue;
+      if (el.hidden){ el.style.zIndex=''; if (el!==pcardEl) redraw=true; continue; }
+      let z=ovBaseZ(el);
+      for (const o of document.querySelectorAll('.overlay:not([hidden])')) if (o!==el) z=Math.max(z, ovZ(o)+1);
+      el.style.zIndex = z>ovBaseZ(el) ? String(z) : '';
+    }
+    // a sheet closed over the project card may have changed one of its tickets
+    if (redraw && pcardOpen()) drawProjCardPop();
+  }).observe(document.body, { attributes:true, attributeFilter:['hidden'], subtree:true });
   function famShowInfo(t){
     const id=t.id;
     if (editing && !detail.hidden) commitDetail();
