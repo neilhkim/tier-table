@@ -20849,6 +20849,18 @@
       return { key:k, undo:()=>{ fam.nodes.delete(k); n.parent=was; } };
     }) });
     items.push({ label:'Add daughter', key:'d', fn:()=>famAddNamed(()=>{ const k=famAddPh(n.key); return { key:k, undo:()=>fam.nodes.delete(k) }; }) });
+    // a lone pair can swap roles: the daughter becomes the parent
+    if (fam.nodes.size===2 && n.parent!=null && fam.nodes.has(n.parent) && !(n.t && isProject(n.t)) && !(pn && pn.t && isProject(pn.t)))
+      items.push({ label:'Flip parent and daughter', key:'f', fn:()=>{
+        const mom=fam.nodes.get(n.parent);
+        mom.parent=n.key; n.parent=null; fam.next.clear(); renderFamily();
+      } });
+    else if (fam.nodes.size===2 && n.parent==null && !(n.t && isProject(n.t))){
+      const kid=[...fam.nodes.values()].find(m=>m.parent===n.key);
+      if (kid && !(kid.t && isProject(kid.t))) items.push({ label:'Flip parent and daughter', key:'f', fn:()=>{
+        n.parent=kid.key; kid.parent=null; fam.next.clear(); renderFamily();
+      } });
+    }
     items.push({ label:'Add sister', key:'s', fn:()=>famAddNamed(()=>{
       let shared=null;
       if (n.parent==null){ shared=famAddPh(null); n.parent=shared; }   // an orphan's sister needs a shared (blank) parent
@@ -21108,7 +21120,9 @@
         tasks.push(t); idOf.set(n.key, t.id);
       }
     }
-    for (const n of fam.nodes.values()){
+    // links that end a parenthood go first: a flipped pair (A→B becomes B→A) would otherwise look like a loop
+    const toSet=[...fam.nodes.values()].sort((a,b)=>(real(a.parent)?1:0)-(real(b.parent)?1:0) || 0);
+    for (const n of toSet){
       const id=idOf.get(n.key); if (id==null) continue;
       const t=findTask(id); if (!t) continue;
       const p = n.parent==null ? null : real(n.parent);
