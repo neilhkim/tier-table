@@ -4799,6 +4799,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const RT_SEL='#brain-input, #tf-brain, #quick-brain, #qnote-text, .dg-brain, textarea[data-fkey^="sl-brain:"], '
     +'.proj-note-input:not(.proj-dod-input), .nedit, .tk-ta, #ff-edit';
   let rtVim=false, rtMd=false;
+  let rtNormalNext=false;   // the next box that turns Vim on starts in normal mode, not insert
   let rtLib=null;        // null (not asked for), 'loading', 'ok' or 'fail'
   let rtCur=null;        // { ta, cm, wrap } — the field being typed in through the editor
   let rtSwapping=null;   // the textarea whose caret is being handed to the editor
@@ -4856,7 +4857,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const cm=st.cm;
     cm.setOption('keyMap', on ? 'vim' : 'default');
     st.wrap.classList.toggle('rt-vim', on);
-    if (on && CodeMirror.Vim) CodeMirror.Vim.handleKey(cm, 'i', 'user');
+    if (on && CodeMirror.Vim && !rtNormalNext) CodeMirror.Vim.handleKey(cm, 'i', 'user');
+    rtNormalNext=false;
     const b=st.ta.closest('.ta-wrap')?.querySelector(':scope > .ta-vim');
     if (b) rtVimBtnState(b, on);
     cm.focus();
@@ -5058,7 +5060,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       else if (s0!=null && !(s0===len && (e0==null || e0===len))) cm.setSelection(cm.posFromIndex(s0), cm.posFromIndex(e0!=null ? e0 : s0));
       else cm.setCursor({line:0, ch:0});
       // focusing a field means writing in it, so Vim starts in insert mode; Esc for normal
-      if (vim && CodeMirror.Vim) CodeMirror.Vim.handleKey(cm, 'i', 'user');
+      // (Ctrl+Alt+Shift+V asks for normal mode instead: rtNormalNext)
+      if (vim && CodeMirror.Vim && !rtNormalNext) CodeMirror.Vim.handleKey(cm, 'i', 'user');
+      if (vim) rtNormalNext=false;
       wrap.classList.add('rt-focus');
       const vb=ta.closest('.ta-wrap')?.querySelector(':scope > .ta-vim'); if (vb) rtVimBtnState(vb, vim);
     } finally { rtSwapping=null; }
@@ -5195,6 +5199,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     e.preventDefault(); e.stopImmediatePropagation();
     const a=document.activeElement;
     const ta = rtCur ? rtCur.ta : (a && a.tagName==='TEXTAREA' && a.matches(RT_SEL) ? a : null);
+    // turning Vim on from the keyboard lands in normal mode (Esc is not needed first)
+    rtNormalNext = !!ta && (rtCur ? !rtCur.vim : !rtVim);
     if (ta && ta.id!=='ff-edit') rtToggleVim(ta);
     else {
       rtVim=!rtVim; rtApply();
