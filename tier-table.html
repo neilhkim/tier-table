@@ -20793,18 +20793,14 @@
     const hint=document.createElement('div'); hint.className='fp-hint'; hint.textContent='↑ ↓ move · Enter pick · Esc close';
     pop.append(inp, list, hint); famEl.append(pop);
     box.classList.add('picking');
-    // under the box, or above it when the screen has no room below
-    const r=box.getBoundingClientRect(), W=Math.min(400, innerWidth-16);
-    pop.style.width=W+'px';
-    pop.style.left=Math.max(8, Math.min(innerWidth-W-8, r.left+r.width/2-W/2))+'px';
-    // whichever side has more room (below when it fits), with the list shortened to fit
-    // e.g. a new parent box at the top of the editor opens its picker downward, not off-screen
-    const below=innerHeight-r.bottom-14, above=r.top-14, down=below>=380 || below>=above;
-    const room=Math.max(120, down ? below : above);
+    // Under the box, anchored by its top edge, so the input stays put while the list grows or
+    // shrinks as you type. With little room below, the whole popup sits higher (over the box).
+    // e.g. a box near the screen bottom: the input moves up once, when it opens, not per key.
+    const top=Math.max(8, Math.min(r.bottom+6, innerHeight-260));
+    const room=innerHeight-top-14;
+    pop.style.top=top+'px';
     pop.style.maxHeight=room+'px';
     list.style.maxHeight=Math.max(60, Math.min(300, room-90))+'px';
-    if (down) pop.style.top=Math.max(8, r.bottom+6)+'px';
-    else pop.style.bottom=Math.max(8, innerHeight-r.top+6)+'px';
     // tickets already in this family (as boxes or as other picks) are not offered
     const taken=new Set();
     for (const m of fam.nodes.values()){ if (m.t) taken.add(m.t.id); if (m!==n && m.link) taken.add(m.link.id); }
