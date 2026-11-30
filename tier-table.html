@@ -15045,6 +15045,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       touch(m);
     }
   }
+  // One family, one category, taken from its top ticket (or its project). Fixes data saved
+  // before families were unified, e.g. a project in "work" with a daughter in "life".
+  // Returns true when it changed anything.
+  function unifyFamilyCategories(){
+    let n=0;
+    for (const t of [...tasks, ...someday]){
+      if (isProject(t)) continue;
+      let top=t, guard=0;
+      while (top.parentId!=null && guard++<2000){ const up=findTask(top.parentId); if (!up) break; top=up; }
+      if (top===t) continue;
+      const want=((isProject(top) ? (projectOf(top)||top).category : top.category)||null);
+      if ((t.category||null)===want) continue;
+      t.history.push({ type:'tag', t:now(), label:'Category: '+(t.category||'—')+' → '+(want||'—')+' (unified with family)' });
+      t.category=want; touch(t); n++;
+    }
+    return n>0;
+  }
   // A ticket just born into a family takes the category the family already has.
   function adoptFamilyCategory(t){
     const o=familyOf(t.id).find(m=>m.id!==t.id && !isProject(m));
@@ -19231,9 +19248,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // fields and hide in both; Type, Tier and Auto-forget always hold a value, so they count as
   // filled. Which sections show is worked out when a button is pressed and when a ticket opens —
   // not on every edit, so a field does not vanish from under the cursor the moment it is filled
-  // or cleared. Stays on from ticket to ticket until switched off; Collapse all / Expand all
-  // switch it off.
-  var dsecShowOnly=null;   // null | 'filled' | 'empty'
+  // or cleared. Each time a ticket opens it resets: a new ticket shows every field, an existing
+  // one shows Filled only. Collapse all / Expand all switch it off.
+  var dsecShowOnly='filled';   // null | 'filled' | 'empty'
   const DSEC_NONFIELD=new Set(['actions','history']);
   function dsecOnlyApply(){
     for (const [k,sec] of dsecs){
@@ -20152,6 +20169,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         done.after(n);
       }
     }
+    dsecShowOnly = detailIsNew ? null : 'filled';   // new ticket: every field; existing ticket: filled fields only
     detail.hidden=false; renderNoPush(); dsecMarks(); dsecOnlyApply(); fsugRefreshAll();
     // must run after the panel is visible — a hidden element measures scrollHeight as 0
     delete detailText.dataset.userSized; delete $('#brain-input').dataset.userSized;
@@ -27335,6 +27353,7 @@ const SPRITES = {
       if (!t.emImportance) t.emImportance=null; if (!t.emUrgency) t.emUrgency=null; }
     migrateProjectOrder();
     reconcileProjectTickets();   // a project from an older save has no ticket yet; build it now
+    if (unifyFamilyCategories()) setTimeout(()=>{ persistNow(); markPushPending(); }, 0);
     for (const arr of [forgotten, completed]){ for (const t of arr){ t.notes||=[]; t.tags||=[]; t.highlight=(t.highlight?1:0); t.kind = t.kind==='perm'?'note':(t.kind==='note'?'note':'task'); delete t.permanent; migrateStatus(t); if (!t.emImportance) t.emImportance=null; if (!t.emUrgency) t.emUrgency=null; } }
     for (const t of tasks) for (const n of t.notes){ if (n.id==null) n.id=noteSeq++; else noteSeq=Math.max(noteSeq,(+n.id||0)+1); n.history||=[]; n.hl=(n.hl?1:0); n.color=n.color||null; if (n.edit){ n.edit=false; delete n._orig; delete n._new; delete n._focus; } }
     // older project-note tickets become notes of their project tickets — a change of our own, so
