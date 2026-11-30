@@ -3662,6 +3662,7 @@
   .fam-mini rect:hover{ filter:brightness(1.12); }
   .fam-mini text{ font:800 11px/1 ui-sans-serif,system-ui,sans-serif; fill:#171719; pointer-events:none; }
   /* the ticket you have open: full colour, an accent ring and a ▼ above it */
+  .fam-mini rect.nx{ stroke:#79b874; stroke-width:2.5; paint-order:stroke; }
   .fam-mini rect.me{ opacity:1; stroke:var(--accent); stroke-width:3.5; paint-order:stroke; }
   .fam-mini path.me-mark{ fill:var(--accent); stroke:none; opacity:1; }
   .fam-mini .fm-alone{ font-size:10.5px; color:var(--muted); padding:0 2px; }
@@ -3694,6 +3695,8 @@
   .fam-node:hover{ border-color:var(--accent); }
   /* --ft is the family's tier colour: a solid left edge and a light tint */
   .fam-node[style*="--ft"]{ border-left-color:var(--ft); background:color-mix(in srgb, var(--ft) 22%, var(--surface-2)); }
+  .fam-node.next{ box-shadow:inset 0 0 0 2px #79b874; }
+  .fam-node .fam-next{ color:#79b874; }
   .fam-node.focus{ outline:2px solid var(--accent); outline-offset:2px; }
   /* the family's project: a heavier frame in the project's colour; the drawn-only one takes no clicks */
   .fam-node.proj{ border:2px solid var(--ft); border-left-width:6px; cursor:default; }
@@ -12318,6 +12321,43 @@
     save(); render();
     if (!$('#projpop-pop').hidden) renderProjPop();
   }
+  // ── next action among daughters ──
+  // A mother with several daughters can name one of them (m.nextChildId) as what to do next.
+  // A mother with one daughter has nothing to choose: that daughter is it. If the chosen one
+  // leaves, the choice lapses. Notes are reference, so they never count.
+  const nextKids = m => childrenOf(m.id).filter(c=>!isNote(c)).sort((a,b)=>(a.order||0)-(b.order||0));
+  function familyNextOf(m){
+    const ks=nextKids(m);
+    if (ks.length===1) return ks[0];
+    return m.nextChildId==null ? null : (ks.find(c=>String(c.id)===String(m.nextChildId)) || null);
+  }
+  // Shown only where there is a real choice: the mother has two or more daughters.
+  const isFamilyNext = t => { const m=t && t.parentId!=null ? findTask(t.parentId) : null; return !!m && nextKids(m).length>1 && familyNextOf(m)===t; };
+  function setFamilyNext(m, kid){
+    m.nextChildId = kid ? kid.id : null;
+    if (kid) kid.history.push({ type:'tag', t:now(), label:'Next action of "'+(m.text||'untitled')+'"' });
+    touch(m); if (kid) touch(kid);
+    save(); render(); if (editing && !detail.hidden) renderRelations();
+  }
+  // Clicking a project in the Family preview: its ticket info, or its card in the Projects view.
+  function showProjectInProjects(name){
+    commitDetail();
+    setView('proj');
+    const go=()=>{
+      const el=[...document.querySelectorAll('#proj-cols .proj-panel')].find(e=>e.dataset.project===name);
+      if (!el) return;
+      el.scrollIntoView({ inline:'center', block:'nearest', behavior:'smooth' });
+      el.classList.remove('found-flash'); void el.offsetWidth; el.classList.add('found-flash');
+      setTimeout(()=>el.classList.remove('found-flash'), 1600);
+    };
+    requestAnimationFrame(()=>requestAnimationFrame(go));
+  }
+  function projectChoiceItems(name){
+    return [
+      { label:'Ticket info', key:'i', fn:()=>{ commitDetail(); if (!editing) openProjectDetail(name); } },
+      { label:'Show as a card in Projects view', key:'v', fn:()=>showProjectInProjects(name) },
+    ];
+  }
   // a menu of the project's action tickets to pick its next action from
   function projectNextMenuItems(p){
     const acts=projectMembers(p.name).filter(t=>!isNote(t)).sort(byProjOrder);
@@ -20669,8 +20709,8 @@
       rc.style.fill = isP ? (projectColorOf(projName) || 'var(--accent)') : tierVar(tierOf(n.t));
       if (isP && n.t!==t){
         // the project block opens the project
-        const tt=document.createElementNS(NS,'title'); tt.textContent='Project: '+projName; rc.append(tt);
-        rc.addEventListener('click', e=>{ e.stopPropagation(); commitDetail(); if (!editing) openProjectDetail(projName); });
+        const tt=document.createElementNS(NS,'title'); tt.textContent='Project: '+projName+' — click for its ticket info or its Projects card'; rc.append(tt);
+        rc.addEventListener('click', e=>{ e.stopPropagation(); openCtxMenu(e.clientX, e.clientY, projectChoiceItems(projName)); });
         svg.append(rc);
         const lt=document.createElementNS(NS,'text');
         lt.setAttribute('x', n.x+W/2); lt.setAttribute('y', n.y+H/2); lt.setAttribute('text-anchor','middle'); lt.setAttribute('dominant-baseline','central');
@@ -20683,12 +20723,23 @@
         const cx=n.x+W/2, y=n.y-4; mk.setAttribute('d', `M${cx-6},${y-7} H${cx+6} L${cx},${y} Z`);
         svg.append(mk);
       }
-      const tt=document.createElementNS(NS,'title'); tt.textContent=(n.t===t ? '(this ticket) ' : '')+(n.t.text||'(untitled)'); rc.append(tt);
+      const par = n.t.parentId!=null ? findTask(n.t.parentId) : null;
+      const siblings = par ? nextKids(par).length : 0;
+      const isNx = isFamilyNext(n.t);
+      if (isNx) rc.classList.add('nx');
+      const tt=document.createElementNS(NS,'title'); tt.textContent=(n.t===t ? '(this ticket) ' : '')+(isNx ? '➜ next action — ' : '')+(n.t.text||'(untitled)')+(siblings>1 ? '  (right-click: next action)' : ''); rc.append(tt);
       if (n.t!==t) rc.addEventListener('click', e=>{ e.stopPropagation(); const id=n.t.id; commitDetail(); const x=findTask(id); if (x) openDetail(x); });
+      if (siblings>1) rc.addEventListener('contextmenu', e=>{
+        e.preventDefault(); e.stopPropagation();
+        const who=(par.text||'untitled').split('\n')[0].slice(0,40);
+        openCtxMenu(e.clientX, e.clientY, [ isNx
+          ? { label:'Clear next action of “'+who+'”', key:'a', fn:()=>setFamilyNext(par,null) }
+          : { label:'➜ Make next action of “'+who+'”', key:'a', fn:()=>setFamilyNext(par,n.t) } ]);
+      });
       svg.append(rc);
       const lt=document.createElementNS(NS,'text');
       lt.setAttribute('x', n.x+W/2); lt.setAttribute('y', n.y+H/2); lt.setAttribute('text-anchor','middle'); lt.setAttribute('dominant-baseline','central');
-      lt.textContent=isP ? 'P' : tierOf(n.t)==null ? '—' : String(tierOf(n.t));
+      lt.textContent=(isNx ? '➜ ' : '')+(isP ? 'P' : tierOf(n.t)==null ? '—' : String(tierOf(n.t)));
       svg.append(lt);
     }
     box.append(svg);
@@ -20702,7 +20753,23 @@
   // (or link the live ticket whose title they match), empty ones are dropped, and parent links
   // are written. e.g. right-click "Fix sink" › Add sister, name it "Buy parts", Done.
   const famEl=$('#fam'), famStage=$('#fam-stage');
-  let fam=null;   // { focusId, tier, nodes: Map(key → {key, t, text, link, parent}), seq, onAfter }
+  let fam=null;   // { focusId, tier, nodes: Map(key → {key, t, text, link, parent}), seq, onAfter, project, next }
+  // true after a ticket's info was opened from the popup: that sheet sits over the popup and owns the keys
+  let famInfo=false;
+  const famInfoOver = () => famInfo && !detail.hidden;
+  function famShowInfo(t){
+    const id=t.id;
+    if (editing && !detail.hidden) commitDetail();
+    const x=findTask(id); if (!x) return;
+    famInfo=true; openDetail(x);
+  }
+  // the daughter a mother's next action is, in the draft: the only daughter, else the chosen one
+  function famNextKey(k){
+    const ks=famKids(k).filter(c=>!(c.t && isNote(c.t)));
+    if (ks.length===1) return ks[0].key;
+    const v=fam.next.get(k);
+    return v!=null && ks.some(c=>c.key===v) ? v : null;
+  }
   const famIsPh = n => !n.t;
   function openFamily(t, onAfter){
     if (!t || !findTask(t.id)) return;
@@ -20721,7 +20788,11 @@
     const tier = (editing===t && !detail.hidden && draftTier!=='SD' && !isProject(t)) ? (draftTier??null) : (tierFrom?.tier??null);
     // a family filed in a project shows that project above its top ticket
     const project = !isProject(top) && top.project && findProject(top.project) ? top.project : null;
-    fam={ focusId:t.id, tier, nodes, seq:0, onAfter, project };
+    // the daughter each mother has named as her next action (mother key → daughter key); a draft like the rest
+    const next=new Map();
+    for (const n of nodes.values()) if (n.t && n.t.nextChildId!=null && nodes.has(n.t.nextChildId)) next.set(n.key, n.t.nextChildId);
+    famInfo=false;
+    fam={ focusId:t.id, tier, nodes, seq:0, onAfter, project, next };
     $('#fam-msg').textContent=''; $('#fam-msg').classList.remove('note');
     famEl.hidden=false;
     renderFamily();
@@ -20753,10 +20824,19 @@
     const items=[];
     // a project sits at the top: it only takes daughters
     if (!famIsPh(n) && isProject(n.t)){
+      items.push({ label:'Project info', key:'i', fn:()=>famShowInfo(n.t) });
       items.push({ label:'Add daughter', key:'d', fn:()=>{ famAddPh(n.key); renderFamily(); } });
       openCtxMenu(ev.clientX, ev.clientY, items); return;
     }
+    if (!famIsPh(n)) items.push({ label:'Ticket info', key:'i', fn:()=>famShowInfo(n.t) });
     if (famIsPh(n)) items.push({ label: n.text ? 'Change ticket…' : 'Pick or name a ticket…', key:'n', fn:()=>famEdit(n, box) });
+    // next action among sisters: only where there is a choice (the mother has two or more daughters)
+    const pn = n.parent!=null ? fam.nodes.get(n.parent) : null;
+    if (pn && famKids(pn.key).filter(c=>!(c.t && isNote(c.t))).length>1 && !(n.t && isNote(n.t))){
+      const on=famNextKey(pn.key)===n.key, who=(pn.text||'new ticket').split('\n')[0].slice(0,40);
+      items.push(on ? { label:'Clear next action of “'+who+'”', key:'a', fn:()=>{ fam.next.delete(pn.key); renderFamily(); } }
+                    : { label:'➜ Make next action of “'+who+'”', key:'a', fn:()=>{ fam.next.set(pn.key, n.key); renderFamily(); } });
+    }
     if (n.parent==null) items.push({ label:'Add parent', key:'p', fn:()=>{ n.parent=famAddPh(null); renderFamily(); } });
     items.push({ label:'Add daughter', key:'d', fn:()=>{ famAddPh(n.key); renderFamily(); } });
     items.push({ label:'Add sister', key:'s', fn:()=>{
@@ -20959,6 +21039,8 @@
       const box=document.createElement('div'); box.className='fam-node'; box.dataset.key=String(n.key);
       box.style.left=p.x+'px'; box.style.top=p.y+'px';
       if (n.key===fam.focusId) box.classList.add('focus');
+      const mom = n.parent!=null ? fam.nodes.get(n.parent) : null;
+      const isNx = !!mom && famKids(mom.key).filter(c=>!(c.t && isNote(c.t))).length>1 && famNextKey(mom.key)===n.key;
       if (famIsPh(n)){
         box.classList.add('ph');
         if (n.text){ box.classList.add('named'); box.textContent=n.text; }
@@ -20977,6 +21059,7 @@
         box.style.setProperty('--ft', tierVar(fam.tier));
         box.title='Click to add a parent, daughter or sister';
       }
+      if (isNx){ box.classList.add('next'); const k=document.createElement('span'); k.className='fam-kind fam-next'; k.textContent='➜ Next action'; box.prepend(k); }
       box.onclick=e=>{ e.stopPropagation(); famMenu(n,e,box); };
       box.oncontextmenu=e=>{ e.preventDefault(); e.stopPropagation(); famMenu(n,e,box); };
       famStage.append(box);
@@ -21014,6 +21097,14 @@
         touch(t);
       }
     }
+    // each mother's chosen next action (only while that daughter is still hers)
+    for (const n of fam.nodes.values()){
+      if (famIsPh(n)) continue;
+      const t=findTask(idOf.get(n.key)); if (!t) continue;
+      const nk=fam.next.get(n.key), kid=nk!=null ? findTask(idOf.get(nk)) : null;
+      const nid = kid && kid.parentId===t.id ? kid.id : null;
+      if ((t.nextChildId??null)!==nid){ t.nextChildId=nid; touch(t); }
+    }
     // a project has no tier, so its first ticket carries the family's tier instead
     const anchor = focus && isProject(focus) ? familyOf(focus.id).find(m=>!isProject(m)) : focus;
     if (anchor){
@@ -21038,7 +21129,7 @@
   famEl.addEventListener('pointerdown', e=>{ if (e.target===famEl) closeFamily(); });
   // Esc cancels, before the page-wide Esc can close the ticket sheet underneath
   window.addEventListener('keydown', e=>{
-    if (famEl.hidden || !ctx.hidden || !ctxSub.hidden) return;
+    if (famEl.hidden || !ctx.hidden || !ctxSub.hidden || famInfoOver()) return;
     if (e.key!=='Escape'){
       // the popup owns the keyboard: bare letters must not reach the board or the sheet under it
       const a=document.activeElement;
@@ -22863,7 +22954,7 @@
   // (left key goes down, right key goes up, as with j/k).
   // Also moves to the previous / next ticket (see below).
   window.addEventListener('keydown', e=>{
-    if (detail.hidden || !tfEl.hidden || !ctx.hidden || !ctxSub.hidden || !famEl.hidden) return;
+    if (detail.hidden || !tfEl.hidden || !ctx.hidden || !ctxSub.hidden || (!famEl.hidden && !famInfoOver())) return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     const a=document.activeElement;
     if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
