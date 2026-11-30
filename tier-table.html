@@ -14899,6 +14899,25 @@
       touch(m);
     }
   }
+  // One family, one category. Everyone connected to `t` takes t's category (a project keeps its own).
+  // e.g. set a mother to "work": her daughters, sisters and the rest of the family become "work".
+  function moveFamilyToCategory(t, cat){
+    cat=cat||null;
+    for (const m of familyOf(t.id)){
+      if (m.id===t.id || isProject(m) || (m.category||null)===cat) continue;
+      m.history.push({ type:'tag', t:now(), label:'Category: '+(m.category||'—')+' → '+(cat||'—')+' (with family)' });
+      m.category=cat;
+      if (editing && editing.id===m.id){ draftCat=cat; renderCatBtns(); }
+      touch(m);
+    }
+  }
+  // A ticket just born into a family takes the category the family already has.
+  function adoptFamilyCategory(t){
+    const o=familyOf(t.id).find(m=>m.id!==t.id && !isProject(m));
+    if (!o || (t.category||null)===(o.category||null)) return;
+    t.history.push({ type:'tag', t:now(), label:'Category: '+(t.category||'—')+' → '+(o.category||'—')+' (from family)' });
+    t.category=o.category||null;
+  }
   const detachChildrenOf = id => { for (const t of tasks) if (t.parentId===id) t.parentId=null; };
   const normTag = s => s.trim().toLowerCase().replace(/^#+/,'').replace(/[^\w-]+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'');
   // ── hashtags ──
@@ -15419,11 +15438,11 @@
     quick._beforeId=null;
     tasks.push(t);
     // a ticket born into a family (daughter / split / new-parent) adopts that family's tier
-    if (t.parentId!=null) moveFamilyToTier(t, t.tier);
+    if (t.parentId!=null){ moveFamilyToTier(t, t.tier); adoptFamilyCategory(t); }
     // split flow: first ticket becomes the parent, then subsequent ones are sisters
     if (quick._splitPhase==='parent'){
       const orig=findTask(quick._splitFromId);
-      if (orig){ orig.parentId=t.id; moveFamilyToTier(t, t.tier); }
+      if (orig){ orig.parentId=t.id; moveFamilyToTier(t, t.tier); adoptFamilyCategory(t); }
       quick._splitPhase='sisters'; quick._subtaskParentId=t.id;
       const nm=(orig&&orig.text)?orig.text.trim():'(untitled)';
       quickText.value=''; $('#quick-mark').value=''; $('#quick-brain').value='';
@@ -15443,7 +15462,7 @@
     // wire new-parent relationship: the new ticket becomes parent of the target child
     if (quick._newParentForChildId!=null){
       const child=findTask(quick._newParentForChildId);
-      if (child){ child.parentId=t.id; moveFamilyToTier(t, t.tier); }
+      if (child){ child.parentId=t.id; moveFamilyToTier(t, t.tier); adoptFamilyCategory(t); }
       quick._newParentForChildId=null;
       closeQuick(); render(); return;
     }
@@ -16529,8 +16548,8 @@
   // directly rather than `editing`, since the detail modal need not be open.
   // On linking, the two families merge — so the joined-in side is pulled onto the tier of the
   // ticket that was right-clicked, keeping the "one family, one tier" rule true immediately.
-  function pickParentFor(t){ openPicker('Select parent', c=>canSetParent(t.id,c.id), sel=>{ t.parentId=sel.id; moveFamilyToTier(t, t.tier); touch(t); if(editing&&editing.id===t.id) renderRelations(); render(); }); }
-  function pickChildFor(t){ openPicker('Select daughter', c=> c.id!==t.id && c.parentId!==t.id && canSetParent(c.id,t.id), sel=>{ sel.parentId=t.id; moveFamilyToTier(t, t.tier); touch(t); if(editing&&editing.id===t.id) renderRelations(); render(); }); }
+  function pickParentFor(t){ openPicker('Select parent', c=>canSetParent(t.id,c.id), sel=>{ t.parentId=sel.id; moveFamilyToTier(t, t.tier); moveFamilyToCategory(t, t.category); touch(t); if(editing&&editing.id===t.id) renderRelations(); render(); }); }
+  function pickChildFor(t){ openPicker('Select daughter', c=> c.id!==t.id && c.parentId!==t.id && canSetParent(c.id,t.id), sel=>{ sel.parentId=t.id; moveFamilyToTier(t, t.tier); moveFamilyToCategory(t, t.category); touch(t); if(editing&&editing.id===t.id) renderRelations(); render(); }); }
   function createParentFor(t){
     quickTarget = t.tier ? displayKeyFor(t.tier) : 'BL'; quickCat=t.category||null; quickTime=null; quickDiff=null; quickSize=null;
     quickText.value=''; $('#quick-mark').value=''; $('#quick-brain').value='';
@@ -16592,6 +16611,7 @@
     t[prop]=next;
     const NAME={ category:'Category', difficulty:'Difficulty', size:'Size', willing:'Willingness', action:'Physical action', noteColor:'Colour', timec:'Time' };
     t.history.push({ type:'tag', t:now(), label:NAME[prop]+': '+(prev||'—')+' → '+(next||'—') });
+    if (prop==='category') moveFamilyToCategory(t, next);
     if (editing && editing.id===t.id){
       if (prop==='category'){ draftCat=next; renderCatBtns(); }
       else if (prop==='difficulty'){ draftDiff=next; renderDiffRow(); }
@@ -20160,7 +20180,9 @@
     // Someday is a separate list: move the ticket across when its tier button says so
     if (toSD && !inSomeday(t)){ tasks=tasks.filter(x=>x!==t); someday.push(t); }
     else if (!toSD && inSomeday(t)){ someday=someday.filter(x=>x!==t); tasks.push(t); } // logged by logPropChanges
+    const catWas=t.category||null;
     t.category=draftCat||null;
+    if (t.category!==catWas) moveFamilyToCategory(t, t.category);   // only a change spreads
     t.timec=draftTime||null;
     t.action=draftAction||null;
     t.tags=[...draftTags];
@@ -21001,6 +21023,7 @@
         anchor.tier=tier; anchor.order=orderForInsert(displayKeyFor(tier),null); touch(anchor);
       }
       moveFamilyToTier(anchor, anchor.tier);
+      moveFamilyToCategory(anchor, anchor.category);
       // an open sheet for one of them would put its old tier back on Done, so it follows too
       if (editing && !detail.hidden && draftTier!=='SD' && familyOf(focus.id).includes(editing)){ draftTier=editing.tier; renderTierBtns(); }
     }
@@ -21376,6 +21399,7 @@
     // a sister belongs where the rest of her family lives
     const pn=familyProjectOf(editing) || (parent?familyProjectOf(parent):null);
     if (pn && findProject(pn)){ t.project=pn; t.projectOrder=projOrderForInsert(pn, null, t.id); }
+    if (parent) adoptFamilyCategory(t); else t.category=editing.category||null;
     tasks.push(t); const id=t.id; commitDetail(); const nt=findTask(id); if(nt) openDetail(nt);
   }
   // ── sister composer ──
@@ -21636,8 +21660,8 @@
     renderRelations();
   }
   // Same merge rule as the right-click pickers: the new relative joins the editing ticket's tier.
-  function pickParent(){ openPicker('Select parent', c=>canSetParent(editing.id,c.id), sel=>{ editing.parentId=sel.id; moveFamilyToTier(editing, editing.tier); renderRelations(); render(); }); }
-  function pickChild(){ openPicker('Select daughter', c=> c.id!==editing.id && c.parentId!==editing.id && canSetParent(c.id,editing.id), sel=>{ sel.parentId=editing.id; moveFamilyToTier(editing, editing.tier); renderRelations(); render(); }); }
+  function pickParent(){ openPicker('Select parent', c=>canSetParent(editing.id,c.id), sel=>{ editing.parentId=sel.id; moveFamilyToTier(editing, editing.tier); moveFamilyToCategory(editing, editing.category); renderRelations(); render(); }); }
+  function pickChild(){ openPicker('Select daughter', c=> c.id!==editing.id && c.parentId!==editing.id && canSetParent(c.id,editing.id), sel=>{ sel.parentId=editing.id; moveFamilyToTier(editing, editing.tier); moveFamilyToCategory(editing, editing.category); renderRelations(); render(); }); }
 
   // ── notes (card grid, expandable in place) ──
   const notesGrid=$('#notes-grid');
@@ -28790,7 +28814,7 @@ const SPRITES = {
   }
   const allHave = (f) => { const l=selTickets(); return l.length && l.every(f); };
   const mark = (f) => allHave(f) ? '  ✓' : (selTickets().some(f) ? '  (some)' : '');
-  function setField(label, key, val){ bulk(label, t=>{ t[key]=val; }); }
+  function setField(label, key, val){ bulk(label, t=>{ t[key]=val; if (key==='category') moveFamilyToCategory(t, val); }); }
   function syncSelBar(){
     const bar=$('#selbar'); if (!bar) return;
     // nothing picked (also the case on the very first render, before the helpers below exist)
