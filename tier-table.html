@@ -25902,8 +25902,10 @@ const SPRITES = {
     const box=document.createElement('div'); box.className='fsug'; box.hidden=true;
     (field.closest('.ta-wrap')||field).after(box);
     let tm=0;
+    // shown only while the title is being typed in: leaving the field closes the list
+    const focused=()=>document.activeElement===field || (rtCur && rtCur.ta===field);
     const update=()=>{
-      const list = active() ? titleLookalikes(field.value, exceptId()) : [];
+      const list = active() && focused() ? titleLookalikes(field.value, exceptId()) : [];
       box.hidden=!list.length; box.innerHTML='';
       if (!list.length) return;
       const head=document.createElement('div'); head.className='fsug-head';
@@ -25930,6 +25932,7 @@ const SPRITES = {
     };
     const soon=()=>{ clearTimeout(tm); tm=setTimeout(update, 120); };
     ['input','keyup','focus'].forEach(ev=>field.addEventListener(ev, soon));
+    field.addEventListener('blur', ()=>{ clearTimeout(tm); tm=setTimeout(update, 0); });
     const api={ update }; FSUG_LIST.push(api); return api;
   }
   function fsugRefreshAll(){ for (const s of (FSUG_LIST||[])) s.update(); }
