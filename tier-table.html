@@ -5186,6 +5186,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   document.getElementById('rt-vim').onchange=e=>{ rtVim=e.target.checked; rtApply(); };
   document.getElementById('rt-md').onchange=e=>{ rtMd=e.target.checked; rtApply(); };
   rtApply();
+  // Ctrl+Alt+Shift+V turns the Vim setting on or off from anywhere. In a brainstorm or note box
+  // it switches that box at once, where the cursor stands (like its Vim button).
+  window.addEventListener('keydown', e=>{
+    if (!(e.ctrlKey && e.altKey && e.shiftKey) || e.metaKey || e.code!=='KeyV' || e.repeat) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const a=document.activeElement;
+    const ta = rtCur ? rtCur.ta : (a && a.tagName==='TEXTAREA' && a.matches(RT_SEL) ? a : null);
+    if (ta && ta.id!=='ff-edit') rtToggleVim(ta);
+    else {
+      rtVim=!rtVim; rtApply();
+      for (const b of document.querySelectorAll('.ta-vim')) if (!b.closest('#field-focus')) rtVimBtnState(b, rtVim);
+    }
+    if (typeof kbNote==='function') kbNote(rtVim ? 'Vim keys on' : 'Vim keys off');
+  }, true);
 
   const TIER_UNIVERSE = ['S','A','B','C','D','E'];   // full set, highest → lowest
   let activeTiers = ['S','A','B','D'];               // which rows are shown
@@ -28481,6 +28495,7 @@ const SPRITES = {
       [['Esc'],'Leave the field (again closes the sheet it is in)'],
       [['Ctrl','Enter'],'Done typing: leave the field'],
       [['Ctrl','K'],'Wrap the selection as a link'],
+      [['Ctrl','Alt','Shift','V'],'Vim keys on / off (brainstorms and notes) — from anywhere'],
       [['#'],'Tag autocomplete: ↑ ↓ to pick, Enter or Tab to take'],
       [['Alt','↑','↓'],'Move a draft line up / down (batch composers)'],
     ]],
