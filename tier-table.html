@@ -4314,6 +4314,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     <button id="b-gray" class="tbtn">Muted</button>
     <!-- REMNANT: <button id="b-spotlight"> (Spotlight, → List, ⤡ rest, ✕) — removed with spotlight mode -->
     <button id="b-undo" class="tbtn bar-keep" hidden>↶ Undo</button>
+    <button id="b-shrink-dated" class="tbtn bar-keep" hidden title="Near-sight: shrink every ticket with a Do-on date after today, for an hour. Tickets dated today or earlier stay.">⤡ Near-sight</button>
     <button id="b-shrunk" class="tbtn bar-keep" hidden>⤢ All <span class="n" id="n-shrunk">0</span><span class="shrunk-left" id="shrunk-left"></span></button>
     <button id="b-find" class="tbtn bar-keep" title="Find a ticket by name in this view  ( / )" aria-label="Find">🔍<span class="bar-lbl"> Find</span></button>
     <button id="b-nextup" class="tbtn bar-keep" title="Go somewhere worth going — press again for another  ( N )">🎲</button>
@@ -6113,7 +6114,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!shrinkTick) shrinkTick=setInterval(syncShrinkBtn, 30000);
   }
   const fmtLeft = ms => { const m=Math.max(1, Math.ceil(ms/60000)); return m<60 ? m+'m' : Math.floor(m/60)+'h'+(m%60 ? ' '+(m%60)+'m' : ''); };
+  // Board and Columns: shrink the tickets whose Do-on date is after today; today and passed dates stay
+  const datedToShrink = () => { const d=ymdToday(); return tasks.filter(t=>t.doOn && t.doOn>d && passesFilter(t) && !isShrunk(t.id)); };
   function syncShrinkBtn(){
+    const sd=$('#b-shrink-dated'); if (sd) sd.hidden=!(view==='board' || view==='tboard');
     const b=$('#b-shrunk'); if (!b) return;
     b.hidden=!shrunk.size;
     if (!shrunk.size) return;
@@ -15676,6 +15680,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function applyGray(){ document.documentElement.toggleAttribute('data-gray', grayMode); $('#b-gray').classList.toggle('on', grayMode); try{ localStorage.setItem('tier-table-gray', grayMode?'1':'0'); }catch(_){} }
   $('#b-gray').onclick=()=>{ grayMode=!grayMode; applyGray(); };
   $('#b-shrunk').onclick=()=>unshrink();
+  $('#b-shrink-dated').onclick=()=>shrinkTickets(datedToShrink());
   $('#b-undo').onclick=undoClick;
   applyGray();
   // ── find: search a view's tickets by name, then land on the one you pick ───────────────
