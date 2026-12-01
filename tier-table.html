@@ -6115,9 +6115,24 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   const fmtLeft = ms => { const m=Math.max(1, Math.ceil(ms/60000)); return m<60 ? m+'m' : Math.floor(m/60)+'h'+(m%60 ? ' '+(m%60)+'m' : ''); };
   // Board and Columns: shrink the tickets whose Do-on date is after today; today and passed dates stay
-  const datedToShrink = () => { const d=ymdToday(); return tasks.filter(t=>t.doOn && t.doOn>d && passesFilter(t) && !isShrunk(t.id)); };
+  // Once any are shrunk, the same button brings them back. e.g. Fade future → Show future → Fade future.
+  const futureDated = () => { const d=ymdToday(); return tasks.filter(t=>t.doOn && t.doOn>d); };
+  const fadedFuture = () => futureDated().filter(t=>isShrunk(t.id));
+  function fadeFutureClick(){
+    const back=fadedFuture();
+    if (back.length) unshrink(back.map(t=>t.id));
+    else shrinkTickets(futureDated().filter(t=>passesFilter(t)));
+  }
   function syncShrinkBtn(){
-    const sd=$('#b-shrink-dated'); if (sd) sd.hidden=!(view==='board' || view==='tboard');
+    const sd=$('#b-shrink-dated');
+    if (sd){
+      sd.hidden=!(view==='board' || view==='tboard');
+      const on=fadedFuture().length>0;
+      sd.textContent = on ? '⤢ Show future' : '⤡ Fade future';
+      sd.classList.toggle('on', on);
+      sd.title = on ? 'Bring back the tickets that Fade future shrank'
+                    : 'Fade future: shrink every ticket with a Do-on date after today, for an hour. Tickets dated today or earlier stay.';
+    }
     const b=$('#b-shrunk'); if (!b) return;
     b.hidden=!shrunk.size;
     if (!shrunk.size) return;
@@ -15680,7 +15695,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function applyGray(){ document.documentElement.toggleAttribute('data-gray', grayMode); $('#b-gray').classList.toggle('on', grayMode); try{ localStorage.setItem('tier-table-gray', grayMode?'1':'0'); }catch(_){} }
   $('#b-gray').onclick=()=>{ grayMode=!grayMode; applyGray(); };
   $('#b-shrunk').onclick=()=>unshrink();
-  $('#b-shrink-dated').onclick=()=>shrinkTickets(datedToShrink());
+  $('#b-shrink-dated').onclick=fadeFutureClick;
   $('#b-undo').onclick=undoClick;
   applyGray();
   // ── find: search a view's tickets by name, then land on the one you pick ───────────────
