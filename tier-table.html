@@ -655,30 +655,26 @@
   .ptl-card{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:4px; padding-top:2px; }
   .ptl-item{ background:var(--surface-2); border:1px solid var(--line-2); border-left:3px solid var(--muted);
     border-radius:6px; padding:4px 7px; font-size:12.5px; color:var(--ink); }
-  .ptl-item.note{ border-left-color:var(--sp); }
-  .ptl-item.note .ptl-line, .ptl-item.edit .ptl-line{ cursor:pointer; }
-  .ptl-item.edit{ border-left-style:dashed; border-left-color:var(--sp); background:transparent; }
-  .ptl-item.edit .ptl-tx{ color:var(--ink-soft); }
-  .ptl-item.edit .ptl-line:hover .ptl-tx{ color:var(--accent); }
-  .ptl-ewhat{ margin-top:2px; font-size:11px; color:var(--ink-soft); }
-  .ptl-item.note .ptl-line:hover .ptl-tx{ color:var(--accent); }
+  .ptl-item.line{ border-left-color:var(--accent); }
   .ptl-line{ display:flex; align-items:baseline; gap:6px; min-width:0; }
   .ptl-time{ flex:0 0 auto; font:700 10px/1 ui-monospace,monospace; color:var(--muted); font-variant-numeric:tabular-nums; }
   .ptl-ic{ flex:0 0 auto; font-size:11px; color:var(--ink-soft); }
   .ptl-tx{ flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
-  .ptl-hbtn{ margin-top:3px; border:0; background:transparent; padding:1px 0; cursor:pointer;
-    font:700 10px/1.2 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
-  .ptl-hbtn:hover{ color:var(--ink); }
-  .ptl-hist{ margin-top:3px; padding-left:8px; border-left:2px solid var(--line); display:flex; flex-direction:column; gap:4px; }
-  .ptl-hrow{ font-size:11px; color:var(--ink-soft); }
-  .ptl-hwhen{ font:700 9.5px/1 ui-monospace,monospace; color:var(--muted); margin-right:6px; }
-  .ptl-hprev{ margin-top:2px; color:var(--muted); font-style:italic; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .pj-tl .ptl-line.more{ cursor:pointer; }
+  .pj-tl .ptl-line.more:hover .ptl-tx{ color:var(--accent); }
+  .pj-tl .ptl-tx{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ptl-fold{ flex:0 0 10px; font-size:10px; color:var(--muted); }
+  .pj-tl .ptl-more{ margin:4px 0 2px 16px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; color:var(--ink-soft); }
+  .pj-tl-top{ display:flex; flex-direction:column; gap:6px; margin:0 0 12px 4px; }
+  .pj-tl-top .tk-add .rl-btn, .pj-tl-fold{ font-size:12px; padding:6px 10px; }
+  .pj-tl-fold{ align-self:flex-start; }
   /* folded: the header alone */
   .proj-panel.folded{ height:auto !important; min-height:0; }
   .proj-panel.folded > :not(.proj-head){ display:none; }
   .proj-panel.folded .proj-head{ border-bottom:0; }
   .proj-head .pfold{ flex:0 0 auto; cursor:pointer; border:0; background:transparent; color:var(--ink-soft);
     font-size:11px; line-height:1; padding:2px 3px; border-radius:4px; }
+  .proj-head .pfold.pinfo{ font-size:20px; padding:2px 5px; }
   .proj-head .pfold:hover{ color:var(--ink); background:var(--line); }
   /* resize grip, bottom-right corner; double-click restores the default size */
   .proj-resize{ position:absolute; right:0; bottom:0; width:14px; height:14px; cursor:nwse-resize; z-index:3;
@@ -7715,7 +7711,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     nhead.append(nh);
     if (selT){
       const addBtn=document.createElement('button'); addBtn.className='rl-btn'; addBtn.textContent='+ Add note';
-      addBtn.onclick=()=>{ closeOtherNoteEdits(selT, null); selT.notes.unshift({id:noteSeq++, text:'', hl:false, color:null, expanded:true, edit:true, _new:true, _orig:'', _focus:true, history:[]}); renderNotesInto(nbody,selT); save(); };
+      addBtn.onclick=()=>{ closeOtherNoteEdits(selT, null); selT.notes.unshift({id:noteSeq++, text:'', hl:false, color:null, expanded:true, edit:true, _new:true, _orig:'', _focus:true, history:[], at:now()}); renderNotesInto(nbody,selT); save(); };
       nhead.append(addBtn);
     }
     const nbody=document.createElement('div'); nbody.className='notes-grid'; nbody.style.width='100%';
@@ -13319,11 +13315,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         ? name+'\n\nPromoted from a ticket on '+shortWhen(proj.origin.convertedAt||proj.origin.createdAt||now())
           +' — right-click the header to turn it back into one.'
         : name)
-        + '\n\nClick to open this project as a ticket — daughters, notes, brainstorm, tags and history.';
-      // a project is a ticket, and its name is the way in
+        + '\n\nClick to '+(folded ? 'unfold' : 'fold')+' this project.';
       pname.style.cursor='pointer';
       pname.addEventListener('pointerdown', e=>e.stopPropagation());
-      pname.onclick=e=>{ e.stopPropagation(); openProjectDetail(name); };
+      pname.onclick=foldBtn.onclick;
+      // the project as a ticket — daughters, notes, brainstorm, tags and history
+      const infoBtn=document.createElement('button'); infoBtn.className='pfold pinfo'; infoBtn.textContent='ⓘ';
+      infoBtn.title='Open this project\'s ticket info';
+      infoBtn.addEventListener('pointerdown', e=>e.stopPropagation());
+      infoBtn.onclick=e=>{ e.stopPropagation(); openProjectDetail(name); };
       const count=document.createElement('span'); count.className='pn'; count.textContent=list.length;
       head.append(rk,pname);
       // due date sits directly beside the name, because "which project is late" is the thing
@@ -13341,7 +13341,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         e.preventDefault(); e.stopPropagation();
         if (proj.due) setProjectDue(proj, null);
       });
-      head.append(dueBtn, count);
+      head.append(dueBtn, infoBtn, count);
       // REMNANT: a ↥ mark here said the project was promoted from a ticket; the header menu still offers turning it back
       // an empty project is on its way out — show how long it has left
       const dl=projDaysLeft(proj);
@@ -13827,7 +13827,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       body.innerHTML='';
       body.append(buildProjTimeline(name, {
         rerender: draw,
-        openNote: n=>{ ov.hidden=true; openDetail(n); },
       }));
       body.scrollTop=keep;
     };
@@ -13835,32 +13834,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   // ── a project's timeline ──
   // The JList timeline's look (a line, a circle per day, a stem to the day's card), applied to
-  // one project: the tickets it completed and the project notes made on each day, each with
-  // its time. Each edit to a note also stands on the day it was made (↻), and the note's whole
-  // history folds out under it, so "what did this note say before" is answered in place.
-  const projTlHistOpen=new Set();   // note ids whose history is unfolded — view state only
-  // what changed in a note, and when: its own history, then its sub-notes' edits; oldest first
-  const pjNoteHist = n => {
-    const hist=[];
-    for (const h of (n.history||[])){
-      if (h.type==='note') continue;   // the sub-note's own history below already has it
-      hist.push(h.type==='text'
-        ? { at:h.t, what:'Title changed — was:', prev:h.text||'(empty)' }
-        : h.type==='brain' ? { at:h.t, what:'Brainstorm edited — was:', prev:h.from||'(empty)' }
-        : { at:h.t, what:h.label||'Changed' });
-    }
-    for (const sn of (n.notes||[])) for (const h of (sn.history||[]))
-      hist.push({ at:h.t, what:'Note edited — was:', prev:h.text||'(empty)' });
-    return hist.filter(h=>h.at).sort((a,b)=>a.at-b.at);
-  };
+  // one project: the task tickets it completed and the lines typed into the timeline, by day.
+  // Each entry shows one line; when it holds more, a click unfolds the rest below that line.
+  const projTlOpen=new Set();     // keys of unfolded entries — view state only
+  const projTlDraft={};           // project name → the line being typed, so a redraw keeps it
+  let projTlDay=null;             // the day the next line goes under (null = today)
   const hhmm = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return p(d.getHours())+':'+p(d.getMinutes()); };
-  // how many entries a project's timeline has: completions, notes made, and their edits
-  // the project ticket's own notes (the project notes) and the edits made to them
-  const projTicketNotes = name => { const pt=projectTicketOf(findProject(name)); return pt ? (pt.notes||[]).filter(n=>(n.text||'').trim() || (n.imgs||[]).length) : []; };
-  const projTicketNoteEdits = name => { const pt=projectTicketOf(findProject(name)); return pt ? (pt.history||[]).filter(h=>h.type==='note' && (h.from||'').trim() && (h.to||'').trim()) : []; };
-  const projTlCount = name => projectCompleted(name).length
-    + pjNotesOf(name).reduce((k,n)=>k+1+pjNoteHist(n).length, 0)
-    + projTicketNotes(name).length + projTicketNoteEdits(name).length;
+  // lines typed into a project's timeline, kept on the project ticket: t.tlLines = [{id, text, at}]
+  const projTlLines = name => { const pt=projectTicketOf(findProject(name)); return pt ? (pt.tlLines||[]) : []; };
+  // completed task tickets only (no notes)
+  const projTlDone = name => projectCompleted(name).filter(x=>(x.kind||'task')==='task');
+  const projTlCount = name => projTlDone(name).length + projTlLines(name).length;
   // the ⏱ buttons say whether there is anything to see: a count when there is, faded when not
   const markTlBtn = (btn, n) => {
     btn.classList.toggle('ptl-empty', !n);
@@ -13868,23 +13852,69 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     btn.append(c);
     btn.title += n ? ' · '+n+' entr'+(n===1?'y':'ies') : ' · nothing yet';
   };
+  // The box on top: a dated line (past or future) for the timeline, and Fold all / Unfold all.
+  function projTlTop(name, rerender, keys){
+    const top=document.createElement('div'); top.className='pj-tl-top';
+    const row=document.createElement('div'); row.className='tk-add';
+    const date=document.createElement('input'); date.type='date'; date.className='tk-date';
+    date.value=projTlDay||todayKey(); date.title='The day this line belongs to — past or future';
+    date.onchange=()=>{ projTlDay = (date.value && date.value!==todayKey()) ? date.value : null; };
+    const ta=document.createElement('textarea'); ta.className='tk-ta'; ta.rows=1;
+    ta.placeholder='Add a line to the timeline…  (Ctrl+Enter adds it)';
+    ta.value=projTlDraft[name]||''; ta.dataset.fkey='ptl:draft:'+name;
+    ta.oninput=()=>{ projTlDraft[name]=ta.value; trackGrow(ta); };
+    const go=document.createElement('button'); go.className='rl-btn accent'; go.textContent='Add';
+    const commit=()=>{
+      const text=(ta.value||'').trim(); if (!text){ ta.focus(); return; }
+      ensureProjectTickets();
+      const pt=projectTicketOf(findProject(name)); if (!pt) return;
+      // the chosen day, at the current clock time
+      const c=new Date(), d=/^\d{4}-\d{2}-\d{2}$/.test(date.value||'') ? new Date(dayKeyToMs(date.value)) : new Date(c);
+      d.setHours(c.getHours(), c.getMinutes(), c.getSeconds(), 0);
+      (pt.tlLines ||= []).push({ id:newId(), text, at:d.getTime() });
+      touch(pt);
+      delete projTlDraft[name];
+      save(); rerender();
+      requestAnimationFrame(()=>{ const f=document.querySelector('textarea[data-fkey="ptl:draft:'+CSS.escape(name)+'"]'); if (f) f.focus(); });
+    };
+    go.onclick=commit;
+    ta.onkeydown=e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); commit(); } };
+    row.append(date, ta, go);
+    top.append(row);
+    if (keys.length){
+      const anyOpen=keys.some(k=>projTlOpen.has(k));
+      const fb=document.createElement('button'); fb.className='rl-btn pj-tl-fold';
+      fb.textContent=anyOpen ? '▴ Fold all' : '▾ Unfold all';
+      fb.onclick=()=>{ for (const k of keys){ if (anyOpen) projTlOpen.delete(k); else projTlOpen.add(k); } rerender(); };
+      top.append(fb);
+    }
+    trackQueueGrow(ta);
+    return top;
+  }
+  function deleteProjTlLine(name, l){
+    const pt=projectTicketOf(findProject(name)); if (!pt) return;
+    pt.tlLines=(pt.tlLines||[]).filter(x=>x!==l);
+    touch(pt); save();
+  }
   function buildProjTimeline(name, opt={}){
-    const rerender=opt.rerender||renderProjects, openNote=opt.openNote||openDetail;
-    const wrap=document.createElement('div'); wrap.className='ptl';
+    const rerender=opt.rerender||renderProjects;
+    const wrap=document.createElement('div'); wrap.className='ptl pj-tl';
     wrap.addEventListener('pointerdown', e=>e.stopPropagation());
     const ev=[];
-    for (const x of projectCompleted(name)) ev.push({ at:x.completedAt, kind:'done', x });
-    for (const n of pjNotesOf(name)){
-      ev.push({ at:n.createdAt||0, kind:'note', x:n });
-      // every edit also stands on the day it was made
-      for (const h of pjNoteHist(n)) ev.push({ at:h.at, kind:'edit', x:n, h });
+    for (const x of projTlDone(name)) ev.push({ at:x.completedAt, kind:'done', x });
+    for (const l of projTlLines(name)) ev.push({ at:l.at, kind:'line', x:l });
+    // what a fold hides: the rest of a line, or a completed ticket's brainstorm and notes
+    for (const e of ev){
+      const all=String(e.x.text||'').trim(), nl=all.indexOf(String.fromCharCode(10));
+      e.head = nl<0 ? all : all.slice(0,nl);
+      e.more = e.kind==='line' ? (nl<0 ? '' : all.slice(nl+1).trim())
+        : [e.x.brain, ...(e.x.notes||[]).map(n=>n.text)].map(t=>String(t||'').trim()).filter(Boolean).join('\n\n');
     }
-    // the project notes kept on the project ticket, and their edits; a click opens the project
-    for (const n of projTicketNotes(name)) ev.push({ at:n.at||0, kind:'pnote', x:n });
-    for (const h of projTicketNoteEdits(name)) ev.push({ at:h.t||0, kind:'pedit', x:{ text:h.to }, h });
+    const keyOf = e => e.kind+':'+e.x.id;
+    wrap.append(projTlTop(name, rerender, ev.filter(e=>e.more).map(keyOf)));
     if (!ev.length){
       const e=document.createElement('div'); e.className='proj-empty';
-      e.textContent='Nothing yet — completed tickets, project notes and their edits appear here, by day.';
+      e.textContent='Nothing yet — completed tickets and the lines you add appear here, by day.';
       wrap.append(e); return wrap;
     }
     ev.sort((a,b)=>b.at-a.at);   // newest first, like the Completed list
@@ -13901,61 +13931,28 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       dot.title=d.k+' · '+agoWords(d.at);
       const card=document.createElement('div'); card.className='ptl-card';
       for (const e of d.items){
-        const it=document.createElement('div'); it.className='ptl-item '+e.kind;
+        const key=keyOf(e), open=!!e.more && projTlOpen.has(key);
+        const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':'');
+        // ▸ / ▾ when there is more to see; an empty slot otherwise, so the rows line up
+        const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
         const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmm(e.at);
-        const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent= e.kind==='done' ? '✓' : (e.kind==='edit' || e.kind==='pedit') ? '↻' : '✎';
-        const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=e.x.text||(e.kind==='note'?'(empty note)':'(untitled)');
-        const line=document.createElement('div'); line.className='ptl-line'; line.append(tm,ic,tx);
+        const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=e.head||'(untitled)';
+        const line=document.createElement('div'); line.className='ptl-line'+(e.more?' more':''); line.append(fold,tm);
+        if (e.kind==='done'){ const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent='✓'; line.append(ic); }
+        line.append(tx);
         it.append(line);
-        if (e.kind==='pnote' || e.kind==='pedit'){
-          it.classList.add(e.kind==='pnote' ? 'note' : 'edit');
-          tx.textContent=(e.x.text||'').trim().split(String.fromCharCode(10))[0] || '(image)';
-          if (e.kind==='pedit'){
-            const what=document.createElement('div'); what.className='ptl-ewhat'; what.textContent='Project note edited — was:'; it.append(what);
-            const pv=document.createElement('div'); pv.className='ptl-hprev'; pv.textContent=e.h.from; it.append(pv);
-          }
-          it.title='Project note '+(e.kind==='pnote' ? 'written ' : 'edited ')+shortWhen(e.at)+' — click to open the project';
-          line.onclick=ev2=>{ ev2.stopPropagation(); const pt=projectTicketOf(findProject(name)); if (pt) openNote(pt); };
-        } else if (e.kind==='done'){
+        if (e.more){
+          line.onclick=ev2=>{ ev2.stopPropagation(); if (open) projTlOpen.delete(key); else projTlOpen.add(key); rerender(); };
+          if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=e.more; it.append(m); }
+        }
+        if (e.kind==='done'){
           it.style.borderLeftColor=tierVar(e.x.tier);
           it.title=(e.x.text||'(untitled)')+'\n\nCompleted '+shortWhen(e.at)+' ('+agoWords(e.at)+'). Right-click to delete it for good.';
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openCompletedMenu(e.x, ev2.clientX, ev2.clientY); });
-        } else if (e.kind==='edit'){
-          const n=e.x;
-          const what=document.createElement('div'); what.className='ptl-ewhat'; what.textContent=e.h.what;
-          it.append(what);
-          if (e.h.prev!=null){ const pv=document.createElement('div'); pv.className='ptl-hprev'; pv.textContent=e.h.prev; it.append(pv); }
-          it.title='Project note edited '+shortWhen(e.at)+' — click to open the note';
-          line.onclick=ev2=>{ ev2.stopPropagation(); openNote(n); };
-          it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openPJNoteMenu(n, ev2.clientX, ev2.clientY); });
         } else {
-          const n=e.x;
-          if (n.noteColor){ const c=NOTE_COLORS.find(x=>x.key===normNoteColor(n.noteColor)); if (c) it.style.borderLeftColor=c.hex; }
-          it.title='Project note created '+shortWhen(e.at)+' — click to open, right-click to convert or delete';
-          line.onclick=ev2=>{ ev2.stopPropagation(); openNote(n); };
-          it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openPJNoteMenu(n, ev2.clientX, ev2.clientY); });
-          // what changed, and when: the note's own history, then its sub-notes' edits
-          const hist=pjNoteHist(n);
-          if (hist.length){
-            const open=projTlHistOpen.has(n.id);
-            const hb=document.createElement('button'); hb.className='ptl-hbtn';
-            hb.textContent=(open?'▾ ':'▸ ')+'History ('+hist.length+')';
-            hb.title='What changed in this note, and when';
-            hb.onclick=ev2=>{ ev2.stopPropagation(); if (open) projTlHistOpen.delete(n.id); else projTlHistOpen.add(n.id); rerender(); };
-            it.append(hb);
-            if (open){
-              const hl=document.createElement('div'); hl.className='ptl-hist';
-              for (const h of hist){
-                const row=document.createElement('div'); row.className='ptl-hrow';
-                const w=document.createElement('span'); w.className='ptl-hwhen'; w.textContent=shortWhen(h.at);
-                const what=document.createElement('span'); what.className='ptl-hwhat'; what.textContent=h.what;
-                row.append(w,what);
-                if (h.prev!=null){ const pv=document.createElement('div'); pv.className='ptl-hprev'; pv.textContent=h.prev; row.append(pv); }
-                hl.append(row);
-              }
-              it.append(hl);
-            }
-          }
+          it.title='Added for '+shortWhen(e.at)+' — right-click to delete';
+          it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation();
+            openCtxMenu(ev2.clientX, ev2.clientY, [{ label:'Delete this line', danger:true, key:'d', fn:()=>{ deleteProjTlLine(name, e.x); rerender(); } }]); });
         }
         card.append(it);
       }
@@ -18537,7 +18534,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const v=qnoteText.value.trim();
     if (v && qnoteTask){
       qnoteTask.notes = qnoteTask.notes||[];
-      qnoteTask.notes.unshift({id:noteSeq++, text:v, hl:0, color:null, expanded:false, history:[]});
+      qnoteTask.notes.unshift({id:noteSeq++, text:v, hl:0, color:null, expanded:false, history:[], at:now()});
       touch(qnoteTask);
       const wasEditing = editing && editing.id===qnoteTask.id;
       closeQuickNote(); render();
@@ -20456,8 +20453,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (box.hidden) return;
     box.append(buildProjTimeline(p.name, {
       rerender: renderDetailPtl,
-      // leave the project's sheet the way the ‹ › buttons do: keep its edits, then open the note
-      openNote: n=>{ commitDetail(); const nt=findTask(n.id); if (nt) openDetail(nt); },
     }));
   }
   function applyKindVisibility(){
@@ -22870,7 +22865,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   window.addEventListener('pointerup', ()=>endNote(false));
   window.addEventListener('pointercancel', ()=>endNote(true));
   attachNotesDrag(notesGrid);
-  $('#note-add').onclick=()=>{ closeOtherNoteEdits(editing, null); editing.notes.unshift({id:noteSeq++, text:'', hl:false, color:null, expanded:true, edit:true, _new:true, _orig:'', _focus:true, history:[]}); renderNotes(); save(); };
+  $('#note-add').onclick=()=>{ closeOtherNoteEdits(editing, null); editing.notes.unshift({id:noteSeq++, text:'', hl:false, color:null, expanded:true, edit:true, _new:true, _orig:'', _focus:true, history:[], at:now()}); renderNotes(); save(); };
   $('#note-expand').onclick=()=>{ editing.notes.forEach(n=>n.expanded=true); renderNotes(); save(); };
   $('#note-collapse').onclick=()=>{ editing.notes.forEach(n=>n.expanded=false); renderNotes(); save(); };
 
