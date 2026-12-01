@@ -748,10 +748,11 @@
   .proj-swatch{ width:15px; height:15px; border-radius:50%; padding:0; cursor:pointer;
     border:1px solid var(--line); background:transparent; opacity:.75; }
   .proj-swatch:hover{ opacity:1; transform:scale(1.12); }
-  .proj-swatch.on{ opacity:1; box-shadow:0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink-soft); }
+  /* the "on" ring sits inside the dot, so it never covers a neighbour or gets clipped */
+  .proj-swatch.on{ opacity:1; box-shadow:inset 0 0 0 2px var(--surface); border-color:var(--ink-soft); }
   /* "no colour" reads as an empty slot, so it is a ring rather than a filled dot */
   .proj-swatch.none{ background:transparent; border-style:dashed; }
-  .proj-swatch.none.on{ box-shadow:0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink-soft); }
+  .proj-swatch.none.on{ border-color:var(--ink-soft); border-style:solid; }
   /* a coloured project stains its own chrome: the header stripe, the rank chip and the left
      edge of every card in the column. --pcol is set on the panel by renderProjects(). */
   .proj-panel.tinted{ border-color:color-mix(in srgb, var(--pcol) 45%, transparent); }
@@ -2486,8 +2487,9 @@
   .proj-top .proj-pri button{ padding:1px 4px; font-size:10px; }
   .proj-top .proj-colors{ margin-left:auto; flex-wrap:nowrap; gap:2px; min-width:0; overflow:hidden; }
   .proj-top .proj-swatch{ width:10px; height:10px; flex:0 0 auto; }
-  .proj-top .proj-colors{ gap:1px; }
-  .proj-top .proj-swatch.on, .proj-top .proj-swatch.none.on{ box-shadow:0 0 0 1.5px var(--surface), 0 0 0 2.5px var(--ink-soft); }
+  .proj-top .proj-colors{ gap:3px; }
+  .proj-top .proj-swatch:hover{ transform:none; }
+  .proj-top .proj-swatch.on{ box-shadow:inset 0 0 0 1.5px var(--surface); }
   /* inside its own project the card needs no chip naming that project */
   .proj-body .card .cr.proj{ display:none; }
   /* definition of done above the list: one line until expanded */
@@ -4151,7 +4153,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 .tk-tl .tk-item .ptl-line{ align-items:center; gap:10px; }
 .tk-tl .tk-item .ptl-time{ font-size:11px; }
 .tk-tl .tk-item .ptl-ic{ font-size:14px; }
-.tk-tl .tk-item .ptl-tx{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tk-tl .tk-item .ptl-tx{ font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .tk-tl .tk-item.open .ptl-tx{ white-space:normal; }
 .tk-fold{ flex:0 0 auto; width:12px; font-size:12px; color:var(--muted); }
 .tk-super{ font-weight:700; }
@@ -12307,24 +12309,28 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // to tell whose ticket a card is is a colour, not a name read off a chip. Stored as one of the
   // PROJECT_COLORS keys (never a raw hex) so a theme swap re-tints every project at once.
   // The palette must be easy to tell apart from the TIER colours, which also colour a ticket.
-  // The colours come from three coolors.co palettes (green, blue and purple made brighter). Each one sits at least ΔE 26 (CIE76, in
-  // Lab) from every tier colour and at least ΔE 30 from every other project colour. Left out:
-  // white and light grey, the near-black #073b4c (it vanishes on the dark theme), and colours
-  // that were near-copies of one kept here or of a tier.
+  // Mostly a neon palette, plus pink, plum and green from two others. Being fully saturated
+  // keeps them apart from the muted tiers: each sits at least ΔE 29 (CIE76, in Lab) from every
+  // tier colour and at least ΔE 27 from every other project colour.
   const PROJECT_COLORS = [
-    { key:'raspberry', label:'Raspberry', css:'#e83f6f' },
-    { key:'amber',     label:'Amber',     css:'#ffbf00' },
-    { key:'mint',      label:'Mint',      css:'#06d6a0' },
-    { key:'green',     label:'Green',     css:'#2bb24c' },
-    { key:'teal',      label:'Teal',      css:'#59c3c3' },
-    { key:'blue',      label:'Blue',      css:'#1565d8' },
-    { key:'purple',    label:'Purple',    css:'#7b2ff7' },
+    { key:'red',       label:'Red',       css:'#ff0000' },
+    { key:'orange',    label:'Orange',    css:'#ff8700' },
+    { key:'yellow',    label:'Yellow',    css:'#ffd300' },
+    { key:'lime',      label:'Lime',      css:'#a1ff0a' },
+    { key:'spring',    label:'Spring',    css:'#0aff99' },
+    { key:'cyan',      label:'Cyan',      css:'#0aefff' },
+    { key:'blue',      label:'Blue',      css:'#147df5' },
+    { key:'indigo',    label:'Indigo',    css:'#580aff' },
+    { key:'violet',    label:'Violet',    css:'#be0aff' },
+    { key:'pink',      label:'Pink',      css:'#f050ae' },
+    { key:'plum',      label:'Plum',      css:'#990099' },
+    { key:'green',     label:'Green',     css:'#009900' },
   ];
   // Keys from older palettes. A project that wore one keeps a colour rather than losing it:
-  // it moves to the nearest colour above. e.g. an old 'maroon' project becomes Raspberry.
-  const RETIRED_PROJECT_COLORS = { red:'raspberry', crimson:'raspberry', maroon:'raspberry', pink:'raspberry',
-    brown:'amber', orange:'amber', yellow:'amber', sand:'amber', forest:'green', olive:'green',
-    navy:'blue', slate:'blue', violet:'purple', indigo:'purple' };
+  // it moves to the nearest colour above. e.g. an old 'maroon' project becomes Red.
+  const RETIRED_PROJECT_COLORS = { raspberry:'red', crimson:'red', maroon:'red', amber:'yellow',
+    sand:'yellow', brown:'orange', mint:'spring', teal:'cyan', forest:'green', olive:'green',
+    navy:'blue', slate:'blue', gray:'blue', purple:'violet', magenta:'pink' };
   // Anything else — an unknown key, or a raw hex from a hand-edited save — loads as no colour
   // rather than as a broken swatch.
   function normProjectColor(key){
@@ -12339,7 +12345,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const p=findProject(name);
     return p ? projectColorCss(p.color) : null;
   }
-  function newProject(name){ return { name, note:'', emptySince:now(), category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:null, origin:null, ticketId:null, nextId:null }; }
+  // First palette colour that no project uses yet; null when all are taken.
+  function freeProjectColor(){
+    const used=new Set(projects.map(p=>p.color));
+    const c=PROJECT_COLORS.find(c=>!used.has(c.key));
+    return c?c.key:null;
+  }
+  function newProject(name){ return { name, note:'', emptySince:now(), category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:freeProjectColor(), origin:null, ticketId:null, nextId:null }; }
   // ── next action (GTD) ──
   // Every live project should know the one physical thing to do next. With a single action
   // ticket there is nothing to choose, so that one IS the next action. With several, the
