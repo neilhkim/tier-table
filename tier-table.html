@@ -6711,8 +6711,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let tagsSelected = null;   // the tag being read; null = the commonest one
   let tagsQuery = '';
   const TAG_KIND_LABEL = { ticket:'Tickets', project:'Projects', forgotten:'Forgotten',
-                           completed:'Completed', journal:'Journal', period:'Period notes' };
-  const TAG_KIND_ORDER = ['ticket','project','journal','period','completed','forgotten'];
+                           completed:'Completed', journal:'Journal', period:'Period notes', track:'Tracks' };
+  const TAG_KIND_ORDER = ['ticket','project','track','journal','period','completed','forgotten'];
   // ── the Books view ──
   // One horizontal timeline: a bar per book, spanning the days it was being read, over a month
   // scale. A book still open runs to today; a finished one stops where it finished; a dropped
@@ -7361,6 +7361,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         // is now free to scroll itself into view
         if (sec) markTagHits(sec, tag, true);
       });
+      return;
+    }
+    if (r.kind==='track'){
+      const tr=trackById(r.id); if (!tr) return;
+      // unfold the notes that carry the tag, so the word is on screen
+      for (const n of (tr.notes||[])) if (n && !n.off && textHasTag(n.text, tag)) trackOpen.add('n:'+n.id);
+      if (textHasTag(tr.brain, tag)) trackBrainShut.delete(tr.id);
+      view='track'; trackSel=tr.id; persist(); render();
+      requestAnimationFrame(()=>markTagHits($('#track-view'), tag, true));
       return;
     }
     if (r.kind==='period'){
@@ -15198,6 +15207,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const tag of projectTags(pr)) add(tag, { kind:'project', id:pr.ticketId, title:pr.name, sub:'Project note',
         snips:tagSnips([['Note',pr.note],['Definition of done',pr.dod]], tag) });
     }
+    for (const tr of liveTracks()){
+      const pairs=[['Name',tr.name],['Brainstorm',tr.brain],
+        ...(tr.notes||[]).filter(n=>n && !n.off).map(n=>['Note · '+shortDay(n.day), n.text])];
+      for (const tag of textsTags(pairs.map(x=>x[1])))
+        add(tag, { kind:'track', id:tr.id, title:tr.name||'(untitled track)', sub:'Track', snips:tagSnips(pairs, tag) });
+    }
     for (const k of Object.keys(journal)){
       const e=journal[k]; if(!e) continue;
       for (const tag of journalTags(e)) add(tag, { kind:'journal', id:k, title:dayLabel(k), sub:relDayLabel(k),
@@ -17096,6 +17111,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let trackEditNote = null;           // id of the track note being edited in place
   let trackEditDraft = null;          // its text as typed so far, so a re-render keeps it
   let trackEditFull = false;          // the next edit box opens straight into full screen
+  // a track change pushes within seconds, like a new ticket does
+  function trackSave(){ urgentPush=true; save(); }
   const liveTracks = () => tracks.filter(t=>!t.deletedAt)
     .sort((a,b)=>((a.order||0)-(b.order||0)) || String(a.name).localeCompare(String(b.name)));
   const trackById = id => tracks.find(t=>!t.deletedAt && String(t.id)===String(id)) || null;
@@ -17117,7 +17134,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (!l || l.off) return;
       l.off=n; l.ed=n;
     }
-    if (!noSave) save();
+    if (!noSave) trackSave();
   }
   // Where a linked ticket lives now: on the board (or Someday), completed, or forgotten.
   // A deleted one has nowhere, and simply drops off the timeline.
@@ -17191,7 +17208,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const nm=await askText('New track', 'A running concern that keeps coming back — taxes, the car, the house, hospital visits…',
       { placeholder:'Track name', ok:'Create' });
     if (!nm) return null;
-    const tr=newTrack(nm); tracks.push(tr); save();
+    const tr=newTrack(nm); tracks.push(tr); trackSave();
     return tr;
   }
   // The Track submenu of a ticket's (or a completed ticket's) right-click menu: tick a track
@@ -17215,7 +17232,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function openTrackColorMenu(tr, x, y){
     openCtxMenu(x, y, TRACK_COLORS.map(c=>({ label:'■■■', swatch:c, active:tr.color===c,
-      fn:()=>{ tr.color=c; tr.editedAt=now(); save(); render(); } })));
+      fn:()=>{ tr.color=c; tr.editedAt=now(); trackSave(); render(); } })));
   }
   function moveTrack(tr, d){
     const live=liveTracks(), n=now();
@@ -17223,14 +17240,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const i=live.indexOf(tr), j=i+d;
     if (i<0 || j<0 || j>=live.length) return;
     const o=live[j]; [tr.order, o.order]=[o.order, tr.order]; tr.editedAt=o.editedAt=n;
-    save(); render();
+    trackSave(); render();
   }
   function openTrackMenu(tr, x, y){
     const live=liveTracks(), i=live.indexOf(tr);
     openCtxMenu(x, y, [
       { label:'Rename…', fn:async ()=>{
         const nm=await askText('Rename track', '', { value:tr.name, ok:'Rename' });
-        if (!nm) return; tr.name=nm; tr.editedAt=now(); save(); render(); } },
+        if (!nm) return; tr.name=nm; tr.editedAt=now(); trackSave(); render(); } },
       { label:'Colour ▸', fn:()=>openTrackColorMenu(tr, null, null) },
       { label:'Link a ticket…', icon:'⟿', iconColor:'#4fb3a9', fn:()=>openTrackPicker(tr) },
       ...(i>0 ? [{ label:'Move up', fn:()=>moveTrack(tr,-1) }] : []),
@@ -17239,7 +17256,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (!await askConfirm('Delete the track “'+(tr.name||'(untitled)')+'”?',
           'Its brainstorm and its own dated notes go with it. Linked tickets stay where they are.')) return;
         tr.deletedAt=now(); if (String(trackSel)===String(tr.id)) trackSel=null;
-        save(); render(); } },
+        trackSave(); render(); } },
     ]);
   }
   // Link from inside the track: every live ticket and note, then everything completed.
@@ -17387,7 +17404,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const acts=document.createElement('div'); acts.className='tk-acts';
       const start=document.createElement('button'); start.className='rl-btn accent'; start.textContent='Start with the usual ones';
       start.title=TRACK_STARTERS.join(' · ');
-      start.onclick=()=>{ for (const nm of TRACK_STARTERS) tracks.push(newTrack(nm)); save(); trackSel=null; render(); };
+      start.onclick=()=>{ for (const nm of TRACK_STARTERS) tracks.push(newTrack(nm)); trackSave(); trackSel=null; render(); };
       const one=document.createElement('button'); one.className='rl-btn'; one.textContent='+ New track';
       one.onclick=add.onclick;
       const list=document.createElement('div'); list.className='tk-stat'; list.textContent=TRACK_STARTERS.join(' · ');
@@ -17425,7 +17442,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const name=document.createElement('input'); name.className='tk-name'; name.type='text';
     name.value=tr.name||''; name.placeholder='Track name'; name.dataset.fkey='tk:name:'+tr.id;
     name.oninput=()=>{ tr.name=name.value; tr.editedAt=now(); persist(); };
-    name.onchange=()=>{ save(); renderTrackView(); };
+    name.onchange=()=>{ trackSave(); renderTrackView(); };
     name.onkeydown=e=>{ if (e.key==='Enter'){ e.preventDefault(); name.blur(); } };
     const linkBtn=document.createElement('button'); linkBtn.className='rl-btn'; linkBtn.textContent='⟿ Link ticket…';
     linkBtn.title='Put an existing ticket, Reference note or completed ticket on this track (or right-click it anywhere → Track)';
@@ -17473,7 +17490,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ta.placeholder='The overall picture — where this stands, what to remember, what comes next…';
       ta.value=tr.brain||''; ta.dataset.fkey='tk:brain:'+tr.id;
       ta.oninput=()=>{ tr.brain=ta.value; tr.brainAt=now(); persist(); trackGrow(ta); };
-      ta.onblur=()=>save();
+      ta.onblur=()=>trackSave();
       bb.append(ta);
       trackQueueGrow(ta);
     }
@@ -17520,7 +17537,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       tr.notes.push({ id:newId(), day, text, at:n, ed:n, off:null, jday:null });
       delete trackDraft[tr.id];
       trackScrollEnd=true;
-      save(); renderTrackView();
+      trackSave(); renderTrackView();
       requestAnimationFrame(()=>{ const f=$('#track-view textarea[data-fkey="tk:draft:'+tr.id+'"]'); if (f) f.focus(); });
     };
     go.onclick=commit;
@@ -17726,7 +17743,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       'Shown on the timeline above the ticket’s own title. Leave it empty for none.',
       { value:l.title||'', placeholder:'e.g. Filed the 2025 return', ok:'Save' });
     if (v==null) return;
-    l.title=v; l.ed=now(); save(); render();
+    l.title=v; l.ed=now(); trackSave(); render();
   }
   // linking a completed ticket offers a title for it on the track straight away
   function trackLinkMaybeTitle(tr, rec){
@@ -17758,10 +17775,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (ffSrc===ta) return;
       trackEditNote=null; trackEditDraft=null;
       const v=ta.value.trim(), was=(n.text||'').trim();
-      if (!was && (cancelled || !v)){ n.off=now(); n.ed=n.off; save(); }        // never written
+      if (!was && (cancelled || !v)){ n.off=now(); n.ed=n.off; trackSave(); }        // never written
       else if (!cancelled && v!==was){
         if (v){ n.text=v; n.ed=now(); } else { n.off=now(); n.ed=n.off; }
-        save();
+        trackSave();
       }
       if (next && v && !cancelled) opt.next(); else renderTrackView();
     };
@@ -17807,7 +17824,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           { label:'Edit', fn:()=>{ trackEditNote=s.id; trackEditDraft=null; renderTrackView(); } },
           { label:'Add a note', fn:()=>trackAddSub(tr, n) },
           { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(s.text||''); }catch(_){} } },
-          { label:'Delete note', danger:true, fn:()=>{ s.off=now(); s.ed=s.off; save(); render(); } },
+          { label:'Delete note', danger:true, fn:()=>{ s.off=now(); s.ed=s.off; trackSave(); render(); } },
         ]); });
       }
       box.append(row);
@@ -17824,8 +17841,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return [
       { label:'Open '+shortDay(jday)+' in the Journal', icon:'📓', fn:()=>goToJournalDay(jday) },
       { label:target.jday ? 'Journal day: '+shortDay(target.jday)+' — change…' : 'Link a different journal day…', icon:'📓',
-        fn:()=>trackPickDay(x, y, jday, v=>{ target.jday = v===e.day ? null : v; target.ed=now(); save(); render(); }) },
-      ...(target.jday ? [{ label:'Clear the journal day (back to '+shortDay(e.day)+')', fn:()=>{ target.jday=null; target.ed=now(); save(); render(); } }] : []),
+        fn:()=>trackPickDay(x, y, jday, v=>{ target.jday = v===e.day ? null : v; target.ed=now(); trackSave(); render(); }) },
+      ...(target.jday ? [{ label:'Clear the journal day (back to '+shortDay(e.day)+')', fn:()=>{ target.jday=null; target.ed=now(); trackSave(); render(); } }] : []),
     ];
   }
   function openTrackNoteMenu(e, x, y){
@@ -17834,12 +17851,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'Edit', fn:()=>{ trackEditNote=n.id; trackEditDraft=null; renderTrackView(); } },
       { label:'Add a note', fn:()=>{ trackOpen.add(trackEntryKey(e)); trackAddSub(e.tr, n); } },
       { label:'Change the date… ('+shortDay(n.day)+')', icon:'◷', iconColor:'#5b9fd0',
-        fn:()=>trackPickDay(x, y, n.day, v=>{ n.day=v; n.ed=now(); save(); render(); }) },
+        fn:()=>trackPickDay(x, y, n.day, v=>{ n.day=v; n.ed=now(); trackSave(); render(); }) },
       ...trackJournalItems(e, x, y),
       { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(n.text||''); }catch(_){} } },
       { label:'Delete note', danger:true, fn:async ()=>{
         if (!await askConfirm('Delete this note from “'+(e.tr.name||'(untitled)')+'”?', (n.text||'').slice(0,120))) return;
-        n.off=now(); n.ed=n.off; save(); render(); } },
+        n.off=now(); n.ed=n.off; trackSave(); render(); } },
     ]);
   }
   function openTrackTicketMenu(e, x, y){
