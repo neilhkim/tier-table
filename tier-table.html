@@ -19257,7 +19257,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     'estimated-time': ()=>draftEst!=null,
     'do-on': ()=>!!(editing && editing.doOn),
     brainstorm: ()=>!!$('#brain-input').value.trim(),
-    family: ()=>(editing.parentId!=null && !!findTask(editing.parentId)) || famKidsOf(editing).length>0,   // a project's filed tickets count as daughters
+    family: ()=>(editing.parentId!=null && !!findTask(editing.parentId)) || famKidsOf(editing).length>0
+      || (!isProject(editing) && !!editing.project && !!findProject(editing.project)),   // a ticket filed in a project has it as family, like the preview shows   // a project's filed tickets count as daughters
     flags: ()=>draftSpecial.length>0,
     'physical-action': ()=>!!draftAction,
     progress: ()=>(+draftProgress||0)>0,
@@ -20825,7 +20826,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // a family filed in a project gets the project as one more block on top (V), drawn only
     const projName = isProject(top) ? (projectOf(top)?.name||null) : (top.project && findProject(top.project) ? top.project : null);
     const V = projName && !isProject(top) ? { id:'\u0000project' } : null;
-    const kids=x=> x===V ? [top] : famKidsOf(x).sort((a,b)=>(a.order||0)-(b.order||0));
+    // under the project block go all its top tickets, so this ticket's sisters show too
+    const projT = V ? projectTicketOf(findProject(projName)) : null;
+    const vKids = () => projT ? famKidsOf(projT) : tasks.filter(m=>m.project===projName && !isProject(m) && (m.parentId==null || !findTask(m.parentId)));
+    const kids=x=> (x===V ? vKids() : famKidsOf(x)).sort((a,b)=>(a.order||0)-(b.order||0));
     if (top===t && !kids(t).length && !V){
       const a=document.createElement('span'); a.className='fm-alone'; a.textContent='No family yet';
       box.append(a); return box;
