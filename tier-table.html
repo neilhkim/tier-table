@@ -3216,9 +3216,10 @@
   #ctx button.danger:hover, #ctx-sub button.danger:hover{ background:rgba(224,96,95,.16); color:#ffb0b0; }
   #ctx .ctx-swatch, #ctx-sub .ctx-swatch{ flex:0 0 12px; width:12px; height:12px; margin:0 2px; border-radius:3px; border:1px solid var(--line); box-sizing:border-box; }
   /* keyboard shortcut badge on a context-menu row */
-  #ctx button .ctx-key, #ctx-sub button .ctx-key{ flex:0 0 auto; margin-left:8px; font:800 9px/1 ui-monospace,monospace;
-    color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:1px 3px; }
-  #ctx button:hover .ctx-key, #ctx-sub button:hover .ctx-key{ color:var(--ink-soft); }
+  /* the shortcut badge: handed out by position when the menu opens, so it has to read at a glance */
+  #ctx button .ctx-key, #ctx-sub button .ctx-key{ flex:0 0 auto; margin-left:14px; min-width:20px; box-sizing:border-box; text-align:center;
+    font:800 13px/1 ui-monospace,monospace; color:var(--ink); background:none;
+    border:1px solid var(--line); border-radius:5px; padding:3px 5px; }
   #ctx button.ctx-customize{ margin-top:3px; border-top:1px solid var(--line); border-radius:0 0 6px 6px; color:var(--muted); font-weight:500; font-size:11px; }
   /* Categories manager: one folding group per category, its live tickets listed compactly */
   #viewfilter .vf-edit{ opacity:.6; }
@@ -16330,9 +16331,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   document.body.append(ctxSub);
   let ctxMainKeys=null;  // {lowercased key: { fn, submenu }} for the top-level menu
   let ctxSubKeys=null;   // same shape, but for the right-side submenu
-  let ctxFallbackKeys=null; // extra key handlers for the top-level ticket menu only
   let ctxNextPos=null;      // where the next submenu should open
-  const isDigitKey = k => /^\d$/.test(k||'');
   const isSubmenuItem = it => !!it.submenu || (typeof it.label==='string' && it.label.includes('▸'));
   function setCtxNextPosFromEl(el){
     if (!el) return;
@@ -16340,13 +16339,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ctxNextPos={ x:r.right+6, y:r.top-4 };
   }
   function setCtxNextPosFromKey(k, menuEl){
-    const key=(k||'').toLowerCase();
+    const key=k||'';
     if (!key) return;
     const btns=(menuEl||ctx).querySelectorAll('button');
     for (const b of btns){
       const kb=b.querySelector('.ctx-key');
       if (!kb) continue;
-      if (kb.textContent.toLowerCase()!==key) continue;
+      if (kb.textContent!==key) continue;
       setCtxNextPosFromEl(b);
       return;
     }
@@ -16357,42 +16356,66 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // First match wins, so the more specific patterns sit above the general ones.
   // Family: three people side by side — our own constant markup, set with innerHTML where it is used
   const FAMILY_SVG='<svg viewBox="0 0 16 16"><g fill="currentColor"><circle cx="8" cy="4.2" r="2.2"/><path d="M5.3 14v-3.4a2.7 2.7 0 0 1 5.4 0V14z"/><circle cx="2.7" cy="7.4" r="1.7"/><path d="M.5 14v-2a2.2 2.2 0 0 1 4.4 0v2z"/><circle cx="13.3" cy="7.4" r="1.7"/><path d="M11.1 14v-2a2.2 2.2 0 0 1 4.4 0v2z"/></g></svg>';
-  const CTX_ICONS = [
-    [/^delete/i,                 '✕', '#e0605f'],
-    [/^clear\b|^no colou?r/i,    '⌫', '#e0605f'],
-    [/^remove from/i,            '−', '#e0605f'],
-    [/^complete/i,               '✓', '#79b874'],
-    [/never forget/i,            '∞', '#4fb3a9'],
-    [/^select|^unselect/i,       '☐', '#5b9fd0'],
-    [/^forget/i,                 '⌀', '#9a9a9a'],
-    [/^may be forgotten/i,       '⌀', '#9a9a9a'],
-    [/starred/i,                 '★', '#dcbf51'],
-    [/tier/i,                    '▲', '#e0904a'],
-    [/^colou?r/i,                '◐', '#9782d6'],
-    [/flag|work status/i,        '⚑', '#e0605f'],
-    [/physical action/i,         '↯', '#d9a441'],
-    [/^category|new category/i,  '▦', '#9782d6'],
-    [/^(effort|difficulty)/i,             '◆', '#d9a441'],
-    [/^size/i,                   '●', '#5b9fd0'],
-    [/^willingness/i,            '♥', '#79b874'],
-    [/^urgen|^not urgent/i,      '!', '#e0605f'],
-    [/^important|^not important|^importance/i, '◎', '#e0605f'],
-    [/^time\b|business hours|weekend/i, '◷', '#5b9fd0'],
-    [/^add note|^edit|^rename/i, '✎', '#5b9fd0'],
-    [/^history/i,                '↺', '#9a9a9a'],
-    [/^duplicate|^copy/i,        '⧉', '#5b9fd0'],
-    [/^tags?\b/i,                '#', '#9782d6'],
-    [/^marker/i,                 '⌖', '#d9a441'],
-    [/^turn into|^split/i,       '⇄', '#4fb3a9'],
-    [/next action/i,             '➜', '#79b874'],
-    [/^track|^link a ticket|^go to track/i, '⟿', '#4fb3a9'],
-    [/project/i,                 '▤', '#5b9fd0'],
-    [/^family/i,                 FAMILY_SVG, '#4fb3a9'],
-    [/mother|daughter|parent|subtask/i, '⋔', '#4fb3a9'],
-    [/short list/i,              '☰', '#d9a441'],
-    [/^open|^go to|^show/i,      '↗', '#5b9fd0'],
-    [/^move/i,                   '⇅', '#e0904a'],
-  ];
+  // plain text glyphs (︎ keeps ⏱ from turning into a colour emoji), tinted with the section
+  const DSEC_ICONS={ 'estimated-time':'⏱︎', 'do-on':'◷', brainstorm:'✎', family:FAMILY_SVG, flags:'⚑', progress:'◔',
+    marker:'⌖', project:'▤', notes:'¶', tags:'#',
+    // work + home, the two categories every table starts with
+    importance:'!',
+    // the top tier's letter stands for the whole ladder
+    tier:'S',
+    // a cup pyramid: hard to build, easy to knock over
+    effort:'<svg viewBox="0 0 16 16"><path d="M1.1 10.6h3.2l.7 4.2H0.4zM6.4 10.6h3.2l.7 4.2H5.7zM11.7 10.6h3.2l.7 4.2H11.0zM3.7 5.9h3.2l.7 4.2H3.0zM9.1 5.9h3.2l.7 4.2H8.4zM6.4 1.2h3.2l.7 4.2H5.7z" fill="currentColor"/></svg>',
+    type:'<svg viewBox="0 0 16 16"><path d="M3.2 1.6h6.6l3 3v9.8H3.2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9.6 1.8v3h3" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.3 7.6h5.4M5.3 10h5.4M5.3 12.3h3.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+    category:'<svg viewBox="0 0 28 16" class="wide"><path d="M4 4.6V3.1a1.1 1.1 0 0 1 1.1-1.1h2.8A1.1 1.1 0 0 1 9 3.1v1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="1" y="4.6" width="11" height="9.4" rx="1.6" fill="currentColor"/><path d="M21 2.2 27.2 8h-1.6v6h-3.4v-3.6h-2.4V14h-3.4V8h-1.6z" fill="currentColor"/></svg>',
+    // no plain-text glyph exists for these, so they are small line drawings in the section's colour
+    time:'<svg viewBox="0 0 16 16"><rect x="3" y="1.5" width="10" height="13" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><g fill="currentColor"><rect x="5.2" y="3.8" width="1.8" height="1.8"/><rect x="9" y="3.8" width="1.8" height="1.8"/><rect x="5.2" y="7.2" width="1.8" height="1.8"/><rect x="9" y="7.2" width="1.8" height="1.8"/><rect x="7" y="11" width="2" height="3.5"/></g></svg>',
+    urgency:'<svg viewBox="0 0 16 16"><circle cx="10.3" cy="2.6" r="1.7" fill="currentColor"/><path d="M9.3 5.2 7.2 9.6M4.6 6.6 8 5.3l3.4 2.2M7.2 9.6l2.9 1.6-.5 3.4M7.2 9.6 5.5 12.3l-2.9.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    willingness:'<svg viewBox="0 0 16 16"><path d="M8 14s-5.6-3.4-5.6-7.3A3 3 0 0 1 8 4.7a3 3 0 0 1 5.6 2C13.6 10.6 8 14 8 14z" fill="currentColor"/></svg>' };
+  // The detail sheet's section colours (the --sc values in the CSS), for the menus that wear the same icons
+  const DSEC_COLORS={ think:'#5b9bd5', doing:'#3fae74', priority:'#e0605f', doon:'#f0b429', label:'#a07ad8', tag:'#d96aa6', effort:'#d39b2a', none:'var(--muted)' };
+
+  const CTX_ICONS = (()=>{
+    const I=DSEC_ICONS, C=DSEC_COLORS;
+    return [
+      [/^delete/i,                 '✕', '#e0605f'],
+      [/^clear\b|^no colou?r/i,    '⌫', '#e0605f'],
+      [/^remove from/i,            '−', '#e0605f'],
+      [/^complete/i,               '✓', '#79b874'],
+      [/never forget/i,            '∞', '#4fb3a9'],
+      [/^select|^unselect/i,       '☐', '#5b9fd0'],
+      [/^forget/i,                 '⌀', '#9a9a9a'],
+      [/^may be forgotten/i,       '⌀', '#9a9a9a'],
+      [/starred/i,                 '★', '#dcbf51'],
+      // below here a row wears the icon and colour of the same field in the ticket's detail sheet
+      [/tier/i,                    I.tier, C.none],
+      [/^colou?r/i,                '◐', '#9782d6'],
+      [/flag|work status/i,        I.flags, C.doing],
+      [/physical action/i,         '↯', C.doing],
+      [/^category|new category/i,  I.category, C.label],
+      [/^effort/i,                 I.effort, C.effort],
+      [/^willingness/i,            I.willingness, C.effort],
+      [/^urgen|^not urgent/i,      I.urgency, C.priority],
+      [/^important|^not important|^importance/i, I.importance, C.priority],
+      [/^do on/i,                  I['do-on'], C.doon],
+      [/^estimat|^eta\b/i,         I['estimated-time'], C.doing],
+      [/^time\b|business hours|weekend/i, I.time, C.effort],
+      [/^add note|^notes?\b/i,     I.notes, C.think],
+      [/^edit|^rename/i,           '✎', C.think],
+      [/^history/i,                '↺', '#9a9a9a'],
+      [/^duplicate|^copy/i,        '⧉', '#5b9fd0'],
+      [/^tags?\b/i,                I.tags, C.tag],
+      [/^marker/i,                 I.marker, C.label],
+      [/^turn into|^split/i,       I.type, C.none],
+      [/next action/i,             '➜', '#79b874'],
+      [/^track|^link a ticket|^go to track/i, '⟿', '#4fb3a9'],
+      [/project/i,                 I.project, C.label],
+      [/^family/i,                 FAMILY_SVG, C.think],
+      [/mother|daughter|parent|subtask/i, '⋔', C.think],
+      [/short list/i,              '☰', '#d9a441'],
+      [/^open|^go to|^show/i,      '↗', '#5b9fd0'],
+      [/^move/i,                   '⇅', '#e0904a'],
+    ];
+  })();
   function ctxIconFor(it){
     if (it.icon) return { glyph:it.icon, color:it.iconColor||null, label:it.label };
     let label=String(it.label??'');
@@ -16410,9 +16433,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const hit=CTX_ICONS.find(([re])=>re.test(label));
     return hit ? { glyph:hit[1], color:hit[2], label } : { glyph:'', color:null, label };
   }
+  // Every row of every right-click menu gets a key at the moment the menu opens, counting from
+  // the top: 1-9, 0, then a-z, then A-Z. The key belongs to the position, so a row that is
+  // hidden, added or moved takes the keys below it along. Rows past the 62nd get none.
+  const CTX_KEY_SEQ='1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
   function openCtxPanel(panel, x, y, items){
     panel.innerHTML='';
     const keys={};
+    items.forEach((it,i)=>{ it.key=CTX_KEY_SEQ[i]; });
     for (const it of items){
       const b=document.createElement('button'); if(it.active)b.classList.add('active'); if(it.danger)b.classList.add('danger');
       if (it.cls) b.classList.add(...it.cls.split(' '));
@@ -16427,8 +16455,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const lab=document.createElement('span'); lab.className='ctx-lab'; lab.textContent=text;
       b.append(ic, lab);
       if (it.key){
-        keys[it.key.toLowerCase()]={ fn:it.fn, submenu:isSubmenuItem(it) };
-        const kb=document.createElement('span'); kb.className='ctx-key'; kb.textContent=it.key.toUpperCase(); b.append(kb);
+        keys[it.key]={ fn:it.fn, submenu:isSubmenuItem(it) };
+        const kb=document.createElement('span'); kb.className='ctx-key'; kb.textContent=it.key; b.append(kb);
       }
       b.onclick=()=>{
         const sub=isSubmenuItem(it);
@@ -16460,12 +16488,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       return;
     }
     ctxNextPos=null;
-    ctxFallbackKeys=null;
     closeCtxSub();
     ctxMainKeys=openCtxPanel(ctx, x, y, items);
   }
   function closeCtxSub(keepNextPos){ ctxSub.hidden=true; ctxSub.innerHTML=''; ctxSubKeys=null; if (!keepNextPos) ctxNextPos=null; }
-  function closeCtx(){ ctx.hidden=true; ctx.innerHTML=''; ctxMainKeys=null; ctxFallbackKeys=null; closeCtxSub(); }
+  function closeCtx(){ ctx.hidden=true; ctx.innerHTML=''; ctxMainKeys=null; closeCtxSub(); }
 
   // ── Y/N confirm popup ──
   // Deliberately not native confirm(): that dialog only answers to Enter/Esc, and the
@@ -16572,7 +16599,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     // context menu open: run the item whose `key` matches
     if (ctxMainKeys && !ctx.hidden){
-      const k=e.key.toLowerCase();
+      const k=e.key;
       const activeKeys = (!ctxSub.hidden && ctxSubKeys) ? ctxSubKeys : ctxMainKeys;
       const activeMenu = (!ctxSub.hidden && ctxSubKeys) ? ctxSub : ctx;
       const hit=activeKeys[k];
@@ -16586,9 +16613,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           return;
         }
         e.preventDefault(); e.stopPropagation(); closeCtx(); hit.fn();
-      } else if (ctxFallbackKeys && ctxSub.hidden && !isDigitKey(k)){
-        const fn=ctxFallbackKeys[k];
-        if (fn){ e.preventDefault(); e.stopPropagation(); closeCtx(); fn(); }
       }
       // the menu owns the keyboard: a key it has no item for must not reach the page under it
       if (!hit && !e.ctrlKey && !e.metaKey && !e.altKey && e.key!=='Escape') e.stopImmediatePropagation();
@@ -16633,13 +16657,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // refresh its own view after an action runs.
   function ticketMenuItems(t,x,y,onAfter){
     const after=fn=>()=>{ fn(); if(onAfter) onAfter(); };
-    const digitPool=['1','2','3','4','5','6','7','8','9','0'];
     const items=[
       ...(SEL_VIEWS.includes(view) && !inSomeday(t) ? [{ mid:'select', ...openTicketMenuSelItem(t) }] : []),
       ...(SHRINK_VIEWS.includes(view) ? shrinkMenuItems(t, after) : []),
       { mid:'star1', label:'Starred', active:!!t.highlight, fn:after(()=>{ t.highlight=(t.highlight?0:1); render(); }) },
     ];
-    if (!isProject(t)) items.push({ mid:'tier', label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', key:'t', fn:()=>openTierMenu(t,null,null,onAfter) });
+    if (!isProject(t)) items.push({ mid:'tier', label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', fn:()=>openTierMenu(t,null,null,onAfter) });
     if (isNote(t)){   // every kind of note can be coloured
       items.push({ mid:'colour', label:t.noteColor ? ('Colour: '+noteColorLabel(t.noteColor)+' ▸') : 'Colour ▸',
                    fn:()=>openRENoteColorMenu(t,null,null,onAfter) });
@@ -16664,7 +16687,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     items.push(
       { mid:'tonote', label:'Turn into note ▸', fn:()=>openNoteTypeMenu(t,null,null,onAfter) },
     );
-    if (isNote(t)) items.push({ mid:'totask', label:'Turn into a task', key:'k', fn:after(()=>setTicketKind(t,'task')) });
+    if (isNote(t)) items.push({ mid:'totask', label:'Turn into a task', fn:after(()=>setTicketKind(t,'task')) });
     if (!isNote(t)) items.push(
       // A project is the ultimate mother ticket: promoting one ticket into it is the other
       // answer to "this is bigger than one thing to do".
@@ -16676,12 +16699,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // Matrix), so it no longer has to be done from the Projects view.
     // Not wrapped in after(): completeProject() awaits a confirm and re-renders itself, so
     // running onAfter now would re-render behind the dialog that is still open.
-    if (isProject(t)) items.push({ mid:'complete', label:'Complete project…', key:'c', fn:()=>{
+    if (isProject(t)) items.push({ mid:'complete', label:'Complete project…', fn:()=>{
       const p=projectOf(t);
       if (p) completeProject(p.name); else completeTicket(t);
     } });
-    else if (!isNote(t)) items.push({ mid:'complete', label:'Complete', key:'c', fn:after(()=>completeTicket(t)) });
-    if (isProject(t)) items.push({ mid:'forget', label:'Forget project', key:'f', fn:after(()=>{
+    else if (!isNote(t)) items.push({ mid:'complete', label:'Complete', fn:after(()=>completeTicket(t)) });
+    if (isProject(t)) items.push({ mid:'forget', label:'Forget project', fn:after(()=>{
       // forgetTicket() refuses a project outright, so this menu entry used to do nothing at
       // all. forgetProject() is the real move; it leaves saving to its caller, because the
       // sweep that usually calls it batches a whole run of them into one save.
@@ -16691,7 +16714,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       save(); render();
     }) });
     else if (!isNote(t)) items.push(
-      { mid:'forget', label:'Forget', key:'f', fn:after(()=>forgetTicket(t)) },
+      { mid:'forget', label:'Forget', fn:after(()=>forgetTicket(t)) },
     );
     if (!isProject(t)) items.push({ mid:'shortlist', label:inShortlist(t)?'Remove from short list':'Short list',
       active:inShortlist(t), fn:after(()=>{ toggleShortlist(t); render(); }) });
@@ -16709,7 +16732,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         active:next, fn:()=>{ if (!next) setProjectNext(p,t); if(onAfter) onAfter(); } });
     }
     items.push({ mid:'family', label:'Family ▸', fn:()=>openParentSubtaskMenu(t,null,null,onAfter) });
-    items.push({ mid:'delete', label:'Delete', danger:true, key:'d', fn:async ()=>{
+    items.push({ mid:'delete', label:'Delete', danger:true, fn:async ()=>{
       const name=(t.text||'').trim();
       const kids=childrenOf(t.id).length;
       const ok=await askConfirm(
@@ -16724,13 +16747,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const laid=applyCtxLayout(items);
     items.length=0; items.push(...laid);
 
-    // Temporary digit accelerators for items without an explicit key, excluding the top 3.
-    // This keeps existing letter shortcuts intact while making long menus quicker to use.
-    let d=0;
-    for (let i=3; i<items.length && d<digitPool.length; i++){
-      if (items[i].key) continue;
-      items[i].key=digitPool[d++];
-    }
     items.push({ label:'Customize menu…', icon:'⚙', iconColor:'#9a9a9a', cls:'ctx-customize', fn:()=>openCtxCustomizer() });
 
     return items;
@@ -16850,39 +16866,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   }
-  function ticketMenuFallbackKeys(t,onAfter){
-    const m={
-      t:()=>openTierMenu(t,null,null,onAfter),
-      w:()=>setTicketProp(t,'category','work',onAfter),
-      l:()=>setTicketProp(t,'category','life',onAfter),
-      e:()=>setTicketProp(t,'effort','light',onAfter),
-      m:()=>setTicketProp(t,'effort','medium',onAfter),
-      h:()=>setTicketProp(t,'effort','heavy',onAfter),
-      1:()=>setTicketProp(t,'willing','low',onAfter),
-      2:()=>setTicketProp(t,'willing','medium',onAfter),
-      3:()=>setTicketProp(t,'willing','high',onAfter),
-      u:()=>setTicketUrgency(t,'high',onAfter),
-      n:()=>setTicketUrgency(t,'low',onAfter),
-      i:()=>setTicketImportance(t,'high',onAfter),
-      o:()=>setTicketImportance(t,'low',onAfter),
-    };
-    if (!isNote(t)){
-      m.c=()=>{ completeTicket(t); if (onAfter) onAfter(); };
-      m.f=()=>{ forgetTicket(t); if (onAfter) onAfter(); };
-    }
-    m.d=async ()=>{
-      const name=(t.text||'').trim();
-      const kids=childrenOf(t.id).length;
-      const ok=await askConfirm(
-        'Delete '+(isNote(t)?'note':'ticket')+(name?' "'+(name.length>60?name.slice(0,60)+'…':name)+'"':'' )+'?',
-        'This is permanent — there is no Deleted list to restore from.'
-          + (kids ? ' Its '+kids+' daughter'+(kids>1?'s':'')+' will be detached, not deleted.' : ''));
-      if (!ok) return;
-      deleteTicket(t); if (onAfter) onAfter();
-    };
-    if (isNote(t)) m.k=()=>setTicketKind(t,'task');
-    return m;
-  }
   // Right-click variants of the parent/daughter pickers: operate on the clicked ticket `t`
   // directly rather than `editing`, since the detail modal need not be open.
   // On linking, the two families merge — so the joined-in side is pulled onto the tier of the
@@ -16906,7 +16889,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function openTicketMenu(t,x,y,onAfter){
     openCtxMenu(x,y, ticketMenuItems(t,x,y,onAfter));
-    ctxFallbackKeys=ticketMenuFallbackKeys(t,onAfter);
   }
   function setTicketTier(t, tier, onAfter){
     if (isProject(t)) return;
@@ -19281,22 +19263,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const dsecSheet=detail.querySelector('.sheet');
   const DSEC_ORDER=[];   // the default order of section keys
   const dsecs=new Map(); // key → section element
-  // plain text glyphs (︎ keeps ⏱ from turning into a colour emoji), tinted with the section
-  const DSEC_ICONS={ 'estimated-time':'⏱︎', 'do-on':'◷', brainstorm:'✎', family:FAMILY_SVG, flags:'⚑', progress:'◔',
-    marker:'⌖', project:'▤', notes:'¶', tags:'#',
-    // work + home, the two categories every table starts with
-    importance:'!',
-    // the top tier's letter stands for the whole ladder
-    tier:'S',
-    // a cup pyramid: hard to build, easy to knock over
-    effort:'<svg viewBox="0 0 16 16"><path d="M1.1 10.6h3.2l.7 4.2H0.4zM6.4 10.6h3.2l.7 4.2H5.7zM11.7 10.6h3.2l.7 4.2H11.0zM3.7 5.9h3.2l.7 4.2H3.0zM9.1 5.9h3.2l.7 4.2H8.4zM6.4 1.2h3.2l.7 4.2H5.7z" fill="currentColor"/></svg>',
-    type:'<svg viewBox="0 0 16 16"><path d="M3.2 1.6h6.6l3 3v9.8H3.2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9.6 1.8v3h3" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.3 7.6h5.4M5.3 10h5.4M5.3 12.3h3.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
-    category:'<svg viewBox="0 0 28 16" class="wide"><path d="M4 4.6V3.1a1.1 1.1 0 0 1 1.1-1.1h2.8A1.1 1.1 0 0 1 9 3.1v1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="1" y="4.6" width="11" height="9.4" rx="1.6" fill="currentColor"/><path d="M21 2.2 27.2 8h-1.6v6h-3.4v-3.6h-2.4V14h-3.4V8h-1.6z" fill="currentColor"/></svg>',
-    // no plain-text glyph exists for these, so they are small line drawings in the section's colour
-    time:'<svg viewBox="0 0 16 16"><rect x="3" y="1.5" width="10" height="13" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><g fill="currentColor"><rect x="5.2" y="3.8" width="1.8" height="1.8"/><rect x="9" y="3.8" width="1.8" height="1.8"/><rect x="5.2" y="7.2" width="1.8" height="1.8"/><rect x="9" y="7.2" width="1.8" height="1.8"/><rect x="7" y="11" width="2" height="3.5"/></g></svg>',
-    urgency:'<svg viewBox="0 0 16 16"><circle cx="10.3" cy="2.6" r="1.7" fill="currentColor"/><path d="M9.3 5.2 7.2 9.6M4.6 6.6 8 5.3l3.4 2.2M7.2 9.6l2.9 1.6-.5 3.4M7.2 9.6 5.5 12.3l-2.9.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    willingness:'<svg viewBox="0 0 16 16"><path d="M8 14s-5.6-3.4-5.6-7.3A3 3 0 0 1 8 4.7a3 3 0 0 1 5.6 2C13.6 10.6 8 14 8 14z" fill="currentColor"/></svg>',
-    size:'<svg viewBox="0 0 16 16"><circle cx="3.6" cy="11.4" r="2" fill="currentColor"/><circle cx="10.8" cy="8.6" r="4.3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>' };
   (()=>{
     const kids=[...dsecSheet.children];
     const first=kids.findIndex(el=>el.matches('.field-label'));
@@ -25265,7 +25231,7 @@ const SPRITES = {
     listCur=-1;
     // Completed always opens on this month's calendar, with no filters
     if (m==='completed'){
-      doneRange=null; doneFrom=''; doneTo=''; doneAttr={ imp:'all', diff:'all', size:'all', hl:'all' }; doneProject='all';
+      doneRange=null; doneFrom=''; doneTo=''; doneAttr={ imp:'all', effort:'all', hl:'all' }; doneProject='all';
       // the month of the latest completion, so a fresh month with nothing done yet does not open empty
       const last=completed.reduce((m,x)=>Math.max(m, x.completedAt||0), 0);
       doneFiltersOpen=false; doneMonth=monthKeyOf(last||now()); doneSel=null; doneAnchor=null;
@@ -25300,7 +25266,7 @@ const SPRITES = {
     { key:'hl',   label:'Highlight', get:x=>String(x.highlight?1:0),
       opts:[['1','★'],['0','None']] },
   ];
-  let doneAttr={ imp:'all', diff:'all', size:'all', hl:'all' };
+  let doneAttr={ imp:'all', effort:'all', hl:'all' };
   let doneProject='all';               // 'all' | 'none' | a project name
   const doneFiltersActive = () => doneRange!==null || doneProject!=='all' || DONE_ATTRS.some(a=>doneAttr[a.key]!=='all');
   // Forgotten: narrow by the tier the ticket held when it was forgotten ('all' | 'BL' | a tier letter)
@@ -25594,7 +25560,7 @@ const SPRITES = {
       }, 'Narrow by date range, importance, effort, highlight or project');
       ft.textContent+=doneFiltersOpen?' ▴':' ▾';
       if (doneFiltersActive()) mk('Clear filters',null,()=>{
-        doneRange=null; doneFrom=''; doneTo=''; doneAttr={ imp:'all', diff:'all', size:'all', hl:'all' }; doneProject='all';
+        doneRange=null; doneFrom=''; doneTo=''; doneAttr={ imp:'all', effort:'all', hl:'all' }; doneProject='all';
         doneSel=null; doneAnchor=null; drawerShuffleOrder=null; renderDrawerActions(); renderList();
       },'Back to the plain calendar view');
       mkShuffle();
