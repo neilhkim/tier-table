@@ -7214,6 +7214,61 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (first) requestAnimationFrame(()=>{ if (tx.scrollHeight>tx.clientHeight) tx.scrollTop=Math.max(0, first.offsetTop-24); });
     return box;
   }
+  // Every text field of a record that can hold the tag, as [object, key] pairs, so an edit
+  // writes straight back to the data. Mirrors the sources that buildTagIndex reads.
+  function tagSlots(r){
+    const out=[], add=(o,k)=>{ if (o && typeof o[k]==='string') out.push([o,k]); };
+    const id=String(r.id);
+    if (r.kind==='journal'){
+      const e=journal[r.id]; if (!e) return out;
+      for (const f of JOURNAL_TEXT_FIELDS) add(e,f);
+      for (const pr of (e.people||[])) if (pr){ add(pr,'name'); add(pr,'text'); }
+      for (const l of (e.letters||[])) if (l){ add(l,'to'); add(l,'text'); }
+      for (const m of (e.mantras||[])) if (m) add(m,'text');
+      for (const n of (e.books||[])) if (n) add(n,'text');
+      for (const f of ['remember','lookout']) for (const it of (e[f]||[])) if (it && typeof it==='object') add(it,'text');
+    } else if (r.kind==='period'){
+      const [sc,k]=id.split(':'), pe=(periods[sc]||{})[k];
+      if (pe){ add(pe,'title'); add(pe,'note'); }
+    } else if (r.kind==='track'){
+      const tr=tracks.find(t=>String(t.id)===id);
+      if (tr){ add(tr,'name'); add(tr,'brain'); for (const n of (tr.notes||[])) if (n) add(n,'text'); }
+    } else if (r.sub==='Project note'){
+      const pr=projects.find(p=>String(p.ticketId)===id);
+      if (pr){ add(pr,'note'); add(pr,'dod'); }
+    } else {
+      const t=tagsRecTicket(r);
+      if (t){ add(t,'text'); add(t,'brain'); add(t,'mark'); for (const n of (t.notes||[])) if (n) add(n,'text'); }
+    }
+    return out;
+  }
+  // Rewrites each "#tag" in the record. fn gets the word after the # and returns what replaces
+  // the "#word" (the text before it is kept). A ticket's tag chip is dropped too.
+  function rewriteTag(r, fn){
+    const tag=r.tag;
+    let n=0;
+    for (const [o,k] of tagSlots(r)){
+      const v=o[k].replace(HASHTAG_RE, (all,pre,word)=> normTag(word)===tag ? (n++, pre+fn(word)) : all);
+      if (v!==o[k]) o[k]=v;
+    }
+    const t=(r.kind==='journal'||r.kind==='period'||r.kind==='track'||r.sub==='Project note') ? null : tagsRecTicket(r);
+    if (t && (t.tags||[]).includes(tag)){ t.tags=t.tags.filter(x=>x!==tag); n++; }
+    persist(); renderTagsView();
+  }
+  // Deletes "#tag" from the writing: "call #bob now" becomes "call now".
+  function removeTagFromRecord(r){
+    rewriteTag(r, ()=>'');
+    // "call #bob now" leaves two spaces; fold them
+    for (const [o,k] of tagSlots(r)) o[k]=o[k].replace(/(\S) {2,}(?=\S)/g,'$1 ');
+    persist(); renderTagsView();
+  }
+  // Keeps the word but swaps the "#" for what you type: "!" gives "!bob", "# " gives "# bob".
+  async function detagRecord(r){
+    const rep=await askText('Detag #'+r.tag, 'Type what replaces the # in this record (e.g. a space, "!", or "# ").',
+      { value:' ', raw:true, ok:'Detag' });
+    if (rep==null) return;
+    rewriteTag(r, word=>rep+word);
+  }
   function renderTagsView(){
     showViewContainer('tags');
     const root=$('#tags-view'); root.innerHTML='';
@@ -7294,6 +7349,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         for (const sn of (r.snips||[]).slice(0,4)) row.append(tagSnipEl(sn, r.tag));
         row.title='Open it';
         row.onclick=()=>openTaggedRecord(r);
+        row.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation();
+          openCtxMenu(e.clientX, e.clientY, [
+            { label:'Open', fn:()=>openTaggedRecord(r) },
+            { label:'Remove #'+r.tag+' from the writing', fn:()=>removeTagFromRecord(r) },
+            { label:'Detag #'+r.tag+'…', fn:()=>detagRecord(r) },
+          ]);
+        });
         g.append(row);
       }
       rbody.append(g);
@@ -16392,6 +16454,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const b=$('#askt-sub'); b.textContent=sub||''; b.hidden=!sub;
     const box=$('#askt-input');
     box.value=(opts&&opts.value)||'';
+    box.dataset.raw=(opts&&opts.raw)?'1':'';
     box.placeholder=(opts&&opts.placeholder)||'';
     $('#askt-yes').textContent=(opts&&opts.ok)||'OK';
     // Optional one-click text, e.g. { preset:'Done in the past. Date inaccurate.' }
@@ -16407,7 +16470,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     asktEl.hidden=true;
     const r=asktResolve; asktResolve=null; r(ans);
   }
-  $('#askt-yes').onclick=()=>asktClose($('#askt-input').value.trim());
+  const asktVal=()=>{ const b=$('#askt-input'); return b.dataset.raw ? b.value : b.value.trim(); };
+  $('#askt-yes').onclick=()=>asktClose(asktVal());
   $('#askt-no').onclick=()=>asktClose(null);
   asktEl.onpointerdown=e=>{ if(e.target===asktEl) asktClose(null); };   // backdrop = cancel
   // Typing here must not reach the board, so the popup owns the keyboard while it is open.
@@ -16416,7 +16480,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!asktResolve) return;
     e.stopPropagation();
     if (e.key==='Escape'){ e.preventDefault(); asktClose(null); }
-    else if (e.key==='Enter' && !e.shiftKey){ e.preventDefault(); asktClose($('#askt-input').value.trim()); }
+    else if (e.key==='Enter' && !e.shiftKey){ e.preventDefault(); asktClose(asktVal()); }
   }, true);
 
   $('#askc-yes').onclick=()=>askcClose(true);
