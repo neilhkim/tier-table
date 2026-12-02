@@ -4006,7 +4006,9 @@
   #streak.blaze #streak-ico{ font-size:1.2em; filter:drop-shadow(0 0 5px rgba(255,120,30,.8)); animation-duration:.9s; }
   #streak-left{ font-weight:400; font-size:.85em; color:var(--muted); }
   #streak-left:empty{ display:none; }
-  #streak.risk #streak-left{ color:var(--tier-A); font-weight:700; }
+  /* under 8 hours left: a red pill that pulses, so the countdown cannot be missed */
+  #streak.risk #streak-left{ color:#fff; background:#d9483f; font-weight:800; padding:2px 7px; border-radius:999px; animation:streak-warn 1.6s ease-in-out infinite; }
+  @keyframes streak-warn{ 0%,100%{ box-shadow:0 0 0 0 rgba(217,72,63,.55); } 50%{ box-shadow:0 0 0 5px rgba(217,72,63,0); } }
   #streak.bump{ animation:fx-pop .6s ease-out; }
 
   /* game popups: streak graph and avatar */
@@ -23881,12 +23883,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // is decoration: Muted mode (and the OS "reduce motion" setting) switches it off, while the
   // numbers themselves (XP, level, streak count) stay.
   const fxOff = () => grayMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // Completions in a chain where each came within 24h of the one before. The chain stays alive
-  // until 24h after the last one. E.g. done at Mon 9:00, Mon 20:00, Tue 18:00: streak 3, alive
-  // until Wed 18:00. timeLeft is "5h 07m" (rounded down to the minute; "<1m" at the end).
-  // Rescuing a ticket that was about to be forgotten also restarts the 24h (streakKeepAt); it
+  // Completions in a chain where each came within 48h of the one before. The chain stays alive
+  // until 48h after the last one. E.g. done at Mon 9:00, Tue 20:00, Wed 18:00: streak 3, alive
+  // until Fri 18:00. timeLeft is "5h 07m" (rounded down to the minute; "<1m" at the end).
+  // Rescuing a ticket that was about to be forgotten also restarts the 48h (streakKeepAt); it
   // keeps the streak alive but does not add to the count.
-  const STREAK_MS=24*3600*1000;
+  const STREAK_MS=48*3600*1000;
   var streakKeepAt=0;
   function streakInfo(){
     const ts=completed.map(c=>c.completedAt).filter(Boolean).sort((a,b)=>b-a);   // every completion, no-big-deal ones too
@@ -23903,7 +23905,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     $('#streak-n').textContent=n;
     $('#streak-left').textContent = timeLeft;
     el.classList.toggle('cold', n===0);
-    el.classList.toggle('risk', n>0 && msLeft<=6*3600000);
+    el.classList.toggle('risk', n>0 && msLeft<=8*3600000);
     el.classList.toggle('hot', n>=5);
     el.classList.toggle('blaze', n>=15);
     el.title = n===0 ? 'No streak — complete a ticket to start one'
