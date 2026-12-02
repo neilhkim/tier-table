@@ -1622,6 +1622,9 @@
   .fgraph{ border:1px solid var(--line); border-radius:10px; background:var(--surface-2); padding:8px 9px 6px; margin-bottom:10px; }
   .fgraph-head{ display:flex; align-items:center; gap:8px; margin-bottom:4px; }
   .fgraph-head .calp-title{ flex:1 1 auto; }
+  .fg-zoom button{ min-width:22px; padding-left:6px; padding-right:6px; }
+  .fg-zoom button:disabled{ opacity:.35; cursor:default; }
+  .fgraph svg{ touch-action:pan-y; }
   .fgraph svg{ display:block; width:100%; height:130px; touch-action:none; }
   .fgraph-pan{ cursor:grab; user-select:none; }
   .fgraph-pan:active{ cursor:grabbing; }
@@ -9049,6 +9052,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   };
   // A bar chart of counts per bucket. Each column (the full height, not just the bar) is a
   // click target. opts: { title, width, unit, onUnit(unit), buckets:[{key,from,to,n}], selKey, onPick(bucket) }
+  // Zoom state outlives a redraw: the first and last bucket key in view, per chart (title + unit).
+  const FG_ZOOM = new Map();
   function freqGraph(opts){
     const box=document.createElement('div'); box.className='fgraph';
     const head=document.createElement('div'); head.className='fgraph-head';
@@ -9058,46 +9063,102 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const b=document.createElement('button'); b.textContent=l; if (u===opts.unit) b.className='on';
       b.onclick=()=>opts.onUnit(u); seg.append(b);
     }
-    head.append(ttl, seg); box.append(head);
-    const bs=opts.buckets;
-    if (!bs.length){
+    const zseg=document.createElement('span'); zseg.className='seg fg-zoom';
+    const zb=(txt,tip,fn)=>{ const b=document.createElement('button'); b.textContent=txt; b.title=tip; b.onclick=e=>{ e.stopPropagation(); fn(); }; zseg.append(b); return b; };
+    head.append(ttl, zseg, seg); box.append(head);
+    const all=opts.buckets;
+    if (!all.length){
       const e=document.createElement('div'); e.className='calp-empty'; e.textContent='Nothing to chart.';
       box.append(e); return box;
     }
+    const zid=(opts.zoomId||opts.title)+'|'+opts.unit;
+    let i0=0, i1=all.length;
+    const saved=FG_ZOOM.get(zid);
+    if (saved){ const a0=all.findIndex(b=>b.key===saved[0]), a1=all.findIndex(b=>b.key===saved[1]); if (a0>=0 && a1>=a0){ i0=a0; i1=a1+1; } }
+    const setView=(a,b)=>{
+      i0=a; i1=b;
+      if (b-a>=all.length) FG_ZOOM.delete(zid); else FG_ZOOM.set(zid,[all[a].key, all[b-1].key]);
+      paint();
+    };
+    // zoom around a point: frac = where in the view (0 left .. 1 right) stays put
+    const zoomBy=(dir,frac)=>{
+      const n=i1-i0, nn=dir>0 ? Math.max(Math.min(3,all.length), Math.round(n/1.6)) : Math.min(all.length, Math.round(n*1.6)+(n<4?1:0));
+      if (nn===n) return;
+      const st=Math.max(0, Math.min(all.length-nn, Math.round(i0+frac*n-frac*nn)));
+      setView(st, st+nn);
+    };
+    const bIn =zb('+','Zoom in (Ctrl + scroll over the bars)',()=>zoomBy(1,.5));
+    const bOut=zb('−','Zoom out',()=>zoomBy(-1,.5));
+    const bAll=zb('⟲','Show everything (or double-click the bars). Drag or scroll sideways to pan',()=>setView(0,all.length));
     const NS='http://www.w3.org/2000/svg';
-    // drawn at the host's real width so text is never stretched (pass opts.width)
-    const W=Math.max(260, Math.round(opts.width||600)), H=130, L=24, B=16, T=6, pw=W-L-4, ph=H-B-T;
-    // signed: values run -2..+2 around a zero line (mood); otherwise counts from 0 up
-    const max = opts.signed ? 2 : Math.max(1, ...bs.map(b=>b.n||0));
-    const yOf = v => opts.signed ? T+ph/2-(ph/2)*v/2 : T+ph-ph*v/max;
-    const svg=document.createElementNS(NS,'svg');
-    svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
     const el=(tag, at, txt)=>{ const e=document.createElementNS(NS,tag); for(const k in at) e.setAttribute(k,at[k]); if(txt!=null) e.textContent=txt; return e; };
-    for (const v of (opts.signed ? [-2,0,2] : [0, Math.ceil(max/2), max])){
-      if (!opts.signed && v===Math.ceil(max/2) && (v===max || v===0)) continue;
-      const y=yOf(v);
-      svg.append(el('line',{x1:L,x2:W-4,y1:y,y2:y,class:'grid'}), el('text',{x:L-4,y:y+3,'text-anchor':'end'},v));
-    }
-    const cw=pw/bs.length, gap=Math.min(2, cw*.2);
-    const labEvery=Math.max(1, Math.ceil(bs.length/8));
-    bs.forEach((b,i)=>{
-      const x=L+i*cw;
-      const g=el('g',{class:'col'+(b.key===opts.selKey?' on':'')+(b.key===opts.focusKey?' focus':'')});
-      g.append(el('rect',{class:'hit',x,y:T,width:cw,height:ph,fill:'transparent'}));
-      if (b.n!=null && (b.n || opts.signed)){
-        // a neutral 0 still gets a sliver, so a scored day never looks unscored
-        const y0=yOf(0), y1=yOf(b.n), h=Math.abs(y1-y0);
-        const bh=Math.max(opts.signed?2:0, h), top=h<bh ? y0-bh/2 : Math.min(y0,y1);
-        const bar=el('rect',{class:'bar',x:x+gap/2,y:top,width:Math.max(.5,cw-gap),height:bh,rx:Math.min(2,cw/4)});
-        const c=opts.colorOf?opts.colorOf(b):null; if (c) bar.style.fill=c;
-        g.append(bar);
+    let svg=null, dragged=false;
+    function paint(){
+      const bs=all.slice(i0,i1);
+      bOut.disabled=bAll.disabled=bs.length>=all.length; bIn.disabled=bs.length<=Math.min(3,all.length);
+      // drawn at the host's real width so text is never stretched (pass opts.width)
+      const W=Math.max(260, Math.round(opts.width||600)), H=130, L=24, B=16, T=6, pw=W-L-4, ph=H-B-T;
+      // signed: values run -2..+2 around a zero line (mood); otherwise counts from 0 up
+      const max = opts.signed ? 2 : Math.max(1, ...bs.map(b=>b.n||0));
+      const yOf = v => opts.signed ? T+ph/2-(ph/2)*v/2 : T+ph-ph*v/max;
+      const nsvg=document.createElementNS(NS,'svg');
+      nsvg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+      for (const v of (opts.signed ? [-2,0,2] : [0, Math.ceil(max/2), max])){
+        if (!opts.signed && v===Math.ceil(max/2) && (v===max || v===0)) continue;
+        const y=yOf(v);
+        nsvg.append(el('line',{x1:L,x2:W-4,y1:y,y2:y,class:'grid'}), el('text',{x:L-4,y:y+3,'text-anchor':'end'},v));
       }
-      g.append(el('title',{}, periodLabel(opts.unit,b.key)+' — '+(opts.fmt?opts.fmt(b.n):b.n)));
-      g.onclick=()=>opts.onPick(b);
-      svg.append(g);
-      if (i%labEvery===0) svg.append(el('text',{x:x+cw/2,y:H-4,'text-anchor':'middle'}, bucketShort(opts.unit,b.key)));
-    });
-    box.append(svg);
+      const cw=pw/bs.length, gap=Math.min(2, cw*.2);
+      const labEvery=Math.max(1, Math.ceil(bs.length/8));
+      bs.forEach((b,i)=>{
+        const x=L+i*cw;
+        const g=el('g',{class:'col'+(b.key===opts.selKey?' on':'')+(b.key===opts.focusKey?' focus':'')});
+        g.append(el('rect',{class:'hit',x,y:T,width:cw,height:ph,fill:'transparent'}));
+        if (b.n!=null && (b.n || opts.signed)){
+          // a neutral 0 still gets a sliver, so a scored day never looks unscored
+          const y0=yOf(0), y1=yOf(b.n), h=Math.abs(y1-y0);
+          const bh=Math.max(opts.signed?2:0, h), top=h<bh ? y0-bh/2 : Math.min(y0,y1);
+          const bar=el('rect',{class:'bar',x:x+gap/2,y:top,width:Math.max(.5,cw-gap),height:bh,rx:Math.min(2,cw/4)});
+          const c=opts.colorOf?opts.colorOf(b):null; if (c) bar.style.fill=c;
+          g.append(bar);
+        }
+        g.append(el('title',{}, periodLabel(opts.unit,b.key)+' — '+(opts.fmt?opts.fmt(b.n):b.n)));
+        g.onclick=()=>{ if (!dragged) opts.onPick(b); };
+        nsvg.append(g);
+        if (i%labEvery===0) nsvg.append(el('text',{x:x+cw/2,y:H-4,'text-anchor':'middle'}, bucketShort(opts.unit,b.key)));
+      });
+      // Ctrl + scroll zooms at the pointer; drag pans a zoomed chart; double-click shows everything
+      const frac=e=>{ const r=nsvg.getBoundingClientRect(); return Math.max(0, Math.min(1, ((e.clientX-r.left)/r.width*W-L)/pw)); };
+      nsvg.addEventListener('wheel', e=>{
+        if (!(e.ctrlKey||e.metaKey)){
+          // sideways scroll (trackpad swipe, or Shift + wheel) pans a zoomed chart
+          const dx = Math.abs(e.deltaX)>Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
+          if (!dx || i1-i0>=all.length) return;
+          e.preventDefault(); e.stopPropagation();
+          const n=i1-i0, st=Math.max(0, Math.min(all.length-n, i0+Math.sign(dx)*Math.max(1,Math.round(n/8))));
+          if (st!==i0) setView(st, st+n);
+          return;
+        }
+        e.preventDefault(); e.stopPropagation(); zoomBy(e.deltaY<0?1:-1, frac(e));
+      }, {passive:false});
+      nsvg.addEventListener('dblclick', ()=>{ if (i1-i0<all.length) setView(0,all.length); });
+      if (!opts.noPan) nsvg.addEventListener('pointerdown', e=>{
+        if (e.button!==0 || i1-i0>=all.length) return;
+        const x0=e.clientX, v0=i0, n=i1-i0, bw=nsvg.getBoundingClientRect().width*pw/W/n;
+        dragged=false;
+        const mv=m=>{
+          const d=Math.round((x0-m.clientX)/bw);
+          if (Math.abs(m.clientX-x0)>4) dragged=true;
+          const st=Math.max(0, Math.min(all.length-n, v0+d));
+          if (dragged && st!==i0) setView(st, st+n);
+        };
+        const up=()=>{ removeEventListener('pointermove',mv); removeEventListener('pointerup',up); setTimeout(()=>dragged=false,0); };
+        addEventListener('pointermove',mv); addEventListener('pointerup',up);
+      });
+      if (svg) svg.replaceWith(nsvg); else box.append(nsvg);
+      svg=nsvg;
+    }
+    paint();
     return box;
   }
 
@@ -10224,7 +10285,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const sel = journalScope==='day' ? (u==='day' ? (journalPickedDay||journalReadingDay) : null)
                 : (u===journalScope ? journalAnchorKey() : null);
       return freqGraph({
-        title:(mood?'Mood':journalCalPaint==='prod'?'Completed':'Entries')+' per '+u, unit:u, buckets, width:240, selKey:sel,
+        title:(mood?'Mood':journalCalPaint==='prod'?'Completed':'Entries')+' per '+u, unit:u, buckets, width:240, selKey:sel, noPan:true,
         signed: mood, colorOf: b=>col(b.n), fmt: mood ? (v=>v==null?'no score':(v>0?'+':'')+(+v.toFixed(1))) : null,
         onUnit: v => { journalGraphUnit=v; renderJournal(); },
         onPick: b => {
