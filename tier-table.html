@@ -25229,12 +25229,12 @@ const SPRITES = {
   function openTierList(key){ drawerTier=key; openDrawer('tier'); }
   function openDrawer(m){
     listCur=-1;
-    // Completed always opens on this month's calendar, with no filters
+    // Completed always opens on this month's calendar, with only the toolbar's filters carried over
     if (m==='completed'){
-      doneRange=null; doneFrom=''; doneTo=''; doneAttr={ imp:'all', effort:'all', hl:'all' }; doneProject='all';
+      doneRange=null; doneFrom=''; doneTo=''; doneAttr=doneAttrNone(); doneProject='all';
       // the month of the latest completion, so a fresh month with nothing done yet does not open empty
       const last=completed.reduce((m,x)=>Math.max(m, x.completedAt||0), 0);
-      doneFiltersOpen=false; doneMonth=monthKeyOf(last||now()); doneSel=null; doneAnchor=null;
+      doneFiltersOpen=seedDoneFromToolbar(); doneMonth=monthKeyOf(last||now()); doneSel=null; doneAnchor=null;
     }
     drawerMode=m; drawerShuffleOrder=null; listSel=null; tlHoverSaved=null; graphFocus=null;
     if (m==='linear') linearSnap=linearTickets().map(t=>t.id);  /* the order as the view drew it */ $('#drawer-title').textContent = m==='tier' ? (drawerTier==='BL'?'Backlog — list':'Tier '+drawerTier+' — list') : DRAWER_TITLE[m]; searchEl.value=''; renderDrawerActions(); drawer.hidden=false; renderList(); searchEl.focus(); }
@@ -25259,16 +25259,51 @@ const SPRITES = {
   // Attribute narrowing on top of the date range. Each is 'all' or a concrete value; they
   // combine with AND, so the record can be sliced the same way the live board is read.
   const DONE_ATTRS = [
+    { key:'cat',  label:'Category', get:x=>x.category||'none',
+      get opts(){ return doneCatsUsed(); } },
     { key:'imp',  label:'Importance', get:x=>x.emImportance||'none',
+      opts:[['high','High'],['low','Low'],['none','Unset']] },
+    { key:'urg',  label:'Urgency', get:x=>x.emUrgency||'none',
       opts:[['high','High'],['low','Low'],['none','Unset']] },
     { key:'effort', label:'Effort', get:x=>effortFrom(x)||'none',
       opts:[['light','Light'],['medium','Medium'],['heavy','Heavy'],['none','Unset']] },
+    { key:'time', label:'Time', get:x=>x.timec||'none',
+      opts:[['business','Business days'],['weekend','Weekend'],['none','Unset']] },
+    { key:'action', label:'Physical action', get:x=>x.action||'none',
+      opts:[['defined','Defined'],['undefined','Undefined'],['none','Unset']] },
+    { key:'flag', label:'Flag', match:(x,w)=>(x.special||[]).includes(w),
+      opts:[['doing','Doing'],['waiting','Waiting'],['researching','Researching'],['done','Done']] },
     { key:'hl',   label:'Highlight', get:x=>String(x.highlight?1:0),
       opts:[['1','★'],['0','None']] },
   ];
-  let doneAttr={ imp:'all', effort:'all', hl:'all' };
+  const doneAttrNone = () => Object.fromEntries(DONE_ATTRS.map(a=>[a.key,'all']));
+  let doneAttr=doneAttrNone();
+  // The categories the completed record uses, plus the one chosen now (so a seeded pick always shows)
+  function doneCatsUsed(){
+    const used=new Set(completed.map(x=>x.category).filter(Boolean));
+    if (doneAttr.cat && doneAttr.cat!=='all' && doneAttr.cat!=='none') used.add(doneAttr.cat);
+    const keys=[...allCats().map(c=>c.key).filter(k=>used.has(k)), ...[...used].filter(k=>!catByKey(k))];
+    return [...keys.map(k=>[k,catLabel(k)]), ['none','No category']];
+  }
+  // Completed starts from the toolbar's filters, as the live lists do, so the two agree. Each
+  // shows in the panel and can be changed or cleared there. A toolbar pick of several values
+  // in one group (say two flags) has no single match here, so it is left out.
+  function seedDoneFromToolbar(){
+    const one = a => a.length===1 ? a[0] : null;
+    const set = (k,v)=>{ if (v!=null) doneAttr[k]=v; };
+    set('cat', catFilter);
+    if (projFilter!=null) doneProject = projFilter===PF_NONE ? 'none' : projFilter;
+    set('time', one(timeFilter));
+    set('action', actionFilter);
+    set('flag', one(Object.keys(flagFilter).filter(k=>flagFilter[k])));
+    const at=one(attrFilter);
+    if (at==='light') doneAttr.effort='light'; else if (at==='urgent') doneAttr.urg='high'; else if (at==='important') doneAttr.imp='high';
+    return doneProject!=='all' || DONE_ATTRS.some(attrOn);
+  }
   let doneProject='all';               // 'all' | 'none' | a project name
-  const doneFiltersActive = () => doneRange!==null || doneProject!=='all' || DONE_ATTRS.some(a=>doneAttr[a.key]!=='all');
+  // a missing key counts as Any, so a stale or partial doneAttr can never leave a filter stuck on
+  const attrOn = a => (doneAttr[a.key]||'all')!=='all';
+  const doneFiltersActive = () => doneRange!==null || doneProject!=='all' || DONE_ATTRS.some(attrOn);
   // Forgotten: narrow by the tier the ticket held when it was forgotten ('all' | 'BL' | a tier letter)
   let forgottenTier='all';
   function forgottenTiersUsed(){
@@ -25280,6 +25315,7 @@ const SPRITES = {
   function doneProjectsUsed(){
     const s=new Set();
     for (const x of completed) if (x.completedAt && x.project) s.add(x.project);
+    if (doneProject!=='all' && doneProject!=='none') s.add(doneProject);   // a project carried over from the toolbar
     return [...s].sort();
   }
   // Completed records passing the filters (range, attributes, project), before any calendar scope.
@@ -25290,8 +25326,7 @@ const SPRITES = {
       list=list.filter(x=>x.completedAt>=from && x.completedAt<to);
     }
     for (const a of DONE_ATTRS){
-      const want=doneAttr[a.key];
-      if (want!=='all') list=list.filter(x=>a.get(x)===want);
+      if (attrOn(a)){ const w=doneAttr[a.key]; list=list.filter(x=>a.match ? a.match(x,w) : a.get(x)===w); }
     }
     if (doneProject==='none') list=list.filter(x=>!x.project);
     else if (doneProject!=='all') list=list.filter(x=>x.project===doneProject);
@@ -25319,7 +25354,7 @@ const SPRITES = {
   // Completed projects for the Completed list: same date span; ticket-attribute or project
   // filters do not apply to a project, so setting any of them hides projects.
   function projectsDoneInRange(){
-    if (doneProject!=='all' || DONE_ATTRS.some(a=>doneAttr[a.key]!=='all')) return [];
+    if (doneProject!=='all' || DONE_ATTRS.some(attrOn)) return [];
     let list=completedProjects.filter(p=>p.completedAt);
     if (doneRange!==null && doneRange!=='all'){ const [f,t]=doneFilterSpan(); list=list.filter(p=>p.completedAt>=f && p.completedAt<t); }
     const sc=doneScope();
@@ -25557,10 +25592,10 @@ const SPRITES = {
       // The calendar is the default; filters are a special-occasion panel behind one button.
       const ft=mk(doneFiltersActive() ? 'Filters ● on' : 'Filters', doneFiltersActive()?'accent':null, ()=>{
         doneFiltersOpen=!doneFiltersOpen; renderDrawerActions();
-      }, 'Narrow by date range, importance, effort, highlight or project');
+      }, 'Narrow by date range, category, importance, urgency, effort, time, action, flag, highlight or project. Starts from the toolbar filters');
       ft.textContent+=doneFiltersOpen?' ▴':' ▾';
       if (doneFiltersActive()) mk('Clear filters',null,()=>{
-        doneRange=null; doneFrom=''; doneTo=''; doneAttr={ imp:'all', effort:'all', hl:'all' }; doneProject='all';
+        doneRange=null; doneFrom=''; doneTo=''; doneAttr=doneAttrNone(); doneProject='all';
         doneSel=null; doneAnchor=null; drawerShuffleOrder=null; renderDrawerActions(); renderList();
       },'Back to the plain calendar view');
       mkShuffle();
@@ -25609,7 +25644,7 @@ const SPRITES = {
         l.append(document.createTextNode(label), s); fr.append(l); return s;
       };
       for (const a of DONE_ATTRS){
-        mkSel(a.label, doneAttr[a.key], [['all','Any'],...a.opts], v=>{ doneAttr[a.key]=v; });
+        mkSel(a.label, doneAttr[a.key]||'all', [['all','Any'],...a.opts], v=>{ doneAttr[a.key]=v; });
       }
       const projOpts=[['all','Any'],['none','No project'],...doneProjectsUsed().map(p=>[p,p])];
       mkSel('Project', doneProject, projOpts, v=>{ doneProject=v; });
