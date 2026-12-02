@@ -3301,6 +3301,16 @@
     font:500 12.5px/1.5 inherit; color:var(--ink); background:var(--surface-2);
     border:1px solid var(--line); border-radius:8px; padding:9px 10px; }
   #askt textarea:focus{ outline:none; border-color:var(--accent); }
+  #askt .prev{ margin-top:10px; max-height:40vh; overflow:auto; font:12px/1.5 ui-monospace,monospace; white-space:pre-wrap; word-break:break-word; }
+  #askt .prev[hidden]{ display:none; }
+  #askt .prev .pv{ display:block; padding:6px 8px; border-radius:6px; background:rgba(128,128,128,.1); margin-top:5px; }
+  #askt .prev .pv-b{ color:var(--muted); }
+  #askt .prev .pv-l{ font-weight:800; font-size:10px; opacity:.7; margin-bottom:2px; }
+  #askt .prev .pv-ln{ display:block; }
+  #askt .prev .pv-ln.ctx{ opacity:.55; }
+  #askt .prev mark{ background:var(--accent); color:var(--on-accent); border-radius:3px; padding:0 1px; white-space:pre; }
+  #askt .prev .pv-in{ outline:1px dashed var(--on-accent); outline-offset:-1px; min-width:4px; display:inline-block; }
+  #askt .prev .pv-n{ margin-top:5px; color:var(--muted); font-size:11px; }
   #askt .btns{ margin-top:12px; display:flex; gap:8px; justify-content:flex-end; }
   #askt .btns button{ cursor:pointer; font-weight:800; font-size:12px; line-height:1; border-radius:8px; padding:9px 14px;
     border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); }
@@ -4225,6 +4235,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div class="msg" id="askt-msg"></div>
       <div class="sub" id="askt-sub"></div>
       <textarea id="askt-input" rows="3" placeholder="How did it go?"></textarea>
+      <div class="prev" id="askt-prev" hidden></div>
       <div class="btns">
         <button id="askt-preset" hidden></button>
         <button id="askt-no">Cancel</button>
@@ -7242,6 +7253,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     return out;
   }
+  // The ticket whose tag chips this record reads, if it is a ticket.
+  const chipTicket = r => (r.kind==='journal'||r.kind==='period'||r.kind==='track'||r.sub==='Project note') ? null : tagsRecTicket(r);
   // Rewrites each "#tag" in the record. fn gets the word after the # and returns what replaces
   // the "#word" (the text before it is kept). A ticket's tag chip is dropped too.
   function rewriteTag(r, fn){
@@ -7251,21 +7264,69 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const v=o[k].replace(HASHTAG_RE, (all,pre,word)=> normTag(word)===tag ? (n++, pre+fn(word)) : all);
       if (v!==o[k]) o[k]=v;
     }
-    const t=(r.kind==='journal'||r.kind==='period'||r.kind==='track'||r.sub==='Project note') ? null : tagsRecTicket(r);
+    const t=chipTicket(r);
     if (t && (t.tags||[]).includes(tag)){ t.tags=t.tags.filter(x=>x!==tag); n++; }
     persist(); renderTagsView();
   }
   // Deletes "#tag" from the writing: "call #bob now" becomes "call now".
-  function removeTagFromRecord(r){
+  async function removeTagFromRecord(r){
+    const ok=await askText('Remove #'+r.tag+' from the writing', 'This deletes the tag text from this record:',
+      { noInput:true, ok:'Remove', preview:()=>detagPreview(r, null) });
+    if (ok==null) return;
     rewriteTag(r, ()=>'');
     // "call #bob now" leaves two spaces; fold them
     for (const [o,k] of tagSlots(r)) o[k]=o[k].replace(/(\S) {2,}(?=\S)/g,'$1 ');
     persist(); renderTagsView();
   }
   // Keeps the word but swaps the "#" for what you type: "!" gives "!bob", "# " gives "# bob".
+  // What the detag would change, for the prompt's live preview: each place the tag sits, shown
+  // as its whole line with one line of context above and below, then a count of the rest.
+  // A line is a list of parts: plain text, or {m} for a tag that is lit.
+  function detagPreview(r, rep){
+    const items=[]; let windows=0;
+    const parts=(line, swap)=>{
+      const out=[], re=new RegExp(HASHTAG_RE.source,'gi'); let last=0;
+      for (const m of line.matchAll(re)){
+        if (normTag(m[2])!==r.tag) continue;
+        const at=m.index+m[1].length;
+        out.push(line.slice(last,at), swap ? { h:rep===null ? '' : rep, m:rep===null ? '' : m[2] } : { m:'#'+m[2] });
+        last=at+1+m[2].length;
+        // Remove leaves "a  b" from "a #tag b"; one of the two spaces goes too
+        if (swap && rep===null && line[at-1]===' ' && line[last]===' ') last++;
+      }
+      out.push(line.slice(last));
+      return out;
+    };
+    const ct=chipTicket(r);
+    if (ct && (ct.tags||[]).includes(r.tag)){
+      windows++;
+      const chips=swap=>[{ parts:['Tags:', ...ct.tags.flatMap(x=> x===r.tag
+        ? (swap ? [{ h:'', m:'' }] : [' ', { m:'#'+x }])
+        : [' ', '#'+x])], ctx:false }];
+      items.push({ before:chips(false), after:chips(true) });
+    }
+    for (const [o,k] of tagSlots(r)){
+      const lines=o[k].split('\n');
+      const hit=lines.map(l=>tagsInText(l).includes(r.tag));
+      let i=0;
+      while (i<lines.length){
+        if (!hit[i]){ i++; continue; }
+        let a=Math.max(0,i-1), z=i;
+        while (z+1<lines.length && (hit[z+1] || (z+2<lines.length && hit[z+2]) )) z++;   // merge windows that touch
+        z=Math.min(lines.length-1, z+1);
+        windows++;
+        if (items.length<3){
+          const side=swap=>{ const o=[]; for (let j=a;j<=z;j++) o.push({ parts:parts(lines[j],swap), ctx:!hit[j] }); return o; };
+          items.push({ before:side(false), after:side(true) });
+        }
+        i=z+1;
+      }
+    }
+    return { items, more:windows-items.length };
+  }
   async function detagRecord(r){
     const rep=await askText('Detag #'+r.tag, 'Type what replaces the # in this record (e.g. a space, "!", or "# ").',
-      { value:' ', raw:true, ok:'Detag' });
+      { value:' ', raw:true, ok:'Detag', preview:v=>detagPreview(r, v) });
     if (rep==null) return;
     rewriteTag(r, word=>rep+word);
   }
@@ -15276,7 +15337,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         for (const tag of ticketTags(t)){
           add(tag, { kind, id:t.id, title:(t.text||'(untitled)'),
                      sub:(t.tier?'Tier '+t.tier:'Backlog')+(t.project?' · '+t.project:''),
-                     snips:tagSnips(ticketLabeled(t), tag) });
+                     snips:[...((t.tags||[]).includes(tag) ? [{ label:'Tags', text:t.tags.map(x=>'#'+x).join(' ') }] : []),
+                            ...tagSnips(ticketLabeled(t), tag)] });
         }
       }
     };
@@ -16455,14 +16517,50 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const box=$('#askt-input');
     box.value=(opts&&opts.value)||'';
     box.dataset.raw=(opts&&opts.raw)?'1':'';
+    box.hidden=!!(opts&&opts.noInput);
     box.placeholder=(opts&&opts.placeholder)||'';
     $('#askt-yes').textContent=(opts&&opts.ok)||'OK';
     // Optional one-click text, e.g. { preset:'Done in the past. Date inaccurate.' }
     const p=$('#askt-preset'), preset=opts&&opts.preset;
     p.hidden=!preset; p.textContent=preset||'';
     p.onclick=()=>{ box.value=box.value.trim() ? box.value.replace(/\s+$/,'')+' '+preset : preset; box.focus(); };
+    // Optional live preview: opts.preview(value) gives { items:[{pre,from,to,post}], more } and is
+    // redrawn on each keystroke, so the user sees what the answer will change.
+    const pv=$('#askt-prev'), pf=opts&&opts.preview;
+    pv.hidden=!pf; pv.innerHTML='';
+    box.oninput=null;
+    if (pf){
+      const draw=()=>{
+        const v=asktVal(), d=pf(v);
+        pv.innerHTML='';
+        for (const it of d.items){
+          for (const [lbl,lines,cls] of [['Before',it.before,'pv-b'],['After',it.after,'pv-a']]){
+            const row=document.createElement('div'); row.className='pv '+cls;
+            const l=document.createElement('div'); l.className='pv-l'; l.textContent=lbl;
+            row.append(l);
+            for (const ln of lines){
+              const d=document.createElement('div'); d.className='pv-ln'+(ln.ctx?' ctx':'');
+              for (const x of ln.parts){
+                if (typeof x==='string') d.append(x);
+                else {
+                  // the tag is lit; in After, what the user typed is marked inside it
+                  const m=document.createElement('mark');
+                  if (x.h!=null){ const h=document.createElement('span'); h.className='pv-in'; h.textContent=x.h; m.append(h); }
+                  m.append(x.m); d.append(m);
+                }
+              }
+              if (!d.textContent) d.append('​');   // keep an empty line its height
+              row.append(d);
+            }
+            pv.append(row);
+          }
+        }
+        if (d.more){ const n=document.createElement('div'); n.className='pv-n'; n.textContent='+ '+d.more+' more'; pv.append(n); }
+      };
+      box.oninput=draw; draw();
+    }
     asktEl.hidden=false;
-    box.focus(); box.select();
+    if (!box.hidden){ box.focus(); box.select(); } else $('#askt-yes').focus();
     return new Promise(res=>{ asktResolve=res; });
   }
   function asktClose(ans){
