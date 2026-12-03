@@ -21138,12 +21138,24 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!t || !findTask(t.id)) return;
     let top=t, guard=0;
     while (top.parentId!=null && findTask(top.parentId) && guard++<2000) top=findTask(top.parentId);
-    const nodes=new Map(), stack=[[top,null]];
-    while (stack.length){
-      const [x,pk]=stack.pop(); if (nodes.has(x.id)) continue;
-      nodes.set(x.id, { key:x.id, t:x, text:x.text, link:null, parent: pk });
-      if (editing===x && !detail.hidden && detailText.value.trim()) nodes.get(x.id).text=detailText.value.trim();
-      for (const c of famKidsOf(x).sort((a,b)=>(b.order||0)-(a.order||0))) stack.push([c, x.id]);
+    const nodes=new Map();
+    const walk=(root, other)=>{
+      const stack=[[root,null]];
+      while (stack.length){
+        const [x,pk]=stack.pop(); if (nodes.has(x.id)) continue;
+        nodes.set(x.id, { key:x.id, t:x, text:x.text, link:null, parent: pk, other });
+        if (editing===x && !detail.hidden && detailText.value.trim()) nodes.get(x.id).text=detailText.value.trim();
+        for (const c of famKidsOf(x).sort((a,b)=>(b.order||0)-(a.order||0))) stack.push([c, x.id]);
+      }
+    };
+    walk(top, false);
+    // as in the preview: a family filed in a project also shows the project's other top tickets
+    // (and their trees) beside it. They keep their own tier; Done does not change them.
+    const pName = !isProject(top) && top.project && findProject(top.project) ? top.project : null;
+    if (pName){
+      const pt=projectTicketOf(findProject(pName));
+      const sis = pt ? famKidsOf(pt) : tasks.filter(m=>m.project===pName && !isProject(m) && (m.parentId==null || !findTask(m.parentId)));
+      for (const s of sis.sort((a,b)=>(a.order||0)-(b.order||0))) walk(s, true);
     }
     // start from the tier picked in the open sheet, if this is that ticket. A project has no
     // tier, so opened on one it starts from the tier of its first ticket.
@@ -21548,10 +21560,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         box.title='Click to add a daughter';
       } else {
         // same labels and colours as the small preview: PN / RN / TN for notes, BL for backlog
-        const lbl = isPJ(n.t) ? 'Project note' : isPerm(n.t) ? 'Reference note' : isNote(n.t) ? 'Temp note' : fam.tier==null ? 'Backlog' : null;
+        const tr = n.other ? n.t.tier : fam.tier;   // other project tickets keep their own tier
+        const lbl = isPJ(n.t) ? 'Project note' : isPerm(n.t) ? 'Reference note' : isNote(n.t) ? 'Temp note' : tr==null ? 'Backlog' : null;
         box.textContent=n.text||'(untitled)';
         if (lbl){ const k=document.createElement('span'); k.className='fam-kind'; k.textContent=lbl; box.prepend(k); }
-        box.style.setProperty('--ft', isPJ(n.t) ? 'var(--sp)' : isPerm(n.t) ? 'var(--perm)' : isNote(n.t) ? 'var(--muted)' : tierVar(fam.tier));
+        box.style.setProperty('--ft', isPJ(n.t) ? 'var(--sp)' : isPerm(n.t) ? 'var(--perm)' : isNote(n.t) ? 'var(--muted)' : tierVar(tr));
         box.title='Click to add a parent, daughter or sister';
       }
       if (isNx){ box.classList.add('next'); const k=document.createElement('span'); k.className='fam-kind fam-next'; k.textContent='➜ Next action'; box.prepend(k); }
