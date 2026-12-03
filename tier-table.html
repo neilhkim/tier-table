@@ -2756,8 +2756,6 @@
   #detail.kind-project #forget-lbl, #detail.kind-project #forget-row,
   #detail.kind-project #detail-comp-split,
   #detail.kind-project #detail-prev,
-  #detail.kind-project #detail-next, #detail.kind-project #detail-toproject{ display:none !important; }
-  #detail:not(.kind-project) #detail-fromproject{ display:none !important; }
   /* a project's sheet can fold its timeline out under the header */
   #detail:not(.kind-project) #detail-ptl, #detail:not(.kind-project) #detail-ptl-box{ display:none !important; }
   #detail-ptl.on{ color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
@@ -4547,11 +4545,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div class="field-label">Tags</div>
       <div class="tags-edit" id="tags-edit"><span id="tag-chips"></span><input id="tag-input" placeholder="#home  #errand  #deep-work" autocomplete="off" /></div>
       <div class="forget-note task-only" id="forget-note"></div>
-      <div class="actions">
-        <button class="btn" id="detail-copy">Duplicate</button>
-        <button class="btn task-only" id="detail-toproject" title="Promote this ticket into a project — its daughters become the project's first tickets">Turn into project</button>
-        <button class="btn" id="detail-fromproject" title="Turn this project back into an ordinary ticket — its tickets become its daughters">Turn back into a ticket</button>
-      </div>
+      <!-- REMNANT: the Actions section (Duplicate, Turn into project, Turn back into a ticket). Duplicate and
+           Turn into a project are in the ticket's right-click menu; Turn into a project is also in the
+           multi-select menu (More); Type ▸ Project / Task in this sheet still does the same. -->
       <div class="hist-label">History</div>
       <div class="hist" id="hist"></div>
     </div>
@@ -16829,6 +16825,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         active:next, fn:()=>{ if (!next) setProjectNext(p,t); if(onAfter) onAfter(); } });
     }
     items.push({ mid:'family', label:'Family ▸', fn:()=>openParentSubtaskMenu(t,null,null,onAfter) });
+    items.push({ mid:'duplicate', label:'Duplicate', fn:after(()=>duplicateTicket(t, false)) });
     items.push({ mid:'delete', label:'Delete', danger:true, fn:async ()=>{
       const name=(t.text||'').trim();
       const kids=childrenOf(t.id).length;
@@ -16861,7 +16858,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ['tags','Tags'], ['marker','Marker'], ['never','Never forget'], ['tonote','Turn into note'],
     ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['complete','Complete'],
     ['forget','Forget'], ['shortlist','Short list'], ['doon','Do on (date)'], ['project','Assign project'], ['track','Track'],
-    ['next','Next action (in a project)'], ['family','Family'], ['delete','Delete'],
+    ['next','Next action (in a project)'], ['family','Family'], ['duplicate','Duplicate'], ['delete','Delete'],
   ];
   const CTX_LAYOUT_KEY='tt.ctxMenuLayout';
   function loadCtxLayout(){
@@ -25088,7 +25085,6 @@ const SPRITES = {
     comp.addEventListener('click', e=>{ if (held){ held=false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   }
   $('#detail-del-top').onclick=()=>{ if (!editing) return; if (completed.includes(editing)) deleteCompleted(editing); else deleteTicket(editing); };
-  $('#detail-copy').onclick=()=>{ if(!editing) return; const id=editing.id; commitDetail(); const orig=findTask(id); if(orig) duplicateTicket(orig, true); };
   // Commit first: the title in the box may be the very name the project is about to take, and
   // commitDetail() is also what discards a ticket left blank — which is why we re-find it after.
   // Type ▸ Project and the "Turn into project" button are one act, as are Type ▸ Task and
@@ -25111,8 +25107,6 @@ const SPRITES = {
     const p=live ? projectOf(live) : null;
     if (p) projectToTicket(p.name);
   }
-  $('#detail-toproject').onclick=promoteEditingToProject;
-  $('#detail-fromproject').onclick=demoteEditingProject;
   $('#detail-ptl').onclick=()=>{ detailPtlOpen=!detailPtlOpen; renderDetailPtl(); };
   $('#brain-input').addEventListener('input', renderBrainPreview);
   // Ticket title and Brainstorm both paste into the ticket's own image bag — they are two
@@ -29696,6 +29690,7 @@ const SPRITES = {
         ? { label:'📋 Remove from the Short List', key:'s', fn:()=>{ const ids=new Set(selTickets().map(t=>String(t.id))); const k=shortlist.filter(id=>ids.has(String(id))).length;
             shortlist=shortlist.filter(id=>!ids.has(String(id))); selClear(); save(); render(); selToast(k+' removed from the Short List'); } }
         : { label:'📋 Add to the Short List', key:'s', fn:()=>{ let k=0; for (const t of selTickets()) if (!shortlist.includes(t.id)){ shortlist.push(t.id); k++; } save(); render(); selToast(k+' added to the Short List'); } },
+      { label:'▤ Turn each into a project…', fn:async ()=>{ const l=selTickets().filter(t=>!isNote(t) && !isProject(t)); selClear(); for (const t of l) await ticketToProject(t); } },
       { label:'∞ Never forget'+mark(t=>t.forgetExempt), fn:()=>setField('Never forget','forgetExempt',true) },
       { label:'Allow forgetting again', fn:()=>setField('May be forgotten','forgetExempt',false) },
       { label:'💪 Mark hard-won (×2 XP when completed)'+mark(t=>t.hardWon), fn:()=>setField('Marked hard-won','hardWon',true) },
