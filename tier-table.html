@@ -2665,7 +2665,7 @@
      Drag the bottom-right corner to resize; openDetail() puts the default size back on each new open. */
   #detail .sheet{ width:min(616px, calc(100% - 16px)); resize:both; max-width:calc(100% - 16px); min-height:240px; }
   #detail .detail-head{
-    position:sticky; top:-18px; z-index:4;
+    position:sticky; top:-18px; z-index:8;
     margin:-18px -18px 12px; padding:12px 18px 10px;
     background:var(--surface); border-bottom:1px solid var(--line); border-radius:14px 14px 0 0;
   }
@@ -16451,8 +16451,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // First match wins, so the more specific patterns sit above the general ones.
   // Family: three people side by side — our own constant markup, set with innerHTML where it is used
   const FAMILY_SVG='<svg viewBox="0 0 16 16"><g fill="currentColor"><circle cx="8" cy="4.2" r="2.2"/><path d="M5.3 14v-3.4a2.7 2.7 0 0 1 5.4 0V14z"/><circle cx="2.7" cy="7.4" r="1.7"/><path d="M.5 14v-2a2.2 2.2 0 0 1 4.4 0v2z"/><circle cx="13.3" cy="7.4" r="1.7"/><path d="M11.1 14v-2a2.2 2.2 0 0 1 4.4 0v2z"/></g></svg>';
+  // a brain in outline: the Brainstorm section's glyph
+  const BRAIN_SVG='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3.2v9.8"/><path d="M8 3.2C7.4 2.3 5.8 2 4.9 3 3.6 3 3 4.3 3.6 5.3 2.5 6 2.6 7.5 3.4 8.1 2.7 9 3.2 10.5 4.3 10.7 4.4 11.8 5.6 12.5 6.6 12.1 7 12.8 8 13"/><path d="M8 3.2c.6-.9 2.2-1.2 3.1-.2 1.3 0 1.9 1.3 1.3 2.3 1.1.7 1 2.2.2 2.8.7.9.2 2.4-.9 2.6-.1 1.1-1.3 1.8-2.3 1.4-.4.7-1.4.9-1.4.9"/></svg>';
   // plain text glyphs (︎ keeps ⏱ from turning into a colour emoji), tinted with the section
-  const DSEC_ICONS={ 'estimated-time':'⏱︎', 'do-on':'◷', brainstorm:'✎', family:FAMILY_SVG, flags:'⚑', progress:'◔',
+  const DSEC_ICONS={ 'estimated-time':'⏱︎', 'do-on':'◷', brainstorm:BRAIN_SVG, family:FAMILY_SVG, flags:'⚑', progress:'◔',
     marker:'⌖', project:'▤', notes:'¶', tags:'#',
     // work + home, the two categories every table starts with
     importance:'!',
@@ -17337,6 +17339,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
                           'Learning','Car maintenance','House maintenance'];
   const trackBrainShut = new Set();   // track ids whose brainstorm is folded — view state only
   const trackDraft = {};              // track id → the note being written, so a re-render keeps it
+  const trackDraftImgs = {};          // track id → { imgs } pasted into that draft, not yet added
   let trackDraftDay = null;           // the date the next note goes under (null = today)
   let trackEditNote = null;           // id of the track note being edited in place
   let trackEditDraft = null;          // its text as typed so far, so a re-render keeps it
@@ -17760,12 +17763,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ta.placeholder='A visit, a payment, a call, what was decided…  (Ctrl+Enter adds it)';
     ta.value=trackDraft[tr.id]||''; ta.dataset.fkey='tk:draft:'+tr.id;
     ta.oninput=()=>{ trackDraft[tr.id]=ta.value; trackGrow(ta); };
+    // Ctrl+V of a picture attaches it to the new note (text pastes as before)
+    const dImgs = trackDraftImgs[tr.id] || (trackDraftImgs[tr.id]={ imgs:[] });
+    const redraw=()=>{ trackDraft[tr.id]=ta.value; renderTrackView(); requestAnimationFrame(()=>{ const f=$('#track-view textarea[data-fkey="tk:draft:'+tr.id+'"]'); if (f) f.focus(); }); };
+    bindImagePaste(ta, ()=>dImgs, redraw);
     const go=document.createElement('button'); go.className='rl-btn accent'; go.textContent='Add';
     const commit=()=>{
-      const text=(ta.value||'').trim(); if (!text) { ta.focus(); return; }
+      const text=(ta.value||'').trim(); if (!text && !dImgs.imgs.length) { ta.focus(); return; }
       const day=/^\d{4}-\d{2}-\d{2}$/.test(date.value||'') ? date.value : todayKey(), n=now();
-      tr.notes.push({ id:newId(), day, text, at:n, ed:n, off:null, jday:null });
-      delete trackDraft[tr.id];
+      tr.notes.push({ id:newId(), day, text, at:n, ed:n, off:null, jday:null, imgs:dImgs.imgs });
+      delete trackDraft[tr.id]; delete trackDraftImgs[tr.id];
       trackScrollEnd=true;
       trackSave(); renderTrackView();
       requestAnimationFrame(()=>{ const f=$('#track-view textarea[data-fkey="tk:draft:'+tr.id+'"]'); if (f) f.focus(); });
@@ -17774,7 +17781,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ta.onkeydown=e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); commit(); } };
     arow.append(date, ta, go);
     ab.append(al);
-    if (!trackAddShut) ab.append(arow);
+    if (!trackAddShut){ ab.append(arow); renderImageStrip(ab, dImgs, true, redraw); }
     top.append(ab);
     if (!trackAddShut) trackQueueGrow(ta);
 
@@ -17863,7 +17870,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ic.hidden=true;   // no mark before a note's title: ✎ read as "edit", which a click here is not
       it.style.borderLeftColor=tr.color;
       const all=String(n.text||'').trim(), title=firstLine(all), rest=all.slice(title.length).trim();
-      appendLinkedText(tx, title||'(empty)');
+      appendLinkedText(tx, title||((n.imgs&&n.imgs.length) ? '(picture)' : '(empty)'));
+      if (n.imgs && n.imgs.length) mark('🖼 '+n.imgs.length, n.imgs.length+' picture'+(n.imgs.length===1?'':'s'));
       const nSubs=subs.filter(x=>(x.text||'').trim()).length;
       if (nSubs) mark('🗒 '+nSubs, nSubs+' note'+(nSubs===1?'':'s')+' under it');
       if (rest) mark('…', 'More text — click to unfold');
@@ -17872,6 +17880,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (open){
         if (trackEditNote===n.id) body.append(trackNoteEditBox(n));
         else if (rest){ const t=textEl(rest); t.title='Click to edit'; t.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; trackEditNote=n.id; trackEditDraft=null; renderTrackView(); }; body.append(t); }
+        renderImageStrip(body, n, trackEditNote===n.id, ()=>{ n.ed=now(); trackSave(); renderTrackView(); });
         sec('Notes', trackSubsEl(tr, n));
       }
       const edit=full=>{ trackOpen.add(key); trackEditNote=n.id; trackEditDraft=null; trackEditFull=!!full; renderTrackView(); };
@@ -17996,6 +18005,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       else if (ev.key==='Enter' && (ev.ctrlKey||ev.metaKey)){ ev.preventDefault(); next=!!opt.next; ta.blur(); }
     };
     ta.oninput=()=>{ trackEditDraft=ta.value; trackGrow(ta); trackKeepInView(ta); };
+    // Ctrl+V of a picture attaches it to this note (text pastes as before)
+    bindImagePaste(ta, ()=>n, ()=>{ trackEditDraft=ta.value; n.ed=now(); trackSave(); renderTrackView(); });
     ta.onblur=()=>{
       // a re-render replacing this box is not the user leaving it
       if (!ta.isConnected || trackEditNote!==n.id) return;
@@ -18004,10 +18015,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // nor is going full screen on it (◎): field focus writes through to this box
       if (ffSrc===ta) return;
       trackEditNote=null; trackEditDraft=null;
-      const v=ta.value.trim(), was=(n.text||'').trim();
-      if (!was && (cancelled || !v)){ n.off=now(); n.ed=n.off; trackSave(); }        // never written
+      const v=ta.value.trim(), was=(n.text||'').trim(), pic=!!(n.imgs && n.imgs.length);
+      if (!was && !pic && (cancelled || !v)){ n.off=now(); n.ed=n.off; trackSave(); }        // never written
       else if (!cancelled && v!==was){
-        if (v){ n.text=v; n.ed=now(); } else { n.off=now(); n.ed=n.off; }
+        if (v || pic){ n.text=v; n.ed=now(); } else { n.off=now(); n.ed=n.off; }
         trackSave();
       }
       if (next && v && !cancelled) opt.next(); else renderTrackView();
@@ -18024,7 +18035,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // A note's subnotes: as many as wanted, oldest first, under the note on the timeline. Each
   // is a note record of its own carrying `parent`, so it syncs like any other note.
   const trackSubsOf = (tr, n) => tr.notes
-    .filter(s=>!s.off && s.parent!=null && String(s.parent)===String(n.id) && ((s.text||'').trim() || trackEditNote===s.id))
+    .filter(s=>!s.off && s.parent!=null && String(s.parent)===String(n.id) && ((s.text||'').trim() || (s.imgs&&s.imgs.length) || trackEditNote===s.id))
     .sort((a,b)=>a.at-b.at);
   function trackAddSub(tr, n){
     const t=now();
@@ -18044,10 +18055,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (trackEditNote===s.id){
         row.classList.add('editing');
         row.append(tm, trackNoteEditBox(s, { placeholder:'Note…  (Ctrl+Enter saves and starts the next one)', next:()=>trackAddSub(tr, n) }));
+        renderImageStrip(row, s, true, ()=>{ s.ed=now(); trackSave(); renderTrackView(); });
       } else {
         const tx=document.createElement('span'); tx.className='tk-sub-tx';
         appendLinkedText(tx, s.text||'');
         row.append(tm, tx);
+        renderImageStrip(row, s, false, ()=>{});
         row.title='Click to edit · right-click for more';
         row.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; ev.stopPropagation(); trackEditNote=s.id; trackEditDraft=null; renderTrackView(); };
         row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
@@ -18121,7 +18134,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       links:[...links.values()],
       notes:(Array.isArray(t.notes) ? t.notes : []).filter(n=>n && typeof n==='object' && n.id!=null && DK.test(n.day||''))
         .map(n=>({ id:n.id, day:n.day, text:str(n.text), at:num(n.at), ed:num(n.ed), off:num(n.off)||null, jday:dk(n.jday),
-                   parent: n.parent!=null ? n.parent : null })),
+                   parent: n.parent!=null ? n.parent : null,
+                   imgs: Array.isArray(n.imgs) && n.imgs.length ? n.imgs.filter(isCleanImg).map(cleanImg) : [] })),
     };
   }
   // Tracks are unioned by id. Name, colour and order follow whichever device changed them last,
