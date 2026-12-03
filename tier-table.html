@@ -21043,7 +21043,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const rc=document.createElementNS(NS,'rect');
       rc.setAttribute('x',n.x); rc.setAttribute('y',n.y); rc.setAttribute('width',W); rc.setAttribute('height',H); rc.setAttribute('rx',4);
       const isP = n.t===V || isProject(n.t);
-      rc.style.fill = isP ? (projectColorOf(projName) || 'var(--accent)') : tierVar(tierOf(n.t));
+      // notes get their own label and colour (as in the kind row); a ticket with no tier is a backlog one
+      const noteLbl = isPJ(n.t) ? 'PN' : isPerm(n.t) ? 'RN' : isNote(n.t) ? 'TN' : null;
+      rc.style.fill = isP ? (projectColorOf(projName) || 'var(--accent)')
+        : noteLbl ? (isPJ(n.t) ? 'var(--sp)' : isPerm(n.t) ? 'var(--perm)' : 'var(--muted)') : tierVar(tierOf(n.t));
       if (isP && n.t!==t){
         // the project block opens the project
         const tt=document.createElementNS(NS,'title'); tt.textContent='Project: '+projName+' — click for its ticket info or its Projects card'; rc.append(tt);
@@ -21064,7 +21067,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const siblings = par ? nextKids(par).length : 0;
       const isNx = isFamilyNext(n.t);
       if (isNx) rc.classList.add('nx');
-      const tt=document.createElementNS(NS,'title'); tt.textContent=(n.t===t ? '(this ticket) ' : '')+(isNx ? '➜ next action — ' : '')+(n.t.text||'(untitled)')+(siblings>1 ? '  (right-click: next action)' : ''); rc.append(tt);
+      const tt=document.createElementNS(NS,'title'); tt.textContent=(n.t===t ? '(this ticket) ' : '')+(isPJ(n.t) ? 'Project note — ' : '')+(isNx ? '➜ next action — ' : '')+(n.t.text||'(untitled)')+(siblings>1 ? '  (right-click: next action)' : ''); rc.append(tt);
       if (n.t!==t) rc.addEventListener('click', e=>{ e.stopPropagation(); const id=n.t.id; commitDetail(); const x=findTask(id); if (x) openDetail(x); });
       if (siblings>1) rc.addEventListener('contextmenu', e=>{
         e.preventDefault(); e.stopPropagation();
@@ -21076,7 +21079,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       svg.append(rc);
       const lt=document.createElementNS(NS,'text');
       lt.setAttribute('x', n.x+W/2); lt.setAttribute('y', n.y+H/2); lt.setAttribute('text-anchor','middle'); lt.setAttribute('dominant-baseline','central');
-      lt.textContent=(isNx ? '➜ ' : '')+(isP ? 'P' : tierOf(n.t)==null ? '—' : String(tierOf(n.t)));
+      lt.textContent=(isNx ? '➜ ' : '')+(isP ? 'P' : noteLbl || (tierOf(n.t)==null ? 'BL' : String(tierOf(n.t))));
       svg.append(lt);
     }
     box.append(svg);
@@ -21544,8 +21547,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         box.style.setProperty('--ft', projectColorOf(projectOf(n.t)?.name) || 'var(--accent)');
         box.title='Click to add a daughter';
       } else {
+        // same labels and colours as the small preview: PN / RN / TN for notes, BL for backlog
+        const lbl = isPJ(n.t) ? 'Project note' : isPerm(n.t) ? 'Reference note' : isNote(n.t) ? 'Temp note' : fam.tier==null ? 'Backlog' : null;
         box.textContent=n.text||'(untitled)';
-        box.style.setProperty('--ft', tierVar(fam.tier));
+        if (lbl){ const k=document.createElement('span'); k.className='fam-kind'; k.textContent=lbl; box.prepend(k); }
+        box.style.setProperty('--ft', isPJ(n.t) ? 'var(--sp)' : isPerm(n.t) ? 'var(--perm)' : isNote(n.t) ? 'var(--muted)' : tierVar(fam.tier));
         box.title='Click to add a parent, daughter or sister';
       }
       if (isNx){ box.classList.add('next'); const k=document.createElement('span'); k.className='fam-kind fam-next'; k.textContent='➜ Next action'; box.prepend(k); }
