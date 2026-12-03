@@ -2647,8 +2647,9 @@
     margin:0 0 14px; font-weight:700; font-size:12px; line-height:1; letter-spacing:.12em; text-transform:uppercase; color:var(--ink-soft);
     display:flex; align-items:center; justify-content:space-between; gap:10px;
   }
-  /* the detail header carries one button more than the other sheets, so it gets the extra room */
-  #detail .sheet{ width:min(616px, calc(100% - 16px)); }
+  /* the detail header carries one button more than the other sheets, so it gets the extra room.
+     Drag the bottom-right corner to resize; openDetail() puts the default size back on each new open. */
+  #detail .sheet{ width:min(616px, calc(100% - 16px)); resize:both; max-width:calc(100% - 16px); min-height:240px; }
   #detail .detail-head{
     position:sticky; top:-18px; z-index:4;
     margin:-18px -18px 12px; padding:12px 18px 10px;
@@ -20318,6 +20319,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function openDetail(t, opts){
     if (ttsMode){ window.speechSynthesis?.cancel(); speakText(t.text); return; }
     if (!quick.hidden) closeQuick();
+    // a sheet opened fresh has the default size; one resized by hand keeps its size only while it stays open (‹ ›)
+    if (detail.hidden){ const sh=$('#detail .sheet'); sh.style.width=''; sh.style.height=''; sh.style.translate=''; }
     Object.keys(shuffleOrders).forEach(k=>delete shuffleOrders[k]); // revert shuffle on ticket open
     detailContinuous=null;   // set again right after by createTicketContinuous(), if that's who called
     // a new ticket still untitled when another one is opened over it was never made: drop it,
@@ -20959,6 +20962,26 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (e.key==='Enter' || e.key===','){ e.preventDefault(); addTagFromInput(); }
     else if (e.key==='Backspace' && !tagInput.value && draftTags.length){ draftTags.pop(); renderTagChips(); renderTagSuggest(); }
   });
+  // Drag the sheet's header to move the sheet (it stays inside the window). openDetail() puts it back.
+  {
+    const sh=$('#detail .sheet'), head=sh.querySelector('.detail-head');
+    let d=null;
+    head.addEventListener('pointerdown', e=>{
+      if (e.button!==0 || e.target.closest('button')) return;
+      const [x='0',y='0']=(sh.style.translate||'').split(' ');
+      d={ id:e.pointerId, sx:e.clientX, sy:e.clientY, ox:parseFloat(x)||0, oy:parseFloat(y)||0, r:sh.getBoundingClientRect() };
+      head.setPointerCapture(e.pointerId);
+    });
+    head.addEventListener('pointermove', e=>{
+      if (!d || e.pointerId!==d.id) return;
+      const dx=Math.max(-d.r.left, Math.min(innerWidth-d.r.right, e.clientX-d.sx));
+      const dy=Math.max(-d.r.top, Math.min(innerHeight-d.r.bottom, e.clientY-d.sy));
+      sh.style.translate=(d.ox+dx)+'px '+(d.oy+dy)+'px';
+    });
+    const end=e=>{ if (d && e.pointerId===d.id) d=null; };
+    head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
+    head.style.cursor='move';
+  }
   // ── parent / daughters ──
   function relChip(t){
     const b=document.createElement('button'); b.className='rel-chip'; b.style.borderLeftColor=tierVar(t.tier);
