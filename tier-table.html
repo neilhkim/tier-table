@@ -18308,6 +18308,28 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ...(target.jday ? [{ label:'Clear the journal day (back to '+shortDay(e.day)+')', fn:()=>{ target.jday=null; target.ed=now(); trackSave(); render(); } }] : []),
     ];
   }
+  // Move an entry to another track: a note (with its subnotes) is copied over and removed here;
+  // a ticket link is switched on there, keeping its own title and journal day, and off here.
+  function moveTrackEntry(e, dest){
+    const t=now(), src=e.tr;
+    if (e.kind==='note'){
+      const mine=src.notes.filter(x=>!x.off && (x===e.n || String(x.parent)===String(e.n.id)));
+      for (const x of mine){
+        const old=dest.notes.find(y=>String(y.id)===String(x.id));
+        const c={ ...x, ed:t, off:null };
+        if (old) Object.assign(old, c); else dest.notes.push(c);
+        x.off=t; x.ed=t;
+      }
+    } else {
+      const l=e.l, d=trackLinkOf(dest, l.tid);
+      if (d){ d.off=null; d.ed=t; if (l.title) d.title=l.title; if (l.jday) d.jday=l.jday; }
+      else dest.links.push({ tid:l.tid, at:l.at, ed:t, off:null, jday:l.jday||null, ...(l.title ? { title:l.title } : {}) });
+      l.off=t; l.ed=t;
+    }
+    trackSave(); render();
+  }
+  const moveTrackItem = e => ({ label:'Move to another track ▸', icon:'⇄', fn:()=>openCtxMenu(null, null,
+    liveTracks().filter(tr=>tr!==e.tr).map(tr=>({ label:tr.name||'(untitled track)', swatch:tr.color, fn:()=>moveTrackEntry(e, tr) }))) });
   function openTrackNoteMenu(e, x, y){
     const n=e.n;
     openCtxMenu(x, y, [
@@ -18316,6 +18338,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'Change the date… ('+shortDay(n.day)+')', icon:'◷', iconColor:'#5b9fd0',
         fn:()=>trackPickDay(x, y, n.day, v=>{ n.day=v; n.ed=now(); trackSave(); render(); }) },
       ...trackJournalItems(e, x, y),
+      moveTrackItem(e),
       { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(n.text||''); }catch(_){} } },
       { label:'Delete note', danger:true, fn:async ()=>{
         if (!await askConfirm('Delete this note from “'+(e.tr.name||'(untitled)')+'”?', (n.text||'').slice(0,120))) return;
@@ -18331,6 +18354,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ...(!ro ? [{ label:'Ticket menu ▸', icon:'☰', fn:()=>openCtxMenu(null, null, ticketMenuItems(r, x, y)) }] : []),
       { label:(e.l.title||'').trim() ? 'Title on this track: “'+e.l.title.trim().slice(0,40)+'” — change…' : 'Give it a title on this track…', fn:()=>askTrackTitle(e.tr, e.l) },
       { label:'Track ▸', fn:()=>openTrackLinkMenu(r) },
+      moveTrackItem(e),
       { label:'Remove from “'+(e.tr.name||'(untitled)')+'”', fn:()=>{ setTrackLink(e.tr, r.id, false); render(); } },
     ]);
   }
