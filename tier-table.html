@@ -13391,6 +13391,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     { key:'priority', label:'Importance' },
     { key:'created',  label:'Created' },
     { key:'changed',  label:'Last changed' },
+    { key:'stale',    label:'Staleness' },
+    { key:'nextact',  label:'Needs next action' },
+    { key:'race',     label:'Race order' },
     { key:'due',      label:'Due date' },
     { key:'progress', label:'Progress' },
     { key:'open',     label:'Open tickets' },
@@ -13418,6 +13421,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       case 'priority': return p.priority ? 3-projPriorityRank(p) : null;   // High 3 ... Low 1
       case 'created':  return projCreatedAt(p);
       case 'changed':  return projChangedAt(p);
+      case 'stale':    { const c=projChangedAt(p); return c ? now()-c : null; }   // time since any sign of life
+      case 'nextact':  return projectNextAction(p) ? 0 : 1;
+      case 'race':     return -(projPriorityRank(p)*100000 + projects.indexOf(p));   // as the Race view lists them
       case 'due':      return p.due ? Date.parse(p.due) : null;
       case 'progress': return projProgress(p);
       case 'open':     return projectTasks(p.name).length;
@@ -13481,6 +13487,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const sortDir=document.createElement('button'); sortDir.className='rl-btn';
     sortDir.hidden=projSort.key==='manual';
     const dirWords = { priority:['Low first','High first'], created:['Oldest first','Newest first'], changed:['Oldest first','Newest first'],
+      stale:['Freshest first','Stalest first'], nextact:['Has one first','Needs one first'], race:['Reversed','Race order'],
       due:['Earliest first','Latest first'], progress:['Least first','Most first'], open:['Fewest first','Most first'], name:['A to Z','Z to A'] }[projSort.key];
     if (dirWords){
       sortDir.textContent = projSort.dir==='asc' ? '\u2191 '+dirWords[0] : '\u2193 '+dirWords[1];
