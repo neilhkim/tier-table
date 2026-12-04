@@ -3925,6 +3925,7 @@
   .log-list{ display:flex; flex-direction:column; gap:6px; }
   .log-row{ display:flex; gap:8px; align-items:flex-start; border:1px solid var(--line); background:var(--surface-2); border-radius:8px; padding:6px 8px; }
   .log-time{ flex:none; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; padding-top:2px; }
+  .log-time-edit{ flex:none; font:inherit; font-size:11px; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:6px; }
   .log-tx{ flex:1; min-width:0; white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.4; cursor:text; }
   .log-tx textarea{ width:100%; }
   .log-del{ flex:none; border:0; background:none; color:var(--muted); cursor:pointer; }
@@ -4835,6 +4836,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 <script>
 (() => {
   "use strict";
+  // Elements that listen for a right-click, noted as they register: the q hints label just these.
+  const kbCtxEls = new WeakSet();
+  { const add=EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener=function(t, ...a){ if (t==='contextmenu') kbCtxEls.add(this); return add.call(this, t, ...a); }; }
   // The keyboard layer's hints own the keys while they are up; registered first, so this runs
   // before the context menu's and the confirm popup's own capture handlers (see kbCapture).
   window.addEventListener('keydown', e=>kbCapture(e), true);
@@ -23200,7 +23205,21 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const items=(t.log||[]).slice().sort((a,b)=>logNewFirst ? b.at-a.at : a.at-b.at);
     for (const e of items){
       const row=document.createElement('div'); row.className='log-row';
-      const tm=document.createElement('span'); tm.className='log-time'; tm.textContent=shortWhen(e.at); tm.title='Added '+shortWhen(e.at);
+      const tm=document.createElement('span'); tm.className='log-time'; tm.textContent=shortWhen(e.at); tm.title='Added '+shortWhen(e.at)+' — click to change the time';
+      tm.style.cursor='pointer';
+      tm.onclick=()=>{
+        const p2=n=>String(n).padStart(2,'0'), d=new Date(e.at);
+        const inp=document.createElement('input'); inp.type='datetime-local'; inp.className='log-time-edit';
+        inp.value=`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+        tm.replaceWith(inp); inp.focus();
+        let done=false;
+        const fin=ok=>{ if (done) return; done=true;
+          const ms=new Date(inp.value).getTime();
+          if (ok && isFinite(ms)){ e.at=ms; touch(t); save(); }
+          renderLog(); };
+        inp.onblur=()=>fin(true);
+        inp.onkeydown=ev=>{ if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); fin(false); } else if (ev.key==='Enter'){ ev.preventDefault(); fin(true); } };
+      };
       const tx=document.createElement('div'); tx.className='log-tx'; tx.textContent=e.text; tx.title='Click to edit';
       tx.onclick=()=>{
         const ta=document.createElement('textarea'); ta.className='brain-input'; ta.value=e.text; tx.replaceWith(ta); ta.focus();
@@ -29277,7 +29296,7 @@ const SPRITES = {
   // Sits on top of the app's own keys, which run first and win:
   //  - hints (f): a label on everything clickable; type it to click,
   //    Shift on the last letter to right-click (a ticket's menu); hold Space to hide the
-  //    labels for a moment. i = text fields only.
+  //    labels for a moment. i = text fields only. q = right-click targets only, opened by the label.
   //  - g+letter jumps to a view, [ ] step views, j k h l d u gg G scroll.
   //  - ? lists every shortcut, the app's own included.
   // g then the key; F is Shift+F
@@ -29303,6 +29322,7 @@ const SPRITES = {
       [['Shift','+ label'],'Right-click instead (a ticket opens its menu)'],
       [['Space'],'Hold while the labels are up to hide them and see what is underneath'],
       [['i'],'Hints for text fields only — jumps straight in when there is one'],
+      [['q'],'Hints on everything that has a right-click menu — type a label to open its menu'],
       [['/'],'Find a ticket'],
       [['\\'],'Scratch pad'],
       [['Esc'],'Close the top sheet, or leave hints'],
@@ -29445,14 +29465,15 @@ const SPRITES = {
     }
     return null;
   }
-  function kbTargets(fieldsOnly){
+  function kbTargets(fieldsOnly, ctxOnly){
     const out=[], big=innerWidth*innerHeight/2;
     const pointer = el => /^(pointer|grab)$/.test(getComputedStyle(el).cursor);   // cards show grab
     for (const el of document.body.getElementsByTagName('*')){
       const r=el.getBoundingClientRect();
       if (r.width<2 || r.height<2 || r.bottom<=0 || r.right<=0 || r.top>=innerHeight || r.left>=innerWidth) continue;
       let ok;
-      if (fieldsOnly) ok=el.matches(KB_FIELD);
+      if (ctxOnly) ok = !(r.width*r.height>big) && (kbCtxEls.has(el) || !!el.oncontextmenu || el.matches('.card, .note'));   // .card and .note: the board and notes grid listen on a parent
+      else if (fieldsOnly) ok=el.matches(KB_FIELD);
       else if (el.matches(KB_FIELD)) ok=true;
       else if (r.width*r.height>big) ok=false;   // a whole pane is not a target
       else if (el.matches(KB_CLICKABLE)){
@@ -29473,10 +29494,10 @@ const SPRITES = {
     const C=KB_HINT_CHARS; let len=1; while (C.length**len < n) len++;
     return Array.from({length:n}, (_,i)=>{ let s=''; for (let j=0;j<len;j++){ s=C[i%C.length]+s; i=Math.floor(i/C.length); } return s; });
   }
-  function kbHintsOpen(fieldsOnly){
+  function kbHintsOpen(fieldsOnly, ctxOnly){
     kbHintsClose();
-    const ts=kbTargets(fieldsOnly);
-    if (!ts.length){ kbNote(fieldsOnly ? 'No text field on screen' : 'Nothing clickable on screen'); return; }
+    const ts=kbTargets(fieldsOnly, ctxOnly);
+    if (!ts.length){ kbNote(ctxOnly ? 'No right-click menu on screen' : fieldsOnly ? 'No text field on screen' : 'Nothing clickable on screen'); return; }
     if (fieldsOnly && ts.length===1){ kbActivate(ts[0], false); return; }
     ts.sort((a,b)=> (Math.round(a.r.top/10)-Math.round(b.r.top/10)) || (a.r.left-b.r.left));
     const labels=kbLabels(ts.length);
@@ -29494,7 +29515,7 @@ const SPRITES = {
     // letters into the field and the hint would never fire. Esc puts the caret back.
     const back=document.activeElement;
     if (kbTyping(back)) back.blur();
-    kbHints={ ts, typed:'', back: kbTyping(back) ? back : null };
+    kbHints={ ts, typed:'', ctx:!!ctxOnly, back: kbTyping(back) ? back : null };
   }
   function kbHintsClose(){ $('#kb-hints')?.remove(); kbHints=null; }
   const kbHintsPeek = on => $('#kb-hints')?.classList.toggle('peek', on);
@@ -29562,7 +29583,7 @@ const SPRITES = {
       const typed=kbHints.typed+m[1].toLowerCase();
       const left=kbHints.ts.filter(t=>t.label.startsWith(typed));
       if (!left.length) return;   // a typo: keep the hints rather than lose them
-      if (left.length===1 && left[0].label===typed){ kbHintsClose(); kbActivate(left[0], e.shiftKey); return; }
+      if (left.length===1 && left[0].label===typed){ const right=e.shiftKey || kbHints.ctx; kbHintsClose(); kbActivate(left[0], right); return; }
       kbHints.typed=typed; kbHintsPaint();
       return;
     }
@@ -30184,6 +30205,7 @@ const SPRITES = {
     if (k==='?'){ e.preventDefault(); kbHelp.hidden ? openKbHelp() : closeKbHelp(); return; }
     if (k==='f'){ e.preventDefault(); kbHintsOpen(false); return; }
     if (k==='i'){ e.preventDefault(); kbHintsOpen(true); return; }
+    if (k==='q'){ e.preventDefault(); kbHintsOpen(false, true); return; }
     // the rest move the page or switch it, which an open sheet should not have happen under it
     if (kbSheetOpen()){ kbG=0; kbNumClear(); return; }
     // 1–9 start a rank; 0 only continues one (10, 20, …) — on its own it is vim's "far left"
