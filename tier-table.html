@@ -2786,7 +2786,7 @@
      red = priority (importance, urgency), violet = labels (marker, category, project), pink = tags,
      amber = effort (time, effort, willingness); the rest stay grey. */
   #detail .dsec{ --sc:var(--muted); border-left:2px solid color-mix(in srgb, var(--sc) 30%, transparent); padding-left:9px; }
-  #detail .dsec[data-k="brainstorm"], #detail .dsec[data-k="notes"], #detail .dsec[data-k="family"]{ --sc:#5b9bd5; }
+  #detail .dsec[data-k="brainstorm"], #detail .dsec[data-k="notes"], #detail .dsec[data-k="log"], #detail .dsec[data-k="family"]{ --sc:#5b9bd5; }
   #detail .dsec[data-k="flags"], #detail .dsec[data-k="progress"], #detail .dsec[data-k="physical-action"], #detail .dsec[data-k="estimated-time"]{ --sc:#3fae74; }
   #detail .dsec[data-k="importance"], #detail .dsec[data-k="urgency"]{ --sc:#e0605f; }
   #detail .dsec[data-k="do-on"]{ --sc:#f0b429; }
@@ -2857,9 +2857,9 @@
   #detail .dsec > .dsec-head .dsec-ico svg{ width:13px; height:13px; display:block; }
   #detail .dsec > .dsec-head .dsec-ico:has(svg.wide){ width:auto; }
   #detail .dsec > .dsec-head .dsec-ico svg.wide{ width:23px; }
-  #detail.dsec-arrange .dsec-head{ cursor:pointer; }
+  #detail.dsec-arrange .dsec-head, #detail.dsec-only-on .dsec-head{ cursor:pointer; }
   #detail .dsec-caret{ display:none; font-size:9px; width:9px; color:var(--muted); }
-  #detail.dsec-arrange .dsec-caret{ display:inline-block; }
+  #detail.dsec-arrange .dsec-caret, #detail.dsec-only-on .dsec-caret{ display:inline-block; }
   #detail .dsec-grip{ display:none; margin-left:auto; cursor:grab; padding:2px 6px; font-size:13px; letter-spacing:0; color:var(--muted); touch-action:none; }
   #detail.dsec-arrange .dsec-grip{ display:inline-block; }
   #detail .dsec-grip:hover{ color:var(--accent); }
@@ -3920,6 +3920,15 @@
   /* notes */
   .notes-head{ display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
   .notes-grid{ display:grid; grid-template-columns:minmax(0,1fr); gap:8px; align-items:start; }   /* one column: each note reads full width */
+  .log-add{ display:flex; gap:6px; align-items:flex-start; margin-bottom:6px; }
+  .log-add textarea{ flex:1; min-width:0; }
+  .log-list{ display:flex; flex-direction:column; gap:6px; }
+  .log-row{ display:flex; gap:8px; align-items:flex-start; border:1px solid var(--line); background:var(--surface-2); border-radius:8px; padding:6px 8px; }
+  .log-time{ flex:none; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; padding-top:2px; }
+  .log-tx{ flex:1; min-width:0; white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.4; cursor:text; }
+  .log-tx textarea{ width:100%; }
+  .log-del{ flex:none; border:0; background:none; color:var(--muted); cursor:pointer; }
+  .log-del:hover{ color:var(--ink); }
   .notes-empty{ grid-column:1 / -1; font-size:12px; color:var(--muted); font-style:italic; }
   .note{ position:relative; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; padding:9px 10px; cursor:pointer; overflow:hidden; }
   .note.hl1, .note.hl2{ box-shadow:0 0 0 2px var(--highlight-strong) inset, 0 0 12px var(--hl2-glow); }
@@ -4533,6 +4542,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         <button class="rel-add" id="note-collapse">Collapse all</button>
       </div>
       <div class="notes-grid task-only note-keep" id="notes-grid"></div>
+      <div class="field-label task-only note-keep">Log</div>
+      <div class="log-add task-only note-keep">
+        <textarea id="log-input" class="brain-input" rows="2" placeholder="What happened? Each entry is time-stamped when you add it  (Ctrl+Enter adds)"></textarea>
+        <button class="rel-add" id="log-add">Add</button>
+        <button class="rel-add" id="log-sort" title="Order of the log">Oldest first</button>
+      </div>
+      <div class="log-list task-only note-keep" id="log-list"></div>
       <div class="field-label">Time</div>
       <div class="seg" id="time-row"></div>
       <div class="field-label task-only">Effort</div>
@@ -15871,7 +15887,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       tags:t.tags||[], parentId:(t.parentId??null), highlight:t.highlight||0, noteColor:normNoteColor(t.noteColor), forgetExempt:!!t.forgetExempt,
       emImportance:t.emImportance||null, emUrgency:t.emUrgency||null, progress:snapPct(t.progress),
       project:t.project||null, projectOrder:(typeof t.projectOrder==='number'?t.projectOrder:null),
-      notes:t.notes||[], imgs:t.imgs||[], history:t.history||[], createdAt:t.createdAt, recurId:t.recurId||undefined, hardWon:t.hardWon||undefined }, extra||{});
+      notes:t.notes||[], log:t.log||[], imgs:t.imgs||[], history:t.history||[], createdAt:t.createdAt, recurId:t.recurId||undefined, hardWon:t.hardWon||undefined }, extra||{});
     setTaskKanbanStage(task, task.kanbanStage ?? task.status);
     return task;
   }
@@ -19612,28 +19628,49 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const DSEC_KEY='tier-table-sheet-layout';
   let dsecLayout={ use:'default', mine:{ order:[...DSEC_ORDER], folded:[] } };
   try{ const v=JSON.parse(localStorage.getItem(DSEC_KEY)||'null');
-    if (v && v.mine && Array.isArray(v.mine.order)) dsecLayout={ use: v.use==='mine'?'mine':'default', mine:{ order:v.mine.order, folded:Array.isArray(v.mine.folded)?v.mine.folded:[] } };
+    if (v && v.mine && Array.isArray(v.mine.order)) dsecLayout={ use: (v.use==='mine'||v.use==='freq')?v.use:'default', mine:{ order:v.mine.order, folded:Array.isArray(v.mine.folded)?v.mine.folded:[] } };
   }catch(_){ }
   const dsecSave=()=>{ try{ localStorage.setItem(DSEC_KEY, JSON.stringify(dsecLayout)); }catch(_){ } };
   function dsecApply(){
     const mine=dsecLayout.use==='mine';
-    let order = mine ? dsecLayout.mine.order.filter(k=>dsecs.has(k)) : [...DSEC_ORDER];
+    let order = mine ? dsecLayout.mine.order.filter(k=>dsecs.has(k)) : dsecLayout.use==='freq' ? dsecFreqOrder() : [...DSEC_ORDER];
     // a section added in a later version goes after the one before it in the default order
     for (const [i,k] of DSEC_ORDER.entries()) if (!order.includes(k)){ const prev=DSEC_ORDER[i-1]; order.splice(prev ? order.indexOf(prev)+1 : 0, 0, k); }
     for (const k of order) dsecSheet.append(dsecs.get(k));
     // Filled only / Empty only open every section they show, whatever Mine has folded
-    for (const [k,el] of dsecs) el.classList.toggle('folded', mine && !dsecShowOnly && dsecLayout.mine.folded.includes(k));
-    detail.classList.toggle('dsec-arrange', mine);
+    // in Filled only / Empty only a label folds too; that state lives only while this ticket is open
+    for (const [k,el] of dsecs) el.classList.toggle('folded', dsecShowOnly ? dsecOnlyFolded.has(k) : mine && dsecLayout.mine.folded.includes(k));
+    detail.classList.toggle('dsec-arrange', mine && !dsecShowOnly);
+    detail.classList.toggle('dsec-only-on', !!dsecShowOnly);
     dsecBar.querySelectorAll('[data-l]').forEach(b=>b.classList.toggle('on', b.dataset.l===dsecLayout.use));
-    dsecBar.querySelector('.dsec-reset').hidden=!mine;
+  }
+  // diagonal arrows: pointing in to the centre (collapse) or out to the corners (expand)
+  const dsecArrow = d => '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px">'+d+'</svg>';
+  const DSEC_ARROWS={
+    in:  dsecArrow('<path d="M2 2l4.5 4.5M6.5 3v3.5H3"/><path d="M14 14L9.5 9.5M9.5 13V9.5H13"/>'),
+    out: dsecArrow('<path d="M6.5 6.5L2 2M2 5.5V2h3.5"/><path d="M9.5 9.5L14 14M14 10.5V14h-3.5"/>') };
+  // Frequency order: a section for a field that more tickets have filled in comes first.
+  // Type and Tier are on every ticket; Actions, History and the like have no count and go last.
+  const DSEC_COUNT={
+    'estimated-time':t=>t.estimate!=null, 'do-on':t=>!!t.doOn, brainstorm:t=>!!(t.brain||'').trim(),
+    family:t=>t.parentId!=null || !!t.project || tasks.some(x=>x.parentId===t.id), flags:t=>(t.special||[]).length>0,
+    'physical-action':t=>!!t.action, progress:t=>(+t.progress||0)>0, marker:t=>!!(t.mark||'').trim(),
+    category:t=>!!t.category, importance:t=>!!t.emImportance, urgency:t=>!!t.emUrgency, project:t=>!!t.project,
+    notes:t=>(t.notes||[]).length>0, log:t=>(t.log||[]).length>0, time:t=>!!t.timec, effort:t=>!!t.effort,
+    willingness:t=>!!t.willing, highlight:t=>!!t.highlight, colour:t=>!!t.noteColor, tags:t=>(t.tags||[]).length>0,
+    'auto-forget':t=>!!t.forgetExempt, type:()=>true, tier:()=>true };
+  function dsecFreqOrder(){
+    const n=k=>{ const f=DSEC_COUNT[k]; if (!f) return -1; let c=0; for (const t of tasks){ try{ if (f(t)) c++; }catch(_){ } } return c; };
+    const cnt=new Map(DSEC_ORDER.map(k=>[k,n(k)]));
+    return [...DSEC_ORDER].sort((a,b)=>cnt.get(b)-cnt.get(a) || DSEC_ORDER.indexOf(a)-DSEC_ORDER.indexOf(b));
   }
   const dsecBar=document.createElement('div'); dsecBar.className='dsec-bar';
   dsecBar.innerHTML='Layout <button data-l="default" title="The built-in layout: every section open, in the usual order">Default</button>'
-    +'<button data-l="mine" title="Your own layout: drag ⠿ to move a section, click a label to fold it">Mine</button>'
-    +'<button class="dsec-reset" title="Make Mine the same as Default again">Reset Mine</button>'
+    +'<button data-l="mine" title="Your own layout: drag ⠿ to move a section, click a label to fold it. Right-click for more">Mine</button>'
+    +'<button data-l="freq" title="Most-used fields first: sections are ordered by how many tickets have them filled in">Frequency</button>'
     +'<span class="dsec-sep"></span>'
-    +'<button class="dsec-all" data-fold="1" title="Fold every section down to its label (switches to Mine, where sections fold)">Collapse all</button>'
-    +'<button class="dsec-all" data-fold="0" title="Open every section">Expand all</button>'
+    +'<button class="dsec-all" data-fold="1" aria-label="Collapse all" title="Collapse all: fold every section down to its label (switches to Mine, where sections fold)">'+DSEC_ARROWS.in+'</button>'
+    +'<button class="dsec-all" data-fold="0" aria-label="Expand all" title="Expand all: open every section">'+DSEC_ARROWS.out+'</button>'
     +'<button class="dsec-only" data-only="filled" title="Show only the fields this ticket has filled in or selected, all open — press again to show every field">Filled only</button>'
     +'<button class="dsec-only" data-only="empty" title="Show only the fields this ticket has left empty, all open — press again to show every field">Empty only</button>';
   $('#detail-titlehist').after(dsecBar);
@@ -19645,15 +19682,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     dsecSave(); dsecApply();
   });
   dsecBar.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{ dsecLayout.use=b.dataset.l; dsecSave(); dsecApply(); });
-  dsecBar.querySelector('.dsec-reset').onclick=async ()=>{
-    if (!await askConfirm('Reset your layout?', 'Mine goes back to the default order, with every section open.')) return;
-    dsecLayout.mine={ order:[...DSEC_ORDER], folded:[] }; dsecSave(); dsecApply();
-  };
+  // Reset Mine sits one level in: right-click the Mine button
+  dsecBar.querySelector('[data-l="mine"]').addEventListener('contextmenu', e=>{
+    e.preventDefault();
+    openCtxMenu(e.clientX, e.clientY, [{ label:'Reset Mine', danger:true, fn:async ()=>{
+      if (!await askConfirm('Reset your layout?', 'Mine goes back to the default order, with every section open.')) return;
+      dsecLayout.mine={ order:[...DSEC_ORDER], folded:[] }; dsecSave(); dsecApply();
+    } }]);
+  });
   // fold or open a section by clicking its label (not a button inside it, not the handle)
   dsecSheet.addEventListener('click', e=>{
-    if (dsecLayout.use!=='mine') return;
+    if (dsecLayout.use!=='mine' && !dsecShowOnly) return;
     const head=e.target.closest('.dsec-head'); if (!head || e.target.closest('button, .dsec-grip')) return;
     const k=head.parentElement.dataset.k, f=dsecLayout.mine.folded;
+    if (dsecShowOnly){ dsecOnlyFolded.has(k) ? dsecOnlyFolded.delete(k) : dsecOnlyFolded.add(k); dsecApply(); return; }
     dsecLayout.mine.folded = f.includes(k) ? f.filter(x=>x!==k) : [...f, k];
     dsecSave(); dsecApply();
   });
@@ -19700,6 +19742,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     urgency: ()=>!!draftEmUrgency,
     project: ()=>!!draftProject,
     notes: ()=>(editing.notes||[]).length>0,
+    log: ()=>(editing.log||[]).length>0,
     time: ()=>!!draftTime,
     effort: ()=>!!draftEffort,
     willingness: ()=>!!draftWilling,
@@ -19716,6 +19759,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // or cleared. Each time a ticket opens it resets: a new ticket shows every field, an existing
   // one shows Filled only. Collapse all / Expand all switch it off.
   var dsecShowOnly='filled';   // null | 'filled' | 'empty'
+  var dsecOnlyFolded=new Set();   // sections folded by hand in Filled / Empty only; cleared when a ticket opens
   const DSEC_NONFIELD=new Set(['actions','history']);
   function dsecOnlyApply(){
     for (const [k,sec] of dsecs){
@@ -20605,7 +20649,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     renderBrainPreview();
     renderDetailImages();
     // REMNANT: renderKanbanStageBtns() and renderPermRow() were called here.
-    renderKindRow(); renderDoOnRow(); renderTierBtns(); renderEmImportanceRow(); renderEmUrgencyRow(); renderSpecialBtns(); renderProgressInput(); renderCatBtns(); renderProjectRow(); renderActionRow(); renderTimeRow(); renderEffortRow(); renderEstRow(); renderWillingRow(); renderForgetRow(); renderHlRow(); renderNoteColorRow(); renderTagChips(); renderTagSuggest(); renderRelations(); renderColBtns(); renderNotes(); renderForgetNote(); renderHistory(); renderTitleHistory();
+    renderKindRow(); renderDoOnRow(); renderTierBtns(); renderEmImportanceRow(); renderEmUrgencyRow(); renderSpecialBtns(); renderProgressInput(); renderCatBtns(); renderProjectRow(); renderActionRow(); renderTimeRow(); renderEffortRow(); renderEstRow(); renderWillingRow(); renderForgetRow(); renderHlRow(); renderNoteColorRow(); renderTagChips(); renderTagSuggest(); renderRelations(); renderColBtns(); renderNotes(); renderLog(); renderForgetNote(); renderHistory(); renderTitleHistory();
     $('#tag-input').value='';
     let meta='Created '+shortWhen(t.createdAt||now());
     if (isPerm(t)) meta+='   ·   Last read '+(t.lastRead?shortWhen(t.lastRead):'never')
@@ -20636,6 +20680,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         done.after(n);
       }
     }
+    dsecOnlyFolded.clear();
     dsecShowOnly = detailIsNew ? null : 'filled';   // new ticket: every field; existing ticket: filled fields only
     detail.hidden=false; renderNoPush(); dsecMarks(); dsecOnlyApply(); fsugRefreshAll();
     // must run after the panel is visible — a hidden element measures scrollHeight as 0
@@ -23115,6 +23160,37 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     el.append(w);
   }
   function renderNotes(){ renderNotesInto(notesGrid, editing); dsecMarkSoon(); }
+  // Log: each entry is its own record, stamped with the time it was added. `at` never changes.
+  let logNewFirst=false;
+  try{ logNewFirst = localStorage.getItem('tier-table-log-new-first')==='1'; }catch(_){ }
+  function renderLog(){
+    const list=$('#log-list'), t=editing; if (!list || !t) return;
+    $('#log-sort').textContent = logNewFirst ? 'Newest first' : 'Oldest first';
+    list.innerHTML='';
+    const items=(t.log||[]).slice().sort((a,b)=>logNewFirst ? b.at-a.at : a.at-b.at);
+    for (const e of items){
+      const row=document.createElement('div'); row.className='log-row';
+      const tm=document.createElement('span'); tm.className='log-time'; tm.textContent=shortWhen(e.at); tm.title='Added '+shortWhen(e.at);
+      const tx=document.createElement('div'); tx.className='log-tx'; tx.textContent=e.text; tx.title='Click to edit';
+      tx.onclick=()=>{
+        const ta=document.createElement('textarea'); ta.className='brain-input'; ta.value=e.text; tx.replaceWith(ta); ta.focus();
+        ta.onblur=()=>{ const v=ta.value.trim(); if (!v) t.log=t.log.filter(x=>x!==e); else e.text=v; touch(t); save(); renderLog(); };
+        ta.onkeydown=ev=>{ if (ev.key==='Escape' || (ev.key==='Enter' && ev.ctrlKey)){ ev.preventDefault(); ev.stopPropagation(); ta.blur(); } };
+      };
+      const del=document.createElement('button'); del.className='log-del'; del.textContent='✕'; del.title='Delete this entry';
+      del.onclick=()=>{ t.log=t.log.filter(x=>x!==e); touch(t); save(); renderLog(); };
+      row.append(tm,tx,del); list.append(row);
+    }
+    dsecMarkSoon();
+  }
+  function addLogEntry(){
+    const ta=$('#log-input'), v=ta.value.trim(); if (!v || !editing) return;
+    (editing.log ||= []).push({ id:newId(), at:now(), text:v });
+    ta.value=''; touch(editing); save(); renderLog();
+  }
+  $('#log-add').onclick=addLogEntry;
+  $('#log-input').onkeydown=ev=>{ if (ev.key==='Enter' && (ev.ctrlKey||ev.metaKey)){ ev.preventDefault(); ev.stopPropagation(); addLogEntry(); } };
+  $('#log-sort').onclick=()=>{ logNewFirst=!logNewFirst; try{ localStorage.setItem('tier-table-log-new-first', logNewFirst?'1':'0'); }catch(_){ } renderLog(); };
   function okNote(task,grid,n){
     // an image with no caption is still a note worth keeping
     if (!n.text.trim() && !(n.imgs && n.imgs.length)){ task.notes=task.notes.filter(x=>x!==n); renderNotesInto(grid,task); save(); return; }
@@ -26583,7 +26659,7 @@ const SPRITES = {
     tasks.push({ id:x.id, text:x.text, tier:tierKey, order:orderForInsert(displayKeyFor(tierKey),null),
       kind:x.kind||'task',
       special:[...(x.special||[])], mark:x.mark||'', effort:effortFrom(x), estimate:normEst(x.estimate), brain:x.brain||'', category:x.category||null, timec:x.timec||null, action:sanAction(x.action), tags:x.tags||[], parentId:(x.parentId??null),
-      forgetExempt:!!x.forgetExempt, highlight:x.highlight||0, notes:x.notes||[],
+      forgetExempt:!!x.forgetExempt, highlight:x.highlight||0, notes:x.notes||[], log:x.log||[],
       emImportance:x.emImportance||null, emUrgency:x.emUrgency||null,
       progress:snapPct(x.progress), project:x.project||null,
       projectOrder:(typeof x.projectOrder==='number'?x.projectOrder:null),
@@ -28057,7 +28133,7 @@ const SPRITES = {
     // Tickets deleted on an older version sat in `deleted`; deletion is permanent now, so
     // anything still parked there stays out of sight and the list is simply emptied.
     deleted=[];
-    for (const t of tasks){ t.history||=[]; t.cf||=1; t.tags||=[]; t.notes||=[]; t.forgetExempt=!!t.forgetExempt; t.highlight=(t.highlight?1:0);   // one star level now; ★★ folds into ★
+    for (const t of tasks){ t.history||=[]; t.cf||=1; t.tags||=[]; t.notes||=[]; t.log||=[]; t.forgetExempt=!!t.forgetExempt; t.highlight=(t.highlight?1:0);   // one star level now; ★★ folds into ★
       t.kind = (t.kind==='note'||t.kind==='perm'||t.kind==='project'||t.kind==='pjnote') ? t.kind : 'task'; delete t.permanent;
       if (t.kind==='pjnote' && !(typeof t.project==='string' && t.project.trim())) t.kind='note';   // a PJ note with no project is just a note
       if (t.kind==='perm') initPerm(t);
