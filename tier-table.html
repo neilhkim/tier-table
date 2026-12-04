@@ -7796,7 +7796,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // A full list leaves no bare area to click, which is how the whole list gets a ticket
     // added on desktop — this button is the always-there way in, mobile included.
     const addBtn=document.createElement('button'); addBtn.className='rl-btn accent'; addBtn.textContent='+ Add'; addBtn.title='Add a new ticket to the short list';
-    addBtn.onclick=()=>{ const t=createTicketAt(null,null,{}); shortlist.push(t.id); };
+    addBtn.onclick=()=>{ const t=createTicketAt(null,null,{},{ noCat:true }); shortlist.push(t.id); };
     const addMany=document.createElement('button'); addMany.className='rl-btn accent'; addMany.textContent='+ +'; addMany.title='Keep adding — closing each ticket opens the next blank one';
     addMany.onclick=()=>createTicketContinuous(null, true);
     const reset=document.createElement('button'); reset.className='rl-btn'; reset.textContent='Reset'; reset.title='Clear the short list — tickets themselves are untouched';
@@ -7920,7 +7920,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     lbody.addEventListener('click', e=>{
       if (e.target.closest('.sl-item')) return;
       if (e.defaultPrevented || justDragged()) return;
-      const t=createTicketAt(null,null,{});
+      const t=createTicketAt(null,null,{},{ noCat:true });
       shortlist.push(t.id);
     });
     left.append(lhead,lbody);
@@ -15949,11 +15949,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // A project ticket is exempt: its record would only rebuild it.
   const hasTitle = t => !!(t && String(t.text||'').trim());
   const keepTicket = t => hasTitle(t) || isProject(t);
-  function createTicketAt(key, beforeId, extra){
+  // opts.noCat: a ticket made for the short list does not take the category filter's category
+  function createTicketAt(key, beforeId, extra, opts){
     const tierKey = (!key || key==='BL') ? null : key;
     const t = newTask('', tierKey, extra||{});
     // inherit whatever the current filters pin down, so the new ticket can't be born hidden
-    if (catFilter && !t.category) t.category = catFilter;
+    if (catFilter && !t.category && !(opts && opts.noCat)) t.category = catFilter;
     // with several boxes checked in a group, matching the first one is enough
     if (timeFilter.length && !t.timec) t.timec = timeFilter[0];
     const a0 = attrFilter.some(a=>ATTR_TEST[a](t)) ? null : attrFilter[0];
@@ -15974,7 +15975,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Leaving a ticket blank ends the chain (see commitDetail()), same as it discards the ticket.
   let detailContinuous=null;
   function createTicketContinuous(key, toShortlist){
-    const t=createTicketAt(key, null, {});
+    const t=createTicketAt(key, null, {}, { noCat:!!toShortlist });
     if (toShortlist) shortlist.push(t.id);
     detailContinuous={ key: key||null, toShortlist: !!toShortlist };
     detail.classList.add('continuous');
