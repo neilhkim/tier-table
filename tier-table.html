@@ -3930,6 +3930,7 @@
   .log-tx textarea{ width:100%; }
   .log-del{ flex:none; border:0; background:none; color:var(--muted); cursor:pointer; }
   .log-del:hover{ color:var(--ink); }
+  .sl-doing.on{ background:#3fae74; border-color:#3fae74; color:#fff; }
   .notes-empty{ grid-column:1 / -1; font-size:12px; color:var(--muted); font-style:italic; }
   .note{ position:relative; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; padding:9px 10px; cursor:pointer; overflow:hidden; }
   .note.hl1, .note.hl2{ box-shadow:0 0 0 2px var(--highlight-strong) inset, 0 0 12px var(--hl2-glow); }
@@ -4251,7 +4252,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 .proj-empty-btn:hover, .proj-empty-btn:focus-visible{ border-style:solid; border-color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); outline:none; }
 .proj-empty-btn .pe-main{ font:700 13.5px/1.2 ui-sans-serif,system-ui,sans-serif; color:var(--accent); }
 .proj-empty-btn .pe-sub{ font-size:11px; color:var(--muted); }
-#detail.ro #detail-daughter{ display:none; }
+#detail.ro #detail-daughter, #detail.ro #detail-do{ display:none; }
+#detail-do.on{ background:#3fae74; border-color:#3fae74; color:#fff; }
 /* the info panel's header buttons, a size down */
 #detail .detail-head .hdr-btn, #detail .detail-head .hdr-del{ height:28px; padding:0 9px; font-size:10.5px; border-radius:7px; }
 /* the global top bar's buttons, a touch smaller — every one scaled alike, icons and all */
@@ -4501,7 +4503,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   </div>
   <div id="detail" class="overlay" hidden>
     <div class="sheet">
-      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn task-only" id="detail-daughter" title="Add a daughter ticket — names one after another (Enter for the next, Done creates them)">+d</button><button class="hdr-btn" id="detail-ptl" title="Timeline — what this project completed and noted, day by day">⏱ Timeline</button><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-speak" title="Read the title aloud (press again to stop)">🔊</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><span class="comp-split task-only" id="detail-comp-split"><button class="hdr-btn" id="detail-complete" title="Complete — right-click, long-press or ▾ for more ways">Comp</button><button class="hdr-btn comp-more" id="detail-complete-more" title="More ways to complete: with a comment, or on a past date">▾</button></span><button class="hdr-btn" id="detail-complete-note" hidden>C+nt</button><button class="hdr-btn" id="detail-complete-date" hidden>C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">■ Stop</button><button class="hdr-btn" id="detail-revive" hidden title="Bring this forgotten ticket back to its old tier">↺ Revive</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
+      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn task-only" id="detail-do" title="Mark as Doing — the same as the Doing work status">Do</button><button class="hdr-btn task-only" id="detail-daughter" title="Add a daughter ticket — names one after another (Enter for the next, Done creates them)">+d</button><button class="hdr-btn" id="detail-ptl" title="Timeline — what this project completed and noted, day by day">⏱ Timeline</button><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-speak" title="Read the title aloud (press again to stop)">🔊</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><span class="comp-split task-only" id="detail-comp-split"><button class="hdr-btn" id="detail-complete" title="Complete — right-click, long-press or ▾ for more ways">Comp</button><button class="hdr-btn comp-more" id="detail-complete-more" title="More ways to complete: with a comment, or on a past date">▾</button></span><button class="hdr-btn" id="detail-complete-note" hidden>C+nt</button><button class="hdr-btn" id="detail-complete-date" hidden>C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">■ Stop</button><button class="hdr-btn" id="detail-revive" hidden title="Bring this forgotten ticket back to its old tier">↺ Revive</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
       <div class="meta" id="detail-meta"></div>
       <div id="detail-nextbar" hidden></div>
       <div id="detail-ptl-box" class="detail-ptl" hidden></div>
@@ -5647,6 +5649,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   const now = ()=>Date.now();
   const tierVar = t => `var(${TIER_COLORS[t||'BL']})`;
+  // shortWhen plus the weekday: 2026-12-04 Fri 12:35 (shortWhen stays as it is — some callers slice it)
+  const shortWhenDay = ms => shortWhen(ms).replace(' ', ' '+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(ms).getDay()]+' ');
   const shortWhen = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
   // Date without the clock — for "when was this finished", where the minute is noise.
   const dayStamp = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
@@ -7827,11 +7831,24 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const done=document.createElement('button'); done.className='mini sl-done'; done.textContent='✓'; done.title='Complete… (plain, no big deal, with a comment, or on a date)';
         done.addEventListener('pointerdown', e=>e.stopPropagation());
         done.onclick=e=>{ e.stopPropagation(); const r=done.getBoundingClientRect(); openSLCompleteMenu(t, r.left, r.bottom+4); };
+        // Doing on / off, as the ticket menu's Set flag ▸ Doing does (up to DOING_MAX at once)
+        const dbtn=document.createElement('button'); dbtn.className='mini sl-doing'+(isDoingT(t)?' on':''); dbtn.textContent='Doing';
+        dbtn.title=isDoingT(t) ? 'Doing now — click to stop' : 'Mark as Doing (it joins the Doing box)';
+        dbtn.addEventListener('pointerdown', e=>e.stopPropagation());
+        dbtn.onclick=e=>{
+          e.stopPropagation();
+          const sp=t.special||[], on=!sp.includes('doing');
+          if (on && !doingRoom(t.id)) return;
+          t.special = on ? [...sp,'doing'] : sp.filter(x=>x!=='doing');
+          syncDoneAt(t);
+          if (editing && editing.id===t.id) draftSpecial=[...t.special];   // an open sheet keeps its draft in step
+          touch(t); render();
+        };
         const rm=document.createElement('button'); rm.className='mini'; rm.textContent='Remove';
         rm.onclick=()=>{ shortlist=shortlist.filter(x=>x!==id); if(slSelected===id) slSelected=null; save(); renderSL(); };
         // REMNANT: ▲ / ▼ buttons used to move a row one place up or down (added because touch
         // never fires HTML5 drag-and-drop). Removed on request: dragging a row is the way.
-        item.append(n,t1, done, rm);
+        item.append(n,t1, dbtn, done, rm);
         // Single click selects (the brainstorm pane follows it). Double-click or a long press
         // opens the full detail sheet instead, which is where the title can be edited.
         const openFull=()=>{ slSelected=id; openDetail(t); requestAnimationFrame(()=>{ detailText.focus(); detailText.select(); }); };
@@ -14393,7 +14410,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           it.title=(e.x.text||'(untitled)')+'\n\nCompleted '+shortWhen(e.at)+' ('+agoWords(e.at)+'). Right-click to delete it for good.';
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openCompletedMenu(e.x, ev2.clientX, ev2.clientY); });
         } else {
-          it.title='Added for '+shortWhen(e.at)+' — right-click to delete';
+          it.title='Added for '+shortWhenDay(e.at)+' — right-click to delete';
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation();
             openCtxMenu(ev2.clientX, ev2.clientY, [
               ...entryTransferItems({ text:e.x.text||'', at:e.x.at, subs:[], ticket:projectTicketOf(findProject(name)),
@@ -18152,7 +18169,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           const box=document.createElement('div'); box.className='tk-nts';
           for (const x of notes){
             const row=document.createElement('div'); row.className='tk-nt';
-            if (x.at){ const w=document.createElement('div'); w.className='tk-nt-when'; w.textContent=shortWhen(x.at); row.append(w); }
+            if (x.at){ const w=document.createElement('div'); w.className='tk-nt-when'; w.textContent=shortWhenDay(x.at); row.append(w); }
             row.append(textEl(x.text.trim()));
             box.append(row);
           }
@@ -18285,7 +18302,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const tm=document.createElement('span'); tm.className='tk-sub-time';
       const sd=dayKeyOf(s.at);
       tm.textContent = sd===n.day ? hhmm(s.at) : shortDay(sd)+' '+hhmm(s.at);
-      tm.title='Written '+shortWhen(s.at);
+      tm.title='Written '+shortWhenDay(s.at);
       if (trackEditNote===s.id){
         row.classList.add('editing');
         row.append(tm, trackNoteEditBox(s, { placeholder:'Note…  (Ctrl+Enter saves and starts the next one)', next:()=>trackAddSub(tr, n) }));
@@ -21126,6 +21143,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       };
       w.append(b);
     }
+    // the header's Do button: a task that is not a project (notes are hidden by .task-only)
+    const dob=$('#detail-do');
+    if (dob){ const on=draftSpecial.includes('doing'); dob.hidden = !!(editing && isProject(editing)); dob.classList.toggle('on', on);
+      dob.title = on ? 'Doing — click to stop' : 'Mark as Doing — the same as the Doing work status'; }
     const wi=$('#waiting-input');
     wi.hidden=!draftSpecial.includes('waiting');
     if (document.activeElement!==wi) wi.value=draftWaitingOn;
@@ -21599,6 +21620,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Split mode: open the family editor with a new daughter box under t and its name box open.
   // Each Enter names one daughter and opens the next; Esc stops, Done creates them.
   // the info panel's ＋ Daughter: the same split, from the top of any task or project
+  $('#detail-do').onclick=()=>{
+    if (!editing || detailReadonly) return;
+    const on=draftSpecial.includes('doing');
+    if (!on && !doingRoom(editing.id)) return;
+    draftSpecial = on ? draftSpecial.filter(x=>x!=='doing') : [...draftSpecial,'doing'];
+    renderSpecialBtns(); nudgeProgress();
+  };
   $('#detail-daughter').onclick=()=>{ if (editing && !detailReadonly) splitIntoDaughters(editing); };
   function splitIntoDaughters(t){
     openFamily(t);
@@ -23270,7 +23298,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const items=(t.log||[]).slice().sort((a,b)=>logNewFirst ? b.at-a.at : a.at-b.at);
     for (const e of items){
       const row=document.createElement('div'); row.className='log-row';
-      const tm=document.createElement('span'); tm.className='log-time'; tm.textContent=shortWhen(e.at); tm.title='Added '+shortWhen(e.at)+' — click to change the time';
+      const tm=document.createElement('span'); tm.className='log-time'; tm.textContent=shortWhenDay(e.at); tm.title='Added '+shortWhenDay(e.at)+' — click to change the time';
       tm.style.cursor='pointer';
       tm.onclick=()=>{
         const p2=n=>String(n).padStart(2,'0'), d=new Date(e.at);
