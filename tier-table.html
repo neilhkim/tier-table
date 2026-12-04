@@ -4015,6 +4015,10 @@
     font-size:12px; box-shadow:0 4px 16px rgba(0,0,0,.35); text-align:center; }
   #kb-hintbar kbd, #kb-help kbd{ font:600 11px ui-monospace,Menlo,Consolas,monospace; padding:1px 5px; border-radius:4px;
     border:1px solid var(--line); background:var(--surface); color:var(--ink); }
+  #xfer-bar{ position:fixed; left:50%; bottom:56px; transform:translateX(-50%); z-index:2147482000; display:flex; gap:10px; align-items:center;
+    max-width:calc(100vw - 32px); padding:8px 12px; border-radius:10px; background:var(--ink); color:var(--surface); font-size:13px; box-shadow:0 6px 20px rgba(0,0,0,.35); }
+  #xfer-bar button{ font:inherit; font-weight:700; cursor:pointer; border:0; border-radius:6px; padding:3px 9px; background:var(--accent); color:var(--on-accent,#1b1b1f); }
+  #xfer-bar button:last-child{ background:none; color:inherit; opacity:.7; padding:3px 4px; }
   #kb-gpend{ position:fixed; right:14px; bottom:14px; z-index:2147483001; padding:4px 10px; border-radius:6px; pointer-events:none;
     background:var(--surface-2); color:var(--ink); border:1px solid var(--line); font:600 12px ui-monospace,Menlo,Consolas,monospace; }
   #kb-help{ position:fixed; inset:0; z-index:2147482990; background:rgba(0,0,0,.5); display:flex; align-items:flex-start;
@@ -14389,7 +14393,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         } else {
           it.title='Added for '+shortWhen(e.at)+' — right-click to delete';
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation();
-            openCtxMenu(ev2.clientX, ev2.clientY, [{ label:'Delete this line', danger:true, key:'d', fn:()=>{ deleteProjTlLine(name, e.x); rerender(); } }]); });
+            openCtxMenu(ev2.clientX, ev2.clientY, [
+              ...entryTransferItems({ text:e.x.text||'', at:e.x.at, subs:[], ticket:projectTicketOf(findProject(name)),
+                remove:()=>deleteProjTlLine(name, e.x) }, ev2.clientX, ev2.clientY),
+              { label:'Delete this line', danger:true, key:'d', fn:()=>{ deleteProjTlLine(name, e.x); rerender(); } }]); });
         }
         card.append(it);
       }
@@ -18313,25 +18320,81 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ...(target.jday ? [{ label:'Clear the journal day (back to '+shortDay(e.day)+')', fn:()=>{ target.jday=null; target.ed=now(); trackSave(); render(); } }] : []),
     ];
   }
-  // Move an entry to another track: a note (with its subnotes) is copied over and removed here;
-  // a ticket link is switched on there, keeping its own title and journal day, and off here.
+  // Move a ticket on a timeline to another track: its link is switched on there, keeping its
+  // own title and journal day, and off here.
   function moveTrackEntry(e, dest){
-    const t=now(), src=e.tr;
-    if (e.kind==='note'){
-      const mine=src.notes.filter(x=>!x.off && (x===e.n || String(x.parent)===String(e.n.id)));
-      for (const x of mine){
-        const old=dest.notes.find(y=>String(y.id)===String(x.id));
-        const c={ ...x, ed:t, off:null };
-        if (old) Object.assign(old, c); else dest.notes.push(c);
-        x.off=t; x.ed=t;
-      }
-    } else {
-      const l=e.l, d=trackLinkOf(dest, l.tid);
-      if (d){ d.off=null; d.ed=t; if (l.title) d.title=l.title; if (l.jday) d.jday=l.jday; }
-      else dest.links.push({ tid:l.tid, at:l.at, ed:t, off:null, jday:l.jday||null, ...(l.title ? { title:l.title } : {}) });
-      l.off=t; l.ed=t;
-    }
+    const t=now(), l=e.l, d=trackLinkOf(dest, l.tid);
+    if (d){ d.off=null; d.ed=t; if (l.title) d.title=l.title; if (l.jday) d.jday=l.jday; }
+    else dest.links.push({ tid:l.tid, at:l.at, ed:t, off:null, jday:l.jday||null, ...(l.title ? { title:l.title } : {}) });
+    l.off=t; l.ed=t;
     trackSave(); render();
+  }
+  // ── move or copy a written entry among tracks, project timelines and ticket logs ──
+  // src = { text, at, day?, rawAt?, imgs?, subs:[{text,at,imgs}], track?, ticket?, remove() }.
+  // Pictures only go to a track (the other two hold text); subnotes become extra lines.
+  const entryText = p => [p.text, ...(p.subs||[]).map(x=>x.text)].filter(x=>(x||'').trim()).join(String.fromCharCode(10));
+  const entryImgs = a => (a||[]).map(im=>({ ...im, id:noteSeq++ }));
+  function entryPutTrack(tr, p){
+    const t=now(), id=newId(), day=p.day || dayKeyOf(p.at);
+    const m={ id, day, text:p.text, at:p.rawAt||p.at, ed:t, off:null, jday:null };
+    if ((p.imgs||[]).length) m.imgs=entryImgs(p.imgs);
+    tr.notes.push(m);
+    for (const x of (p.subs||[])){
+      const sn={ id:newId(), parent:id, day, text:x.text, at:x.at, ed:t, off:null, jday:null };
+      if ((x.imgs||[]).length) sn.imgs=entryImgs(x.imgs);
+      tr.notes.push(sn);
+    }
+  }
+  function entryPutProject(name, p){
+    ensureProjectTickets();
+    const pt=projectTicketOf(findProject(name)); if (!pt) return;
+    (pt.tlLines ||= []).push({ id:newId(), text:entryText(p), at:p.at }); touch(pt);
+  }
+  function entryPutLog(tk, p){ (tk.log ||= []).push({ id:newId(), at:p.at, text:entryText(p) }); touch(tk); }
+  // After a transfer, a small bar offers to go to the destination; there it offers the way back.
+  const xferOrigin = () => ({ view, trackSel, tid:(editing && !detail.hidden) ? editing.id : null,
+    pop:(()=>{ const o=document.getElementById('ptl-pop'); return o && !o.hidden ? o._name : null; })() });
+  function xferBarHide(){ clearTimeout(xferBarShow.t); document.getElementById('xfer-bar')?.remove(); }
+  function xferBarShow(msg, label, fn, ms){
+    xferBarHide();
+    const b=document.createElement('div'); b.id='xfer-bar';
+    const m=document.createElement('span'); m.textContent=msg;
+    const go=document.createElement('button'); go.type='button'; go.textContent=label; go.onclick=fn;
+    const x=document.createElement('button'); x.type='button'; x.textContent='✕'; x.title='Dismiss'; x.onclick=xferBarHide;
+    b.append(m, go, x); document.body.append(b);
+    xferBarShow.t=setTimeout(xferBarHide, ms || (label==='Go there' ? 12000 : 600000));
+  }
+  function xferClose(){
+    if (editing && !detail.hidden){ detailContinuous=null; commitDetail(); }
+    const o=document.getElementById('ptl-pop'); if (o && !o.hidden){ o.hidden=true; o._name=null; }
+  }
+  function xferGo(dest){ xferClose(); dest.go(); }
+  function xferReturn(o){
+    xferClose();
+    if (o.view==='track') trackSel=o.trackSel;
+    setView(o.view);
+    if (o.tid!=null){ const t=tasks.find(x=>String(x.id)===String(o.tid)) || someday.find(x=>String(x.id)===String(o.tid)); if (t) openDetail(t); }
+    if (o.pop) openProjTimelinePop(o.pop);
+  }
+  function entryTransferItems(src, x, y){
+    const dests = isMove => {
+      const origin = xferOrigin();
+      const done = (fn, dest) => { fn(); if (isMove) src.remove(); trackSave(); render(); if (editing && !detail.hidden) renderLog();
+        xferBarShow((isMove?'Moved':'Copied')+' to '+dest.label, 'Go there', ()=>{ xferGo(dest); xferBarShow('At '+dest.label, '← Back', ()=>{ xferReturn(origin); xferBarHide(); }); }); };
+      const items = liveTracks().filter(tr=>!(isMove && tr===src.track)).map(tr=>({
+        label:'Track: '+(tr.name||'(untitled)'), swatch:tr.color, fn:()=>done(()=>entryPutTrack(tr, src), { label:'track “'+(tr.name||'(untitled)')+'”', go:()=>{ trackSel=tr.id; setView('track'); } }) }));
+      items.push({ label:'Project timeline ▸', fn:()=>pickProjectMenu(x, y, name=>done(()=>entryPutProject(name, src), { label:'project “'+name+'”', go:()=>{ setView('proj'); openProjTimelinePop(name); } })) });
+      items.push({ label:'Ticket log ▸', fn:()=>openPicker((isMove?'Move':'Copy')+' to a ticket’s log',
+        tk=>!(isMove && src.ticket && tk.id===src.ticket.id), tk=>done(()=>entryPutLog(tk, src), { label:'ticket “'+(tk.text||'(untitled)').slice(0,30)+'”', go:()=>openDetail(tk) })) });
+      openCtxMenu(null, null, items);
+    };
+    return [{ label:'Move to ▸', icon:'⇄', fn:()=>dests(true) }, { label:'Copy to ▸', icon:'⧉', fn:()=>dests(false) }];
+  }
+  function trackNoteSrc(e){
+    const n=e.n, tr=e.tr;
+    return { text:n.text||'', at:trackNoteAt(n), rawAt:n.at, day:n.day, imgs:n.imgs, track:tr,
+      subs:trackSubsOf(tr, n).map(s=>({ text:s.text||'', at:s.at, imgs:s.imgs })),
+      remove:()=>{ const t=now(); for (const x of tr.notes) if (!x.off && (x===n || String(x.parent)===String(n.id))){ x.off=t; x.ed=t; } } };
   }
   const moveTrackItem = e => ({ label:'Move to another track ▸', icon:'⇄', fn:()=>openCtxMenu(null, null,
     liveTracks().filter(tr=>tr!==e.tr).map(tr=>({ label:tr.name||'(untitled track)', swatch:tr.color, fn:()=>moveTrackEntry(e, tr) }))) });
@@ -18343,7 +18406,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'Change the date… ('+shortDay(n.day)+')', icon:'◷', iconColor:'#5b9fd0',
         fn:()=>trackPickDay(x, y, n.day, v=>{ n.day=v; n.ed=now(); trackSave(); render(); }) },
       ...trackJournalItems(e, x, y),
-      moveTrackItem(e),
+      ...entryTransferItems(trackNoteSrc(e), x, y),
       { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(n.text||''); }catch(_){} } },
       { label:'Delete note', danger:true, fn:async ()=>{
         if (!await askConfirm('Delete this note from “'+(e.tr.name||'(untitled)')+'”?', (n.text||'').slice(0,120))) return;
@@ -23228,6 +23291,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       };
       const del=document.createElement('button'); del.className='log-del'; del.textContent='✕'; del.title='Delete this entry';
       del.onclick=()=>{ t.log=t.log.filter(x=>x!==e); touch(t); save(); renderLog(); };
+      row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation();
+        openCtxMenu(ev.clientX, ev.clientY, [
+          ...entryTransferItems({ text:e.text, at:e.at, subs:[], ticket:t, remove:()=>{ t.log=t.log.filter(x=>x!==e); touch(t); } }, ev.clientX, ev.clientY),
+          { label:'Delete this entry', danger:true, fn:()=>{ t.log=t.log.filter(x=>x!==e); touch(t); save(); renderLog(); } }]); });
       row.append(tm,tx,del); list.append(row);
     }
     dsecMarkSoon();
@@ -29305,11 +29372,13 @@ const SPRITES = {
   // read each time, since the view buttons can be dragged into a new order
   // views put away from the bar are skipped (Alt+digit counts what you see; [ ] steps through it)
   const kbViewOrder = () => [...document.querySelectorAll('#viewswitch button')].filter(b=>!b.hidden).map(b=>b.dataset.v);
-  // Alt+1 … Alt+9, then Alt+0 for the tenth, open the view tabs in toolbar order (Board, Columns, Matrix, …), from anywhere,
-  // even inside a text field. (Ctrl+digit is left to the browser's own tab switching.)
+  // Alt+4 … Alt+9, then Alt+0 for the tenth, open the view tabs in toolbar order (Board, Columns, Matrix, …), from anywhere,
+  // even inside a text field. Alt+1 … Alt+3 are taken by "open the 1st … 3rd item" (below), so
+  // the tabs start at Alt+4; plain 1 … 4 open the first four tabs.
   window.addEventListener('keydown', e=>{
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^Digit[0-9]$/.test(e.code)) return;
-    const d=+e.code.slice(5), v=kbViewOrder()[d===0 ? 9 : d-1]; if (!v) return;   // Alt+0 is the tenth tab
+    const d=+e.code.slice(5); if (d>=1 && d<=3) return;
+    const v=kbViewOrder()[d===0 ? 9 : d-1]; if (!v) return;   // Alt+0 is the tenth tab
     e.preventDefault(); setView(v);
   });
   const kbViewName = v => ($('#viewswitch button[data-v="'+v+'"]')?.textContent||v).trim();
@@ -29328,7 +29397,8 @@ const SPRITES = {
       [['Esc'],'Close the top sheet, or leave hints'],
     ]],
     ['Views',[...KB_VIEWS.map(([k,v])=>[['g',k],kbViewName(v)]), [['[',']'],'Previous / next view'],
-      [['Alt','1–9, 0'],'The first ten view tabs, in toolbar order (Alt+0 is the tenth)']]],
+      [['1','–','4'],'The first four view tabs, in toolbar order'],
+      [['Alt','4–9, 0'],'The tabs from the fourth to the tenth, in toolbar order (Alt+0 is the tenth)']]],
     ['Select (Board, Columns, Matrix)',[
       [['Ctrl','click'],'Add or remove one ticket'],
       [['Shift','click'],'Add every ticket from the last picked one to this one (in reading order)'],
@@ -29351,8 +29421,7 @@ const SPRITES = {
       [['0','$'],'Far left / far right'],
     ]],
     ['Open by rank',[
-      [['1','–','9'],'Open the 1st … 9th item in this view'],
-      [['1','2'],'Two digits within a moment = 12th (Enter opens at once)'],
+      [['Alt','1–3'],'Open the 1st … 3rd item in this view'],
       [['#'],'Show every item’s rank number'],
       [['Board'],'Highest tier first, leftmost first in each row'],
       [['Columns'],'Highest tier first, top first in each column'],
@@ -29737,6 +29806,12 @@ const SPRITES = {
     kbRanksShow(r.els, buf);
     kbNote(buf+' → '+(r.els[n-1] ? kbRankLabel(r.spec, r.els[n-1]) : '…')+'   ·  Enter opens now');
   }
+  // Alt+1 … Alt+3 open the 1st … 3rd item of this view (the ranking that # shows)
+  window.addEventListener('keydown', e=>{
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^Digit[1-3]$/.test(e.code)) return;
+    if (kbSheetOpen()) return;
+    e.preventDefault(); kbOpenRank(+e.code.slice(5));
+  });
   // ── multi-select ──
   // Pick several tickets on Board, Columns, Matrix or the Short List, then set fields on all of them at once.
   //  · Ctrl/⌘+click adds or removes one ticket. Shift+click adds every ticket from the last
@@ -30208,8 +30283,8 @@ const SPRITES = {
     if (k==='q'){ e.preventDefault(); kbHintsOpen(false, true); return; }
     // the rest move the page or switch it, which an open sheet should not have happen under it
     if (kbSheetOpen()){ kbG=0; kbNumClear(); return; }
-    // 1–9 start a rank; 0 only continues one (10, 20, …) — on its own it is vim's "far left"
-    if (/^[0-9]$/.test(k) && (kbNum || k!=='0')){ e.preventDefault(); kbG=0; kbDigit(k); return; }
+    // 1 … 4 open the first four view tabs, in toolbar order
+    if (/^[1-4]$/.test(k)){ const v=kbViewOrder()[+k-1]; if (v){ e.preventDefault(); kbG=0; setView(v); } return; }
     if (kbG && Date.now()-kbG<KB_G_MS){
       kbG=0; kbNote(null); kbViewHints(false);
       const hit=KB_VIEWS.find(([key])=>key===k);
