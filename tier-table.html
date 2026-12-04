@@ -3932,6 +3932,8 @@
   .log-tx textarea{ width:100%; }
   .log-del{ flex:none; border:0; background:none; color:var(--muted); cursor:pointer; }
   .log-del:hover{ color:var(--ink); }
+  @keyframes dg-flash{ 0%,60%{ box-shadow:0 0 0 3px #3fae74, 0 0 18px 4px rgba(63,174,116,.75); } 100%{ box-shadow:0 0 0 0 rgba(63,174,116,0); } }
+  #doing.dg-flash, .dg-card.dg-flash{ animation:dg-flash 1.8s ease-out; }
   .sl-doing.on{ background:#3fae74; border-color:#3fae74; color:#fff; }
   .notes-empty{ grid-column:1 / -1; font-size:12px; color:var(--muted); font-style:italic; }
   .note{ position:relative; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; padding:9px 10px; cursor:pointer; overflow:hidden; }
@@ -6453,6 +6455,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   try{ doingFolded=!!localStorage.getItem('tier-table-doing-folded'); }catch(_){ }
   const dgOpen=new Set();   // ids whose brainstorm is unfolded (this session only; folded is the default)
   const dgGrow = ta => { ta.style.height='auto'; ta.style.height=Math.min(160, ta.scrollHeight+2)+'px'; };
+  // Say what just changed in the Doing box: the whole box pulses, and the ticket's card when it joined
+  function flashDoing(id, joined){
+    const box=document.getElementById('doing'); if (!box) return;
+    renderDoing();
+    const hit=[box, ...(joined ? box.querySelectorAll('.dg-card[data-id="'+cssEscape(String(id))+'"]') : [])];
+    for (const el of hit){ el.classList.remove('dg-flash'); void el.offsetWidth; el.classList.add('dg-flash'); setTimeout(()=>el.classList.remove('dg-flash'), 1800); }
+  }
   function renderDoing(){
     const box=document.getElementById('doing'); if (!box) return;
     const list=doingTasks();
@@ -21634,7 +21643,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const on=draftSpecial.includes('doing');
     if (!on && !doingRoom(editing.id)) return;
     draftSpecial = on ? draftSpecial.filter(x=>x!=='doing') : [...draftSpecial,'doing'];
-    renderSpecialBtns(); nudgeProgress();
+    // applied to the ticket at once, so the Doing box shows it now rather than after Done
+    const t=editing, sp=t.special||[];
+    t.special = on ? sp.filter(x=>x!=='doing') : [...sp,'doing'];
+    syncDoneAt(t);
+    t.history.push({ type:'tag', t:now(), label:'Work status: Doing '+(on?'off':'on') });
+    touch(t);
+    renderSpecialBtns(); nudgeProgress(); render();
+    flashDoing(t.id, !on);
   };
   $('#detail-daughter').onclick=()=>{ if (editing && !detailReadonly) splitIntoDaughters(editing); };
   function splitIntoDaughters(t){
