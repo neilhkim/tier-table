@@ -705,6 +705,7 @@
     padding:6px 8px; margin:-2px 0; border-radius:7px; }
   .proj-head .pname:hover{ background:var(--line); text-decoration:underline; text-underline-offset:3px; }
   .proj-head .pn{ flex:0 0 auto; font:800 11px/1 ui-monospace,monospace; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .proj-head .pchip{ flex:0 0 auto; font:800 10px/1 ui-monospace,monospace; padding:2px 5px; border:1px solid var(--line); border-radius:6px; white-space:nowrap; max-width:80px; overflow:hidden; text-overflow:ellipsis; }
   .proj-head .pwarn{ flex:0 0 auto; font:700 9px/1 ui-monospace,monospace; color:var(--danger); }
   /* due date chip: sits beside the project name, colours itself only when it needs attention */
   .proj-head .pdue{ flex:0 0 auto; margin-left:auto; cursor:pointer; border:1px solid var(--line); border-radius:6px;
@@ -7193,9 +7194,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       'Stopped reading it — bored, lost interest, moved on. The bar goes grey.',
       ()=>{ b.dropped=!b.dropped; b.droppedOn = b.dropped ? todayKey() : null; if (b.dropped) b.finished=null; save(); renderBooksView(); }));
     acts.append(mk('Colour…','Pick the colour of its bar', ev=>{
-      openCtxMenu(ev.clientX, ev.clientY, BOOK_COLORS.map(c=>({
+      openCtxMenu(ev.clientX, ev.clientY, [...BOOK_COLORS.map(c=>({
         label:'■■■', swatch:c, active:b.color===c,
-        fn:()=>{ b.color=c; save(); renderBooksView(); } })));
+        fn:()=>{ b.color=c; save(); renderBooksView(); } })),
+        { label:'Custom hex…', fn:()=>openHexPopup(ev.clientX, ev.clientY, b.color, c=>{ b.color=c; save(); renderBooksView(); }) }]);
     }));
     acts.append(mk('Delete','Remove the book. Notes written about it in the journal stay.',
       ()=>{ if(!confirm('Delete “'+(b.title||'(untitled)')+'”?\n\nThe day notes written about it stay in the journal.')) return;
@@ -12209,6 +12211,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let completedProjects = [];   // same shape + completedAt + ticket
   let projCollapsed = {};       // name → true when the panel is folded to its header
   let projTl = {};              // name → true while that project's panel shows its timeline
+  let projSort = { key:'manual', dir:'desc' };   // display order of the Projects view; 'manual' is the rank
   let projCols = 3;             // the Projects view's Columns setting: panels laid out in 1–4 columns
   let projPanelSize = null;     // {w,h} in px once a panel is resized — shared by every panel; null = default
   // Membership ignores the view filters — a filtered-out ticket is still IN the project, and
@@ -12544,13 +12547,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const RETIRED_PROJECT_COLORS = { raspberry:'red', crimson:'red', maroon:'red', amber:'yellow',
     sand:'yellow', brown:'orange', mint:'spring', teal:'cyan', forest:'green', olive:'green',
     navy:'blue', slate:'blue', gray:'blue', purple:'violet', magenta:'pink' };
-  // Anything else — an unknown key, or a raw hex from a hand-edited save — loads as no colour
-  // rather than as a broken swatch.
+  // A custom colour is stored as a raw #rrggbb. Any other unknown key loads as no colour.
   function normProjectColor(key){
     if (PROJECT_COLORS.some(c=>c.key===key)) return key;
+    if (/^#[0-9a-f]{6}$/i.test(key)) return key.toLowerCase();
     return RETIRED_PROJECT_COLORS[key] || null;
   }
-  const projectColorCss = key => (PROJECT_COLORS.find(c=>c.key===key)||null)?.css || null;
+  const projectColorCss = key => (PROJECT_COLORS.find(c=>c.key===key)||null)?.css || (/^#[0-9a-f]{6}$/i.test(key||'') ? key : null);
 
   // by name, because that is what a ticket stores — cards never hold a project reference
   function projectColorOf(name){
@@ -12564,7 +12567,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const c=PROJECT_COLORS.find(c=>!used.has(c.key));
     return c?c.key:null;
   }
-  function newProject(name){ return { name, note:'', emptySince:now(), category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:freeProjectColor(), origin:null, ticketId:null, nextId:null }; }
+  function newProject(name){ return { name, note:'', emptySince:now(), category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:freeProjectColor(), origin:null, ticketId:null, nextId:null, createdAt:now() }; }
   // ── next action (GTD) ──
   // Every live project should know the one physical thing to do next. With a single action
   // ticket there is nothing to choose, so that one IS the next action. With several, the
@@ -13380,6 +13383,61 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     tgt.addEventListener('pointermove', move); tgt.addEventListener('pointerup', end); tgt.addEventListener('pointercancel', end);
   }
 
+  // Ways to order the Projects view. Display only: the rank (#n, Race order) is not changed.
+  // Each value is a number where bigger = more of it (more important, newer, later due, ...);
+  // 'desc' puts the biggest first, 'asc' the smallest first. Projects with no value go last.
+  const PROJ_SORTS = [
+    { key:'manual',   label:'Rank (manual)' },
+    { key:'priority', label:'Importance' },
+    { key:'created',  label:'Created' },
+    { key:'changed',  label:'Last changed' },
+    { key:'due',      label:'Due date' },
+    { key:'progress', label:'Progress' },
+    { key:'open',     label:'Open tickets' },
+    { key:'name',     label:'Name' },
+  ];
+  // when a project began: its own stamp, else its ticket's, else its earliest ticket
+  function projCreatedAt(p){
+    if (p.createdAt) return p.createdAt;
+    const pt=projectTicketOf(p); if (pt && pt.createdAt) return pt.createdAt;
+    const ts=projectTasks(p.name).map(t=>t.createdAt).filter(Boolean);
+    return ts.length ? Math.min(...ts) : null;
+  }
+  // the latest sign of life: an edit to it or a daughter, progress moving, or a daughter completed
+  function projChangedAt(p){
+    const pt=projectTicketOf(p);
+    const ids=new Set(projectTasks(p.name).map(t=>String(t.id)));
+    const ts=[p.progressAt, p.createdAt, pt&&pt.lastTouched, pt&&pt.createdAt];
+    for (const t of projectTasks(p.name)) ts.push(t.lastTouched, t.createdAt, t.doneAt);
+    for (const c of completed) if ((c.project||null)===p.name || ids.has(String(c.id))) ts.push(c.completedAt);
+    const m=Math.max(0, ...ts.filter(x=>typeof x==='number'&&isFinite(x)));
+    return m||null;
+  }
+  function projSortValue(p, key){
+    switch (key){
+      case 'priority': return p.priority ? 3-projPriorityRank(p) : null;   // High 3 ... Low 1
+      case 'created':  return projCreatedAt(p);
+      case 'changed':  return projChangedAt(p);
+      case 'due':      return p.due ? Date.parse(p.due) : null;
+      case 'progress': return projProgress(p);
+      case 'open':     return projectTasks(p.name).length;
+      case 'name':     return p.name.toLowerCase();
+    }
+    return null;
+  }
+  function sortProjectsForView(list){
+    const { key, dir }=projSort;
+    if (key==='manual') return list;
+    const sgn = dir==='asc' ? 1 : -1;
+    const val=new Map(list.map(p=>[p, projSortValue(p, key)]));
+    return [...list].sort((a,b)=>{
+      const x=val.get(a), y=val.get(b);
+      if (x==null && y==null) return 0;
+      if (x==null) return 1;            // no value: always last, whichever way it runs
+      if (y==null) return -1;
+      return sgn*(x<y ? -1 : x>y ? 1 : 0);
+    });
+  }
   function renderProjects(){
     // an open project card pop-up is drawn again too; the view itself only while it is shown
     if (pcardOpen()){ drawProjCardPop(); if (view!=='proj') return; }
@@ -13415,7 +13473,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       projCollapsed={}; if (anyOpen) for (const p of projects) projCollapsed[p.name]=true;
       persist(); renderProjects(); };
     rowsBox.append('Columns', rowsSeg);
-    top.append(h,add,rowsBox,foldAll);
+    const sortBox=document.createElement('div'); sortBox.className='proj-rows';
+    sortBox.title='Order of the panels. This only changes how they are shown; the ranks (#1, #2...) stay as they are.';
+    const sortSel=document.createElement('select'); sortSel.className='rl-btn';
+    for (const o of PROJ_SORTS){ const op=document.createElement('option'); op.value=o.key; op.textContent=o.label; if (o.key===projSort.key) op.selected=true; sortSel.append(op); }
+    sortSel.onchange=()=>{ projSort={ key:sortSel.value, dir:projSort.dir }; persist(); renderProjects(); };
+    const sortDir=document.createElement('button'); sortDir.className='rl-btn';
+    sortDir.hidden=projSort.key==='manual';
+    const dirWords = { priority:['Low first','High first'], created:['Oldest first','Newest first'], changed:['Oldest first','Newest first'],
+      due:['Earliest first','Latest first'], progress:['Least first','Most first'], open:['Fewest first','Most first'], name:['A to Z','Z to A'] }[projSort.key];
+    if (dirWords){
+      sortDir.textContent = projSort.dir==='asc' ? '\u2191 '+dirWords[0] : '\u2193 '+dirWords[1];
+      sortDir.title='Flip the direction. Projects with no value always come last.';
+    }
+    sortDir.onclick=e=>{ e.stopPropagation(); projSort={ key:projSort.key, dir:projSort.dir==='asc'?'desc':'asc' }; persist(); renderProjects(); };
+    sortBox.append('Sort', sortSel, sortDir);
+    top.append(h,add,rowsBox,sortBox,foldAll);
     if (!only) wrap.append(top);
 
     if (!projects.length){
@@ -13468,7 +13541,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // The toolbar's category filter applies to project columns too, or filtering to Work
     // would leave a row of Life columns standing empty. An uncategorised project is filtered out
     // too, as an uncategorised ticket is.
-    const shown = only ? projects.filter(p=>p.name===only)
+    let shown = only ? projects.filter(p=>p.name===only)
       : projects.filter(p=>(!catFilter || p.category===catFilter)
       && (projFilter==null || projFilter===p.name));   // filtered to one project: only its column
     if (!shown.length){
@@ -13478,6 +13551,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       return;
     }
 
+    if (!only) shown=sortProjectsForView(shown);
     const nCols=Math.max(1, Math.min(projCols, shown.length));
     cols.style.setProperty('--pcols', nCols);
     cols.style.setProperty('--prows', Math.ceil(shown.length/nCols));
@@ -13586,7 +13660,21 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         e.preventDefault(); e.stopPropagation();
         if (proj.due) setProjectDue(proj, null);
       });
-      head.append(dueBtn, count);
+      head.append(dueBtn);
+      // importance and category, read off the header without unfolding the card
+      const hp=PRIORITY[proj.priority];
+      if (hp){
+        const c=document.createElement('span'); c.className='pchip'; c.textContent=hp.abbr;
+        c.style.color=hp.css; c.style.borderColor='color-mix(in srgb, '+hp.css+' 55%, transparent)';
+        c.title=hp.label+' importance'; head.append(c);
+      }
+      const hc=allCats().find(x=>x.key===proj.category);
+      if (hc){
+        const c=document.createElement('span'); c.className='pchip'; c.textContent=hc.glyph||hc.label;
+        c.style.color=hc.color; c.style.borderColor='color-mix(in srgb, '+hc.color+' 55%, transparent)';
+        c.title='Category: '+hc.label; head.append(c);
+      }
+      head.append(count);
       // REMNANT: a ↥ mark here said the project was promoted from a ticket; the header menu still offers turning it back
       // an empty project is on its way out — show how long it has left
       const dl=projDaysLeft(proj);
@@ -13696,6 +13784,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         b.onclick=e=>{ e.stopPropagation(); setProjectColor(proj, c.key); };
         swatches.append(b);
       }
+      const cust=document.createElement('button');
+      const isCust=/^#/.test(proj.color||'');
+      cust.className='proj-swatch'+(isCust?' on':''); cust.textContent=isCust?'':'#';
+      cust.style.cssText='font-size:9px;line-height:1;color:var(--ink-soft);'+(isCust?'background:'+proj.color:'');
+      cust.title='Custom colour (hex code)';
+      cust.addEventListener('pointerdown', e=>e.stopPropagation());
+      cust.onclick=e=>{ e.stopPropagation(); openHexPopup(e.clientX, e.clientY, proj.color, c=>setProjectColor(proj, c)); };
+      swatches.append(cust);
       topRow.append(swatches);
 
       // progress: scrub the bar, or click the number to type an exact value
@@ -13964,8 +14060,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const pFold=document.createElement('span'); pFold.className='fold'; pFold.textContent=pOpen?'▾':'▸';
       pLbl.append(pFold);
       const pri=PRIORITIES.find(x=>x.key===proj.priority), cat=allCats().find(c=>c.key===proj.category);
-      const col=PROJECT_COLORS.find(c=>c.key===proj.color);
-      if (col){ const d=document.createElement('span'); d.className='proj-pbar-dot'; d.style.background=col.css; pLbl.append(d); }
+      const col=projectColorCss(proj.color);
+      if (col){ const d=document.createElement('span'); d.className='proj-pbar-dot'; d.style.background=col; pLbl.append(d); }
       const bits=[];
       if (pri) bits.push(pri.label);
       if (cat) bits.push((cat.glyph?cat.glyph+' ':'')+cat.label);
@@ -17249,6 +17345,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       active:p.color===c.key,
       fn:()=>setProjectColor(p, c.key),
     }));
+    items.push({ label:'Custom hex…', fn:()=>openHexPopup(x, y, p.color, c=>setProjectColor(p, c)) });
     if (p.color) items.push({ label:'No colour', danger:true, fn:()=>setProjectColor(p, null) });
     openCtxMenu(x,y,items);
   }
@@ -17463,9 +17560,33 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       label:'Go to track “'+(tr.name||'(untitled)')+'”', fn:()=>{ trackSel=tr.id; setView('track'); } });
     openCtxMenu(null, null, items);
   }
+  // A small popup to type a hex code (#rrggbb) or use the native picker. Calls onPick(hex).
+  function openHexPopup(x, y, cur, onPick){
+    document.getElementById('hexpop')?.remove();
+    const pop=document.createElement('div'); pop.id='hexpop';
+    pop.style.cssText='position:fixed;z-index:9999;display:flex;gap:6px;align-items:center;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.35)';
+    const ok=v=>/^#[0-9a-f]{6}$/i.test(v);
+    const pick=document.createElement('input'); pick.type='color'; pick.value=ok(cur)?cur:'#888888';
+    const txt=document.createElement('input'); txt.type='text'; txt.value=pick.value; txt.maxLength=7; txt.placeholder='#rrggbb';
+    txt.style.cssText='width:80px;padding:4px 6px;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;color:var(--ink);font:inherit';
+    const go=document.createElement('button'); go.className='rl-btn accent'; go.textContent='Set';
+    const norm=()=>{ let v=txt.value.trim(); if (/^[0-9a-f]{6}$/i.test(v)) v='#'+v; return ok(v) ? v.toLowerCase() : null; };
+    pick.oninput=()=>{ txt.value=pick.value; };
+    txt.oninput=()=>{ const v=norm(); if (v) pick.value=v; txt.style.borderColor=v?'':'#e0605f'; };
+    const done=()=>{ const v=norm(); if (!v){ txt.style.borderColor='#e0605f'; return; } pop.remove(); onPick(v); };
+    go.onclick=done;
+    txt.onkeydown=e=>{ if (e.key==='Enter'){ e.preventDefault(); done(); } if (e.key==='Escape') pop.remove(); };
+    pop.append(pick, txt, go); document.body.append(pop);
+    const r=pop.getBoundingClientRect();
+    pop.style.left=Math.max(4,Math.min(x,innerWidth-r.width-4))+'px';
+    pop.style.top=Math.max(4,Math.min(y,innerHeight-r.height-4))+'px';
+    txt.focus(); txt.select();
+    setTimeout(()=>document.addEventListener('pointerdown', function h(e){ if (pop.contains(e.target)) return; pop.remove(); document.removeEventListener('pointerdown',h); }), 0);
+  }
   function openTrackColorMenu(tr, x, y){
-    openCtxMenu(x, y, TRACK_COLORS.map(c=>({ label:'■■■', swatch:c, active:tr.color===c,
-      fn:()=>{ tr.color=c; tr.editedAt=now(); trackSave(); render(); } })));
+    openCtxMenu(x, y, [...TRACK_COLORS.map(c=>({ label:'■■■', swatch:c, active:tr.color===c,
+      fn:()=>{ tr.color=c; tr.editedAt=now(); trackSave(); render(); } })),
+      { label:'Custom hex…', fn:()=>openHexPopup(x, y, tr.color, c=>{ tr.color=c; tr.editedAt=now(); trackSave(); render(); }) }]);
   }
   function moveTrack(tr, d){
     const live=liveTracks(), n=now();
@@ -26816,8 +26937,14 @@ const SPRITES = {
         pick.oninput=()=>{ sw.style.background=pick.value; };
         pick.onchange=()=>{ c.color=pick.value; afterCatChange(); };
         sw.append(pick); sw.title='Change colour';
+        const hx=document.createElement('input'); hx.type='text'; hx.value=pick.value; hx.maxLength=7; hx.title='Hex code — Enter to save';
+        hx.style.cssText='width:64px;padding:1px 4px;font-size:11px;background:var(--surface-2);border:1px solid var(--line);border-radius:5px;color:var(--ink-soft)';
+        hx.onkeydown=e=>{ if (e.key!=='Enter') return; let v=hx.value.trim(); if (/^[0-9a-f]{6}$/i.test(v)) v='#'+v;
+          if (/^#[0-9a-f]{6}$/i.test(v)){ c.color=v.toLowerCase(); afterCatChange(); } else hx.style.borderColor='#e0605f'; };
+        pick.addEventListener('input', ()=>{ hx.value=pick.value; });
+        sw._hx=hx;
       } else if (key==null) sw.classList.add('none');
-      head.append(sw);
+      head.append(sw); if (sw._hx) head.append(sw._hx);
       // name: editable in place for user categories
       if (c && !c.builtin){
         const inp=document.createElement('input'); inp.className='catman-name'; inp.value=c.label; inp.title='Rename — Enter to save';
@@ -27441,7 +27568,7 @@ const SPRITES = {
     catFilter, refCatFilter, projFilter, timeFilter, actionFilter, flagFilter, startedFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesSortV:2, notesScope, graphScope, sortsKey, sortsAsc, userCats, catBarHidden, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, tracks, trackSel, trackNewFirst, hero, streakKeepAt,
-    projects, forgottenProjects, completedProjects, projCollapsed, projTl, projCols, projPanelSize, forgetDaysProj, graphOpts, recurring,
+    projects, forgottenProjects, completedProjects, projCollapsed, projTl, projCols, projSort, projPanelSize, forgetDaysProj, graphOpts, recurring,
     cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks:tasks.filter(keepTicket), forgotten, completed, deleted, graveyard, shortlist, someday:someday.filter(keepTicket) });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
   // save(): persists AND marks a real ticket-data change, which triggers the auto-push.
@@ -27749,6 +27876,7 @@ const SPRITES = {
             // a retired colour key moves to its nearest surviving tone; anything unknown
             // loads as "no colour" rather than a broken swatch
             color:normProjectColor(p.color),
+            createdAt:(typeof p.createdAt==='number'&&isFinite(p.createdAt))?p.createdAt:null,
             // kept verbatim: it is a snapshot of a ticket, and the reverse conversion is the
             // only thing that reads it
             origin:(p.origin && typeof p.origin==='object')?p.origin:null,
@@ -27787,6 +27915,7 @@ const SPRITES = {
       projCollapsed = (s.projCollapsed && typeof s.projCollapsed==='object') ? {...s.projCollapsed} : {};
       projTl = (s.projTl && typeof s.projTl==='object') ? {...s.projTl} : {};
       if ((Number.isInteger(s.projCols) && s.projCols>=1 && s.projCols<=4)) projCols=s.projCols;
+      projSort = (s.projSort && PROJ_SORTS.some(o=>o.key===s.projSort.key)) ? { key:s.projSort.key, dir:s.projSort.dir==='asc'?'asc':'desc' } : { key:'manual', dir:'desc' };
       const ps=s.projPanelSize;
       projPanelSize = (ps && ps.w>0 && ps.h>0) ? { w:Math.round(ps.w), h:Math.round(ps.h) } : null;
       // Recurring rules. Every field is re-read defensively: a rule drives ticket creation, so
