@@ -29420,6 +29420,43 @@ const SPRITES = {
     const v=kbViewOrder()[d===0 ? 9 : d-1]; if (!v) return;   // Alt+0 is the tenth tab
     e.preventDefault(); setView(v);
   });
+  // ── timestamp in a text field: Alt+T, or right-click ▸ Insert timestamp ──
+  // A field is a plain textarea / text input, or one of the CodeMirror boxes (brainstorms, notes).
+  function tsFieldOf(el){
+    if (!el || !el.closest) return null;
+    const cmEl=el.closest('.CodeMirror');
+    if (cmEl && cmEl.CodeMirror) return { cm:cmEl.CodeMirror, el:cmEl };
+    const f=el.closest('textarea, input');
+    if (f && (f.tagName==='TEXTAREA' || /^(text|search|)$/.test(f.type)) && !f.readOnly && !f.disabled) return { el:f };
+    return null;
+  }
+  function tsPut(f, txt){
+    if (f.cm){ f.cm.focus(); f.cm.replaceSelection(txt, 'end'); return; }
+    f.el.focus();
+    if (!document.execCommand('insertText', false, txt)){   // keeps Ctrl+Z working where the browser allows it
+      f.el.setRangeText(txt, f.el.selectionStart, f.el.selectionEnd, 'end'); f.el.dispatchEvent(new Event('input', { bubbles:true }));
+    }
+  }
+  window.addEventListener('keydown', e=>{
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code!=='KeyT') return;
+    const f=tsFieldOf(document.activeElement); if (!f) return;
+    e.preventDefault(); e.stopPropagation(); tsPut(f, shortWhenDay(now()));
+  }, true);
+  // our own right-click menu in a text field (a field with a menu of its own keeps it)
+  document.addEventListener('contextmenu', e=>{
+    const f=tsFieldOf(e.target);
+    if (e.defaultPrevented || !f) return;
+    e.preventDefault();
+    const sel = f.cm ? !!f.cm.getSelection() : f.el.selectionStart!==f.el.selectionEnd;
+    const focus = () => f.cm ? f.cm.focus() : f.el.focus();
+    openCtxMenu(e.clientX, e.clientY, [
+      { label:'Insert timestamp  ('+shortWhenDay(now())+')', icon:'◷', fn:()=>tsPut(f, shortWhenDay(now())) },
+      ...(sel ? [{ label:'Cut', fn:()=>{ focus(); document.execCommand('cut'); } },
+        { label:'Copy', fn:()=>{ focus(); document.execCommand('copy'); } }] : []),
+      { label:'Paste', fn:async ()=>{ try{ tsPut(f, await navigator.clipboard.readText()); }catch(_){ } } },
+      { label:'Select all', fn:()=>{ if (f.cm) { f.cm.focus(); f.cm.execCommand('selectAll'); } else { f.el.focus(); f.el.select(); } } },
+    ]);
+  });
   const kbViewName = v => ($('#viewswitch button[data-v="'+v+'"]')?.textContent||v).trim();
   KB_VIEWS.forEach(([k,v])=>{ const b=$('#viewswitch button[data-v="'+v+'"]'); if(b) b.title=(b.title?b.title+'  ':'')+'( g '+k+' )'; });
 
@@ -29491,6 +29528,7 @@ const SPRITES = {
     ]],
     ['Text fields',[
       [['Esc'],'Leave the field (again closes the sheet it is in)'],
+      [['Alt','T'],'Insert the current date, weekday and time (also: right-click ▸ Insert timestamp)'],
       [['Ctrl','Enter'],'Done typing: leave the field'],
       [['Ctrl','K'],'Wrap the selection as a link'],
       [['Ctrl','Alt','Shift','V'],'Vim keys on / off (brainstorms and notes) — from anywhere'],
