@@ -2857,9 +2857,9 @@
   #detail .dsec > .dsec-head .dsec-ico svg{ width:13px; height:13px; display:block; }
   #detail .dsec > .dsec-head .dsec-ico:has(svg.wide){ width:auto; }
   #detail .dsec > .dsec-head .dsec-ico svg.wide{ width:23px; }
-  #detail.dsec-arrange .dsec-head, #detail.dsec-only-on .dsec-head{ cursor:pointer; }
+  #detail .dsec-head{ cursor:pointer; }
   #detail .dsec-caret{ display:none; font-size:9px; width:9px; color:var(--muted); }
-  #detail.dsec-arrange .dsec-caret, #detail.dsec-only-on .dsec-caret{ display:inline-block; }
+  #detail .dsec-caret{ display:inline-block; }
   #detail .dsec-grip{ display:none; margin-left:auto; cursor:grab; padding:2px 6px; font-size:13px; letter-spacing:0; color:var(--muted); touch-action:none; }
   #detail.dsec-arrange .dsec-grip{ display:inline-block; }
   #detail .dsec-grip:hover{ color:var(--accent); }
@@ -19639,9 +19639,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const k of order) dsecSheet.append(dsecs.get(k));
     // Filled only / Empty only open every section they show, whatever Mine has folded
     // in Filled only / Empty only a label folds too; that state lives only while this ticket is open
-    for (const [k,el] of dsecs) el.classList.toggle('folded', dsecShowOnly ? dsecOnlyFolded.has(k) : mine && dsecLayout.mine.folded.includes(k));
+    const fs=dsecFoldGet();
+    for (const [k,el] of dsecs) el.classList.toggle('folded', fs.has(k));
     detail.classList.toggle('dsec-arrange', mine && !dsecShowOnly);
-    detail.classList.toggle('dsec-only-on', !!dsecShowOnly);
     dsecBar.querySelectorAll('[data-l]').forEach(b=>b.classList.toggle('on', b.dataset.l===dsecLayout.use));
   }
   // diagonal arrows: pointing in to the centre (collapse) or out to the corners (expand)
@@ -19669,17 +19669,26 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     +'<button data-l="mine" title="Your own layout: drag ⠿ to move a section, click a label to fold it. Right-click for more">Mine</button>'
     +'<button data-l="freq" title="Most-used fields first: sections are ordered by how many tickets have them filled in">Frequency</button>'
     +'<span class="dsec-sep"></span>'
-    +'<button class="dsec-all" data-fold="1" aria-label="Collapse all" title="Collapse all: fold every section down to its label (switches to Mine, where sections fold)">'+DSEC_ARROWS.in+'</button>'
+    +'<button class="dsec-all" data-fold="1" aria-label="Collapse all" title="Collapse all: fold every section down to its label">'+DSEC_ARROWS.in+'</button>'
     +'<button class="dsec-all" data-fold="0" aria-label="Expand all" title="Expand all: open every section">'+DSEC_ARROWS.out+'</button>'
     +'<button class="dsec-only" data-only="filled" title="Show only the fields this ticket has filled in or selected, all open — press again to show every field">Filled only</button>'
     +'<button class="dsec-only" data-only="empty" title="Show only the fields this ticket has left empty, all open — press again to show every field">Empty only</button>';
   $('#detail-titlehist').after(dsecBar);
+  // Folds belong to the view in use: Filled/Empty only, Mine (saved), or Default/Frequency (this ticket only).
+  // Collapse / Expand all change that set and leave the layout and the Filled/Empty view as they are.
+  var dsecTmpFolded=new Set();
+  function dsecFoldGet(){ return dsecShowOnly ? dsecOnlyFolded : dsecLayout.use==='mine' ? new Set(dsecLayout.mine.folded) : dsecTmpFolded; }
+  function dsecFoldPut(set){
+    if (dsecShowOnly) dsecOnlyFolded=set;
+    else if (dsecLayout.use==='mine'){ dsecLayout.mine.folded=[...set]; dsecSave(); }
+    else dsecTmpFolded=set;
+    dsecApply();
+  }
   dsecBar.querySelectorAll('.dsec-all').forEach(b=>b.onclick=()=>{
-    const fold=b.dataset.fold==='1';
-    if (!fold && dsecLayout.use!=='mine') return;   // Default already has every section open
-    dsecLayout.use='mine';
-    dsecLayout.mine.folded = fold ? [...dsecs.keys()] : [];
-    dsecSave(); dsecApply();
+    const set=dsecFoldGet();
+    if (b.dataset.fold==='1'){ for (const [k,sec] of dsecs) if (!sec.classList.contains('fo-hide')) set.add(k); }
+    else set.clear();
+    dsecFoldPut(set);
   });
   dsecBar.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{ dsecLayout.use=b.dataset.l; dsecSave(); dsecApply(); });
   // Reset Mine sits one level in: right-click the Mine button
@@ -19692,12 +19701,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   });
   // fold or open a section by clicking its label (not a button inside it, not the handle)
   dsecSheet.addEventListener('click', e=>{
-    if (dsecLayout.use!=='mine' && !dsecShowOnly) return;
     const head=e.target.closest('.dsec-head'); if (!head || e.target.closest('button, .dsec-grip')) return;
-    const k=head.parentElement.dataset.k, f=dsecLayout.mine.folded;
-    if (dsecShowOnly){ dsecOnlyFolded.has(k) ? dsecOnlyFolded.delete(k) : dsecOnlyFolded.add(k); dsecApply(); return; }
-    dsecLayout.mine.folded = f.includes(k) ? f.filter(x=>x!==k) : [...f, k];
-    dsecSave(); dsecApply();
+    const k=head.parentElement.dataset.k, set=dsecFoldGet();
+    set.has(k) ? set.delete(k) : set.add(k);
+    dsecFoldPut(set);
   });
   // drag a section by its handle; it moves among the others as the pointer passes them
   dsecSheet.addEventListener('pointerdown', e=>{
@@ -19781,7 +19788,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     dsecShowOnly = dsecShowOnly===b.dataset.only ? null : b.dataset.only;
     dsecOnlyApply();
   });
-  dsecBar.querySelectorAll('.dsec-all').forEach(b=>b.addEventListener('click', ()=>{ if (dsecShowOnly){ dsecShowOnly=null; dsecOnlyApply(); } }));
   function dsecMarks(){
     if (!editing || detail.hidden) return;
     for (const [k,sec] of dsecs){
@@ -20680,7 +20686,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         done.after(n);
       }
     }
-    dsecOnlyFolded.clear();
+    dsecOnlyFolded.clear(); dsecTmpFolded.clear();
     dsecShowOnly = detailIsNew ? null : 'filled';   // new ticket: every field; existing ticket: filled fields only
     detail.hidden=false; renderNoPush(); dsecMarks(); dsecOnlyApply(); fsugRefreshAll();
     // must run after the panel is visible — a hidden element measures scrollHeight as 0
