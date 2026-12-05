@@ -21548,14 +21548,18 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // The badge beside the kicker: which list the open ticket is in. Read from the lists themselves
   // every time, never from how the panel was opened, so it cannot disagree with the record.
   function detailStateOf(t){
-    if (!t || detailIsNew) return null;
+    if (!t) return null;
+    if (detailIsNew) return { txt:'New', c:'var(--accent)', tip:'Not saved yet — Done keeps it, an empty title discards it' };
     if (completed.includes(t)) return { txt: t.notDone ? 'Completed · ✗ not achieved' : t.minor ? 'Completed · no big deal' : 'Completed', c:'#79b874',
       tip:'Completed '+shortWhen(t.completedAt||now())+' — the completed record is read-only' };
     if (forgotten.includes(t)) return { txt:'Forgotten', c:'#e0a35f',
       tip:'Forgotten '+(t.forgottenAt ? shortWhen(t.forgottenAt) : '')+' — off the board; Revive puts it back' };
     if (inSomeday(t)) return { txt:'Someday', c:'#8fb8e0', tip:'In Someday — off the board until you bring it back' };
     if (tasks.includes(t)){
-      if (isProject(t) || isNote(t)) return null;          // the kicker already says all there is
+      if (isProject(t)) return { txt:'Project', c:projectColorOf(t.text) || 'var(--accent)', tip:'A project — its column in the Projects view' };
+      if (isPJ(t)) return { txt:'Project note', c:'var(--sp)', tip:'A note kept in project “'+(t.project||'')+'”' };
+      if (isPerm(t)) return { txt:'Reference note', c:'var(--perm)', tip:'A Reference note — in the Reference Notes view' };
+      if (isNote(t)) return { txt:'Temp note', c:'var(--muted)', tip:'A temp note — on the board until it is filed or deleted' };
       return t.tier ? { txt:'Tier '+t.tier, c:tierVar(t.tier), tip:'Live, on the board in tier '+t.tier }
                     : { txt:'Backlog', c:'var(--muted)', tip:'Live, in the Backlog' };
     }
