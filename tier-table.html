@@ -5744,7 +5744,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // shortWhen plus the weekday: 2026-12-04 Fri 12:35 (shortWhen stays as it is — some callers slice it)
   const WDAY3 = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const shortWhenDay = ms => shortWhen(ms).replace(' ', ' '+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(ms).getDay()]+' ');
-  const shortWhen = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  // Clock times read 12-hour with a/p: 12:23a, 4:12p. Every time shown or stamped goes through here.
+  const clockOf = ms => { const d=new Date(ms), h=d.getHours(); return ((h%12)||12)+':'+String(d.getMinutes()).padStart(2,'0')+(h<12?'a':'p'); };
+  const shortWhen = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${clockOf(ms)}`; };
   // Date without the clock — for "when was this finished", where the minute is noise.
   const dayStamp = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`; };
   const URL_RE = /\b((?:https?:\/\/|www\.)[^\s<>()]+[^\s<>().,!?;:'")\]])/gi;
@@ -11123,7 +11125,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const t1=document.createElement('div'); t1.className='t1'; t1.textContent=p.name; t1.title=p.name;
     const t2=document.createElement('div'); t2.className='t2';
     const when=new Date(p.completedAt);
-    t2.textContent=p2(when.getHours())+':'+p2(when.getMinutes())+' · project completed · '
+    t2.textContent=clockOf(when)+' · project completed · '
       +(p.memberCount||0)+' ticket'+((p.memberCount||0)===1?'':'s');
     it.append(t1,t2);
     const pick=document.createElement('button'); pick.className='jr-datebtn'; pick.textContent='⇄';
@@ -11143,7 +11145,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const t1=document.createElement('div'); t1.className='t1'; t1.textContent=rec.text||'(untitled)'; t1.title=rec.text||'';
     const t2=document.createElement('div'); t2.className='t2';
     const when=new Date(rec.completedAt||now());
-    t2.textContent = p2(when.getHours())+':'+p2(when.getMinutes())
+    t2.textContent = clockOf(when)
       + ' · ' + (rec.tier?'Tier '+rec.tier:'Backlog')
       + (rec.project?' · '+rec.project:'')
       + (rec.category?' · '+rec.category:'');
@@ -14674,7 +14676,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const projTlOpen=new Set();     // keys of unfolded entries — view state only
   const projTlDraft={};           // project name → the line being typed, so a redraw keeps it
   let projTlDay=null;             // the day the next line goes under (null = today)
-  const hhmm = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return p(d.getHours())+':'+p(d.getMinutes()); };
+  const hhmm = ms => clockOf(ms);
   const hhmmDay = ms => WDAY3[new Date(ms).getDay()]+' '+hhmm(ms);
   // lines typed into a project's timeline, kept on the project ticket: t.tlLines = [{id, text, at}]
   const projTlLines = name => { const pt=projectTicketOf(findProject(name)); return pt ? (pt.tlLines||[]) : []; };
@@ -29850,10 +29852,7 @@ const SPRITES = {
   // time alone. Anywhere else — or under any other day — it keeps the full date and weekday.
   function tsText(f){
     const day=f.el.closest('.jr-day[data-day], .ptl-day[data-day]');
-    if (day && day.dataset.day===todayKey()){
-      const d=new Date(now()), p=n=>String(n).padStart(2,'0');
-      return p(d.getHours())+':'+p(d.getMinutes());
-    }
+    if (day && day.dataset.day===todayKey()) return clockOf(now());
     return shortWhenDay(now());
   }
   function tsPut(f, txt){
@@ -29894,7 +29893,7 @@ const SPRITES = {
   let atPick=null;   // { f, start, q, items, sel }
   function atPickIsOpen(){ return !!atPick; }   // read by the Vim key capture, which runs first
   const atDate = ms => dayKeyOf(ms)+' '+WDAY3[new Date(ms).getDay()];
-  const atTime = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return p(d.getHours())+':'+p(d.getMinutes()); };
+  const atTime = ms => clockOf(ms);
   const atNoon = (y,m,d) => new Date(y,m,d,12).getTime();   // noon: a DST shift cannot move the day
   const atDays = n => { const t=new Date(now()); return atNoon(t.getFullYear(), t.getMonth(), t.getDate()+n); };
   const AT_WD = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
