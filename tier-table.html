@@ -724,7 +724,10 @@
   .proj-edge:hover::after, .proj-panel.rz-r .proj-edge.r::after, .proj-panel.rz-b .proj-edge.b::after,
   .proj-panel.rz-rb .proj-edge.r::after, .proj-panel.rz-rb .proj-edge.b::after, .proj-panel.resizing .proj-edge::after{ opacity:.8; }
   /* folded: the sides still change the width; there is no height to change */
-  .proj-panel.folded .proj-edge.b{ display:none; }
+  /* folded: the bottom strip sets how many summary lines show (projPeekDrag) */
+  .proj-peek-row.pk-hide{ display:none; }
+  .proj-peek.pk-none{ display:none; }
+  .proj-panel.peeking .proj-peek.pk-none{ display:flex; padding:0; }
   .proj-panel.folded .proj-edge.l, .proj-panel.folded .proj-edge.r{ top:4px; bottom:4px; }
   .proj-panel.resizing{ box-shadow:0 0 0 2px var(--accent); }
   /* the header is the panel's handle: by touch, a drag on it moves the project, not the page */
@@ -13809,7 +13812,33 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (note) L.push({ k:'Note', t:note.t, cls:'go', open:note.open });
     const brain=pticket ? firstLine(pticket.brain) : '';
     if (brain) L.push({ k:'Brainstorm', t:brain });
-    return L.slice(0, projPeekLines);
+    return L;
+  }
+  // how many summary lines this panel shows: its own count, else the default
+  const projPeekN = proj => (Number.isInteger(proj.peek) ? proj.peek : projPeekLines);
+  // Drag a folded panel's bottom edge: down shows more summary lines, up fewer, a line per row's
+  // height. The rows are all built already (hidden past the count), so the drag only shows and
+  // hides them; the count is kept on the project when it ends. Double-click goes back to the default.
+  function projPeekDrag(e, panel, proj){
+    const box=panel.querySelector('.proj-peek'); if (!box) return;
+    const rows=[...box.children], total=rows.length;
+    const start=Math.min(projPeekN(proj), total);
+    const vis=rows.find(r=>!r.classList.contains('pk-hide'));
+    const rowH=Math.max(12, vis ? vis.getBoundingClientRect().height+1 : 17);
+    const y0=e.clientY, tgt=e.target; let n=start;
+    try{ tgt.setPointerCapture?.(e.pointerId); }catch(_){ }
+    panel.classList.add('resizing', 'peeking');
+    const show=k=>{ rows.forEach((r,i)=>r.classList.toggle('pk-hide', i>=k)); box.classList.toggle('pk-none', k===0); };
+    const move=ev=>{ ev.preventDefault();
+      const k=Math.max(0, Math.min(total, start+Math.round((ev.clientY-y0)/rowH)));
+      if (k!==n){ n=k; show(n); } };
+    const end=()=>{
+      tgt.removeEventListener('pointermove', move); tgt.removeEventListener('pointerup', end); tgt.removeEventListener('pointercancel', end);
+      panel.classList.remove('resizing', 'peeking');
+      lastDragEnd=now();
+      if (n!==start){ proj.peek=n; persist(); renderProjects(); }
+    };
+    tgt.addEventListener('pointermove', move); tgt.addEventListener('pointerup', end); tgt.addEventListener('pointercancel', end);
   }
 
   function renderProjects(){
@@ -13860,16 +13889,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const arrange=document.createElement('button'); arrange.className='rl-btn';
     arrange.textContent='⊞ Arrange'; arrange.title='Lay every panel out again in rank order, Columns to a row';
     arrange.onclick=e=>{ e.stopPropagation(); for (const p of projects){ p.fx=null; p.fy=null; } persist(); renderProjects(); };
-    // Lines: how many summary lines show under each header
-    const peekBox=document.createElement('div'); peekBox.className='proj-rows';
-    peekBox.title='How many summary lines to show under each project’s header — next action, status, definition of done, the tickets after it, the last one done, the newest note, the brainstorm — in that order. They stay visible when a project is folded.';
-    const peekSeg=document.createElement('div'); peekSeg.className='vf';
-    for (let n=0; n<=6; n++){
-      const b=document.createElement('button'); b.textContent=n; b.classList.toggle('on', projPeekLines===n);
-      b.onclick=e=>{ e.stopPropagation(); projPeekLines=n; persist(); renderProjects(); };
-      peekSeg.append(b);
-    }
-    peekBox.append('Lines', peekSeg);
+    // REMNANT: a Lines menu (0–6) set the summary lines for every panel here. Each folded panel
+    // now sets its own by dragging its bottom edge (projPeekDrag); projPeekLines is the default.
     const sortBox=document.createElement('div'); sortBox.className='proj-rows';
     sortBox.title='Order of the panels. This only changes how they are shown; the ranks (#1, #2...) stay as they are.';
     const sortSel=document.createElement('select'); sortSel.className='rl-btn';
@@ -13888,7 +13909,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     sortBox.append('Sort', sortSel, sortDir);
     top.append(h,add,layBox);
     if (projLayout==='free') top.append(arrange);
-    top.append(rowsBox,sortBox,peekBox,foldAll);
+    top.append(rowsBox,sortBox,foldAll);
     if (!only) wrap.append(top);
 
     if (!projects.length){
@@ -14025,8 +14046,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // With a mouse a side strip resizes at once, and the header keeps its HTML5 drag.
       for (const side of ['l','r','b']){
         const s=document.createElement('div'); s.className='proj-edge '+side;
-        s.title='Drag to resize every project panel'+(side==='b'?'':' — on touch, hold first; a quick drag moves the project');
-        s.addEventListener('dblclick', e=>{ e.stopPropagation(); projPanelSize=null; persist(); renderProjects(); });
+        s.title = (side==='b' && folded)
+          ? 'Drag down for more summary lines, up for fewer — double-click for the default'
+          : 'Drag to resize every project panel'+(side==='b'?'':' — on touch, hold first; a quick drag moves the project');
+        s.addEventListener('dblclick', e=>{ e.stopPropagation();
+          if (side==='b' && folded){ delete proj.peek; persist(); renderProjects(); return; }
+          projPanelSize=null; persist(); renderProjects(); });
         panel.append(s);
       }
       panel.addEventListener('pointerdown', e=>{
@@ -14040,6 +14065,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (!edge && !onHead) return;                // the inside of a panel behaves as it always has
         if (onHead && e.pointerType==='mouse') return; // the mouse keeps the header's HTML5 drag
         e.stopPropagation(); e.preventDefault();
+        if (edge && edge.classList.contains('b') && panel.classList.contains('folded')){ projPeekDrag(e, panel, proj); return; }
         projPanelGesture(e, panel, proj, edge ? edge.classList[1] : null, cols, head);
       }, true);
       const rk=document.createElement('span'); rk.className='prank'; rk.textContent='#'+rank;
@@ -14516,12 +14542,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       markTlBtn(tlFoot, projTlCount(name));
       tlFoot.addEventListener('pointerdown', e=>e.stopPropagation());
       tlFoot.onclick=e=>{ e.stopPropagation(); openProjTimelinePop(name); };
-      const peekLines = projPeekLines ? projPeekLinesOf(proj, list, nextT, nActs, doneList, ownNotes, pjList, pticket, folded) : [];
+      const peekLines = projPeekLinesOf(proj, list, nextT, nActs, doneList, ownNotes, pjList, pticket, folded);
+      const peekN = projPeekN(proj);
       let sumBox=null;
       if (peekLines.length){
-        sumBox=document.createElement('div'); sumBox.className='proj-peek';
-        for (const ln of peekLines){
-          const row=document.createElement('div'); row.className='proj-peek-row'+(ln.cls?' '+ln.cls:'');
+        sumBox=document.createElement('div'); sumBox.className='proj-peek'+(peekN ? '' : ' pk-none');
+        for (const [li, ln] of peekLines.entries()){
+          const row=document.createElement('div'); row.className='proj-peek-row'+(ln.cls?' '+ln.cls:'')+(li>=peekN?' pk-hide':'');
           const k=document.createElement('span'); k.className='pk-k'; k.textContent=ln.k;
           const t=document.createElement('span'); t.className='pk-t'; t.textContent=ln.t;
           row.append(k,t); row.title=ln.k+': '+ln.t+(ln.open?'\n\nClick to open':'');
@@ -14574,7 +14601,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const el of cols.querySelectorAll('.proj-panel')){
         const r=el.getBoundingClientRect(), fold=el.classList.contains('folded');
         const nearR = x>=r.right-2 && x<=r.right+RZ && y>=r.top && y<=r.bottom+(fold?0:RZ);
-        const nearB = !fold && y>=r.bottom-2 && y<=r.bottom+RZ && x>=r.left && x<=r.right+RZ;
+        const nearB = y>=r.bottom-2 && y<=r.bottom+RZ && x>=r.left && x<=r.right+RZ;
         if (nearR || nearB) return { el, side: nearR && nearB ? 'rb' : nearR ? 'r' : 'b' };
       }
       return null;
@@ -14596,6 +14623,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const { el, side }=rzHot; rzClear();
       const p=findProject(el.dataset.project); if (!p) return;
       e.stopPropagation(); e.preventDefault();
+      if (side==='b' && el.classList.contains('folded')){ projPeekDrag(e, el, p); return; }
       projPanelGesture(e, el, p, side, cols, el.querySelector('.proj-head'));
     }, true);
 
@@ -28651,7 +28679,9 @@ const SPRITES = {
             // not placed yet) and its stacking order there
             fx:(typeof p.fx==='number' && isFinite(p.fx)) ? Math.max(0, Math.round(p.fx)) : null,
             fy:(typeof p.fy==='number' && isFinite(p.fy)) ? Math.max(0, Math.round(p.fy)) : null,
-            fz:(typeof p.fz==='number' && isFinite(p.fz)) ? p.fz : 0 };
+            fz:(typeof p.fz==='number' && isFinite(p.fz)) ? p.fz : 0,
+            // its own number of summary lines (set by dragging the folded panel's bottom edge)
+            ...(Number.isInteger(p.peek) && p.peek>=0 && p.peek<=12 ? { peek:p.peek } : {}) };
       if (Array.isArray(s.projects)) projects=s.projects.map(toProject).filter(p=>p.name);
       // loads after the projects, so a filter on a project that has since gone is dropped
       projFilter = s.projFilter===PF_NONE ? PF_NONE
