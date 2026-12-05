@@ -3315,6 +3315,17 @@
   /* a finger still needs a row it can hit */
   @media (pointer:coarse){ #ctx button, #ctx-sub button{ padding:7px 8px 7px 6px; } }
   #ctx-sub{ z-index:311; }
+  /* the @ date list: under the caret, above sheets and full-screen editors */
+  #atpick{ position:fixed; z-index:2147483002; display:flex; flex-direction:column; padding:4px; min-width:220px; max-width:min(360px, calc(100vw - 12px));
+    background:var(--surface); border:1px solid var(--line); border-radius:9px; box-shadow:0 14px 34px rgba(0,0,0,.5); box-sizing:border-box; }
+  #atpick[hidden]{ display:none; }
+  #atpick button{ cursor:pointer; display:flex; align-items:baseline; gap:14px; border:1px solid transparent; background:transparent; color:var(--ink-soft);
+    border-radius:6px; padding:4px 8px; font-size:12px; font-weight:600; text-align:left; white-space:nowrap; }
+  #atpick button .at-l{ flex:1 1 auto; }
+  #atpick button .at-v{ flex:0 0 auto; color:var(--muted); font-weight:500; font-variant-numeric:tabular-nums; }
+  #atpick button:hover{ background:rgba(128,128,128,.14); }
+  #atpick button.on{ background:color-mix(in srgb, var(--highlight) 18%, transparent); color:var(--ink); }
+  #atpick button.on .at-v{ color:var(--ink-soft); }
   #ctx[hidden], #ctx-sub[hidden]{ display:none; }
   #ctx button, #ctx-sub button{ cursor:pointer; display:flex; align-items:center; gap:7px; text-align:left; font-weight:600; font-size:12px; line-height:1.15; border:1px solid transparent; background:transparent; color:var(--ink-soft); border-radius:6px; padding:4px 7px 4px 5px; white-space:nowrap; }
   #ctx button:hover, #ctx-sub button:hover{ background:rgba(128,128,128,.14); color:var(--ink); }
@@ -5300,6 +5311,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       try{ navigator.clipboard.writeText(text).catch(fallback); }catch(_){ fallback(); }
       return;
     }
+    if (atPickIsOpen()) return;   // the @ date list is up: its Enter and Esc are its own
     // ":q" then Enter while inserting quits Vim too — the ":q" is taken back out of the text
     if (e.key==='Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey){
       const cm=rtCur.cm, vs=cm.state.vim;
@@ -29871,6 +29883,174 @@ const SPRITES = {
       { label:'Select all', fn:()=>{ if (f.cm) { f.cm.focus(); f.cm.execCommand('selectAll'); } else { f.el.focus(); f.el.select(); } } },
     ]);
   });
+
+  // ── @ date picker: type @ in a text field for a list of stamps ──
+  // Typing after the @ narrows the list (@tom, @fri, @+3, @-2, @2w, @12/25). ↑ ↓ or Tab move,
+  // Enter or Tab on a single match puts the stamp in place of the @ and what follows it. Esc,
+  // Space, a click, ←/→ or anything else that is not picking leaves the @ (and what was typed
+  // after it) as plain text and closes the list. An @ straight after a letter or digit (an email
+  // address) does not open it, and nor does one typed in Vim's normal mode.
+  const atEl=document.createElement('div'); atEl.id='atpick'; atEl.hidden=true; document.body.append(atEl);
+  let atPick=null;   // { f, start, q, items, sel }
+  function atPickIsOpen(){ return !!atPick; }   // read by the Vim key capture, which runs first
+  const atDate = ms => dayKeyOf(ms)+' '+WDAY3[new Date(ms).getDay()];
+  const atTime = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,'0'); return p(d.getHours())+':'+p(d.getMinutes()); };
+  const atNoon = (y,m,d) => new Date(y,m,d,12).getTime();   // noon: a DST shift cannot move the day
+  const atDays = n => { const t=new Date(now()); return atNoon(t.getFullYear(), t.getMonth(), t.getDate()+n); };
+  const AT_WD = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+  function atOptions(f, q){
+    q=q.toLowerCase();
+    const base=[
+      { k:['now'], label:'Now', val:tsText(f) },
+      { k:['time'], label:'Time', val:atTime(now()) },
+      { k:['today'], label:'Today', val:atDate(now()) },
+      { k:['tomorrow','tmr'], label:'Tomorrow', val:atDate(atDays(1)) },
+      { k:['yesterday'], label:'Yesterday', val:atDate(atDays(-1)) },
+      { k:['date and time','full','datetime'], label:'Date and time', val:shortWhenDay(now()) },
+    ];
+    if (!q) return base;
+    const out=base.filter(o=>o.k.some(k=>k.startsWith(q)));
+    // a weekday: the coming one (today's name means a week from today)
+    const today=new Date(now()).getDay();
+    AT_WD.forEach((w,i)=>{ if (q.length>=2 && w.startsWith(q)){ const n=((i-today+7)%7)||7; out.push({ k:[w], label:w[0].toUpperCase()+w.slice(1), val:atDate(atDays(n)) }); } });
+    // +3 / 3d / -2 / 2w / -1w: days or weeks from today
+    let m=q.match(/^([+-]?)(\d{1,3})([dw]?)$/);
+    if (m && (m[1] || m[3])){
+      const n=(+m[2])*(m[3]==='w'?7:1)*(m[1]==='-'?-1:1), unit=m[3]==='w'?'week':'day', c=+m[2];
+      out.push({ k:[q], label: n<0 ? c+' '+unit+(c>1?'s':'')+' ago' : 'In '+c+' '+unit+(c>1?'s':''), val:atDate(atDays(n)) });
+    }
+    // 12/25, 12-25, 12.25 (this year), or 2026-12-25
+    m=q.match(/^(\d{1,2})[\/.-](\d{1,2})$/) || q.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (m){
+      const y=m.length===4 ? +m[1] : new Date(now()).getFullYear(), mo=m.length===4 ? +m[2] : +m[1], d=m.length===4 ? +m[3] : +m[2];
+      const ms=atNoon(y, mo-1, d), dt=new Date(ms);
+      if (mo>=1 && mo<=12 && dt.getMonth()===mo-1 && dt.getDate()===d) out.push({ k:[q], label:'Date', val:atDate(ms) });
+    }
+    return out;
+  }
+  // where the caret is, in the window, for a plain textarea or input (a mirror of the field)
+  function atCaretXY(el, idx){
+    const r=el.getBoundingClientRect(), cs=getComputedStyle(el);
+    const m=document.createElement('div');
+    for (const p of ['boxSizing','width','paddingTop','paddingRight','paddingBottom','paddingLeft','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth',
+      'fontFamily','fontSize','fontWeight','fontStyle','letterSpacing','lineHeight','textTransform','wordSpacing','tabSize','textIndent']) m.style[p]=cs[p];
+    m.style.position='fixed'; m.style.left='-9999px'; m.style.top='0'; m.style.visibility='hidden';
+    m.style.whiteSpace = el.tagName==='TEXTAREA' ? 'pre-wrap' : 'pre'; m.style.overflowWrap='break-word';
+    m.textContent=el.value.slice(0, idx);
+    const s=document.createElement('span'); s.textContent=el.value.slice(idx)||'.'; m.append(s);
+    document.body.append(m);
+    const lh=parseFloat(cs.lineHeight)||parseFloat(cs.fontSize)*1.3;
+    const x=r.left+s.offsetLeft-el.scrollLeft, y=r.top+s.offsetTop-el.scrollTop+lh;
+    m.remove();
+    return { x:Math.min(Math.max(x, r.left), r.right), y:Math.min(Math.max(y, r.top), r.bottom) };
+  }
+  // the text typed after the @, or null when the caret has left the @'s run
+  function atQuery(st){
+    const f=st.f;
+    if (f.cm){
+      if (!f.cm.hasFocus() || f.cm.somethingSelected()) return null;
+      const vs=f.cm.state.vim; if (vs && !vs.insertMode) return null;
+      const c=f.cm.getCursor();
+      if (c.line!==st.start.line || c.ch<=st.start.ch) return null;
+      const line=f.cm.getLine(c.line);
+      if (line[st.start.ch]!=='@') return null;
+      return line.slice(st.start.ch+1, c.ch);
+    }
+    const el=f.el;
+    if (document.activeElement!==el || el.selectionStart!==el.selectionEnd) return null;
+    const c=el.selectionStart;
+    if (c<=st.start || el.value[st.start]!=='@') return null;
+    return el.value.slice(st.start+1, c);
+  }
+  function atClose(){ atPick=null; atEl.hidden=true; atEl.innerHTML=''; }
+  function atRender(){
+    const st=atPick;
+    atEl.innerHTML='';
+    st.items.forEach((o,i)=>{
+      const b=document.createElement('button'); b.type='button'; if (i===st.sel) b.classList.add('on');
+      const l=document.createElement('span'); l.className='at-l'; l.textContent=o.label;
+      const v=document.createElement('span'); v.className='at-v'; v.textContent=o.val;
+      b.append(l, v);
+      b.onpointerdown=e=>e.preventDefault();          // keep the caret in the field
+      b.onclick=()=>{ st.sel=i; atChoose(); };
+      atEl.append(b);
+    });
+    atEl.hidden=false;
+    const xy = st.f.cm ? (()=>{ const c=st.f.cm.cursorCoords(st.start, 'window'); return { x:c.left, y:c.bottom }; })() : atCaretXY(st.f.el, st.start);
+    const w=atEl.offsetWidth, h=atEl.offsetHeight;
+    let top=xy.y+4; if (top+h>innerHeight-8) top=xy.y-h-24;
+    atEl.style.left=Math.max(6, Math.min(xy.x, innerWidth-w-8))+'px';
+    atEl.style.top=Math.max(6, top)+'px';
+  }
+  function atRefresh(){
+    const st=atPick; if (!st) return;
+    const q=atQuery(st);
+    if (q==null || /\s/.test(q) || q.length>16){ atClose(); return; }
+    if (q!==st.q || !st.items){ st.q=q; st.items=atOptions(st.f, q); st.sel=0; }
+    if (!st.items.length){ atClose(); return; }
+    atRender();
+  }
+  function atChoose(){
+    const st=atPick; if (!st) return;
+    const o=st.items[st.sel]; atClose(); if (!o) return;
+    const f=st.f;
+    if (f.cm){ const c=f.cm.getCursor(); f.cm.focus(); f.cm.replaceRange(o.val, st.start, c, '+input'); return; }
+    const el=f.el; el.focus();
+    el.setSelectionRange(st.start, el.selectionStart);
+    tsPut(f, o.val);
+  }
+  // open when an @ has just gone in (checked after the field has taken the key)
+  function atMaybeOpen(){
+    if (atPick) return;
+    const f=tsFieldOf(document.activeElement); if (!f) return;
+    // The @ is looked for a few characters back, not only right before the caret: typed fast,
+    // the next letter can land before this check runs, and that letter is the start of the query.
+    const findAt = (txt, c) => { for (let i=c-1; i>=0 && c-i<=17; i--){ if (txt[i]==='@') return i; if (/\s/.test(txt[i])) return -1; } return -1; };
+    let start, before;
+    if (f.cm){
+      const vs=f.cm.state.vim; if (vs && !vs.insertMode) return;
+      if (f.cm.somethingSelected()) return;
+      const c=f.cm.getCursor(), line=f.cm.getLine(c.line), i=findAt(line, c.ch);
+      if (i<0) return;
+      start={ line:c.line, ch:i }; before=line[i-1]||'';
+    } else {
+      const el=f.el, c=el.selectionStart;
+      if (c!==el.selectionEnd) return;
+      const i=findAt(el.value, c); if (i<0) return;
+      start=i; before=el.value[i-1]||'';
+    }
+    if (/[\p{L}\p{N}_.@]/u.test(before)) return;      // an email address, a handle: not a stamp
+    atPick={ f, start, q:null, items:null, sel:0 };
+    atRefresh();
+  }
+  window.addEventListener('keydown', e=>{
+    if (!e.isTrusted) return;
+    if (!atPick){
+      if (e.key==='@' && !e.ctrlKey && !e.metaKey) setTimeout(atMaybeOpen, 0);
+      return;
+    }
+    const st=atPick, n=st.items ? st.items.length : 0, plain=!e.ctrlKey && !e.metaKey && !e.altKey;
+    const stop=()=>{ e.preventDefault(); e.stopImmediatePropagation(); };
+    if (plain && (e.key==='ArrowDown' || e.key==='ArrowUp')){ stop(); st.sel=(st.sel+(e.key==='ArrowDown'?1:-1)+n)%n; atRender(); return; }
+    if (plain && e.key==='Tab'){ stop(); if (n===1) atChoose(); else { st.sel=(st.sel+(e.shiftKey?-1:1)+n)%n; atRender(); } return; }
+    if (plain && !e.shiftKey && e.key==='Enter'){ stop(); atChoose(); return; }
+    if (e.key==='Escape'){ stop(); atClose(); return; }            // the @ stays; the field stays open
+    if (['Shift','Control','Alt','Meta','CapsLock'].includes(e.key)) return;
+    if (e.key==='Unidentified' || e.keyCode===229 || e.isComposing){ setTimeout(atRefresh, 0); return; }   // phone / IME: judge by the text
+    if (!plain || e.key===' ' || e.key.length>1 && e.key!=='Backspace'){ atClose(); return; }   // not picking: the @ is just text
+    setTimeout(atRefresh, 0);                                        // a letter or Backspace: narrow the list
+  }, true);
+  // a phone keyboard often sends no usable key: catch the @ (and the narrowing) from the input itself
+  document.addEventListener('input', e=>{
+    if (!e.isTrusted) return;
+    if (atPick) setTimeout(atRefresh, 0);
+    else if (e.data && e.data.endsWith('@')) setTimeout(atMaybeOpen, 0);
+  }, true);
+  window.addEventListener('pointerdown', e=>{ if (atPick && !atEl.contains(e.target)) atClose(); }, true);
+  window.addEventListener('blur', ()=>{ if (atPick) atClose(); });
+  document.addEventListener('focusout', ()=>{ if (atPick) setTimeout(()=>{ if (atPick && atQuery(atPick)==null) atClose(); }, 0); }, true);
+  document.addEventListener('scroll', ()=>{ if (atPick) atRender(); }, true);
+
   const kbViewName = v => ($('#viewswitch button[data-v="'+v+'"]')?.textContent||v).trim();
   KB_VIEWS.forEach(([k,v])=>{ const b=$('#viewswitch button[data-v="'+v+'"]'); if(b) b.title=(b.title?b.title+'  ':'')+'( g '+k+' )'; });
 
@@ -29943,6 +30123,7 @@ const SPRITES = {
     ['Text fields',[
       [['Esc'],'Leave the field (again closes the sheet it is in)'],
       [['Alt','T'],'Insert the current date, weekday and time — just the time inside today\'s Journal day or timeline day (also: right-click ▸ Insert timestamp)'],
+      [['@'],'A list of stamps: now, time, today, tomorrow, yesterday, a weekday (@fri), @+3 / @-2 / @2w, @12/25. Type to narrow, ↑ ↓ Tab to move, Enter to put it in; Esc or Space keeps a plain @'],
       [['Ctrl','Enter'],'Done typing: leave the field'],
       [['Ctrl','K'],'Wrap the selection as a link'],
       [['Ctrl','Alt','Shift','V'],'Vim keys on / off in the text box you are typing in (off by default; on lands in normal mode)'],
