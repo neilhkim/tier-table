@@ -14746,7 +14746,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const e of ev){ const k=dayStamp(e.at); if (!days.length || days[days.length-1].k!==k) days.push({k, at:e.at, items:[]}); days[days.length-1].items.push(e); }
     const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     days.forEach((d,i)=>{
-      const day=document.createElement('div'); day.className='ptl-day';
+      const day=document.createElement('div'); day.className='ptl-day'; day.dataset.day=dayKeyOf(d.at);
       if (i===0) day.classList.add('first');
       if (i===days.length-1) day.classList.add('last');
       const dt=new Date(d.at);
@@ -29833,6 +29833,17 @@ const SPRITES = {
     if (f && (f.tagName==='TEXTAREA' || /^(text|search|)$/.test(f.type)) && !f.readOnly && !f.disabled) return { el:f };
     return null;
   }
+  // Inside a day that is plainly labelled and is today (a Journal day, a Track or project
+  // timeline day), the date would only repeat the heading over the field, so the stamp is the
+  // time alone. Anywhere else — or under any other day — it keeps the full date and weekday.
+  function tsText(f){
+    const day=f.el.closest('.jr-day[data-day], .ptl-day[data-day]');
+    if (day && day.dataset.day===todayKey()){
+      const d=new Date(now()), p=n=>String(n).padStart(2,'0');
+      return p(d.getHours())+':'+p(d.getMinutes());
+    }
+    return shortWhenDay(now());
+  }
   function tsPut(f, txt){
     if (f.cm){ f.cm.focus(); f.cm.replaceSelection(txt, 'end'); return; }
     f.el.focus();
@@ -29843,7 +29854,7 @@ const SPRITES = {
   window.addEventListener('keydown', e=>{
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code!=='KeyT') return;
     const f=tsFieldOf(document.activeElement); if (!f) return;
-    e.preventDefault(); e.stopPropagation(); tsPut(f, shortWhenDay(now()));
+    e.preventDefault(); e.stopPropagation(); tsPut(f, tsText(f));
   }, true);
   // our own right-click menu in a text field (a field with a menu of its own keeps it)
   document.addEventListener('contextmenu', e=>{
@@ -29853,7 +29864,7 @@ const SPRITES = {
     const sel = f.cm ? !!f.cm.getSelection() : f.el.selectionStart!==f.el.selectionEnd;
     const focus = () => f.cm ? f.cm.focus() : f.el.focus();
     openCtxMenu(e.clientX, e.clientY, [
-      { label:'Insert timestamp  ('+shortWhenDay(now())+')', icon:'◷', fn:()=>tsPut(f, shortWhenDay(now())) },
+      { label:'Insert timestamp  ('+tsText(f)+')', icon:'◷', fn:()=>tsPut(f, tsText(f)) },
       ...(sel ? [{ label:'Cut', fn:()=>{ focus(); document.execCommand('cut'); } },
         { label:'Copy', fn:()=>{ focus(); document.execCommand('copy'); } }] : []),
       { label:'Paste', fn:async ()=>{ try{ tsPut(f, await navigator.clipboard.readText()); }catch(_){ } } },
@@ -29931,7 +29942,7 @@ const SPRITES = {
     ]],
     ['Text fields',[
       [['Esc'],'Leave the field (again closes the sheet it is in)'],
-      [['Alt','T'],'Insert the current date, weekday and time (also: right-click ▸ Insert timestamp)'],
+      [['Alt','T'],'Insert the current date, weekday and time — just the time inside today\'s Journal day or timeline day (also: right-click ▸ Insert timestamp)'],
       [['Ctrl','Enter'],'Done typing: leave the field'],
       [['Ctrl','K'],'Wrap the selection as a link'],
       [['Ctrl','Alt','Shift','V'],'Vim keys on / off in the text box you are typing in (off by default; on lands in normal mode)'],
