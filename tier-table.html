@@ -2769,6 +2769,15 @@
     background:var(--surface); border-bottom:1px solid var(--line); border-radius:14px 14px 0 0;
   }
   .detail-title-wrap{ display:flex; flex-direction:column; gap:5px; min-width:0; }
+  /* where the open ticket lives — Forgotten, Completed, Someday, its tier — beside what kind it is,
+     so a ticket opened cold (from Find, a link, the Family) says at once what it is */
+  .detail-kickrow{ display:flex; align-items:center; gap:7px; min-width:0; }
+  .detail-state{ flex:0 0 auto; font:800 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase;
+    padding:3px 6px; border-radius:5px; color:var(--st, var(--muted)); border:1px solid color-mix(in srgb, var(--st, var(--muted)) 50%, transparent);
+    background:color-mix(in srgb, var(--st, var(--muted)) 14%, transparent); white-space:nowrap; }
+  .detail-state[hidden]{ display:none; }
+  #detail.kind-perm .detail-kicker{ color:var(--perm); }
+  #detail.kind-pjnote .detail-kicker{ color:var(--sp); }
   .detail-title-wrap .detail-kicker{ font:700 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
   .detail-title-wrap .detail-title{
     font-weight:700; font-size:12px; line-height:1.2; letter-spacing:.01em; text-transform:none; color:var(--ink);
@@ -4609,7 +4618,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   </div>
   <div id="detail" class="overlay" hidden>
     <div class="sheet">
-      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kicker" id="detail-kicker">Ticket</span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn task-only" id="detail-do" title="Mark as Doing — the same as the Doing work status">Do</button><button class="hdr-btn task-only" id="detail-daughter" title="Add a daughter ticket — names one after another (Enter for the next, Done creates them)">+d</button><button class="hdr-btn" id="detail-ptl" title="Timeline — what this project completed and noted, day by day">⏱ Timeline</button><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-speak" title="Read the title aloud (press again to stop)">🔊</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><span class="comp-split task-only" id="detail-comp-split"><button class="hdr-btn" id="detail-complete" title="Complete — right-click, long-press or ▾ for more ways">Comp</button><button class="hdr-btn comp-more" id="detail-complete-more" title="More ways to complete: with a comment, or on a past date">▾</button></span><button class="hdr-btn" id="detail-complete-note" hidden>C+nt</button><button class="hdr-btn" id="detail-complete-date" hidden>C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">■ Stop</button><button class="hdr-btn" id="detail-revive" hidden title="Bring this forgotten ticket back to its old tier">↺ Revive</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
+      <h3 class="detail-head"><span class="detail-title-wrap"><span class="detail-kickrow"><span class="detail-kicker" id="detail-kicker">Ticket</span><span class="detail-state" id="detail-state" hidden></span></span><span id="detail-title" class="detail-title">(untitled ticket)</span></span><span class="hdr-right"><button class="hdr-btn task-only" id="detail-do" title="Mark as Doing — the same as the Doing work status">Do</button><button class="hdr-btn task-only" id="detail-daughter" title="Add a daughter ticket — names one after another (Enter for the next, Done creates them)">+d</button><button class="hdr-btn" id="detail-ptl" title="Timeline — what this project completed and noted, day by day">⏱ Timeline</button><button class="hdr-btn" id="detail-focus" title="Focus on the title alone">◎</button><button class="hdr-btn" id="detail-speak" title="Read the title aloud (press again to stop)">🔊</button><button class="hdr-btn" id="detail-prev" title="Previous ticket in this tier">‹</button><button class="hdr-btn" id="detail-next" title="Next ticket in this tier">›</button><span class="comp-split task-only" id="detail-comp-split"><button class="hdr-btn" id="detail-complete" title="Complete — right-click, long-press or ▾ for more ways">Comp</button><button class="hdr-btn comp-more" id="detail-complete-more" title="More ways to complete: with a comment, or on a past date">▾</button></span><button class="hdr-btn" id="detail-complete-note" hidden>C+nt</button><button class="hdr-btn" id="detail-complete-date" hidden>C+dt</button><button class="hdr-del" id="detail-del-top" title="Delete">Del</button><button class="hdr-btn" id="detail-stop" title="Save this one and stop adding">■ Stop</button><button class="hdr-btn" id="detail-revive" hidden title="Bring this forgotten ticket back to its old tier">↺ Revive</button><button class="hdr-btn hdr-done" id="detail-x" title="Close and keep your edits (Esc does the same)">Done</button></span></h3>
       <div class="meta" id="detail-meta"></div>
       <div id="detail-nextbar" hidden></div>
       <div id="detail-ptl-box" class="detail-ptl" hidden></div>
@@ -21536,6 +21545,28 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       rerender: renderDetailPtl,
     }));
   }
+  // The badge beside the kicker: which list the open ticket is in. Read from the lists themselves
+  // every time, never from how the panel was opened, so it cannot disagree with the record.
+  function detailStateOf(t){
+    if (!t || detailIsNew) return null;
+    if (completed.includes(t)) return { txt: t.notDone ? 'Completed · ✗ not achieved' : t.minor ? 'Completed · no big deal' : 'Completed', c:'#79b874',
+      tip:'Completed '+shortWhen(t.completedAt||now())+' — the completed record is read-only' };
+    if (forgotten.includes(t)) return { txt:'Forgotten', c:'#e0a35f',
+      tip:'Forgotten '+(t.forgottenAt ? shortWhen(t.forgottenAt) : '')+' — off the board; Revive puts it back' };
+    if (inSomeday(t)) return { txt:'Someday', c:'#8fb8e0', tip:'In Someday — off the board until you bring it back' };
+    if (tasks.includes(t)){
+      if (isProject(t) || isNote(t)) return null;          // the kicker already says all there is
+      return t.tier ? { txt:'Tier '+t.tier, c:tierVar(t.tier), tip:'Live, on the board in tier '+t.tier }
+                    : { txt:'Backlog', c:'var(--muted)', tip:'Live, in the Backlog' };
+    }
+    return { txt:'Archived', c:'var(--muted)', tip:'Kept with a forgotten or completed project — not on the board' };
+  }
+  function syncDetailState(){
+    const el=$('#detail-state'); if (!el) return;
+    const st=detailStateOf(editing);
+    el.hidden=!st; if (!st) return;
+    el.textContent=st.txt; el.title=st.tip; el.style.setProperty('--st', st.c);
+  }
   function applyKindVisibility(){
     const proj = draftKind==='project';
     // a project keeps every task-shaped field; only a note sheds them
@@ -21549,6 +21580,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     $('#detail-kicker').textContent = detailIsNew
       ? (word ? 'New '+word : 'New ticket')
       : (draftKind==='perm' ? 'Reference note (RN)' : draftKind==='note' ? 'Temp note (TN)' : draftKind==='pjnote' ? 'Project note — '+(draftProject||'') : proj ? 'Project' : 'Ticket');
+    syncDetailState();
     detailText.placeholder = proj ? 'What is this project?' : noteish ? 'What should this note say?' : "What’s the next physical action?";
   }
   /* ── REMNANT: the Kanban Stage picker ──
