@@ -21226,7 +21226,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     detail.classList.toggle('ro-done', detailReadonly && completed.includes(t));
     // a forgotten ticket gets a Revive button at the top: back to its old tier, sheet closes
     const rv=$('#detail-revive'); rv.hidden=!forgotten.includes(t);
-    rv.onclick=()=>{ detail.hidden=true; editing=null; detailReadonly=false; doRestore(forgotten, t, t.tier||null); save(); };
+    rv.onclick=()=>{ detail.hidden=true; editing=null; detailReadonly=false; drawerReturnPending=false; doRestore(forgotten, t, t.tier||null); save(); revealRevived(t.id); };
     $('#mark-input').value=draftMark;
     draftWaitingOn=t.waitingOn||'';
     $('#brain-input').value=t.brain||'';
@@ -27309,10 +27309,21 @@ const SPRITES = {
     const origKey = x.tier ? displayKeyFor(x.tier) : 'BL';
     const origLabel = x.tier ? 'Original tier ('+x.tier+')' : 'Original (Backlog)';
     openCtxMenu(ev.clientX, ev.clientY, [
-      { label:origLabel, fn:()=>doRestore(L,x,x.tier||null) },
-      { label:'Restore to Backlog', fn:()=>doRestore(L,x,null) },
-      ...TIER_UNIVERSE.map(t=>({ label:'Restore to Tier '+t, fn:()=>doRestore(L,x,t) })),
+      { label:origLabel, fn:()=>reviveAndShow(L,x,x.tier||null) },
+      { label:'Restore to Backlog', fn:()=>reviveAndShow(L,x,null) },
+      ...TIER_UNIVERSE.map(t=>({ label:'Restore to Tier '+t, fn:()=>reviveAndShow(L,x,t) })),
     ]);
+  }
+  // Revive from the drawer: the drawer is a sheet over the view, so it closes to let the
+  // revived ticket be seen where it landed.
+  function reviveAndShow(L,x,tierKey){ doRestore(L,x,tierKey); save(); drawer.hidden=true; revealRevived(x.id); }
+  // Point at a ticket just revived, in its new place: in this view when this view shows it
+  // (a filter hiding it is cleared, as Find does), otherwise on the Board.
+  function revealRevived(id){
+    const rec=findTask(id); if (!rec) return;
+    const v = (findHas(findPool(view), rec) || findFilterHidden(view, rec)) ? view : 'board';
+    if (v!==view) setView(v); else renderNoPush();
+    requestAnimationFrame(()=>revealTicket(rec, v));
   }
   function doRestore(L,x,tierKey){
     const i=L.findIndex(y=>y.id===x.id); if(i>=0) L.splice(i,1);
