@@ -7722,6 +7722,24 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
   // ── short list: hand-picked tickets in a chosen sequence, separate from tier/backlog ──
   let shortlist = []; // ordered array of ticket ids
+  // When each id landed on the Short List (id → ms). An entry leaves the list a day after that —
+  // the ticket itself stays where it is (tier or Backlog). Stamped lazily by slFlush(), so every
+  // way of adding to the list is covered; an entry from before this existed starts its day when
+  // first seen.
+  let shortlistAt = {};
+  const SL_KEEP_MS = DAY;
+  function slFlush(){
+    const n=now(), keep=[], at={};
+    for (const id of shortlist){
+      const k=String(id), t0=(typeof shortlistAt[k]==='number') ? shortlistAt[k] : n;
+      if (n-t0 < SL_KEEP_MS){ keep.push(id); at[k]=t0; }
+    }
+    const changed = keep.length!==shortlist.length || Object.keys(at).length!==Object.keys(shortlistAt).length
+      || Object.keys(at).some(k=>shortlistAt[k]!==at[k]);
+    shortlist=keep; shortlistAt=at;
+    if (slSelected!=null && !shortlist.includes(slSelected)) slSelected=null;
+    if (changed) persist();
+  }
   // Short List level: 1 Simple (list only), 2 More (+ brainstorm/notes), 3 Full (+ search, full toolbar).
   // Not remembered: every visit to Short List starts at Simple (see setView).
   let slLevel=1;
@@ -7786,6 +7804,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // this rail can be the only thing rendering the list for a whole session
     shortlist = shortlist.map(id=>{ const t=tasks.find(x=>String(x.id)===String(id)); return t?t.id:null; })
                          .filter(id=>id!==null && findTask(id));
+    slFlush();
 
     const rail=document.createElement('div'); rail.className='sl-rail'+(opts.cls?' '+opts.cls:'');
     const head=document.createElement('div'); head.className='sl-rail-head';
@@ -7908,7 +7927,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // drop stale ids (deleted/completed/forgotten tickets) before rendering
     // normalize legacy string ids back to the task's own id, then drop stale ones
     shortlist = shortlist.map(id=>{ const t=tasks.find(x=>String(x.id)===String(id)); return t?t.id:null; }).filter(id=>id!==null&&findTask(id));
-    if (slSelected!=null && !shortlist.includes(slSelected)) slSelected=null;
+    slFlush();
 
     // ── left: the short list itself, in sequence, reorderable ──
     const left=document.createElement('div'); left.className='sl-col';
@@ -28446,7 +28465,7 @@ const SPRITES = {
     notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesSortV:2, notesScope, graphScope, sortsKey, sortsAsc, userCats, catBarHidden, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, tracks, trackSel, trackNewFirst, hero, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, projTl, projCols, projSort, projSideW, projPanelSize, projLayout, projPeekLines, forgetDaysProj, graphOpts, recurring,
-    cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks:tasks.filter(keepTicket), forgotten, completed, deleted, graveyard, shortlist, someday:someday.filter(keepTicket) });
+    cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks:tasks.filter(keepTicket), forgotten, completed, deleted, graveyard, shortlist, shortlistAt, someday:someday.filter(keepTicket) });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
   // save(): persists AND marks a real ticket-data change, which triggers the auto-push.
   //
@@ -28532,6 +28551,7 @@ const SPRITES = {
       if (typeof s.subW==='number') setSubW(s.subW);
       // older saves may hold ids as strings (a drag-and-drop artefact) — resolve loosely
       if (Array.isArray(s.shortlist)) shortlist=s.shortlist.map(id=>tasks.find(t=>String(t.id)===String(id))?.id).filter(id=>id!==undefined);
+      if (s.shortlistAt && typeof s.shortlistAt==='object') shortlistAt={ ...s.shortlistAt };
       // Filters used to be objects of booleans (with an explicit "none" member). Anything saved
       // in the old shape can't be mapped onto a single-select filter meaningfully, so it just
       // loads as "no filter" — which shows everything, the safest default.
