@@ -3052,6 +3052,7 @@
   .tl-card:hover{ border-color:var(--accent); }
   /* a "no big deal" completion: faded, since it is not worth remembering */
   .tl-card.minor{ opacity:.5; }
+  .jr-item .nd-badge{ flex:0 0 auto; font:800 10px/1 ui-sans-serif,system-ui,sans-serif; color:#e0605f; border:1px solid color-mix(in srgb, #e0605f 45%, transparent); border-radius:5px; padding:3px 5px; }
   /* hard-won completions: a gold edge, a warm glow and a 💪 badge (gold of its own, so no tier colour is reused) */
   :root{ --hardwon:#e5a93a; }
   .item.hardwon, .tl-card.hardwon, .jr-item.hardwon{ border-color:color-mix(in srgb, var(--hardwon) 60%, transparent);
@@ -7865,6 +7866,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (note===null || !findTask(t.id)) return;
         completeTicket(t, note);
       } },
+      { label:'Not achieved — close it…', icon:'<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>', iconColor:'#e0605f', key:'x', fn:async ()=>{
+        const note=await askText('Not achieved: "'+(title.length>52?title.slice(0,52)+'…':title)+'"',
+          'It counts as done, XP and all: getting to that answer took the work. It shows in the journal marked ✗, with the reason.',
+          { placeholder:'Why — failed, not achievable, no longer possible…', ok:'Close it' });
+        if (note===null || !findTask(t.id)) return;
+        completeTicket(t, note, false, 'notdone');
+      } },
       { label:'Complete on a date…', key:'d',
         icon:'<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 6.6h12" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 1.6v2.6M10.8 1.6v2.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><rect x="4.4" y="8.6" width="2.2" height="2.2" rx=".4" fill="currentColor"/></svg>',
         fn:()=>openDatePop({ text:title, completedAt:now() }, x, y, dk=>{
@@ -11150,7 +11158,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       + ' · ' + (rec.tier?'Tier '+rec.tier:'Backlog')
       + (rec.project?' · '+rec.project:'')
       + (rec.category?' · '+rec.category:'');
+    if (rec.notDone && (rec.doneNote||'').trim()) t2.textContent+=' · '+rec.doneNote.trim();
     it.append(t1,t2);
+    if (rec.notDone){
+      row.classList.add('notdone');
+      const nd=document.createElement('span'); nd.className='nd-badge'; nd.textContent='✗ Not achieved'; nd.title='Closed as not achieved — it still counts as done: the conclusion took the work';
+      row.append(nd);
+    }
     if (rec.hardWon){
       row.classList.add('hardwon');
       const hw=document.createElement('span'); hw.className='hw-badge'; hw.textContent='💪 Hard-won'; hw.title='Done even though it was hard — earned double XP';
@@ -19330,6 +19344,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // what counts as a task done: every completion but the "no big deal" ones — they are kept and
   // listed, but no tally (toolbar, XP tooltip, calendars, project totals) includes them — the
   // streak is the exception: any completion keeps it going and counts in it
+  // A ticket closed as "not achieved" (c.notDone) counts in full: reaching that conclusion took
+  // the work, and what was learned is a gain. It is only marked ✗ where it is listed.
   const counts = c => !c.minor;
   const doneCount = () => completed.reduce((n,c)=>n+(c.minor?0:1), 0);
   const byNewestDone = (a,b)=>(b.completedAt||0)-(a.completedAt||0);
@@ -24777,14 +24793,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const c of childrenOf(t.id)) completeTicket(c, note, true, minor);
     const done=(note||'').trim();
     const at=fxOriginFor(t);   // before render() takes the card away
-    if (t.text.trim()) completed.unshift(snapOf(t,{completedAt:now(), doneNote:done||null, ...(minor ? { minor:true, hardWon:undefined } : {})}));   // no ×2 earned, so no hard-won badge
-    if (minor && t.text.trim()) logMinorToJournal(t);
+    // minor==='notdone': closed as not achieved — rewarded as a full completion, marked ✗ in the journal and lists
+    const notDone = minor==='notdone';
+    if (t.text.trim()) completed.unshift(snapOf(t,{completedAt:now(), doneNote:done||null,
+      ...(notDone ? { notDone:true } : minor ? { minor:true, hardWon:undefined } : {})}));   // no ×2 earned, so no hard-won badge
+    if (minor===true && t.text.trim()) logMinorToJournal(t);
     else detachChildrenOf(t.id);   // a completed mother stays linked, so her family still shows her
     tombstone(t.id, t.text.trim() ? 'completed' : 'gone');
     tasks=tasks.filter(x=>x.id!==t.id);
     if (editing && editing.id===t.id){ detail.hidden=true; editing=null; }
     render();
-    if (t.text.trim() && !quiet){ flashXp(minor ? 1 : xpOf(t)); if (!minor) celebrate(t, at); }
+    if (t.text.trim() && !quiet){ flashXp(minor===true ? 1 : xpOf(t)); if (minor!==true) celebrate(t, at); }
   }
   // A "no big deal" completion is not one of the day's done tickets, but it did happen — so its
   // title is written, as a plain line, into the text under them: "What I've done at work" for a
@@ -25917,6 +25936,15 @@ const SPRITES = {
       // a weak ✓ — dotted, grey, faint: it barely counts
       { label:'Complete — no big deal (1 XP, not counted; title noted in the journal)', icon:'<svg viewBox="0 0 16 16"><path d="M2.8 8.6 6.3 12 13.2 4.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="1.6 1.7" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/></svg>', key:'b', fn:()=>completeFromDetail('', true) },
       { label:'Complete with a comment…', icon:'⋯', iconColor:'#79b874', key:'n', fn:()=>$('#detail-complete-note').click() },
+      { label:'Not achieved — close it…', icon:'<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>', iconColor:'#e0605f', key:'x', fn:async ()=>{
+        const t=editing; if(!t || draftKind!=='task') return;
+        const title=detailText.value.trim().split('\n')[0] || '(untitled ticket)';
+        const note=await askText('Not achieved: "'+(title.length>52?title.slice(0,52)+'…':title)+'"',
+          'It counts as done, XP and all: getting to that answer took the work. It shows in the journal marked ✗, with the reason.',
+          { placeholder:'Why — failed, not achievable, no longer possible…', ok:'Close it' });
+        if (note===null || editing!==t) return;
+        completeFromDetail(note, 'notdone');
+      } },
       { label:'Complete on a date…', icon:'<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 6.6h12" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 1.6v2.6M10.8 1.6v2.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><rect x="4.4" y="8.6" width="2.2" height="2.2" rx=".4" fill="currentColor"/></svg>', iconColor:'#79b874', key:'d', fn:()=>completeOnDateAt(r.left+r.width/2, r.bottom) },
     ]);
   }
@@ -26149,6 +26177,7 @@ const SPRITES = {
         const tx=document.createElement('span'); tx.className='tx'; tx.textContent=x.text||'(empty)'; c.append(tx); c.title=(x.text||'')+' — '+shortWhen(dateOf(x));
         const st=sub&&sub(x); if (st){ const s2=document.createElement('span'); s2.className='st'; s2.textContent=st.charAt(0).toUpperCase()+st.slice(1); c.prepend(s2); }
         if (x.minor){ c.classList.add('minor'); c.title+=' — no big deal'; }
+        if (x.notDone){ c.classList.add('notdone'); c.title+=' — not achieved'; }
         if (x.hardWon && x.completedAt){
           c.classList.add('hardwon');
           const hw=document.createElement('span'); hw.className='hw-badge'; hw.textContent='💪 Hard-won'; c.prepend(hw);
@@ -26976,6 +27005,7 @@ const SPRITES = {
         if (pace) bits.push(pace.kind==='quick' ? '⚡ quick win' : '🏔 after '+Math.floor(pace.days)+'d');
         if (x.hardWon) bits.push('💪 hard-won');
         if (x.minor) bits.push('no big deal');
+        if (x.notDone) bits.push('✗ not achieved');
         t2.textContent=`${x.tier?'Tier '+x.tier:'Backlog'}${x.createdAt?' · created '+shortWhen(x.createdAt):''}${bits.length?' · '+bits.join(' · '):''}`;
         // the completion date gets its own line under the title
         const tdone=document.createElement('div'); tdone.className='t-done';
