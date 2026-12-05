@@ -6384,7 +6384,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let suppressPush = false;
   // ids of live, Someday and completed tickets at the last pull or push; see scheduleAutoPush
   let lastIdSig = null;
-  const idSig = () => [tasks, someday, completed].map(a=>a.map(x=>x.id).sort().join(',')).join('|');
+  // Only tickets the push actually sends (keepTicket) count. A new ticket sits in `tasks` blank
+  // while its sheet is open; counting it let a push that went out mid-writing (debounce, ceiling,
+  // a poll) record its id as already in the cloud, so the save that gave it a title no longer
+  // looked like a creation and waited out the 30s debounce instead of going at once.
+  const idSig = () => [tasks, someday, completed].map(a=>a.filter(x=>x && keepTicket(x)).map(x=>x.id).sort().join(',')).join('|');
   function renderNoPush(){ suppressPush = true; render(); }
   // A redraw replaces the view's DOM wholesale, which would blow away whatever the user is
   // typing into a field that lives inside it — a background cloud sync must never steal the
