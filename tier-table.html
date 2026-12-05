@@ -676,10 +676,31 @@
   .pj-tl-fold{ align-self:flex-start; }
   /* folded: the header alone */
   .proj-panel.folded{ height:auto !important; min-height:0; }
-  .proj-panel.folded > :not(.proj-head){ display:none; }
+  .proj-panel.folded > :not(.proj-head):not(.proj-peek):not(.proj-edge){ display:none; }
   .proj-panel.folded .proj-head{ border-bottom:0; }
+  .proj-panel.folded .proj-peek{ border-bottom:0; }
+  /* the summary lines under the header: what matters about the project, readable folded */
+  .proj-peek{ flex:0 0 auto; display:flex; flex-direction:column; gap:1px; padding:3px 10px 5px;
+    border-bottom:1px solid var(--line-2); font:500 12px/1.45 ui-sans-serif,system-ui,sans-serif; color:var(--ink); }
+  .proj-peek-row{ display:flex; align-items:baseline; gap:7px; min-width:0; }
+  .proj-peek-row .pk-k{ flex:0 0 auto; width:64px; font:800 8.5px/1 ui-sans-serif,system-ui,sans-serif;
+    letter-spacing:.09em; text-transform:uppercase; color:var(--muted); }
+  .proj-peek-row .pk-t{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .proj-peek-row.go{ cursor:pointer; }
+  .proj-peek-row.go:hover .pk-t{ color:var(--accent); text-decoration:underline; text-underline-offset:2px; }
+  .proj-peek-row.next .pk-t{ font-weight:700; }
+  .proj-peek-row.warn .pk-t{ color:var(--danger); }
+  .proj-peek-row.empty .pk-t{ color:var(--muted); font-style:italic; }
+  .proj-peek-row.late .pk-t{ color:var(--danger); }
+  .proj-peek-row.soon .pk-t{ color:var(--accent); }
+  /* free layout: the strip is a canvas and each panel sits where it was dropped */
+  .proj-cols.free{ display:block; position:relative; z-index:0; }
+  .proj-cols.free > .proj-panel{ position:absolute; }
+  .proj-cols.free .proj-head{ cursor:move; }
+  .proj-panel.fdragging{ box-shadow:0 10px 28px rgba(0,0,0,.35), 0 0 0 2px var(--accent); opacity:.96; }
+  .proj-free-spacer{ position:absolute; width:1px; height:1px; pointer-events:none; }
   .proj-head .pfold{ flex:0 0 auto; cursor:pointer; border:0; background:transparent; color:var(--ink-soft);
-    font-size:11px; line-height:1; padding:2px 3px; border-radius:4px; }
+    font-size:13px; line-height:1; padding:5px 6px; margin:-3px 0 -3px -3px; border-radius:5px; }
   .proj-head .pfold.pinfo{ font-size:20px; padding:2px 5px; }
   .proj-head .pflag{ flex:0 0 auto; cursor:pointer; font:800 10px/1 ui-sans-serif,system-ui,sans-serif; padding:3px 5px; border-radius:5px;
     color:var(--tier-S); border:1.5px dashed var(--tier-S); background:color-mix(in srgb, var(--tier-S) 10%, transparent); white-space:nowrap; }
@@ -691,10 +712,20 @@
   .proj-resize:hover{ opacity:1; }
   /* side strips: resize by mouse, or by touch after a hold (a quick drag moves the project) */
   .proj-edge{ position:absolute; z-index:2; touch-action:none; background:transparent; }
-  .proj-edge.l{ left:0; top:34px; bottom:12px; width:9px; cursor:ew-resize; }
-  .proj-edge.r{ right:0; top:34px; bottom:12px; width:9px; cursor:ew-resize; }
-  .proj-edge.b{ left:12px; right:14px; bottom:0; height:9px; cursor:ns-resize; }
-  .proj-panel.folded .proj-edge{ display:none; }
+  .proj-edge.l{ left:0; top:10px; bottom:12px; width:10px; cursor:ew-resize; }
+  .proj-edge.r{ right:0; top:10px; bottom:12px; width:10px; cursor:ew-resize; }
+  .proj-edge.b{ left:12px; right:14px; bottom:0; height:10px; cursor:ns-resize; }
+  /* the strip shows itself as an accent line when the pointer is on it — or in the gap just
+     outside the panel, which resizes it too (see renderProjects) */
+  .proj-edge::after{ content:''; position:absolute; border-radius:2px; background:var(--accent); opacity:0; transition:opacity .12s; }
+  .proj-edge.l::after{ left:1px; top:0; bottom:0; width:3px; }
+  .proj-edge.r::after{ right:1px; top:0; bottom:0; width:3px; }
+  .proj-edge.b::after{ left:0; right:0; bottom:1px; height:3px; }
+  .proj-edge:hover::after, .proj-panel.rz-r .proj-edge.r::after, .proj-panel.rz-b .proj-edge.b::after,
+  .proj-panel.rz-rb .proj-edge.r::after, .proj-panel.rz-rb .proj-edge.b::after, .proj-panel.resizing .proj-edge::after{ opacity:.8; }
+  /* folded: the sides still change the width; there is no height to change */
+  .proj-panel.folded .proj-edge.b{ display:none; }
+  .proj-panel.folded .proj-edge.l, .proj-panel.folded .proj-edge.r{ top:4px; bottom:4px; }
   .proj-panel.resizing{ box-shadow:0 0 0 2px var(--accent); }
   /* the header is the panel's handle: by touch, a drag on it moves the project, not the page */
   .proj-head{ touch-action:none; }
@@ -713,9 +744,27 @@
   .proj-head .pname{ flex:0 1 auto; min-width:0; font-weight:700; font-size:15px; line-height:1.2; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     padding:6px 8px; margin:-2px 0; border-radius:7px; }
   .proj-head .pname:hover{ background:var(--line); text-decoration:underline; text-underline-offset:3px; }
-  .proj-head .pn{ flex:0 0 auto; font:800 11px/1 ui-monospace,monospace; color:var(--muted); font-variant-numeric:tabular-nums; }
+  /* .pn — the open-ticket count — is drawn as one of the .phi info icons (below) */
   .proj-head .pchip{ flex:0 0 auto; font:800 10px/1 ui-monospace,monospace; padding:2px 5px; border:1px solid var(--line); border-radius:6px; white-space:nowrap; max-width:80px; overflow:hidden; text-overflow:ellipsis; }
   .proj-head .pwarn{ flex:0 0 auto; font:700 9px/1 ui-monospace,monospace; color:var(--danger); }
+  /* the header's info icons: timeline entries, project notes, completed tickets — each with
+     its count, readable while the panel is folded, and a click into what it counts */
+  .proj-head .phi{ flex:0 0 auto; display:inline-flex; align-items:center; gap:3px; cursor:pointer;
+    border:1px solid transparent; border-radius:6px; background:transparent; color:var(--ink-soft);
+    padding:2px 4px; font:700 10px/1.1 ui-monospace,monospace; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .proj-head .phi .ic{ font-size:11px; }
+  .proj-head .phi:hover{ color:var(--ink); border-color:var(--accent); background:rgba(128,128,128,.12); }
+  .proj-head .phi.zero{ opacity:.35; }
+  /* opened onto one section by its header icon: the list and the other sections step aside */
+  .proj-panel.pfocus > .proj-body, .proj-panel.pfocus > .proj-pbar{ display:none; }
+  .proj-panel.pfocus-notes .proj-more > :not(.proj-pj){ display:none; }
+  .proj-panel.pfocus-done .proj-more > :not(.proj-done), .proj-panel.pfocus-done .proj-more > .proj-pj{ display:none; }
+  .proj-panel.pfocus .proj-more{ border-top:0; }
+  .pfocus-bar{ flex:0 0 auto; display:block; width:100%; text-align:left; cursor:pointer; border:0;
+    border-bottom:1px solid var(--line-2); background:color-mix(in srgb, var(--accent) 12%, transparent);
+    color:var(--ink-soft); padding:5px 10px; font:700 11px/1.3 ui-sans-serif,system-ui,sans-serif; }
+  .pfocus-bar:hover{ color:var(--ink); background:color-mix(in srgb, var(--accent) 22%, transparent); }
+  .proj-head .phi.zero:hover{ opacity:1; }
   /* due date chip: sits beside the project name, colours itself only when it needs attention */
   .proj-head .pdue{ flex:0 0 auto; margin-left:auto; cursor:pointer; border:1px solid var(--line); border-radius:6px;
     background:rgba(128,128,128,.12); color:var(--ink-soft); padding:2px 5px;
@@ -12328,6 +12377,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let projCols = 3;             // the Projects view's Columns setting: panels laid out in 1–4 columns
   let projSideW = null;         // px width of the Projects view's right-hand column; null = default
   let projPanelSize = null;     // {w,h} in px once a panel is resized — shared by every panel; null = default
+  let projLayout = 'grid';      // 'grid' = the Columns grid, ranked; 'free' = panels dropped anywhere (proj.fx/fy)
+  let projPeekLines = 2;        // how many summary lines sit under each panel's header (0 = none)
   // Membership ignores the view filters — a filtered-out ticket is still IN the project, and
   // must not make it look empty to the forget sweep.
   // Reference notes are excluded, so one parked on a project can't keep an empty panel alive
@@ -13463,6 +13514,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // they are read-only here and folded away by default: the live column is the working view.
   const projDoneOpen={};
   const projPjOpen={};   // view state only, like projDoneOpen: folded by default when empty
+  // name → 'notes' | 'done' while a panel is opened onto one section by its header icon: the
+  // ticket list and the other sections step aside so that section has the panel to itself.
+  // View state only; folding the panel ends it.
+  const projFocus={};
   const pjNextOrder = name => Math.max(0, ...pjNotesOf(name).map(x=>x.projectOrder||0)) + 1000;
   // Right-click on a PJ note row: the conversions out of (and within) the PJ kind live here.
   function openPJNoteMenu(n, x, y){
@@ -13494,6 +13549,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
                x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY, w:r.width, h:r.height, timer:null };
     const tgt=e.target; try{ tgt.setPointerCapture?.(e.pointerId); }catch(_){ }
     let w=Math.round(r.width), h=Math.round(r.height);
+    const folded=panel.classList.contains('folded');
     const startResize=()=>{ st.mode='resize'; st.x=st.lx; st.y=st.ly; panel.classList.add('resizing'); };
     if (st.mode==='resize') startResize();
     else st.timer=setTimeout(()=>{
@@ -13517,15 +13573,21 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const move=ev=>{
       st.lx=ev.clientX; st.ly=ev.clientY;
       if (st.mode==='pending' && Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>8){
-        clearTimeout(st.timer); st.mode='move'; panel.classList.add('colmoving');
+        // in the free layout a panel moves by its header only; a quick drag on a side does nothing
+        clearTimeout(st.timer);
+        if (projLayout==='free') st.mode='none'; else { st.mode='move'; panel.classList.add('colmoving'); }
       }
       if (st.mode==='move'){ ev.preventDefault(); markTarget(ev.clientX, ev.clientY); }
       else if (st.mode==='resize'){
         ev.preventDefault();
         const dx=ev.clientX-st.x, dy=ev.clientY-st.y;
-        w=Math.max(170, Math.round(side==='l' ? st.w-dx : side==='r' ? st.w+dx : st.w));
-        h=Math.max(120, Math.round(side==='b' ? st.h+dy : st.h));
-        cols.style.setProperty('--proj-w', w+'px'); cols.style.setProperty('--proj-h', h+'px');
+        w=Math.max(170, Math.round(side==='l' ? st.w-dx : (side==='r' || side==='rb') ? st.w+dx : st.w));
+        h=Math.max(120, Math.round((side==='b' || side==='rb') ? st.h+dy : st.h));
+        cols.style.setProperty('--proj-w', w+'px');
+        // a folded panel's height is just its header, so it says nothing about the shared height
+        if (!folded) cols.style.setProperty('--proj-h', h+'px');
+        // free layout, left side: the panel grows leftwards, so its right edge stays put
+        if (side==='l' && projLayout==='free' && proj.fx!=null) panel.style.left=Math.max(0, proj.fx-(w-Math.round(st.w)))+'px';
       }
     };
     const end=ev=>{
@@ -13543,7 +13605,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         }
         lastDragEnd=now();   // the release must not also count as a click on what is under it
       } else if (st.mode==='resize'){
-        projPanelSize={ w, h }; persist();
+        if (side==='l' && projLayout==='free' && proj.fx!=null) proj.fx=parseInt(panel.style.left,10)||0;
+        projPanelSize={ w, h: folded ? (projPanelSize ? projPanelSize.h : null) : h }; persist();
+        if (projLayout==='free') updateFreeSpacer(cols);
       }
     };
     tgt.addEventListener('pointermove', move); tgt.addEventListener('pointerup', end); tgt.addEventListener('pointercancel', end);
@@ -13610,6 +13674,110 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       return sgn*(x<y ? -1 : x>y ? 1 : 0);
     });
   }
+  // ── the free layout ──
+  // Panels sit at proj.fx / proj.fy (px from the strip's top-left) and are moved by their
+  // header. The spacer keeps the strip scrollable a little past the furthest panel, so there
+  // is always room to drop one further out.
+  function updateFreeSpacer(cols){
+    let sp=cols.querySelector('.proj-free-spacer');
+    if (!sp){ sp=document.createElement('div'); sp.className='proj-free-spacer'; cols.append(sp); }
+    let r=0, b=0;
+    for (const el of cols.querySelectorAll('.proj-panel')){ r=Math.max(r, el.offsetLeft+el.offsetWidth); b=Math.max(b, el.offsetTop+el.offsetHeight); }
+    sp.style.left=(r+60)+'px'; sp.style.top=(b+60)+'px';
+  }
+  // Panels with no place yet are laid out in rank order, Columns to a row, under any panel
+  // that already has one. "Arrange" clears every place and so lays them all out this way.
+  function placeUnplacedPanels(cols, shown){
+    const GAP=12, placedEls=[], todo=[];
+    for (const p of shown){
+      const el=cols.querySelector('.proj-panel[data-project="'+CSS.escape(p.name)+'"]'); if (!el) continue;
+      if (p.fx==null || p.fy==null) todo.push([p,el]); else placedEls.push(el);
+    }
+    if (!todo.length) return false;
+    let y = placedEls.length ? Math.max(...placedEls.map(el=>el.offsetTop+el.offsetHeight))+GAP : 0;
+    let x=0, rowH=0, inRow=0;
+    const W=Math.max(cols.clientWidth, 400), per=Math.max(1, projCols);
+    for (const [p,el] of todo){
+      const w=el.offsetWidth;
+      if (inRow && (inRow>=per || x+w>W)){ x=0; y+=rowH+GAP; rowH=0; inRow=0; }
+      p.fx=x; p.fy=y; el.style.left=x+'px'; el.style.top=y+'px';
+      x+=w+GAP; rowH=Math.max(rowH, el.offsetHeight); inRow++;
+    }
+    return true;
+  }
+  // A press on a panel's header in the free layout: drag it anywhere. By touch, holding still
+  // opens the header's menu instead, as it does in the grid.
+  function projFreeDrag(e, panel, proj, cols, head){
+    const st={ x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY, fx:proj.fx||0, fy:proj.fy||0,
+               sl:cols.scrollLeft, stp:cols.scrollTop, mode:'pending', timer:null, nx:proj.fx||0, ny:proj.fy||0 };
+    const tgt=e.target; try{ tgt.setPointerCapture?.(e.pointerId); }catch(_){ }
+    // the panel being handled comes to the top of the pile
+    proj.fz=Math.max(0, ...projects.map(p=>p.fz||0))+1; panel.style.zIndex=String(proj.fz);
+    if (e.pointerType!=='mouse') st.timer=setTimeout(()=>{
+      if (st.mode!=='pending') return;
+      navigator.vibrate?.(12); st.mode='menu';
+      head.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true, clientX:st.lx, clientY:st.ly }));
+    }, CARD_HOLD_MS);
+    const place=()=>{
+      st.nx=Math.max(0, Math.round(st.fx + st.lx-st.x + cols.scrollLeft-st.sl));
+      st.ny=Math.max(0, Math.round(st.fy + st.ly-st.y + cols.scrollTop-st.stp));
+      panel.style.left=st.nx+'px'; panel.style.top=st.ny+'px';
+    };
+    const move=ev=>{
+      st.lx=ev.clientX; st.ly=ev.clientY;
+      if (st.mode==='pending' && Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>4){
+        clearTimeout(st.timer); st.mode='move'; panel.classList.add('fdragging');
+      }
+      if (st.mode!=='move') return;
+      ev.preventDefault();
+      // near the strip's edges it scrolls on, so a panel can be carried past the visible part
+      const c=cols.getBoundingClientRect();
+      if (ev.clientX > c.right-30) cols.scrollLeft+=14; else if (ev.clientX < c.left+30) cols.scrollLeft-=14;
+      if (ev.clientY > c.bottom-30) cols.scrollTop+=14; else if (ev.clientY < c.top+30) cols.scrollTop-=14;
+      place();
+    };
+    const end=()=>{
+      clearTimeout(st.timer);
+      tgt.removeEventListener('pointermove', move); tgt.removeEventListener('pointerup', end); tgt.removeEventListener('pointercancel', end);
+      panel.classList.remove('fdragging');
+      if (st.mode==='move'){ proj.fx=st.nx; proj.fy=st.ny; lastDragEnd=now(); updateFreeSpacer(cols); }
+      persist();   // the place, and the new stacking order
+    };
+    tgt.addEventListener('pointermove', move); tgt.addEventListener('pointerup', end); tgt.addEventListener('pointercancel', end);
+  }
+  // What the summary lines under a panel's header say, most important first. The setting
+  // decides how many are shown; a line with nothing to say is skipped, not left blank.
+  // The Next line only while folded: an open panel has the next-action bar for that.
+  function projPeekLinesOf(proj, list, nextT, nActs, doneList, ownNotes, pjList, pticket, folded){
+    const L=[];
+    const firstLine = s => (s||'').split('\n').map(x=>x.trim()).find(Boolean) || '';
+    if (folded){
+      if (nextT) L.push({ k:'Next', t:nextT.text||'(untitled)', cls:'next go', open:()=>openDetail(nextT) });
+      else if (!list.length) L.push({ k:'Next', t:'No tickets yet', cls:'empty' });
+      else if (nActs>1) L.push({ k:'Next', t:'No next action chosen', cls:'warn' });
+    }
+    const nDone=doneList.filter(counts).length;
+    const bits=[projProgress(proj)+'%', list.length+' open'];
+    if (nDone) bits.push(nDone+' done');
+    if (proj.due) bits.push('due '+dueLabel(proj.due));
+    L.push({ k:'Status', t:bits.join(' · '), cls:proj.due ? dueState(proj.due) : '' });
+    const dod=firstLine(proj.dod);
+    if (dod) L.push({ k:'Done when', t:dod });
+    const rest=list.filter(t=>t!==nextT);
+    if (rest.length) L.push({ k: nextT ? 'Then' : 'Tickets', t:rest.slice(0,3).map(t=>t.text||'(untitled)').join(' · ')
+      + (rest.length>3 ? ' · +'+(rest.length-3) : ''), cls:'go', open:()=>openDetail(rest[0]) });
+    if (doneList[0]) L.push({ k:'Last done', t:(doneList[0].text||'(untitled)')+' · '+agoWords(doneList[0].completedAt) });
+    // the newest project note, whichever of the two kinds it is
+    let note=null, at=-1;
+    for (const n of ownNotes){ const a=(n.history||[]).reduce((m,h)=>Math.max(m, h.t||0), 0) || n.at || 0;
+      if (a>at){ at=a; note={ t:firstLine(n.text)||'(image)', open:()=>{ openDetail(pticket); focusDetailNote(n.id); } }; } }
+    for (const n of pjList){ const a=n.createdAt||0; if (a>at){ at=a; note={ t:firstLine(n.text)||'(empty note)', open:()=>openDetail(n) }; } }
+    if (note) L.push({ k:'Note', t:note.t, cls:'go', open:note.open });
+    const brain=pticket ? firstLine(pticket.brain) : '';
+    if (brain) L.push({ k:'Brainstorm', t:brain });
+    return L.slice(0, projPeekLines);
+  }
+
   function renderProjects(){
     // an open project card pop-up is drawn again too; the view itself only while it is shown
     if (pcardOpen()){ drawProjCardPop(); if (view!=='proj') return; }
@@ -13645,6 +13813,29 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       projCollapsed={}; if (anyOpen) for (const p of projects) projCollapsed[p.name]=true;
       persist(); renderProjects(); };
     rowsBox.append('Columns', rowsSeg);
+    // Layout: the ranked grid, or free — every panel where you drop it
+    const layBox=document.createElement('div'); layBox.className='proj-rows';
+    layBox.title='Grid: panels in rank order, Columns to a row. Free: drag a panel by its header and it stays where you drop it.';
+    const laySeg=document.createElement('div'); laySeg.className='vf';
+    for (const [k,lbl] of [['grid','Grid'],['free','Free']]){
+      const b=document.createElement('button'); b.textContent=lbl; b.classList.toggle('on', projLayout===k);
+      b.onclick=e=>{ e.stopPropagation(); if (projLayout===k) return; projLayout=k; persist(); renderProjects(); };
+      laySeg.append(b);
+    }
+    layBox.append('Layout', laySeg);
+    const arrange=document.createElement('button'); arrange.className='rl-btn';
+    arrange.textContent='⊞ Arrange'; arrange.title='Lay every panel out again in rank order, Columns to a row';
+    arrange.onclick=e=>{ e.stopPropagation(); for (const p of projects){ p.fx=null; p.fy=null; } persist(); renderProjects(); };
+    // Lines: how many summary lines show under each header
+    const peekBox=document.createElement('div'); peekBox.className='proj-rows';
+    peekBox.title='How many summary lines to show under each project’s header — next action, status, definition of done, the tickets after it, the last one done, the newest note, the brainstorm — in that order. They stay visible when a project is folded.';
+    const peekSeg=document.createElement('div'); peekSeg.className='vf';
+    for (let n=0; n<=6; n++){
+      const b=document.createElement('button'); b.textContent=n; b.classList.toggle('on', projPeekLines===n);
+      b.onclick=e=>{ e.stopPropagation(); projPeekLines=n; persist(); renderProjects(); };
+      peekSeg.append(b);
+    }
+    peekBox.append('Lines', peekSeg);
     const sortBox=document.createElement('div'); sortBox.className='proj-rows';
     sortBox.title='Order of the panels. This only changes how they are shown; the ranks (#1, #2...) stay as they are.';
     const sortSel=document.createElement('select'); sortSel.className='rl-btn';
@@ -13661,7 +13852,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     sortDir.onclick=e=>{ e.stopPropagation(); projSort={ key:projSort.key, dir:projSort.dir==='asc'?'desc':'asc' }; persist(); renderProjects(); };
     sortBox.append('Sort', sortSel, sortDir);
-    top.append(h,add,rowsBox,sortBox,foldAll);
+    top.append(h,add,layBox);
+    if (projLayout==='free') top.append(arrange);
+    top.append(rowsBox,sortBox,peekBox,foldAll);
     if (!only) wrap.append(top);
 
     if (!projects.length){
@@ -13730,7 +13923,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     cols.style.setProperty('--prows', Math.ceil(shown.length/nCols));
     cols.style.setProperty('--strip-h', (cols.clientHeight||600)+'px');
     cols.style.setProperty('--strip-w', (cols.clientWidth||900)+'px');
-    if (projPanelSize && !only){ cols.style.setProperty('--proj-w', projPanelSize.w+'px'); cols.style.setProperty('--proj-h', projPanelSize.h+'px'); }
+    if (projPanelSize && !only){ cols.style.setProperty('--proj-w', projPanelSize.w+'px'); if (projPanelSize.h) cols.style.setProperty('--proj-h', projPanelSize.h+'px'); }
+    const free = projLayout==='free' && !only;   // the pop-up card is one panel, never laid out freely
+    cols.classList.toggle('free', free);
+    // the stacking order in the free layout, renumbered 1..n so it never grows without bound
+    if (free) [...shown].sort((a,b)=>(a.fz||0)-(b.fz||0)).forEach((p,i)=>{ p.fz=i+1; });
     for (const proj of shown){
       const name=proj.name;
       const list=projectTasks(name).sort(byProjOrder);
@@ -13744,12 +13941,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (pcol){ panel.style.setProperty('--pcol', pcol); panel.classList.add('tinted'); }
       const folded=!!projCollapsed[name];
       panel.classList.toggle('folded', folded);
+      if (folded) delete projFocus[name];
+      const focus=projFocus[name]||null;
+      if (focus) panel.classList.add('pfocus', 'pfocus-'+focus);
+      if (free){
+        if (proj.fx!=null && proj.fy!=null){ panel.style.left=proj.fx+'px'; panel.style.top=proj.fy+'px'; }
+        panel.style.zIndex=String(proj.fz||1);
+      }
 
       // ── header: rank, name, count, and the two ways to re-rank ──
       const head=document.createElement('div'); head.className='proj-head';
       const foldBtn=document.createElement('button'); foldBtn.className='pfold';
       foldBtn.textContent = folded ? '▸' : '▾';
-      foldBtn.title = folded ? 'Unfold this project' : 'Fold this project to its header';
+      foldBtn.title = (folded ? 'Unfold this project' : 'Fold this project to its header')+' — or click anywhere on the header but the name';
       foldBtn.addEventListener('pointerdown', e=>e.stopPropagation());
       foldBtn.onclick=e=>{ e.stopPropagation();
         if (folded) delete projCollapsed[name]; else projCollapsed[name]=true;
@@ -13794,6 +13998,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       panel.addEventListener('pointerdown', e=>{
         if (e.button!==0) return;
         const edge=e.target.closest('.proj-edge');
+        // free layout: the name drags too — a press that does not travel is still a click on it
+        if (free && !edge && e.target.closest('.proj-head') && !e.target.closest('button')){
+          e.stopPropagation(); if (!e.target.closest('.pname')) e.preventDefault();
+          projFreeDrag(e, panel, proj, cols, head); return; }
         const onHead=!edge && e.target.closest('.proj-head') && !e.target.closest('button, .pname');
         if (!edge && !onHead) return;                // the inside of a panel behaves as it always has
         if (onHead && e.pointerType==='mouse') return; // the mouse keeps the header's HTML5 drag
@@ -13810,13 +14018,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         + '\n\nClick to '+(folded ? 'unfold' : 'fold')+' this project.';
       pname.style.cursor='pointer';
       pname.addEventListener('pointerdown', e=>e.stopPropagation());
-      pname.onclick=foldBtn.onclick;
+      pname.onclick=e=>{ if (justDragged()){ e.stopPropagation(); return; } foldBtn.onclick(e); };
       // the project as a ticket — daughters, notes, brainstorm, tags and history
       const infoBtn=document.createElement('button'); infoBtn.className='pfold pinfo'; infoBtn.textContent='ⓘ';
       infoBtn.title='Open this project\'s ticket info';
       infoBtn.addEventListener('pointerdown', e=>e.stopPropagation());
       infoBtn.onclick=e=>{ e.stopPropagation(); openProjectDetail(name); };
-      const count=document.createElement('span'); count.className='pn'; count.textContent=list.length;
+      // the open-ticket count wears an icon like the info icons beside it; a click unfolds the panel
+      const count=document.createElement('button'); count.type='button'; count.className='phi pn'+(list.length?'':' zero');
+      const cIc=document.createElement('span'); cIc.className='ic'; cIc.textContent='☰';
+      const cN=document.createElement('span'); cN.textContent=list.length;
+      count.append(cIc, cN);
+      count.title=list.length+' open ticket'+(list.length===1?'':'s')+' in this project (notes and completed ones not counted)'
+        +(folded ? ' · click to unfold' : '');
+      count.addEventListener('pointerdown', e=>e.stopPropagation());
+      count.onclick=e=>{ e.stopPropagation();
+        if (projCollapsed[name] || projFocus[name]){ delete projCollapsed[name]; delete projFocus[name]; persist(); renderProjects(); } };
       head.append(rk,pname,infoBtn);
       // due date sits directly beside the name, because "which project is late" is the thing
       // you scan this row for. With no date set it is a faint dot that opens the same picker,
@@ -13879,10 +14096,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // REMNANT: ‹ › promote / demote buttons sat here; dragging the header re-ranks now
       // dragging the header is the direct way to re-rank; the pointer-driven card drag must
       // not also fire, hence the stopPropagation on pointerdown.
-      head.draggable=true;
+      head.draggable=!free;   // the free layout moves the panel itself instead
       head.addEventListener('pointerdown', e=>e.stopPropagation());
       // the rest of the bar folds and unfolds too (the title and the buttons keep their own clicks)
-      head.addEventListener('click', e=>{ if (!e.target.closest('button, .pname')) foldBtn.onclick(e); });
+      head.addEventListener('click', e=>{ if (!e.target.closest('button, .pname') && !justDragged()) foldBtn.onclick(e); });
       head.addEventListener('dragstart', e=>{
         e.dataTransfer.effectAllowed='move';
         e.dataTransfer.setData('text/proj-move', name);
@@ -14265,13 +14482,92 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       markTlBtn(tlFoot, projTlCount(name));
       tlFoot.addEventListener('pointerdown', e=>e.stopPropagation());
       tlFoot.onclick=e=>{ e.stopPropagation(); openProjTimelinePop(name); };
-      panel.append(head,projectNextBar(proj),pbar,body,more,tlFoot);
+      const peekLines = projPeekLines ? projPeekLinesOf(proj, list, nextT, nActs, doneList, ownNotes, pjList, pticket, folded) : [];
+      let sumBox=null;
+      if (peekLines.length){
+        sumBox=document.createElement('div'); sumBox.className='proj-peek';
+        for (const ln of peekLines){
+          const row=document.createElement('div'); row.className='proj-peek-row'+(ln.cls?' '+ln.cls:'');
+          const k=document.createElement('span'); k.className='pk-k'; k.textContent=ln.k;
+          const t=document.createElement('span'); t.className='pk-t'; t.textContent=ln.t;
+          row.append(k,t); row.title=ln.k+': '+ln.t+(ln.open?'\n\nClick to open':'');
+          if (ln.open){
+            row.addEventListener('pointerdown', e=>e.stopPropagation());
+            row.onclick=e=>{ e.stopPropagation(); if (!justDragged()) ln.open(); };
+          }
+          sumBox.append(row);
+        }
+      }
+      // the header's info icons, put in before the ticket count
+      const mkInfo=(ic, n, title, fn, keepZero)=>{
+        if (!n && !keepZero) return null;
+        const b=document.createElement('button'); b.type='button'; b.className='phi'+(n?'':' zero');
+        const i=document.createElement('span'); i.className='ic'; i.textContent=ic;
+        const c=document.createElement('span'); c.textContent=n ? String(n) : '–';
+        b.append(i,c); b.title=title;
+        b.addEventListener('pointerdown', e=>e.stopPropagation());
+        b.onclick=e=>{ e.stopPropagation(); fn(); };
+        return b;
+      };
+      const nTl=projTlCount(name), nDoneAll=doneList.filter(counts).length;
+      // open the panel onto that one section, everything else folded out of its way
+      const unfoldTo = (flag, which) => { delete projCollapsed[name]; flag[name]=true; projFocus[name]=which; persist(); renderProjects(); };
+      for (const b of [
+        mkInfo('⏱', nTl, nTl ? 'Timeline — '+nTl+' entr'+(nTl===1?'y':'ies')+' · click to open' : 'Timeline — nothing yet', ()=>openProjTimelinePop(name), true),
+        mkInfo('🗒', pjCount, pjCount+' project note'+(pjCount===1?'':'s')+' · click to show them (the tickets step aside)', ()=>unfoldTo(projPjOpen, 'notes')),
+        mkInfo('✓', nDoneAll, nDoneAll+' ticket'+(nDoneAll===1?'':'s')+' completed in this project · click to show them (the tickets step aside)', ()=>unfoldTo(projDoneOpen, 'done')),
+      ]) if (b) head.insertBefore(b, count);
+      panel.append(head);
+      if (sumBox) panel.append(sumBox);
+      if (focus){
+        const fb=document.createElement('button'); fb.type='button'; fb.className='pfocus-bar';
+        fb.textContent=(focus==='notes' ? '🗒 Project notes' : '✓ Completed')+' — ☰ show the '+list.length+' ticket'+(list.length===1?'':'s')+' and the rest';
+        fb.title='Bring back the ticket list and the other sections';
+        fb.addEventListener('pointerdown', e=>e.stopPropagation());
+        fb.onclick=e=>{ e.stopPropagation(); delete projFocus[name]; renderProjects(); };
+        panel.append(fb);
+      }
+      panel.append(projectNextBar(proj),pbar,body,more,tlFoot);
       cols.append(panel);
     }
+    if (free){ if (placeUnplacedPanels(cols, shown)) persist(); updateFreeSpacer(cols); }
+
+    // Resizing from just outside a panel too: the gap after its right side and under its
+    // bottom answer like the strips inside it, and the strip lights up to say so. The strips
+    // alone are a thin target that is easy to miss by a few pixels.
+    const RZ=10;
+    const rzAt=(x,y)=>{
+      for (const el of cols.querySelectorAll('.proj-panel')){
+        const r=el.getBoundingClientRect(), fold=el.classList.contains('folded');
+        const nearR = x>=r.right-2 && x<=r.right+RZ && y>=r.top && y<=r.bottom+(fold?0:RZ);
+        const nearB = !fold && y>=r.bottom-2 && y<=r.bottom+RZ && x>=r.left && x<=r.right+RZ;
+        if (nearR || nearB) return { el, side: nearR && nearB ? 'rb' : nearR ? 'r' : 'b' };
+      }
+      return null;
+    };
+    let rzHot=null;
+    const rzClear=()=>{ if (rzHot){ rzHot.el.classList.remove('rz-r','rz-b','rz-rb'); rzHot=null; } cols.style.cursor=''; };
+    cols.addEventListener('pointermove', e=>{
+      if (e.pointerType!=='mouse' || e.buttons) return;
+      const hit = (e.target===cols || e.target.classList.contains('proj-free-spacer')) ? rzAt(e.clientX, e.clientY) : null;
+      if (hit && rzHot && hit.el===rzHot.el && hit.side===rzHot.side) return;
+      rzClear();
+      if (!hit) return;
+      rzHot=hit; hit.el.classList.add('rz-'+hit.side);
+      cols.style.cursor = hit.side==='rb' ? 'nwse-resize' : hit.side==='r' ? 'ew-resize' : 'ns-resize';
+    });
+    cols.addEventListener('pointerleave', rzClear);
+    cols.addEventListener('pointerdown', e=>{
+      if (e.button!==0 || !rzHot || !(e.target===cols || e.target.classList.contains('proj-free-spacer'))) return;
+      const { el, side }=rzHot; rzClear();
+      const p=findProject(el.dataset.project); if (!p) return;
+      e.stopPropagation(); e.preventDefault();
+      projPanelGesture(e, el, p, side, cols, el.querySelector('.proj-head'));
+    }, true);
 
     // dropping a header past the last column ranks it last
     cols.addEventListener('dragover', e=>{
-      if (e.target!==cols) return;
+      if (e.target!==cols || free) return;
       if (![...(e.dataTransfer.types||[])].includes('text/proj-move')) return;
       e.preventDefault(); e.dataTransfer.dropEffect='move'; clearColMarks();
     });
@@ -27975,7 +28271,7 @@ const SPRITES = {
     catFilter, refCatFilter, projFilter, timeFilter, actionFilter, flagFilter, startedFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
     notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesSortV:2, notesScope, graphScope, sortsKey, sortsAsc, userCats, catBarHidden, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, tracks, trackSel, trackNewFirst, hero, streakKeepAt,
-    projects, forgottenProjects, completedProjects, projCollapsed, projTl, projCols, projSort, projSideW, projPanelSize, forgetDaysProj, graphOpts, recurring,
+    projects, forgottenProjects, completedProjects, projCollapsed, projTl, projCols, projSort, projSideW, projPanelSize, projLayout, projPeekLines, forgetDaysProj, graphOpts, recurring,
     cardW:widthPct, rowH:rowhPct, blW:blWPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks:tasks.filter(keepTicket), forgotten, completed, deleted, graveyard, shortlist, someday:someday.filter(keepTicket) });
   // persist(): always writes localStorage, never pushes — for view/settings-only changes.
   // save(): persists AND marks a real ticket-data change, which triggers the auto-push.
@@ -28298,7 +28594,12 @@ const SPRITES = {
             pjNotes:Array.isArray(p.pjNotes)?p.pjNotes.filter(n=>n && typeof n==='object' && n.id!=null):[],
             doneIds:Array.isArray(p.doneIds)?p.doneIds.filter(x=>x!=null):[],
             // the ticket chosen as this project's next action (GTD); null = not chosen
-            nextId:(p.nextId!=null)?p.nextId:null };
+            nextId:(p.nextId!=null)?p.nextId:null,
+            // where the panel sits in the free layout (px from the strip's top-left, null =
+            // not placed yet) and its stacking order there
+            fx:(typeof p.fx==='number' && isFinite(p.fx)) ? Math.max(0, Math.round(p.fx)) : null,
+            fy:(typeof p.fy==='number' && isFinite(p.fy)) ? Math.max(0, Math.round(p.fy)) : null,
+            fz:(typeof p.fz==='number' && isFinite(p.fz)) ? p.fz : 0 };
       if (Array.isArray(s.projects)) projects=s.projects.map(toProject).filter(p=>p.name);
       // loads after the projects, so a filter on a project that has since gone is dropped
       projFilter = s.projFilter===PF_NONE ? PF_NONE
@@ -28325,7 +28626,10 @@ const SPRITES = {
       projSort = (s.projSort && PROJ_SORTS.some(o=>o.key===s.projSort.key)) ? { key:s.projSort.key, dir:s.projSort.dir==='asc'?'asc':'desc' } : { key:'manual', dir:'desc' };
       projSideW = (Number.isFinite(s.projSideW) && s.projSideW>=180 && s.projSideW<=900) ? Math.round(s.projSideW) : null;
       const ps=s.projPanelSize;
-      projPanelSize = (ps && ps.w>0 && ps.h>0) ? { w:Math.round(ps.w), h:Math.round(ps.h) } : null;
+      // h may be null: a width set from a folded panel leaves the height at its default
+      projPanelSize = (ps && ps.w>0) ? { w:Math.round(ps.w), h:(ps.h>0 ? Math.round(ps.h) : null) } : null;
+      projLayout = s.projLayout==='free' ? 'free' : 'grid';
+      if (Number.isInteger(s.projPeekLines) && s.projPeekLines>=0 && s.projPeekLines<=6) projPeekLines=s.projPeekLines;
       // Recurring rules. Every field is re-read defensively: a rule drives ticket creation, so
       // a malformed one from an older or hand-edited save must not spawn nonsense forever.
       recurring = Array.isArray(s.recurring) ? s.recurring.map(r=>({
