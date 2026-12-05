@@ -9846,11 +9846,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     tickets:'#79b874', donework:'#e8964a', done:'#c9a24a',
     people:'#e57ba6', work:'#5b9bd5', elsewhere:'#48b5a8', remember:'#9a84dc', lookout:'#7f9cf5',
     mantra:'#e3c04a', etc:'#7cbf6b', letters:'#d17fd9', ok:'#e0605f', essay:'#b9a27c',
-    ramble:'#a3b85a', parenting:'#f29e7d', faith:'#b8a6f0', books:'#6fc3df', others:'#9aa0a8',
+    ramble:'#a3b85a', fieldlogs:'#d4a35a', parenting:'#f29e7d', faith:'#b8a6f0', books:'#6fc3df', others:'#9aa0a8',
   };
   const jrFieldColor = k => JR_FIELD_COLORS[k==='mood'||k==='okFeeling'||k==='okWhy' ? 'ok' : k] || null;
   function jrTint(el, k){ const c=jrFieldColor(k); if (c){ el.style.setProperty('--jc', c); el.classList.add('jr-tinted'); } return el; }
-  const ONLY_FIELDS = ['donework','done','people','work','elsewhere','parenting','faith','mood','okFeeling','mantra','etc','letters','essay','ramble','others'];
+  const ONLY_FIELDS = ['donework','done','fieldlogs','people','work','elsewhere','parenting','faith','mood','okFeeling','mantra','etc','letters','essay','ramble','others'];
   // people is read either as every note across every day, or narrowed to one person by name —
   // chosen from a second row that only appears once "People" itself is picked.
   let journalOnlyPerson=null;
@@ -10809,7 +10809,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (scope==='week'){
       // gathered by section across the week, so a week reads as "here is everything I got done,
       // here is everything I noted" rather than as seven separate days repeated
-      const bag={ donework:[], done:[], remember:[], lookout:[], people:[], work:[], elsewhere:[], etc:[], letters:[], others:[], okwhy:[] };
+      const bag={ donework:[], done:[], fieldlogs:[], remember:[], lookout:[], people:[], work:[], elsewhere:[], etc:[], letters:[], others:[], okwhy:[] };
       const doneTickets=[];
       for (const dk of keys){
         for (const rec of completedOn(dk)) doneTickets.push({ dk, rec });
@@ -10817,6 +10817,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const stamp=DAY_NAMES[new Date(dayKeyToMs(dk)).getDay()].slice(0,3);
         if ((e.donework||'').trim()) bag.donework.push([stamp, camoText(e,'donework',e.donework).trim()]);
         if ((e.done||'').trim())    bag.done.push([stamp, camoText(e,'done',e.done).trim()]);
+        if ((e.fieldlogs||'').trim()) bag.fieldlogs.push([stamp, camoText(e,'fieldlogs',e.fieldlogs).trim()]);
         if ((e.work||'').trim())    bag.work.push([stamp, camoText(e,'work',e.work).trim()]);
         if ((e.elsewhere||'').trim()) bag.elsewhere.push([stamp, camoText(e,'elsewhere',e.elsewhere).trim()]);
         if ((e.etc||'').trim())     bag.etc.push([stamp, camoText(e,'etc',e.etc).trim()]);
@@ -10849,7 +10850,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           rec.text||'(untitled)',
         ])));
       }
-      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['remember','Capture information'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['elsewhere','Remember from elsewhere'],['etc','Letter to myself'],['letters','Letters to someone else'],['others','All others'],['okwhy','Things Ok?']];
+      const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['fieldlogs','Field logs'],['remember','Capture information'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['elsewhere','Remember from elsewhere'],['etc','Letter to myself'],['letters','Letters to someone else'],['others','All others'],['okwhy','Things Ok?']];
       for (const [k,label] of order) if (bag[k].length){ wrote=true; wrap.append(digestGroup(label, bag[k])); }
     } else {
       // month/year: the child periods' own titles and notes
@@ -11515,6 +11516,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     etc:'Dear me, reading this later…',
     others:'Anything else worth writing down…',
     essay:'Write. No structure required — a paragraph, a page, whatever today asks for…',
+    fieldlogs:'What is going on, as it goes — Alt+T or @ stamps the time…',
     ramble:'Whatever you are turning over — half-thoughts, maybes, in any order…',
   };
   // Clicking the number already set clears it back to unrated — otherwise a mis-click on a
@@ -18991,6 +18993,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Left column (between "I've done" and "in progress"): the sections that are about the
   // day's substance — what happened and who and what to carry forward.
   const JOURNAL_LEFT_SECTIONS = [
+    { key:'fieldlogs',label:'Field logs',                hint:'Running notes through the day' },
     { key:'people',   label:'What happened with who today', hint:'Who you dealt with, and how it went' },
     { key:'work',     label:'Remember from work',        hint:'What the work day is worth keeping — not what you did' },
     { key:'elsewhere',label:'Remember from elsewhere',   hint:'What the rest of the day is worth keeping — not what you did' },
@@ -19024,7 +19027,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // than re-deriving the set from the three section tables, and a field added to those tables
   // must be added here too or its hashtags go unseen.
   const JOURNAL_TEXT_FIELDS = ['done','donework','work','elsewhere','etc',
-                               'essay','ramble','parenting','faith','others','okFeeling','okWhy'];
+                               'essay','ramble','fieldlogs','parenting','faith','others','okFeeling','okWhy'];
   // Mood: 0 is neutral, below is a low day, above a good one.
   const MOOD_SCALE=[-2,-1,0,1,2];
   const MOOD_LABELS={'-2':'Awful','-1':'Low','0':'Neutral','1':'Good','2':'Great'};
@@ -19243,7 +19246,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return e;
   }
 
-  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', letters:[], mantras:[], parenting:'', faith:'', ok:null, okFeeling:'', okWhy:'', etc:'', essay:'', ramble:'', others:'', books:[] }; }
+  function blankEntry(){ return { done:'', donework:'', imgs:{}, remember:[], lookout:[], people:[], work:'', elsewhere:'', letters:[], mantras:[], parenting:'', faith:'', ok:null, okFeeling:'', okWhy:'', etc:'', essay:'', ramble:'', fieldlogs:'', others:'', books:[] }; }
   // Entries are created on demand and only kept if something was written into them, so browsing
   // back through a quiet fortnight does not litter the save file with empty days.
   // Person rows are addressed by id, so every row must have one no matter which path installed
@@ -19281,7 +19284,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ? !!it.text.trim() : it!=null;
   const entryHasImgs = e => !!(e && e.imgs && Object.values(e.imgs).some(b=>b && (b.imgs||[]).length));
   const entryIsEmpty = e => !e || (!entryHasImgs(e) && !(e.done||'').trim() && !(e.donework||'').trim() && !(e.work||'').trim() && !(e.elsewhere||'').trim() && !(e.etc||'').trim()
-    && !(e.parenting||'').trim() && !(e.faith||'').trim() && e.mood==null && !(e.essay||'').trim() && !(e.ramble||'').trim()
+    && !(e.parenting||'').trim() && !(e.faith||'').trim() && e.mood==null && !(e.essay||'').trim() && !(e.ramble||'').trim() && !(e.fieldlogs||'').trim()
     && !(e.okFeeling||'').trim() && !(e.okWhy||'').trim()
     && !(e.letters||[]).some(l=>(l?.to||'').trim() || (l?.text||'').trim()) && !(e.others||'').trim()
     && !(e.mantras||[]).some(m=>(m?.text||'').trim())
@@ -28499,6 +28502,7 @@ const SPRITES = {
             etc:   typeof e.etc==='string'?e.etc:'',
             essay: typeof e.essay==='string'?e.essay:'',
             ramble: typeof e.ramble==='string'?e.ramble:'',
+            fieldlogs: typeof e.fieldlogs==='string'?e.fieldlogs:'',
             others: typeof e.others==='string'?e.others:'',
             // an item is a bare id (a reference) or {text} (a plain line); anything else is junk
             remember:Array.isArray(e.remember)?e.remember.filter(isRefItem).map(cleanRefItem):[],
@@ -28923,7 +28927,7 @@ const SPRITES = {
     // different fields of the same day (or one device's tab being stale and empty) can never
     // erase the other's text the way a wholesale overwrite did.
     let journalMerged=0, periodsMerged=0;
-    const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','etc','essay','ramble','others','okFeeling','okWhy'];
+    const STR_FIELDS=['done','donework','work','elsewhere','parenting','faith','etc','essay','ramble','fieldlogs','others','okFeeling','okWhy'];
     const mergeStr = (a,b) => (a&&a.trim()) ? a : (b||'');
     // Journal lists are unioned per item, not swapped wholesale. The old rule — "whichever
     // side is non-empty wins, local first" — read a list as a single value, so a day that held
