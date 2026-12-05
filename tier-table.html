@@ -450,6 +450,8 @@
      tickets became a wall of red boxes, and the wash fought the ticket's own colours. The
      countdown badge carries the warning on its own now; the ticket box is left alone. The
      classes are still set, so a ticket about to be forgotten stays selectable in CSS and JS. */
+  .card .warn{ cursor:pointer; }
+  .card .warn:hover{ filter:brightness(1.15); outline:1.5px solid #fff; }
   .card.fading-soon .warn{ box-shadow:0 0 0 calc(2px * var(--scale)) color-mix(in srgb, var(--danger) 55%, transparent); }
   .card .cmeta{ position:absolute; top:calc(5px * var(--scale)); left:calc(9px * var(--scale)); display:flex; align-items:center; gap:5px; max-width:calc(100% - 18px); overflow:hidden; }
   /* parent pill (Show › Parent): the parent's title, bottom-left, like Jira's parent field */
@@ -749,7 +751,8 @@
   .proj-head .pname:hover{ background:var(--line); text-decoration:underline; text-underline-offset:3px; }
   /* .pn — the open-ticket count — is drawn as one of the .phi info icons (below) */
   .proj-head .pchip{ flex:0 0 auto; font:800 10px/1 ui-monospace,monospace; padding:2px 5px; border:1px solid var(--line); border-radius:6px; white-space:nowrap; max-width:80px; overflow:hidden; text-overflow:ellipsis; }
-  .proj-head .pwarn{ flex:0 0 auto; font:700 9px/1 ui-monospace,monospace; color:var(--danger); }
+  .proj-head .pwarn{ flex:0 0 auto; font:700 9px/1 ui-monospace,monospace; color:var(--danger); cursor:pointer; padding:2px 4px; border-radius:4px; border:1px solid color-mix(in srgb, var(--danger) 45%, transparent); }
+  .proj-head .pwarn:hover{ background:color-mix(in srgb, var(--danger) 18%, transparent); }
   /* the header's info icons: timeline entries, project notes, completed tickets — each with
      its count, readable while the panel is folded, and a click into what it counts */
   .proj-head .phi{ flex:0 0 auto; display:inline-flex; align-items:center; gap:3px; cursor:pointer;
@@ -2173,6 +2176,12 @@
   .sl-item .t1{ flex:1; min-width:0; font-size:13px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
   .sl-item .mini{ flex:0 0 auto; cursor:pointer; font-weight:700; font-size:9px; line-height:1; letter-spacing:.05em; text-transform:uppercase; border-radius:5px; padding:5px 6px; border:0; white-space:nowrap; background:rgba(128,128,128,.16); color:var(--ink-soft); }
   .sl-item .mini:hover{ background:rgba(224,96,95,.2); color:#ffb0b0; }
+  .sl-item .mini.sl-ttl{ text-transform:none; font-variant-numeric:tabular-nums; }
+  .sl-item .mini.sl-ttl:hover{ background:color-mix(in srgb, var(--accent) 22%, transparent); color:var(--ink); }
+  .sl-item .mini.sl-ttl.low{ color:#e0904a; }
+  .forget-reset{ cursor:pointer; font:700 10.5px/1 ui-sans-serif,system-ui,sans-serif; padding:3px 7px; margin-left:4px; border-radius:6px;
+    border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); }
+  .forget-reset:hover{ color:var(--ink); border-color:var(--accent); }
   /* the two reorder arrows are not destructive, so they must not wear the Remove hover */
   /* compact rows, the same height as the Sorts and Race lists */
   #sl .sl-body, #sl #sl-results{ gap:5px; }
@@ -6096,6 +6105,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     graveyard = graveyard.filter(g => String(g.id)!==String(id));
     graveyard.push({ id, at:now(), list:list||'gone' });
   }
+  // a badge on a card that does its own thing on click: the card must not also start a drag,
+  // select or open underneath it
+  function stopCardPress(b){
+    for (const ev of ['pointerdown','mousedown','touchstart','pointerup','mouseup','dblclick','contextmenu']) b.addEventListener(ev, e=>e.stopPropagation());
+  }
   const daysLeft = t => { const fd = displayKeyFor(t.tier)==='BL' ? forgetDaysBL : forgetDays; return fd - (now()-t.lastTouched)/DAY; };
 
   // ── render ──
@@ -6112,8 +6126,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const txt=document.createElement('div'); txt.className='txt'; txt.textContent=t.text; el.append(txt);
     const dl=daysLeft(t);
     if (!isNote(t) && !t.forgetExempt && dl<=WARN_DAYS){
-      const w=document.createElement('div'); w.className='warn'; w.textContent=dl<=0?'forgetting…':(dl<1?'<1d':Math.ceil(dl)+'d');
-      w.title='Auto-forget in '+(dl<=0?'moments':(dl<1?'under a day':Math.ceil(dl)+' days'))+' — touch or edit this ticket to reset the timer';
+      // ⌛ = the forget clock (a 📅 chip is the Do-on day); clicking it winds the clock back to full
+      const w=document.createElement('div'); w.className='warn'; w.textContent='⌛'+(dl<=0?'now':(dl<1?'<1d':Math.ceil(dl)+'d'));
+      const full=displayKeyFor(t.tier)==='BL' ? forgetDaysBL : forgetDays;
+      w.title='Forgotten in '+(dl<=0?'moments':(dl<1?'under a day':Math.ceil(dl)+' days'))+' unless touched — click to reset the clock to '+full+' day'+(full===1?'':'s');
+      stopCardPress(w);
+      w.addEventListener('click', e=>{ e.stopPropagation(); e.preventDefault(); touch(t); save(); render(); });
       el.append(w);
       // the card itself carries the alarm, not only the badge in its corner
       el.classList.add('fading');
@@ -7728,6 +7746,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // first seen.
   let shortlistAt = {};
   const SL_KEEP_MS = DAY;
+  const slHoursLeft = id => { const t0=shortlistAt[String(id)]; return typeof t0==='number' ? Math.max(0,(SL_KEEP_MS-(now()-t0))/3600000) : SL_KEEP_MS/3600000; };
   function slFlush(){
     const n=now(), keep=[], at={};
     for (const id of shortlist){
@@ -7998,9 +8017,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         };
         const rm=document.createElement('button'); rm.className='mini'; rm.textContent='Remove';
         rm.onclick=()=>{ shortlist=shortlist.filter(x=>x!==id); if(slSelected===id) slSelected=null; save(); renderSL(); };
+        // how long it stays on the list; a click gives it a fresh 24 hours
+        const hl=slHoursLeft(id);
+        const ttl=document.createElement('button'); ttl.className='mini sl-ttl'+(hl<=3?' low':'');
+        ttl.textContent='⏳'+(hl<1?'<1h':Math.ceil(hl)+'h');
+        ttl.title='Leaves the Short List in '+(hl<1?'under an hour':Math.ceil(hl)+' h')+' (it stays on the board) — click to reset to 24 h';
+        ttl.addEventListener('pointerdown', e=>e.stopPropagation());
+        ttl.onclick=e=>{ e.stopPropagation(); shortlistAt[String(id)]=now(); save(); renderSL(); };
         // REMNANT: ▲ / ▼ buttons used to move a row one place up or down (added because touch
         // never fires HTML5 drag-and-drop). Removed on request: dragging a row is the way.
-        item.append(n,t1, dbtn, done, rm);
+        item.append(n,t1, ttl, dbtn, done, rm);
         // Single click selects (the brainstorm pane follows it). Double-click or a long press
         // opens the full detail sheet instead, which is where the title can be edited.
         const openFull=()=>{ slSelected=id; openDetail(t); requestAnimationFrame(()=>{ detailText.focus(); detailText.select(); }); };
@@ -12573,8 +12599,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     cands.sort((a,b)=>a.day<b.day?-1:a.day>b.day?1:0);
     const c=cands[0], n=dueDaysAway(c.day);
     const chip=document.createElement('span'); chip.className='cdate';
-    chip.textContent = (c.kind==='Due' ? 'due ' : '') + (n===0 ? 'TODAY' : dueLabel(c.day));
-    chip.title = c.kind+': '+ymdLong(c.day)+' — '+dueWords(c.day);
+    // 📅 marks a planned day, so "📅 3d" never reads like the forget clock's "⌛3d"
+    chip.textContent = (c.kind==='Due' ? '📅 due ' : '📅 ') + (n===0 ? 'TODAY' : dueLabel(c.day));
+    chip.title = (c.kind==='Due' ? 'Project due' : 'Do on — the day you planned to do it')+': '+ymdLong(c.day)+' — '+dueWords(c.day)
+      + (n>0 ? ' (not a deadline to forget it)' : '');
     if (n===0){ chip.classList.add('today'); el.classList.add('day-today'); }
     else if (n<0){ chip.classList.add('late'); el.classList.add('day-late'); }
     else if (n===1) chip.classList.add('soon');
@@ -14174,8 +14202,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const dl=projDaysLeft(proj);
       if (isFinite(dl)){
         const warn=document.createElement('span'); warn.className='pwarn';
-        warn.textContent = dl<=0 ? 'forgetting…' : (dl<1 ? '<1d' : Math.ceil(dl)+'d');
-        warn.title='Empty — this project is forgotten after '+forgetDaysProj+' day'+(forgetDaysProj===1?'':'s')+' with no tickets';
+        warn.textContent = '⌛'+(dl<=0 ? 'now' : (dl<1 ? '<1d' : Math.ceil(dl)+'d'));
+        warn.title='Empty — forgotten in '+(dl<=0?'moments':dl<1?'under a day':Math.ceil(dl)+' days')+' (after '+forgetDaysProj+' day'+(forgetDaysProj===1?'':'s')+' with no tickets) — click to reset the clock to '+forgetDaysProj+' days';
+        warn.addEventListener('pointerdown', e=>e.stopPropagation());
+        warn.onclick=e=>{ e.stopPropagation(); proj.emptySince=now(); save(); renderProjects(); };
         head.append(warn);
       }
       const mkHeadBtn=(text,title,fn,disabled)=>{
@@ -24415,6 +24445,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const dl=daysLeft(editing);
     if (dl<=WARN_DAYS) el.innerHTML = dl<=0 ? `<b>Due to be forgotten.</b> Save to keep it.` : `Auto-forgets in <b>${dl<1?'less than a day':Math.ceil(dl)+' days'}</b> unless touched.`;
     else el.textContent=`Auto-forgets in about ${Math.round(dl)} days if left untouched.`;
+    const full=displayKeyFor(editing.tier)==='BL' ? forgetDaysBL : forgetDays;
+    if (full-dl > 1/24){
+      const b=document.createElement('button'); b.className='forget-reset'; b.textContent='⌛ Reset to '+full+'d';
+      b.title='Wind the forget clock back to the full '+full+' day'+(full===1?'':'s');
+      b.onclick=()=>{ const t=editing; if (!t) return; touch(t); save(); renderForgetNote(); render(); };
+      el.append(' ', b);
+    }
   }
   // Past titles, newest first. Each 'text' history entry stores the title as it was BEFORE that
   // edit, so the list reads as a trail of former names; hidden entirely if the title never changed.
