@@ -20297,6 +20297,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:trackMenuLabel(rec), fn:()=>openTrackLinkMenu(rec) },
       { label: rec.doneStar ? 'Peel off the star sticker' : 'Star sticker — mark it a highlight', icon: rec.doneStar ? '☆' : '⭐', iconColor:'#dcbf51',
         fn:()=>{ toggleDoneStar(rec); render(); if (view==='journal') renderJournal(); if (view==='track') renderTrackView(); if (!drawer.hidden) renderList(); } },
+      // a "no big deal" completion earns a flat 1 XP, so there is nothing for hard-won to double
+      ...(rec.minor ? [] : [ rec.hardWon
+        ? { label:'💪 Marked hard-won — click to unmark', active:true, fn:()=>setCompletedHardWon(rec, false) }
+        : { label:'💪 It was hard — mark it hard-won (×2 XP)', fn:()=>setCompletedHardWon(rec, true) } ]),
       rec.notDone
         ? { label:'Undo failed / no-go — it was achieved', icon:'✓', iconColor:'#79b874', fn:()=>setCompletedNoGo(rec, false) }
         : { label:'Mark as failed / set no-go…', icon:'<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>', iconColor:'#e0605f', fn:()=>setCompletedNoGo(rec, true) },
@@ -20320,6 +20324,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const ev of ['pointerdown','mousedown','dblclick']) b.addEventListener(ev, e=>e.stopPropagation());
     b.onclick=e=>{ e.stopPropagation(); e.preventDefault(); toggleDoneStar(rec); if (after) after(); };
     return b;
+  }
+  // Hard-won after the fact: XP is worked out from the records, so the ×2 (and the 💪 badge in
+  // the Journal, lists and timelines) follows at once; unmarking takes it back.
+  function setCompletedHardWon(rec, on){
+    if (!completed.includes(rec)) return;
+    const before=xpTotal();
+    rec.hardWon = on || undefined;
+    (rec.history ||= []).push({ type:'tag', t:now(), label: on ? 'Marked hard-won (after completing)' : 'Hard-won mark removed' });
+    save(); render();
+    const d=xpTotal()-before;
+    if (d>0) flashXp(d);
+    if (view==='journal') renderJournal();
+    if (view==='track') renderTrackView();
+    if (!drawer.hidden && drawerMode==='completed') renderList();
+    if (!detail.hidden && editing===rec){ syncDetailState(); renderHistory(); }
+    if (dayPopKey && !$('#daypop').hidden) renderDayPop();
   }
   // Re-files a completed record as failed / no-go after the fact (or takes the mark back). It
   // still counts as done, XP and all, as a fresh "Failed / set no-go" close does; the reason
