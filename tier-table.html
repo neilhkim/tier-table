@@ -1415,6 +1415,10 @@
   .jr-star.on{ opacity:1; filter:drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
   .jr-item.starred{ box-shadow:inset 3px 0 0 #dcbf51, 0 0 0 1px color-mix(in srgb, #dcbf51 45%, transparent);
     background:linear-gradient(90deg, color-mix(in srgb, #dcbf51 13%, var(--surface-2)), var(--surface-2) 60%); }
+  .ptl-item.starred, .tl-card.starred{ box-shadow:inset 3px 0 0 #dcbf51, 0 0 0 1px color-mix(in srgb, #dcbf51 45%, transparent);
+    background:linear-gradient(90deg, color-mix(in srgb, #dcbf51 13%, var(--surface-2)), var(--surface-2) 60%); }
+  .ptl-line .jr-star{ font-size:12px; padding:0 1px; align-self:center; }
+  .tl-card .jr-star{ font-size:12px; float:right; }
   .jr-item.star-pop .jr-star{ animation:fx-pop .6s ease-out; }
   .jr-item{ display:flex; align-items:center; gap:9px; background:var(--surface-2);
     border:1px solid var(--line-2); border-left:4px solid var(--tier-BL); border-radius:9px;
@@ -11275,18 +11279,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     appendRowThumb(row, rec);
     // A star sticker on a done row: one of the day's wins worth picking out (rec.doneStar). It is
     // a mark only — no XP, no count — and lives on the completed record, so it syncs.
-    const star=document.createElement('button'); star.type='button'; star.className='jr-star'+(rec.doneStar?' on':'');
-    star.textContent = rec.doneStar ? '⭐' : '☆';
-    star.title = rec.doneStar ? 'Starred — one of this day’s highlights. Click to peel the sticker off' : 'Put a star sticker on it — pick it out as one of this day’s highlights';
-    star.addEventListener('pointerdown', e=>e.stopPropagation());
-    star.onclick=e=>{
-      e.stopPropagation(); e.preventDefault();
-      rec.doneStar = !rec.doneStar || undefined;
-      (rec.history ||= []).push({ type:'tag', t:now(), label: rec.doneStar ? 'Star sticker on (journal)' : 'Star sticker removed (journal)' });
-      save();
-      const fresh=journalDoneRow(rec, key); row.replaceWith(fresh);
-      if (rec.doneStar){ fresh.classList.add('star-pop'); }
-    };
+    const star=doneStarBtn(rec, ()=>{ const fresh=journalDoneRow(rec, key); row.replaceWith(fresh); if (rec.doneStar) fresh.classList.add('star-pop'); });
     if (rec.doneStar) row.classList.add('starred');
     row.prepend(star);
     row.title='Open this ticket (read-only). Right-click to re-date or delete it';
@@ -14938,7 +14931,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmmDay(e.at);
         const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=e.head||'(untitled)';
         const line=document.createElement('div'); line.className='ptl-line'+(e.more?' more':''); line.append(fold,tm);
-        if (e.kind==='done'){ const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent='✓'; line.append(ic); }
+        if (e.kind==='done'){ const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent='✓'; line.append(ic, doneStarBtn(e.x, rerender)); if (e.x.doneStar) it.classList.add('starred'); }
         line.append(tx);
         it.append(line);
         if (e.more){
@@ -18780,7 +18773,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       else trackOpen.add(key);
       renderTrackView();
     };
-    line.append(tm, ic, tx, marks, corner);
+    if (e.kind!=='note' && e.state==='done'){ line.append(tm, ic, doneStarBtn(e.rec, renderTrackView), tx, marks, corner); if (e.rec.doneStar) it.classList.add('starred'); }
+    else line.append(tm, ic, tx, marks, corner);
     if (opt.all){
       const tg=document.createElement('span'); tg.className='tk-tag'; tg.textContent=tr.name||'(untitled)';
       tg.title='Go to this track';
@@ -19575,6 +19569,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'Show in Journal', fn:()=>showInJournal(rec) },
       ...(extra||[]),
       { label:trackMenuLabel(rec), fn:()=>openTrackLinkMenu(rec) },
+      { label: rec.doneStar ? 'Peel off the star sticker' : 'Star sticker — mark it a highlight', icon: rec.doneStar ? '☆' : '⭐', iconColor:'#dcbf51',
+        fn:()=>{ toggleDoneStar(rec); render(); if (view==='journal') renderJournal(); if (view==='track') renderTrackView(); if (!drawer.hidden) renderList(); } },
       rec.notDone
         ? { label:'Undo failed / no-go — it was achieved', icon:'✓', iconColor:'#79b874', fn:()=>setCompletedNoGo(rec, false) }
         : { label:'Mark as failed / set no-go…', icon:'<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>', iconColor:'#e0605f', fn:()=>setCompletedNoGo(rec, true) },
@@ -19582,6 +19578,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'Use as template', fn:()=>{ closeFind(); templateFromCompleted(rec); } },
       { label:'Delete for good…', danger:true, fn:()=>deleteCompleted(rec) },
     ]);
+  }
+  // The ⭐ star sticker on a completed record (rec.doneStar): a mark only — no XP, no count. The
+  // same record shows it in the Journal, the project and track timelines and the Completed
+  // timeline, and any of them can stick it on or peel it off.
+  function toggleDoneStar(rec){
+    rec.doneStar = !rec.doneStar || undefined;
+    (rec.history ||= []).push({ type:'tag', t:now(), label: rec.doneStar ? 'Star sticker on' : 'Star sticker removed' });
+    save();
+  }
+  function doneStarBtn(rec, after){
+    const b=document.createElement('button'); b.type='button'; b.className='jr-star'+(rec.doneStar?' on':'');
+    b.textContent = rec.doneStar ? '⭐' : '☆';
+    b.title = rec.doneStar ? 'Starred — one of the highlights. Click to peel the sticker off' : 'Put a star sticker on it — pick it out as a highlight';
+    for (const ev of ['pointerdown','mousedown','dblclick']) b.addEventListener(ev, e=>e.stopPropagation());
+    b.onclick=e=>{ e.stopPropagation(); e.preventDefault(); toggleDoneStar(rec); if (after) after(); };
+    return b;
   }
   // Re-files a completed record as failed / no-go after the fact (or takes the mark back). It
   // still counts as done, XP and all, as a fresh "Failed / set no-go" close does; the reason
@@ -26463,6 +26475,7 @@ const SPRITES = {
           c.classList.add('hardwon');
           const hw=document.createElement('span'); hw.className='hw-badge'; hw.textContent='💪 Hard-won'; c.prepend(hw);
         }
+        if (x.completedAt && completed.includes(x)){ c.prepend(doneStarBtn(x, ()=>renderList())); if (x.doneStar) c.classList.add('starred'); }
         c.onclick=()=>onOpen(x);
         col.append(c);
       }
