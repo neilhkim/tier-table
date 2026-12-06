@@ -673,6 +673,11 @@
   .ptl-time{ flex:0 0 auto; font:700 10px/1 ui-monospace,monospace; color:var(--muted); font-variant-numeric:tabular-nums; }
   .ptl-ic{ flex:0 0 auto; font-size:11px; color:var(--ink-soft); }
   .ptl-tx{ flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+  .ptl-sub{ flex:0 0 auto; font:600 10px/1 ui-sans-serif,system-ui,sans-serif; color:var(--muted); white-space:nowrap; }
+  .drawer-ptl{ overflow:visible; padding:6px 4px 10px 0; }
+  .drawer-ptl .ptl-item:hover{ border-color:var(--accent); }
+  .drawer-ptl .ptl-item.notdone .ptl-tx{ text-decoration:line-through; text-decoration-color:color-mix(in srgb, var(--danger) 60%, transparent); }
+  .drawer-ptl .ptl-item.minor{ opacity:.7; }
   .pj-tl .ptl-line.more{ cursor:pointer; }
   .pj-tl .ptl-line.more:hover .ptl-tx{ color:var(--accent); }
   .pj-tl .ptl-tx{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -1758,6 +1763,9 @@
   .fgraph-head .calp-title{ flex:1 1 auto; }
   .fg-zoom button{ min-width:22px; padding-left:6px; padding-right:6px; }
   .fg-zoom button:disabled{ opacity:.35; cursor:default; }
+  .fg-rail{ position:relative; height:6px; margin:4px 24px 0 24px; border-radius:3px; background:var(--line); cursor:pointer; }
+  .fg-rail[hidden]{ display:none; }
+  .fg-thumb{ position:absolute; top:0; bottom:0; border-radius:3px; background:var(--accent); opacity:.75; }
   .fgraph svg{ touch-action:pan-y; }
   .fgraph svg{ display:block; width:100%; height:130px; touch-action:none; }
   .fgraph-pan{ cursor:grab; user-select:none; }
@@ -9461,12 +9469,27 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const bIn =zb('+','Zoom in (Ctrl + scroll over the bars)',()=>zoomBy(1,.5));
     const bOut=zb('−','Zoom out',()=>zoomBy(-1,.5));
     const bAll=zb('⟲','Show everything (or double-click the bars). Drag or scroll sideways to pan',()=>setView(0,all.length));
+    // ‹ › step a zoomed chart half a view sideways — the visible way to scroll it (dragging the
+    // bars, Shift + wheel and a trackpad swipe do the same)
+    const panBy=dir=>{ const n=i1-i0, st=Math.max(0, Math.min(all.length-n, i0+dir*Math.max(1,Math.round(n/2)))); if (st!==i0) setView(st, st+n); };
+    const bL=zb('‹','Earlier (zoom in first; or drag the bars / Shift + scroll)',()=>panBy(-1));
+    const bR=zb('›','Later (zoom in first; or drag the bars / Shift + scroll)',()=>panBy(1));
+    zseg.prepend(bL); zseg.append(bR);
+    // where the view sits in the whole range: shown only while zoomed in
+    const rail=document.createElement('div'); rail.className='fg-rail';
+    const thumb=document.createElement('div'); thumb.className='fg-thumb'; rail.append(thumb);
+    rail.title='The part of the range in view — click to jump there';
+    rail.onclick=e=>{ const r=rail.getBoundingClientRect(), n=i1-i0, c=Math.round((e.clientX-r.left)/r.width*all.length - n/2);
+      const st=Math.max(0, Math.min(all.length-n, c)); setView(st, st+n); };
     const NS='http://www.w3.org/2000/svg';
     const el=(tag, at, txt)=>{ const e=document.createElementNS(NS,tag); for(const k in at) e.setAttribute(k,at[k]); if(txt!=null) e.textContent=txt; return e; };
     let svg=null, dragged=false;
     function paint(){
       const bs=all.slice(i0,i1);
       bOut.disabled=bAll.disabled=bs.length>=all.length; bIn.disabled=bs.length<=Math.min(3,all.length);
+      bL.disabled=i0<=0; bR.disabled=i1>=all.length;
+      rail.hidden = bs.length>=all.length;
+      thumb.style.left=(i0/all.length*100)+'%'; thumb.style.width=((i1-i0)/all.length*100)+'%';
       // drawn at the host's real width so text is never stretched (pass opts.width)
       const W=Math.max(260, Math.round(opts.width||600)), H=130, L=24, B=16, T=6, pw=W-L-4, ph=H-B-T;
       // signed: values run -2..+2 around a zero line (mood); otherwise counts from 0 up
@@ -9526,7 +9549,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const up=()=>{ removeEventListener('pointermove',mv); removeEventListener('pointerup',up); setTimeout(()=>dragged=false,0); };
         addEventListener('pointermove',mv); addEventListener('pointerup',up);
       });
-      if (svg) svg.replaceWith(nsvg); else box.append(nsvg);
+      if (svg) svg.replaceWith(nsvg); else box.append(nsvg, rail);
       svg=nsvg;
     }
     paint();
@@ -27235,9 +27258,64 @@ const SPRITES = {
   let drawerTimeline=true;   // the timeline is the default; the List choice is remembered
   try{ drawerTimeline=localStorage.getItem('tier-table-drawer-timeline')!=='0'; }catch(_){ }
   const TIMELINE_MODES=['completed','forgotten','created','backlog','fading'];
+  // which timeline: 'strip' (days left to right, cards stacked) or 'circles' (the dotted line of
+  // day circles the project timeline uses, days top to bottom)
+  let drawerTlStyle='strip';
+  try{ if (localStorage.getItem('tier-table-drawer-tl-style')==='circles') drawerTlStyle='circles'; }catch(_){ }
   // items: records; dateOf(x) gives ms; onOpen(x); sub(x) gives a small status line or ''.
   // One column per day that has tickets; a "..." marks skipped empty days. Opens scrolled to the newest day.
+  // The circle-line layout of a drawer list: one circle per day on a vertical line, that day's
+  // tickets beside it. Newest day first, except the "about to forget" list, which runs soonest first.
+  function renderCircleTimeline(items, dateOf, onOpen, sub){
+    const wrap=document.createElement('div'); wrap.className='ptl drawer-ptl';
+    const days=new Map();
+    for (const x of items){ const t=dateOf(x); if (!t) continue; const k=dayKeyOf(t); if (!days.has(k)) days.set(k,[]); days.get(k).push(x); }
+    const asc = drawerMode==='fading';
+    const keys=[...days.keys()].sort(); if (!asc) keys.reverse();
+    if (!keys.length){ const e=document.createElement('div'); e.className='list-empty'; e.textContent='Nothing to show.'; return e; }
+    const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    keys.forEach((k,i)=>{
+      const list=days.get(k).sort((a,b)=>asc ? dateOf(a)-dateOf(b) : dateOf(b)-dateOf(a));
+      const t0=dateOf(list[0]), dt=new Date(t0);
+      const day=document.createElement('div'); day.className='ptl-day'; day.dataset.day=k;
+      if (i===0) day.classList.add('first');
+      if (i===keys.length-1) day.classList.add('last');
+      const dot=document.createElement('div'); dot.className='ptl-dot';
+      dot.innerHTML='<span class="m">'+MON[dt.getMonth()]+'</span><span class="d">'+dt.getDate()+'<small>('+WDAY3[dt.getDay()].slice(0,2)+')</small></span><span class="y">'+dt.getFullYear()+'</span>';
+      dot.title=dayStamp(t0)+' · '+agoWords(t0)+' · '+list.length+' ticket'+(list.length===1?'':'s');
+      const card=document.createElement('div'); card.className='ptl-card';
+      for (const x of list){
+        const it=document.createElement('div'); it.className='ptl-item done'; it.dataset.id=x.id;
+        it.style.borderLeftColor=tierVar(x.tier); it.style.cursor='pointer';
+        const line=document.createElement('div'); line.className='ptl-line';
+        const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=clockOf(new Date(dateOf(x)));
+        line.append(tm);
+        const isDone = !!x.completedAt && completed.includes(x);
+        if (isDone){
+          const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent = x.notDone ? '✗' : '✓'; line.append(ic);
+          line.append(doneStarBtn(x, ()=>renderList()));
+          if (x.doneStar) it.classList.add('starred');
+          if (x.hardWon) it.classList.add('hardwon');
+        }
+        const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=firstLine(x.text)||'(empty)'; line.append(tx);
+        const st=sub&&sub(x);
+        if (st){ const s2=document.createElement('span'); s2.className='ptl-sub'; s2.textContent=st.charAt(0).toUpperCase()+st.slice(1); line.append(s2); }
+        if (isDone && x.hardWon){ const hw=document.createElement('span'); hw.className='hw-badge'; hw.textContent='💪'; hw.title='Hard-won — earned double XP'; line.append(hw); }
+        if (x.minor) it.classList.add('minor');
+        if (x.notDone){ it.classList.add('notdone'); }
+        it.append(line);
+        if (x.notDone && (x.doneNote||'').trim()){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=x.doneNote.trim(); it.append(m); }
+        it.title=(x.text||'')+' — '+shortWhen(dateOf(x))+(x.notDone?' — failed / no-go':'')+(x.minor?' — no big deal':'');
+        it.onclick=()=>onOpen(x);
+        if (isDone) it.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openCompletedMenu(x, e.clientX, e.clientY); });
+        card.append(it);
+      }
+      day.append(dot, card); wrap.append(day);
+    });
+    return wrap;
+  }
   function renderTimeline(items, dateOf, onOpen, sub){
+    if (drawerTlStyle==='circles') return renderCircleTimeline(items, dateOf, onOpen, sub);
     // a picked bar (one day / week / month) gets wider cards
     const wrap=document.createElement('div'); wrap.className='tl'+((listSel || (drawerMode==='completed' && doneSel)) ? ' wide' : '');
     const days=new Map();
@@ -27649,11 +27727,15 @@ const SPRITES = {
       mk('Reorder (temp)',null,()=>shuffleDrawer(),'Shuffle this list for this session only — nothing is saved');
     };
     if (TIMELINE_MODES.includes(drawerMode)){
-      mk(drawerTimeline?'☰ List':'⟷ Timeline', drawerTimeline?'accent':null, ()=>{
-        drawerTimeline=!drawerTimeline;
-        try{ localStorage.setItem('tier-table-drawer-timeline', drawerTimeline?'1':'0'); }catch(_){ }
+      // three layouts, one lit: the list, the side-scrolling strip, the circle-line timeline
+      const lay=(label, on, tl, style, title)=>mk(label, on?'accent':null, ()=>{
+        drawerTimeline=tl; if (style) drawerTlStyle=style;
+        try{ localStorage.setItem('tier-table-drawer-timeline', drawerTimeline?'1':'0'); localStorage.setItem('tier-table-drawer-tl-style', drawerTlStyle); }catch(_){ }
         renderDrawerActions(); renderList();
-      }, drawerTimeline?'Back to the list':'Show these tickets on a timeline: days left to right, each day\'s tickets stacked');
+      }, title);
+      lay('☰ List', !drawerTimeline, false, null, 'A plain list');
+      lay('⟷ Strip', drawerTimeline && drawerTlStyle==='strip', true, 'strip', 'Days left to right, each day\'s tickets stacked — scroll sideways');
+      lay('⏱ Timeline', drawerTimeline && drawerTlStyle==='circles', true, 'circles', 'Days top to bottom on a line of day circles, like a project\'s timeline');
     }
     if (drawerMode==='created'){ mkShuffle(); return; }
     if (drawerMode==='backlog'){
