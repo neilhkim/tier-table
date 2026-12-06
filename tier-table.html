@@ -4098,6 +4098,19 @@
   .nimg-x:hover{ color:var(--danger); }
   /* a thumbnail says "click me": the same strip is reused for tickets and journal fields */
   .nimg img{ cursor:zoom-in; }
+  /* the picture's stored size, bottom-left on the thumbnail */
+  .nimg-size{ position:absolute; left:4px; bottom:4px; font:700 9.5px/1 ui-monospace,monospace; padding:2px 5px; border-radius:4px;
+    background:rgba(0,0,0,.62); color:#fff; pointer-events:none; }
+  /* a picture just attached: a ring that pulses a few times, so you see where it landed */
+  .nimg.nimg-new img{ outline:3px solid var(--accent); outline-offset:2px; animation:nimg-new 0.9s ease-in-out 3; }
+  @keyframes nimg-new{ 0%,100%{ outline-color:var(--accent); } 50%{ outline-color:transparent; } }
+  #detail .dsec.img-flash{ animation:dsec-img-flash 2.6s ease-out; border-radius:8px; }
+  @keyframes dsec-img-flash{ 0%,40%{ background:color-mix(in srgb, var(--accent) 22%, transparent); } 100%{ background:transparent; } }
+  /* the section header says pictures are inside, even when the section is folded */
+  .dsec-img{ font:700 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:0; text-transform:none; padding:2px 6px; border-radius:999px;
+    color:var(--ink); background:color-mix(in srgb, var(--accent) 22%, transparent); border:1px solid color-mix(in srgb, var(--accent) 50%, transparent); }
+  .dsec-img[hidden]{ display:none; }
+  @media (prefers-reduced-motion: reduce){ .nimg.nimg-new img, #detail .dsec.img-flash{ animation:none; } }
   /* ── image lightbox ── the stage is its own scroll box so a zoomed image pans by dragging */
   #lightbox{ z-index:80; background:rgba(0,0,0,.86); grid-template-rows:auto 1fr; place-items:stretch; }
   .lb-bar{ display:flex; align-items:center; gap:8px; padding:10px 14px; background:rgba(0,0,0,.5); }
@@ -20436,6 +20449,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       m.textContent = on ? '●' : '○';
       m.title = on ? 'Filled in' : 'Nothing selected';
     }
+    dsecImgBadges();
+  }
+  // "🖼 2 · 340KB" on the header of a section holding pictures: Brainstorm (pictures pasted into
+  // the title or brainstorm) and Notes (pictures pasted into notes)
+  function dsecImgBadges(){
+    const t=editing; if (!t) return;
+    const groups={ brainstorm: t.imgs||[], notes: (t.notes||[]).flatMap(n=>n.imgs||[]) };
+    for (const [k, list] of Object.entries(groups)){
+      const sec=dsecs.get(k); if (!sec) continue;
+      const head=sec.querySelector(':scope > .dsec-head'); if (!head) continue;
+      let b=head.querySelector(':scope > .dsec-img');
+      if (!b){ b=document.createElement('span'); b.className='dsec-img'; const m=head.querySelector(':scope > .dsec-mark, :scope > .dsec-grip'); m ? m.before(b) : head.append(b); }
+      b.hidden=!list.length; if (!list.length) continue;
+      const bytes=list.reduce((a,im)=>a+(im.size||0), 0);
+      b.textContent='🖼 '+list.length+' · '+prettyBytes(bytes);
+      b.title=list.length+' picture'+(list.length===1?'':'s')+' in this section, '+prettyBytes(bytes)+' stored';
+    }
   }
   // the sheet's controls re-render on click and write on input; re-mark after either settles
   let dsecMarkT=0;
@@ -23788,6 +23818,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Reading a clipboard image into a data URI is the same job wherever it is pasted, so the
   // owner is anything with an `imgs` array and a callback for "it changed". Notes keep their
   // own wrapper below because they re-render a whole grid; everything else uses this directly.
+  // Ids of pictures attached a moment ago: their thumbnails draw with a pulsing ring and are
+  // scrolled into view; the section they sit in flashes. View state only.
+  // (a function rather than a const: strips can draw before this line has run)
+  function imgFresh(){ return imgFresh.s || (imgFresh.s=new Set()); }
+  function markImgFresh(id){ imgFresh().add(id); setTimeout(()=>imgFresh().delete(id), 4000); }
+  function imgCellExtras(cell, im){
+    const sz=document.createElement('span'); sz.className='nimg-size'; sz.textContent=prettyBytes(im.size||0);
+    cell.append(sz);
+    if (imgFresh().has(im.id)){
+      cell.classList.add('nimg-new');
+      requestAnimationFrame(()=>{
+        try{ cell.scrollIntoView({ block:'nearest' }); }catch(_){ }
+        const sec=cell.closest('.dsec'); if (sec){ sec.classList.remove('img-flash'); void sec.offsetWidth; sec.classList.add('img-flash'); }
+      });
+    }
+  }
   function attachImagesTo(owner, files, done){
     const tooBig=files.filter(f=>f.size>NOTE_IMG_MAX);
     if (tooBig.length){
@@ -23802,7 +23848,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       fr.onload=async ()=>{
         const shrunk=await shrinkDataUrl(fr.result, f.type);
         owner.imgs=owner.imgs||[];
-        owner.imgs.push({ id:noteSeq++, src:shrunk.src, type:shrunk.type, size:shrunk.size });
+        const nid=noteSeq++; markImgFresh(nid);
+        owner.imgs.push({ id:nid, src:shrunk.src, type:shrunk.type, size:shrunk.size });
         if (!--pending) done();
       };
       fr.onerror=()=>{ if (!--pending) done(); };
@@ -23831,7 +23878,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       img.onclick=ev=>{ ev.stopPropagation(); openLightbox(im.src); };
       // these strips live inside press-to-pan surfaces; a click must not start a drag
       img.addEventListener('pointerdown', ev=>ev.stopPropagation());
-      cell.append(img);
+      cell.append(img); imgCellExtras(cell, im);
       if (editable){
         const x=document.createElement('button'); x.className='nimg-x'; x.textContent='×'; x.title='Remove this image';
         x.onclick=ev=>{ ev.stopPropagation(); owner.imgs=owner.imgs.filter(y=>y!==im); done(); };
@@ -23856,7 +23903,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       fr.onload=async ()=>{
         const shrunk=await shrinkDataUrl(fr.result, f.type);
         n.imgs=n.imgs||[];
-        n.imgs.push({ id:noteSeq++, src:shrunk.src, type:shrunk.type, size:shrunk.size });
+        const nid=noteSeq++; markImgFresh(nid);
+        n.imgs.push({ id:nid, src:shrunk.src, type:shrunk.type, size:shrunk.size });
         if (!--pending){ renderNotesInto(grid,task); save(); }
       };
       fr.onerror=()=>{ if (!--pending){ renderNotesInto(grid,task); save(); } };
@@ -23871,7 +23919,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const img=document.createElement('img'); img.src=im.src; img.alt='pasted image';
       img.title='Pasted image — click to expand'+(editable?' ('+prettyBytes(im.size||0)+')':'');
       img.onclick=ev=>{ ev.stopPropagation(); openLightbox(im.src); };
-      cell.append(img);
+      cell.append(img); imgCellExtras(cell, im);
       if (editable){
         const x=document.createElement('button'); x.className='nimg-x'; x.textContent='×'; x.title='Remove this image';
         x.onclick=ev=>{ ev.stopPropagation(); n.imgs=n.imgs.filter(y=>y!==im); renderNotesInto(grid,task); save(); };
@@ -26166,6 +26214,7 @@ const SPRITES = {
     const host=$('#detail-imgs'); if(!host) return;
     host.innerHTML='';
     renderImageStrip(host, editing, !detailReadonly, redrawDetailImgs);
+    dsecMarkSoon();   // the Brainstorm header's 🖼 count
   }
 
   // Keeps every project's emptySince in step with reality: stamped when it goes empty,
