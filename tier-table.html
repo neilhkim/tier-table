@@ -678,6 +678,9 @@
   .pj-tl-top .tk-add .rl-btn, .pj-tl-fold{ font-size:12px; padding:6px 10px; }
   .pj-tl-fold{ align-self:flex-start; }
   /* folded: the header alone */
+  .proj-panel.waiting{ opacity:.72; filter:saturate(.7); }
+  .proj-panel.waiting:hover{ opacity:.95; filter:none; }
+  .proj-head .pchip.pwait{ max-width:150px; color:#d49a2a; border-color:color-mix(in srgb, #d49a2a 60%, transparent); background:color-mix(in srgb, #d49a2a 14%, transparent); font-family:ui-sans-serif,system-ui,sans-serif; }
   .proj-panel.folded{ height:auto !important; min-height:0; }
   .proj-panel.folded > :not(.proj-head):not(.proj-peek):not(.proj-edge){ display:none; }
   .proj-panel.folded .proj-head{ border-bottom:0; }
@@ -6155,7 +6158,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const dl=daysLeft(t);
     if (!isNote(t) && !t.forgetExempt && dl<=WARN_DAYS){
       // ⌛ = the forget clock (a 📅 chip is the Do-on day); clicking it winds the clock back to full
-      const w=document.createElement('div'); w.className='warn'; w.textContent='⌛'+(dl<=0?'now':(dl<1?'<1d':Math.ceil(dl)+'d'));
+      const w=document.createElement('div'); w.className='warn'; w.textContent='⌛ forget '+(dl<=0?'now':(dl<1?'<1d':Math.ceil(dl)+'d'));
       const full=displayKeyFor(t.tier)==='BL' ? forgetDaysBL : forgetDays;
       w.title='Forgotten in '+(dl<=0?'moments':(dl<1?'under a day':Math.ceil(dl)+' days'))+' unless touched — click to reset the clock to '+full+' day'+(full===1?'':'s');
       stopCardPress(w);
@@ -12802,7 +12805,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const c=cands[0], n=dueDaysAway(c.day);
     const chip=document.createElement('span'); chip.className='cdate';
     // 📅 marks a planned day, so "📅 3d" never reads like the forget clock's "⌛3d"
-    chip.textContent = (c.kind==='Due' ? '📅 due ' : '📅 ') + (n===0 ? 'TODAY' : dueLabel(c.day));
+    // the word says which date it is: Due (the project's deadline) or Do (the day planned for it)
+    chip.textContent = (c.kind==='Due' ? '📅 Due ' : '📅 Do ') + (n===0 ? 'TODAY' : dueLabel(c.day));
     chip.title = (c.kind==='Due' ? 'Project due' : 'Do on — the day you planned to do it')+': '+ymdLong(c.day)+' — '+dueWords(c.day)
       + (n>0 ? ' (not a deadline to forget it)' : '');
     if (n===0){ chip.classList.add('today'); el.classList.add('day-today'); }
@@ -14305,6 +14309,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // left edge of every card inside it
       const pcol=projectColorCss(proj.color);
       if (pcol){ panel.style.setProperty('--pcol', pcol); panel.classList.add('tinted'); }
+      // waiting (the project ticket's Work status): shown in the header and the card is dimmed a little
+      const waitT=projectTicketOf(proj), waiting=!!(waitT && (waitT.special||[]).includes('waiting'));
+      panel.classList.toggle('waiting', waiting);
       const folded=!!projCollapsed[name];
       panel.classList.toggle('folded', folded);
       if (folded) delete projFocus[name];
@@ -14411,7 +14418,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // so setting one is discoverable without spending header width on an empty field.
       const dueBtn=document.createElement('button');
       dueBtn.className='pdue'+(proj.due?(' set '+dueState(proj.due)):' empty');
-      dueBtn.textContent = proj.due ? dueLabel(proj.due) : '📅';
+      dueBtn.textContent = proj.due ? '📅 Due '+dueLabel(proj.due) : '📅 Due?';
       dueBtn.title = proj.due
         ? 'Due '+proj.due+' ('+dueWords(proj.due)+') — click to change, right-click to clear'
         : 'No due date — click to set one';
@@ -14422,18 +14429,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (proj.due) setProjectDue(proj, null);
       });
       head.append(dueBtn);
-      // importance and category, read off the header without unfolding the card
+      // importance (in front of the name) and category, read off the header without unfolding the card
       const hp=PRIORITY[proj.priority];
       if (hp){
         const c=document.createElement('span'); c.className='pchip'; c.innerHTML=priIcon(proj.priority, 15);
         c.style.padding='1px 4px'; c.style.borderColor='color-mix(in srgb, '+hp.css+' 55%, transparent)';
-        c.title=hp.label+' importance'; head.append(c);
+        c.title=hp.label+' importance'; head.insertBefore(c, pname);   // right in front of the name
       }
       const hc=allCats().find(x=>x.key===proj.category);
       if (hc){
         const c=document.createElement('span'); c.className='pchip'; c.textContent=hc.glyph||hc.label;
         c.style.color=hc.color; c.style.borderColor='color-mix(in srgb, '+hc.color+' 55%, transparent)';
         c.title='Category: '+hc.label; head.append(c);
+      }
+      if (waiting){
+        const c=document.createElement('span'); c.className='pchip pwait'; c.textContent='⏳ '+flagAbbr(waitT,'waiting').replace('WAIT','Waiting');
+        c.title=flagTitle(waitT,'waiting'); head.append(c);
       }
       // what is missing, readable even with the card folded: no next action, no definition of done
       const hflag=(txt, title, fn)=>{
@@ -14450,7 +14461,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const dl=projDaysLeft(proj);
       if (isFinite(dl)){
         const warn=document.createElement('span'); warn.className='pwarn';
-        warn.textContent = '⌛'+(dl<=0 ? 'now' : (dl<1 ? '<1d' : Math.ceil(dl)+'d'));
+        warn.textContent = '⌛ forget '+(dl<=0 ? 'now' : (dl<1 ? '<1d' : Math.ceil(dl)+'d'));
         warn.title='Empty — forgotten in '+(dl<=0?'moments':dl<1?'under a day':Math.ceil(dl)+' days')+' (after '+forgetDaysProj+' day'+(forgetDaysProj===1?'':'s')+' with no tickets) — click to reset the clock to '+forgetDaysProj+' days';
         warn.addEventListener('pointerdown', e=>e.stopPropagation());
         warn.onclick=e=>{ e.stopPropagation(); proj.emptySince=now(); save(); renderProjects(); };
