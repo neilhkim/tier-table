@@ -860,7 +860,8 @@
     padding:2px 8px; border-radius:6px; color:var(--ink); background:var(--surface-2); border:1px solid var(--line); }
   .pbar-chip.pri-high{ border-color:var(--tier-S); box-shadow:inset 0 -2px 0 var(--tier-S); }
   .pbar-chip.pri-medium{ border-color:var(--tier-B); box-shadow:inset 0 -2px 0 var(--tier-B); }
-  .pbar-chip.pri-low{ border-color:var(--tier-D); box-shadow:inset 0 -2px 0 var(--tier-D); }
+  .pbar-chip.pri-low, .pbar-chip.pri-lowest{ border-color:var(--tier-D); box-shadow:inset 0 -2px 0 var(--tier-D); }
+  .pbar-chip.pri-highest{ border-color:var(--tier-S); box-shadow:inset 0 -2px 0 var(--tier-S); }
   .pbar-chip.unset{ color:var(--muted); font-weight:600; font-style:italic; }
   .pbar-chip.dod{ flex:1 1 auto; font-weight:600; border-color:var(--tag-started); }
   .pbar-chip.nodod{ flex:1 1 auto; border:2px dashed var(--tier-S); color:var(--tier-S); background:color-mix(in srgb, var(--tier-S) 10%, var(--surface)); }
@@ -13297,22 +13298,27 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // an unset priority sits below all three rather than in the middle, so "no answer yet" is
   // never mistaken for a deliberate Medium.
   const PRIORITIES=[
-    { key:'high',   label:'High',   abbr:'H', rank:0, css:'var(--tier-S)' },
-    { key:'medium', label:'Medium', abbr:'M', rank:1, css:'var(--tier-B)' },
-    { key:'low',    label:'Low',    abbr:'L', rank:2, css:'var(--tier-D)' },
+    { key:'highest', label:'Highest', abbr:'HH', rank:0, css:'var(--tier-S)' },
+    { key:'high',   label:'High',   abbr:'H', rank:1, css:'var(--tier-S)' },
+    { key:'medium', label:'Medium', abbr:'M', rank:2, css:'var(--tier-B)' },
+    { key:'low',    label:'Low',    abbr:'L', rank:3, css:'var(--tier-D)' },
+    { key:'lowest', label:'Lowest', abbr:'LL', rank:4, css:'var(--tier-D)' },
   ];
   const PRIORITY=Object.fromEntries(PRIORITIES.map(x=>[x.key,x]));
-  // Jira-style priority marks: a chevron up (High), two bars (Medium), a chevron down (Low)
+  // Jira-style priority marks: two chevrons up (Highest), a chevron up (High), two bars (Medium),
+  // a chevron down (Low), two chevrons down (Lowest)
   const PRI_ICON={
+    highest:['#d0271d','<path d="M3 8l5-5 5 5M3 13l5-5 5 5"/>'],
     high:  ['#e5493a','<path d="M3 10.5l5-5 5 5"/>'],
     medium:['#e8741a','<path d="M3 6h10M3 10h10"/>'],
     low:   ['#3b82f6','<path d="M3 5.5l5 5 5-5"/>'],
+    lowest:['#2563eb','<path d="M3 3l5 5 5-5M3 8l5 5 5-5"/>'],
   };
   function priIcon(key, size){
     const d=PRI_ICON[key]; if (!d) return '';
     return '<svg class="pri-ico" viewBox="0 0 16 16" width="'+(size||14)+'" height="'+(size||14)+'" fill="none" stroke="'+d[0]+'" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px">'+d[1]+'</svg>';
   }
-  const projPriorityRank = p => (PRIORITY[p&&p.priority]||{rank:3}).rank;
+  const projPriorityRank = p => (PRIORITY[p&&p.priority]||{rank:5}).rank;
   // Priority shows in the Projects view and orders the Race, so both must redraw.
   function setProjectPriority(p, key){
     const next = (p.priority===key) ? null : (key||null);
@@ -14016,7 +14022,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function projSortValue(p, key){
     switch (key){
-      case 'priority': return p.priority ? 3-projPriorityRank(p) : null;   // High 3 ... Low 1
+      case 'priority': return p.priority ? 5-projPriorityRank(p) : null;   // Highest 5 ... Lowest 1
       case 'created':  return projCreatedAt(p);
       case 'changed':  return projChangedAt(p);
       case 'stale':    { const c=projChangedAt(p); return c ? now()-c : null; }   // time since any sign of life
