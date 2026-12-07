@@ -11097,6 +11097,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         try{ localStorage.setItem('tier-table-jdt-size', jdtSize); }catch(_){ }
         const tl=ov.querySelector('.ptl'); if (tl) tl.style.zoom=jdtSize/100;
         ov.querySelector('.jdt-pct').textContent=jdtSize+'%';
+        if (!ov.hidden && ov._recheck) ov._recheck();   // a larger size cuts off more lines
       };
       ov._setSize=setSize;
       for (const b of ov.querySelectorAll('.jdt-size button')) b.onclick=()=>setSize(jdtSize+(+b.dataset.d));
@@ -11156,6 +11157,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // the timeline look used elsewhere: a line down the side, a circle per entry (here holding the
     // time), and a card beside it. A click on a card with more text unfolds it.
     const tl=document.createElement('div'); tl.className='ptl pj-tl';
+    const cuts=[];
     evs.forEach((x, i)=>{
       const day=document.createElement('div'); day.className='ptl-day'+(i===0?' first':'')+(i===evs.length-1?' last':'');
       const dot=document.createElement('div'); dot.className='ptl-dot'+(x.done?' jdt-dot-done':'');
@@ -11176,19 +11178,25 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       line.append(fold, ic, tx);
       if (x.note){ const n=document.createElement('span'); n.className='ptl-time'; n.textContent=x.note; line.append(n); }
       it.append(line);
-      if (x.more){
+      // a click unfolds the rest of the text (also for a title that is only cut off by the width)
+      const enable=()=>{
+        line.classList.add('more'); fold.textContent='▸';
         line.onclick=()=>{
           const open=it.classList.toggle('open');
           fold.textContent=open ? '▾' : '▸';
           it.querySelector('.ptl-more')?.remove();
           if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=x.more; it.append(m); }
         };
-      }
+      };
+      if (x.more) enable(); else cuts.push({ x, tx, enable });
       card.append(it); day.append(dot, card); tl.append(day);
     });
     if (evs.length) body.append(tl);
     ov._setSize(jdtSize);
     ov.hidden=false; ov.focus();
+    // a line the width cuts off can be unfolded to show all of it
+    ov._recheck=()=>{ for (const c of cuts) if (!c.x.more && c.tx.scrollWidth > c.tx.clientWidth+1){ c.x.more=c.x.head || c.x.text; c.enable(); } };
+    ov._recheck();
   }
   function journalDaySection(key){
     const isToday = key===todayKey();
@@ -28887,7 +28895,10 @@ const SPRITES = {
     if (tasks.some(isPJ) && foldPjNotes()) queueMicrotask(()=>render());
     persistNow(); markPushPending(); syncUndoBtn();
   }
-  function applyState(s, mode){
+  function applyState(s, mode, opts){
+    // keepView: the cloud's copy is taken whole, except where this device was looking (the view and
+    // its place in the Journal, Track and Books), which stays as it was here
+    const here = opts && opts.keepView ? { view, booksWindow, trackSel, journalOnly, journalScope, journalAnchor } : null;
     dataVer++;   // the lists are about to be replaced: any pending undo is stale
     if (mode==='new'){ tasks=[]; forgotten=[]; completed=[]; deleted=[]; graveyard=[]; someday=[]; nextId=1; }
     const shift= mode==='add'?nextId:0;
@@ -29282,6 +29293,7 @@ const SPRITES = {
     { let set=0;
       for (const c of userCats) if (!c.use){ c.use = c.label==='부동산' ? 'both' : inferCatUse(c); set++; }
       if (set) setTimeout(()=>{ persistNow(); markPushPending(); renderCatFilterButtons(); }, 0); }
+    if (here) ({ view, booksWindow, trackSel, journalOnly, journalScope, journalAnchor }=here);
     sweep(); renderNoPush(); // caller decides whether this represents a real local change worth pushing
   }
   // One-time bridge from the old free-placement canvas to project columns. A save from before
@@ -29747,7 +29759,9 @@ const SPRITES = {
       const data=JSON.parse(file.text);
       if(data.kind!=='tier-table') throw new Error('Not a tier-table file');
       cloudSha = file.sha;
-      applyState(data,'new');
+      // a copy saved on this device keeps its last view; a device with nothing saved takes the cloud's
+      let hadLocal=false; try{ hadLocal=!!JSON.parse(localStorage.getItem(LS_KEY)||'null')?.view; }catch(_){}
+      applyState(data,'new', { keepView:hadLocal });
       clearPushPending();
       setCloudStatus('ok','Synced','Pulled '+shortWhen(now()));
     }catch(err){
