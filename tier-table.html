@@ -1342,13 +1342,17 @@
   .jr-day.picked, .jr-only-row.picked, .jr-all-day.picked{ outline:2px solid var(--ink-soft); outline-offset:-1px; }
   .jr-day-head{ display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
   .jr-tl-btn.empty{ opacity:.55; }
-  #jr-daytl .sheet{ max-width:460px; }
-  .jdt-body{ display:flex; flex-direction:column; gap:2px; max-height:62vh; overflow:auto; }
-  .jdt-row{ display:flex; align-items:baseline; gap:8px; padding:5px 4px; border-bottom:1px solid var(--line-2); }
-  .jdt-time{ flex:0 0 74px; font:600 12px/1.4 ui-monospace,monospace; color:var(--ink-soft); }
-  .jdt-ic{ flex:0 0 16px; text-align:center; color:var(--accent); }
-  .jdt-tx{ flex:1; min-width:0; overflow-wrap:anywhere; }
-  .jdt-note{ font-size:11px; color:var(--muted); }
+  #jr-daytl .sheet{ max-width:520px; }
+  .jdt-body{ max-height:68vh; overflow:auto; }
+  .jdt-size{ margin-left:auto; margin-right:10px; display:inline-flex; align-items:center; gap:4px; font:600 12px/1 ui-sans-serif,system-ui,sans-serif; }
+  .jdt-pct{ min-width:38px; text-align:center; cursor:pointer; }
+  #jr-daytl .ptl{ overflow:visible; }
+  #jr-daytl .ptl-item:not(.jdt-done){ opacity:.82; font-size:12px; }
+  #jr-daytl .ptl-item.jdt-done{ font-size:13.5px; font-weight:700; border-left:4px solid var(--accent);
+    background:color-mix(in srgb, var(--accent) 16%, var(--surface-2)); }
+  #jr-daytl .ptl-item.jdt-done .ptl-time{ color:var(--accent); font-weight:800; }
+  #jr-daytl .jdt-dot-done{ background:var(--accent); color:var(--on-accent); }
+  #jr-daytl .jdt-dot-done .y{ color:var(--on-accent); }
   /* the Today button in the Journal: the one thing to press to get back */
   .jr-nav .jr-today{ background:var(--accent); color:var(--on-accent); border-color:var(--accent); font-weight:800; font-size:15px;
     padding:7px 20px; border-radius:10px; box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent), 0 2px 8px rgba(0,0,0,.3); cursor:pointer; }
@@ -11058,39 +11062,132 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     $('#journal').querySelectorAll('.picked').forEach(x=>x.classList.remove('picked'));
     $('#journal').querySelectorAll(JR_PICK_SEL).forEach(x=>{ if (x.dataset.day===journalPickedDay) x.classList.add('picked'); });
   }, true);
-  // A day's ⏱ Timeline: tickets completed that day and fields typed in, by the clock.
+  // When a field was typed in, for the day's ⏱ Timeline: one stamp per 10 minutes of typing, in any
+  // text box of a day (a field, or a row of a list such as Remember or People). Keyed by the field,
+  // or by 'list:' and the section's heading for a list row.
+  document.addEventListener('input', e=>{
+    const el=e.target;
+    if (!e.isTrusted || !el.closest || !el.closest('#journal, #daypop') || !(el.tagName==='TEXTAREA' || el.tagName==='INPUT')) return;
+    const day=el.closest('[data-day]')?.dataset.day; if (!day) return;
+    let f=el.dataset.jrField;
+    if (!f){
+      const lbl=el.closest('.jr-sec')?.querySelector(':scope > .jr-lbl')?.firstChild?.textContent;
+      if (!lbl) return;
+      f='list:'+lbl.trim();
+    }
+    const arr=((journalEntry(day,true).edits ||= {})[f] ||= []), t=now();
+    if (arr.length && t-arr[arr.length-1] < 600000) arr[arr.length-1]=t; else arr.push(t);
+  }, true);
+  // A day's ⏱ Timeline: tickets and projects completed that day and fields typed in, by the clock.
+  let jdtSize=85;   // the day timeline's text size, percent
+  try{ jdtSize=Math.min(200, Math.max(50, +localStorage.getItem('tier-table-jdt-size')||85)); }catch(_){ }
   function openDayTimeline(key){
     let ov=document.getElementById('jr-daytl');
     if (!ov){
       ov=document.createElement('div'); ov.id='jr-daytl'; ov.className='overlay'; ov.tabIndex=-1;
-      ov.innerHTML='<div class="sheet"><h3><span class="jdt-t"></span><span class="x" title="Close (Esc)">×</span></h3><div class="jdt-body"></div></div>';
+      ov.innerHTML='<div class="sheet"><h3><span class="jdt-t"></span><span class="jdt-size"><button type="button" class="rl-btn" data-d="-10" title="Smaller text">A−</button><span class="jdt-pct" title="Click to reset"></span><button type="button" class="rl-btn" data-d="10" title="Larger text">A+</button></span><span class="x" title="Close (Esc)">×</span></h3><div class="jdt-body"></div></div>';
       document.body.append(ov);
       const close=()=>{ ov.hidden=true; };
       ov.addEventListener('pointerdown', e=>{ if (e.target===ov) close(); });
       ov.querySelector('.x').onclick=close;
       ov.addEventListener('keydown', e=>{ if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); } });
+      // text size, in percent; kept for this device. Ctrl+Shift+wheel does the same.
+      const setSize=n=>{
+        jdtSize=Math.min(200, Math.max(50, n));
+        try{ localStorage.setItem('tier-table-jdt-size', jdtSize); }catch(_){ }
+        const tl=ov.querySelector('.ptl'); if (tl) tl.style.zoom=jdtSize/100;
+        ov.querySelector('.jdt-pct').textContent=jdtSize+'%';
+      };
+      ov._setSize=setSize;
+      for (const b of ov.querySelectorAll('.jdt-size button')) b.onclick=()=>setSize(jdtSize+(+b.dataset.d));
+      ov.querySelector('.jdt-pct').onclick=()=>setSize(85);
+      ov.addEventListener('wheel', e=>{ if (!(e.ctrlKey||e.metaKey) || !e.shiftKey) return; e.preventDefault(); setSize(jdtSize+(e.deltaY<0 ? 10 : -10)); }, { passive:false });
     }
-    const evs=[];
+    const evs=[], nl=String.fromCharCode(10);
+    const first=t=>String(t||'').trim().split(nl)[0] || '(untitled)';
+    const onDay=ms=>!!ms && dayKeyOf(ms)===key;
+    // what was finished: the tickets and projects completed (these are the ones the pop-up stresses)
     for (const c of completed){
-      if (!c.completedAt || dayKeyOf(c.completedAt)!==key) continue;
-      const title=String(c.text||'').trim().split(String.fromCharCode(10))[0] || '(untitled)';
-      evs.push({ at:c.completedAt, ic:c.notDone ? '✗' : '✓', text:title, note:c.minor ? 'no big deal' : c.notDone ? 'failed / no-go' : '' });
+      if (!onDay(c.completedAt)) continue;
+      evs.push({ at:c.completedAt, ic:c.notDone ? '✗' : '✓', text:first(c.text), done:true, note:c.minor ? 'no big deal' : c.notDone ? 'failed / no-go' : 'done' });
+    }
+    for (const p of projectsCompletedOn(key)) evs.push({ at:p.completedAt, ic:'✓', text:'Project: '+p.name, done:true, note:'project done' });
+    for (const c of completed) if (onDay(c.createdAt) && c.createdAt!==c.completedAt) evs.push({ at:c.createdAt, ic:'＋', text:first(c.text), note:'ticket created' });
+    // tickets, Reference notes and projects: made, and changed
+    for (const t of tasks){
+      if (isPJ(t)) continue;
+      const what = isPerm(t) ? 'Reference note' : isProject(t) ? 'project' : isNote(t) ? 'note' : 'ticket';
+      if (onDay(t.createdAt)) evs.push({ at:t.createdAt, ic:'＋', text:first(t.text), note:what+' created' });
+      if (onDay(t.lastTouched) && (!t.createdAt || t.lastTouched-t.createdAt>60000)) evs.push({ at:t.lastTouched, ic:'✎', text:first(t.text), note:what+' edited' });
+    }
+    // tracks: notes written or edited, tickets linked
+    for (const tr of tracks){
+      if (tr.deletedAt) continue;
+      if (onDay(tr.createdAt)) evs.push({ at:tr.createdAt, ic:'＋', text:'Track: '+tr.name, note:'track created' });
+      for (const n of tr.notes||[]){
+        if (n.off) continue;
+        if (onDay(n.at)) evs.push({ at:n.at, ic:'✎', text:first(n.text), more:String(n.text||'').trim().includes(nl) ? String(n.text).trim() : '', note:'note on track '+tr.name });
+        if (onDay(n.ed) && n.ed-(n.at||0)>60000) evs.push({ at:n.ed, ic:'✎', text:first(n.text), note:'note on track '+tr.name+' edited' });
+      }
+      for (const l of tr.links||[]){
+        if (l.off || !onDay(l.at)) continue;
+        const got=trackRecOf(l.tid);
+        evs.push({ at:l.at, ic:'⟿', text:got ? first(got.rec.text) : '(ticket)', note:'linked to track '+tr.name });
+      }
+    }
+    // books: no clock time kept for these, so they sit at the top of the day
+    const [by,bm,bd]=key.split('-').map(Number), dayStart=new Date(by,(bm||1)-1,bd||1).getTime();
+    for (const b of books){
+      if (b.started===key) evs.push({ at:dayStart, ic:'📖', text:b.title||'(book)', note:'started reading', notime:true });
+      if (b.finished===key) evs.push({ at:dayStart, ic:'📖', text:b.title||'(book)', note:'finished', notime:true });
     }
     const ed=journalEntry(key,false).edits||{};
-    for (const f of Object.keys(ed)) for (const t of ed[f]) evs.push({ at:t, ic:'✎', text:onlyLabel(f), note:'typed in' });
-    evs.sort((a,b)=>a.at-b.at);
-    ov.querySelector('.jdt-t').textContent='⏱ '+dayLabel(key);
-    const body=ov.querySelector('.jdt-body'); body.innerHTML='';
-    if (!evs.length){ const e=document.createElement('div'); e.className='jr-empty'; e.textContent='Nothing completed or typed in on this day yet. Typing times are kept from now on.'; body.append(e); }
-    for (const x of evs){
-      const row=document.createElement('div'); row.className='jdt-row';
-      const tm=document.createElement('span'); tm.className='jdt-time'; tm.textContent=(dayKeyOf(x.at)===key ? '' : shortDay(dayKeyOf(x.at))+' ')+hhmm(x.at);
-      const ic=document.createElement('span'); ic.className='jdt-ic'; ic.textContent=x.ic;
-      const tx=document.createElement('span'); tx.className='jdt-tx'; tx.textContent=x.text;
-      row.append(tm, ic, tx);
-      if (x.note){ const n=document.createElement('span'); n.className='jdt-note'; n.textContent=x.note; row.append(n); }
-      body.append(row);
+    for (const f of Object.keys(ed)){
+      const label=f.startsWith('list:') ? f.slice(5) : onlyLabel(f);
+      const body=f.startsWith('list:') ? '' : String((journalEntry(key,false)[f])||'').trim();
+      const head=body ? label+': '+body.split(nl)[0] : label;
+      const more=body && (body.includes(nl) || body.length>90) ? body : '';
+      for (const t of ed[f]) evs.push({ at:t, ic:'✎', text:label, head, more, note:'typed in' });
     }
+    evs.sort((a,b)=>a.at-b.at);
+    ov.querySelector('.jdt-t').textContent='⏱ '+dayLabel(key)+' — '+evs.length+' action'+(evs.length===1?'':'s');
+    const body=ov.querySelector('.jdt-body'); body.innerHTML='';
+    if (!evs.length){ const e=document.createElement('div'); e.className='jr-empty'; e.textContent='Nothing recorded on this day yet. Typing times in the journal are kept from now on.'; body.append(e); }
+    // the timeline look used elsewhere: a line down the side, a circle per entry (here holding the
+    // time), and a card beside it. A click on a card with more text unfolds it.
+    const tl=document.createElement('div'); tl.className='ptl pj-tl';
+    evs.forEach((x, i)=>{
+      const day=document.createElement('div'); day.className='ptl-day'+(i===0?' first':'')+(i===evs.length-1?' last':'');
+      const dot=document.createElement('div'); dot.className='ptl-dot'+(x.done?' jdt-dot-done':'');
+      if (x.notime){ const d=document.createElement('span'); d.className='d'; d.textContent=x.ic; dot.append(d); }
+      else {
+        const c=hhmm(x.at), m=document.createElement('span'), d=document.createElement('span');
+        m.className='m'; m.textContent=c.slice(-1)==='a' ? 'am' : c.slice(-1)==='p' ? 'pm' : '';
+        d.className='d'; d.textContent=/[ap]$/.test(c) ? c.slice(0, -1) : c;
+        dot.append(m, d);
+        if (dayKeyOf(x.at)!==key){ const y=document.createElement('span'); y.className='y'; y.textContent=shortDay(dayKeyOf(x.at)); dot.append(y); }
+      }
+      const card=document.createElement('div'); card.className='ptl-card';
+      const it=document.createElement('div'); it.className='ptl-item'+(x.done?' jdt-done':'');
+      const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent=x.more ? '▸' : '';
+      const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent=x.ic;
+      const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=x.head || x.text;
+      const line=document.createElement('div'); line.className='ptl-line'+(x.more ? ' more' : '');
+      line.append(fold, ic, tx);
+      if (x.note){ const n=document.createElement('span'); n.className='ptl-time'; n.textContent=x.note; line.append(n); }
+      it.append(line);
+      if (x.more){
+        line.onclick=()=>{
+          const open=it.classList.toggle('open');
+          fold.textContent=open ? '▾' : '▸';
+          it.querySelector('.ptl-more')?.remove();
+          if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=x.more; it.append(m); }
+        };
+      }
+      card.append(it); day.append(dot, card); tl.append(day);
+    });
+    if (evs.length) body.append(tl);
+    ov._setSize(jdtSize);
     ov.hidden=false; ov.focus();
   }
   function journalDaySection(key){
@@ -11109,10 +11206,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const n=document.createElement('span'); n.className='jr-n'; n.textContent=journalDoneCount(key);
     dh.append(dl,rel,jrDayFoldBar(key, sec),n);
     {
-      const nEv=done.length + Object.values(journalEntry(key,false).edits||{}).reduce((a,l)=>a+l.length, 0);
-      const tl=document.createElement('button'); tl.className='rl-btn jr-tl-btn'+(nEv?'':' empty'); tl.type='button';
-      tl.textContent='⏱ Timeline'+(nEv?' '+nEv:'');
-      tl.title='This day, hour by hour: tickets completed and fields typed in';
+      const tl=document.createElement('button'); tl.className='rl-btn jr-tl-btn'; tl.type='button';
+      tl.textContent='⏱ Timeline';
+      tl.title='This day, hour by hour: what you finished (stressed), and what you made, changed or typed in';
       tl.addEventListener('pointerdown', e=>e.stopPropagation());
       tl.onclick=e=>{ e.stopPropagation(); openDayTimeline(key); };
       dh.append(tl);
@@ -11614,13 +11710,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ta.className='jr-input'; ta.rows=rows||2; ta.placeholder=placeholder;
     ta.value=journalEntry(key,false)[field]||'';
     ta.dataset.jrKey=key; ta.dataset.jrField=field;
-    ta.oninput=()=>{
-      const e=journalEntry(key,true); e[field]=ta.value;
-      // when it was typed in, for the day's ⏱ Timeline: one stamp per 10 minutes of typing
-      const arr=((e.edits ||= {})[field] ||= []), t=now();
-      if (arr.length && t-arr[arr.length-1] < 600000) arr[arr.length-1]=t; else arr.push(t);
-      persist(); growJournalInput(ta);
-    };
+    ta.oninput=()=>{ journalEntry(key,true)[field]=ta.value; persist(); growJournalInput(ta); };
     ta.onblur=()=>{ pruneJournal(); save(); };
     ta.addEventListener('pointerdown', e=>e.stopPropagation());
     // after layout, so scrollHeight is the real one rather than a pre-styled guess, and
