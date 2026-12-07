@@ -18464,7 +18464,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (trackSel===TRACK_ALL){
       const head=document.createElement('div'); head.className='tk-head';
       const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='All tracks';
-      head.append(t, trackOrderBtn());
+      head.append(t, trackSizeBox(), trackOrderBtn());
       main.append(head);
       const evs=live.flatMap(trackEvents);
       const st=document.createElement('div'); st.className='tk-stat';
@@ -18515,7 +18515,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         setTopShut(false); requestAnimationFrame(()=>{ const f=$('#track-view textarea[data-fkey="tk:draft:'+tr.id+'"]'); if (f) f.focus(); }); };
       head.append(addBtn);
     }
-    head.append(lines, linkBtn, trackOrderBtn(), more);
+    head.append(lines, linkBtn, trackSizeBox(), trackOrderBtn(), more);
     top.append(head);
     top.classList.toggle('shut', trackTopShut);
     if (trackTopShut){ main.append(buildTrackTimeline(evs, { color:tr.color })); return; }
@@ -18605,6 +18605,24 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
     main.append(buildTrackTimeline(evs, { color:tr.color }));
   }
+  // Text size of the timeline, in percent. Per device. Ctrl+Shift+wheel over the timeline does the same.
+  let trackSize=100;
+  try{ trackSize=Math.min(200, Math.max(60, +localStorage.getItem('tier-table-track-size')||100)); }catch(_){ }
+  function setTrackSize(n){
+    trackSize=Math.min(200, Math.max(60, n));
+    try{ localStorage.setItem('tier-table-track-size', trackSize); }catch(_){ }
+    for (const el of document.querySelectorAll('#track-view .tk-tl')) el.style.zoom=trackSize/100;
+    for (const el of document.querySelectorAll('#track-view .tk-size-val')) el.textContent=trackSize+'%';
+  }
+  function trackSizeBox(){
+    const box=document.createElement('span'); box.className='tk-size';
+    box.style.cssText='display:inline-flex;align-items:center;gap:4px';
+    const mk=(txt, d, title)=>{ const b=document.createElement('button'); b.className='rl-btn'; b.textContent=txt; b.title=title; b.onclick=()=>setTrackSize(trackSize+d); return b; };
+    const v=document.createElement('span'); v.className='tk-size-val'; v.textContent=trackSize+'%'; v.title='Click to reset to 100%';
+    v.style.cssText='min-width:36px;text-align:center;font-size:12px;cursor:pointer'; v.onclick=()=>setTrackSize(100);
+    box.append(mk('A−', -10, 'Smaller text in the timeline'), v, mk('A+', 10, 'Larger text in the timeline'));
+    return box;
+  }
   function trackOrderBtn(){
     const b=document.createElement('button'); b.className='rl-btn';
     b.textContent=trackNewFirst ? '↓ Newest first' : '↑ Oldest first';
@@ -18618,6 +18636,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // entries), with the day's circle opening that day in the Journal.
   function buildTrackTimeline(evs, opt={}){
     const wrap=document.createElement('div'); wrap.className='ptl tk-tl';
+    if (trackSize!==100) wrap.style.zoom=trackSize/100;
+    wrap.addEventListener('wheel', e=>{
+      if (!(e.ctrlKey||e.metaKey) || !e.shiftKey) return;
+      e.preventDefault(); setTrackSize(trackSize+(e.deltaY<0 ? 10 : -10));
+    }, { passive:false });
     if (!evs.length){
       const e=document.createElement('div'); e.className='tk-empty';
       e.textContent='Nothing on this track yet — add a dated note above, or right-click any ticket, Reference note or completed ticket → Track.';
