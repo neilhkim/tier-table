@@ -14127,7 +14127,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const projPeekN = proj => (Number.isInteger(proj.peek) ? proj.peek : projPeekLines);
   // Drag a folded panel's bottom edge: down shows more summary lines, up fewer, a line per row's
   // height. The rows are all built already (hidden past the count), so the drag only shows and
-  // hides them; the count is kept on the project when it ends. Double-click goes back to the default.
+  // hides them; the count is kept for every project when it ends. Double-click goes back to 2 lines.
   function projPeekDrag(e, panel, proj){
     const box=panel.querySelector('.proj-peek'); if (!box) return;
     const rows=[...box.children], total=rows.length;
@@ -14145,7 +14145,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       tgt.removeEventListener('pointermove', move); tgt.removeEventListener('pointerup', end); tgt.removeEventListener('pointercancel', end);
       panel.classList.remove('resizing', 'peeking');
       lastDragEnd=now();
-      if (n!==start){ proj.peek=n; persist(); renderProjects(); }
+      // the count is for every project: it becomes the default, and each one's own count is dropped
+      if (n!==start){ projPeekLines=n; for (const p of projects) delete p.peek; persist(); renderProjects(); }
     };
     tgt.addEventListener('pointermove', move); tgt.addEventListener('pointerup', end); tgt.addEventListener('pointercancel', end);
   }
@@ -14356,10 +14357,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const side of ['l','r','b']){
         const s=document.createElement('div'); s.className='proj-edge '+side;
         s.title = (side==='b' && folded)
-          ? 'Drag down for more summary lines, up for fewer — double-click for the default'
+          ? 'Drag down for more summary lines, up for fewer — for every project. Double-click for 2 lines.'
           : 'Drag to resize every project panel'+(side==='b'?'':' — on touch, hold first; a quick drag moves the project');
         s.addEventListener('dblclick', e=>{ e.stopPropagation();
-          if (side==='b' && folded){ delete proj.peek; persist(); renderProjects(); return; }
+          if (side==='b' && folded){ projPeekLines=2; for (const p of projects) delete p.peek; persist(); renderProjects(); return; }
           projPanelSize=null; persist(); renderProjects(); });
         panel.append(s);
       }
@@ -29251,7 +29252,7 @@ const SPRITES = {
       // h may be null: a width set from a folded panel leaves the height at its default
       projPanelSize = (ps && ps.w>0) ? { w:Math.round(ps.w), h:(ps.h>0 ? Math.round(ps.h) : null) } : null;
       projLayout = s.projLayout==='free' ? 'free' : 'grid';
-      if (Number.isInteger(s.projPeekLines) && s.projPeekLines>=0 && s.projPeekLines<=6) projPeekLines=s.projPeekLines;
+      if (Number.isInteger(s.projPeekLines) && s.projPeekLines>=0 && s.projPeekLines<=12) projPeekLines=s.projPeekLines;
       // Recurring rules. Every field is re-read defensively: a rule drives ticket creation, so
       // a malformed one from an older or hand-edited save must not spawn nonsense forever.
       recurring = Array.isArray(s.recurring) ? s.recurring.map(r=>({
