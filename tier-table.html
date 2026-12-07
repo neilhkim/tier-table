@@ -983,8 +983,8 @@
   .tf-nav button:hover:not(:disabled){ background:rgba(255,255,255,.18); color:#fff; }
   .tf-nav button:disabled{ opacity:.3; cursor:default; }
   .tf-nav button[hidden]{ display:none; }
-  #tf-comp{ color:#fff; background:color-mix(in srgb, var(--accent) 55%, transparent); border-color:var(--accent); }
-  #tf-comp:hover{ background:var(--accent); }
+  #tf-comp, #ff-comp{ color:#fff; background:color-mix(in srgb, var(--accent) 55%, transparent); border-color:var(--accent); }
+  #tf-comp:hover, #ff-comp:hover{ background:var(--accent); }
   .tf-size button{ cursor:pointer; min-width:34px; padding:5px 9px; border-radius:7px; font:700 12px/1 ui-sans-serif,system-ui,sans-serif;
     color:rgba(255,255,255,.7); background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); }
   .tf-size button:hover{ background:rgba(255,255,255,.18); color:#fff; }
@@ -1341,6 +1341,19 @@
   /* the day clicked last (Journal and JList share it): an outline, so it stacks on today/current */
   .jr-day.picked, .jr-only-row.picked, .jr-all-day.picked{ outline:2px solid var(--ink-soft); outline-offset:-1px; }
   .jr-day-head{ display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  .jr-tl-btn.empty{ opacity:.55; }
+  #jr-daytl .sheet{ max-width:460px; }
+  .jdt-body{ display:flex; flex-direction:column; gap:2px; max-height:62vh; overflow:auto; }
+  .jdt-row{ display:flex; align-items:baseline; gap:8px; padding:5px 4px; border-bottom:1px solid var(--line-2); }
+  .jdt-time{ flex:0 0 74px; font:600 12px/1.4 ui-monospace,monospace; color:var(--ink-soft); }
+  .jdt-ic{ flex:0 0 16px; text-align:center; color:var(--accent); }
+  .jdt-tx{ flex:1; min-width:0; overflow-wrap:anywhere; }
+  .jdt-note{ font-size:11px; color:var(--muted); }
+  /* the Today button in the Journal: the one thing to press to get back */
+  .jr-nav .jr-today{ background:var(--accent); color:var(--on-accent); border-color:var(--accent); font-weight:800; font-size:15px;
+    padding:7px 20px; border-radius:10px; box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent), 0 2px 8px rgba(0,0,0,.3); cursor:pointer; }
+  .jr-nav .jr-today:hover{ filter:brightness(1.12); transform:translateY(-1px); }
+  .jr-nav .jr-today:active{ transform:translateY(1px); box-shadow:0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
   .jr-date{ font-weight:700; font-size:14px; line-height:1.2; color:var(--ink); }
   .jr-rel{ font:700 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
   .jr-n{ margin-left:auto; font:800 10.5px/1 ui-monospace,monospace; color:var(--ink-soft);
@@ -4630,7 +4643,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div id="tf-text" tabindex="-1"></div>
       <span class="tf-line"></span>
       <textarea id="tf-brain" rows="4" placeholder="Brainstorm — steps, ideas, sub-thoughts…"></textarea>
-      <span class="tf-nav"><button type="button" id="tf-prev" title="Previous ticket (← or [)">‹ Prev</button><button type="button" id="tf-comp" title="Complete this ticket (C)">✓ Complete</button><button type="button" id="tf-next" title="Next ticket (→ or ])">Next ›</button></span>
+      <span class="tf-nav"><button type="button" id="tf-prev" title="Previous ticket (← or [)">‹ Prev</button><button type="button" id="tf-comp" title="Complete this ticket (C)">✓ Complete</button><button type="button" id="tf-comp-more" title="More ways to complete: with a comment, on a past date, no big deal, failed / no-go">▾</button><button type="button" id="tf-next" title="Next ticket (→ or ])">Next ›</button></span>
       <span class="tf-size"><button type="button" id="tf-smaller" title="Smaller text (−)">A−</button><button type="button" id="tf-reset" title="Default size (0)">A</button><button type="button" id="tf-bigger" title="Bigger text (+)">A+</button></span>
       <span class="tf-hint"><kbd>Enter</kbd> or <kbd>Esc</kbd> to return · <kbd>←</kbd> <kbd>→</kbd> prev/next · <kbd>C</kbd> complete · <kbd>Tab</kbd> brainstorm · <kbd>+</kbd> <kbd>−</kbd> or Ctrl+wheel for size</span>
     </div>
@@ -4645,6 +4658,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <textarea id="ff-edit" class="fx-off" data-user-sized="1" hidden></textarea>
       <div id="ff-read" tabindex="-1" hidden></div>
       <span class="tf-line"></span>
+      <span class="tf-nav" id="ff-comp-bar" hidden><button type="button" id="ff-comp" title="Complete this ticket (C when rendered)">✓ Complete</button><button type="button" id="ff-comp-more" title="More ways to complete: with a comment, on a past date, no big deal, failed / no-go">Options ▾</button></span>
       <span class="tf-hint" id="ff-hint"></span>
     </div>
   </div>
@@ -5068,24 +5082,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     rtStart(ta);
   }
   let rtPending=null;   // the field that had the caret while the editor was loading
-  // The "Vim" button in the corner of each field that can take the editor. It flips the same
-  // switch as Settings, and carries the caret straight into the field in the new mode.
-  function syncVimButton(ta, host){
-    let btn=host.querySelector(':scope > .ta-vim');
-    if (!rtWants(ta)){ if (btn) btn.remove(); return; }
-    if (!btn){
-      btn=document.createElement('button');
-      btn.type='button'; btn.className='ta-pin ta-vim'; btn.tabIndex=-1; btn.textContent='Vim';
-      // pointerdown + preventDefault: the field keeps the caret through the click
-      btn.addEventListener('pointerdown', e=>{ e.preventDefault(); e.stopPropagation(); rtToggleVim(ta); });
-      host.append(btn);
-    }
-    rtVimBtnState(btn, !!(rtCur && rtCur.ta===ta && rtCur.vim));
-  }
-  function rtVimBtnState(btn, on){
-    btn.classList.toggle('on', on);
-    btn.title = on ? 'Vim keys are on — click (or :q) to turn them off' : 'Turn on Vim keys in this box  ( Ctrl+Alt+Shift+V )';
-  }
+  function syncVimButton(ta, host){ host.querySelector(':scope > .ta-vim')?.remove(); }   // no Vim button: Ctrl+Alt+Shift+V only
   // Vim on or off for the box being typed in, where it stands, without leaving it. :q turns it
   // off this way. Turning it on lands in normal mode.
   function rtSetVim(st, on){
@@ -5093,8 +5090,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const cm=st.cm;
     cm.setOption('keyMap', on ? 'vim' : 'default');
     st.wrap.classList.toggle('rt-vim', on);
-    const b=st.ta.closest('.ta-wrap')?.querySelector(':scope > .ta-vim');
-    if (b) rtVimBtnState(b, on);
     cm.focus();
   }
   function rtToggleVim(ta){
@@ -5293,7 +5288,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       else if (s0!=null && (vim || !(s0===len && (e0==null || e0===len)))) cm.setSelection(cm.posFromIndex(s0), cm.posFromIndex(e0!=null ? e0 : s0));
       else cm.setCursor({line:0, ch:0});
       wrap.classList.add('rt-focus');
-      const vb=ta.closest('.ta-wrap')?.querySelector(':scope > .ta-vim'); if (vb) rtVimBtnState(vb, vim);
     } finally { rtSwapping=null; }
   }
   function rtHook(st){
@@ -9673,7 +9667,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const next=document.createElement('button'); next.className='rl-btn'; next.textContent='↓';
       next.title='Next day — later (↓ or })';
       next.onclick=()=>stepJournalDay(1);
-      const today=document.createElement('button'); today.className='rl-btn'; today.textContent='Today';
+      const today=document.createElement('button'); today.className='rl-btn jr-today'; today.textContent='● Today';
       today.title='Jump to today (t)';
       today.onclick=()=>{ scrollJournalToDay(todayKey()); };
       // REMNANT: a "One field" / "Full day" toggle sat here; the JList tab (and the o key) does it now
@@ -9699,7 +9693,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       cur.textContent='This '+journalScope;
       cur.title='Back to the '+journalScope+' we are in';
       cur.onclick=()=>{ journalAnchor=null; persist(); renderJournal(); };
-      const today=document.createElement('button'); today.className='rl-btn'; today.textContent='Today';
+      const today=document.createElement('button'); today.className='rl-btn jr-today'; today.textContent='● Today';
       today.title='Jump to today in Daily view (t)';
       today.onclick=()=>{ journalScope='day'; journalAnchor=null; journalOnly=null; persist(); renderJournal(); scrollJournalToDay(todayKey()); };
       nav.append(prev,next,cur,today);
@@ -11064,6 +11058,41 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     $('#journal').querySelectorAll('.picked').forEach(x=>x.classList.remove('picked'));
     $('#journal').querySelectorAll(JR_PICK_SEL).forEach(x=>{ if (x.dataset.day===journalPickedDay) x.classList.add('picked'); });
   }, true);
+  // A day's ⏱ Timeline: tickets completed that day and fields typed in, by the clock.
+  function openDayTimeline(key){
+    let ov=document.getElementById('jr-daytl');
+    if (!ov){
+      ov=document.createElement('div'); ov.id='jr-daytl'; ov.className='overlay'; ov.tabIndex=-1;
+      ov.innerHTML='<div class="sheet"><h3><span class="jdt-t"></span><span class="x" title="Close (Esc)">×</span></h3><div class="jdt-body"></div></div>';
+      document.body.append(ov);
+      const close=()=>{ ov.hidden=true; };
+      ov.addEventListener('pointerdown', e=>{ if (e.target===ov) close(); });
+      ov.querySelector('.x').onclick=close;
+      ov.addEventListener('keydown', e=>{ if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); } });
+    }
+    const evs=[];
+    for (const c of completed){
+      if (!c.completedAt || dayKeyOf(c.completedAt)!==key) continue;
+      const title=String(c.text||'').trim().split(String.fromCharCode(10))[0] || '(untitled)';
+      evs.push({ at:c.completedAt, ic:c.notDone ? '✗' : '✓', text:title, note:c.minor ? 'no big deal' : c.notDone ? 'failed / no-go' : '' });
+    }
+    const ed=journalEntry(key,false).edits||{};
+    for (const f of Object.keys(ed)) for (const t of ed[f]) evs.push({ at:t, ic:'✎', text:onlyLabel(f), note:'typed in' });
+    evs.sort((a,b)=>a.at-b.at);
+    ov.querySelector('.jdt-t').textContent='⏱ '+dayLabel(key);
+    const body=ov.querySelector('.jdt-body'); body.innerHTML='';
+    if (!evs.length){ const e=document.createElement('div'); e.className='jr-empty'; e.textContent='Nothing completed or typed in on this day yet. Typing times are kept from now on.'; body.append(e); }
+    for (const x of evs){
+      const row=document.createElement('div'); row.className='jdt-row';
+      const tm=document.createElement('span'); tm.className='jdt-time'; tm.textContent=(dayKeyOf(x.at)===key ? '' : shortDay(dayKeyOf(x.at))+' ')+hhmm(x.at);
+      const ic=document.createElement('span'); ic.className='jdt-ic'; ic.textContent=x.ic;
+      const tx=document.createElement('span'); tx.className='jdt-tx'; tx.textContent=x.text;
+      row.append(tm, ic, tx);
+      if (x.note){ const n=document.createElement('span'); n.className='jdt-note'; n.textContent=x.note; row.append(n); }
+      body.append(row);
+    }
+    ov.hidden=false; ov.focus();
+  }
   function journalDaySection(key){
     const isToday = key===todayKey();
     const sec=document.createElement('section'); sec.className='jr-day'+(isToday?' today':'')+(key===journalPickedDay?' picked':'');
@@ -11079,6 +11108,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const done=completedOn(key);
     const n=document.createElement('span'); n.className='jr-n'; n.textContent=journalDoneCount(key);
     dh.append(dl,rel,jrDayFoldBar(key, sec),n);
+    {
+      const nEv=done.length + Object.values(journalEntry(key,false).edits||{}).reduce((a,l)=>a+l.length, 0);
+      const tl=document.createElement('button'); tl.className='rl-btn jr-tl-btn'+(nEv?'':' empty'); tl.type='button';
+      tl.textContent='⏱ Timeline'+(nEv?' '+nEv:'');
+      tl.title='This day, hour by hour: tickets completed and fields typed in';
+      tl.addEventListener('pointerdown', e=>e.stopPropagation());
+      tl.onclick=e=>{ e.stopPropagation(); openDayTimeline(key); };
+      dh.append(tl);
+    }
     // Each day carries its own ‹ › — the toolbar's pair scrolls out of reach the moment you
     // move, so the controls have to travel with the thing they move between.
     dh.append(dayNavPair(key));
@@ -11576,7 +11614,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ta.className='jr-input'; ta.rows=rows||2; ta.placeholder=placeholder;
     ta.value=journalEntry(key,false)[field]||'';
     ta.dataset.jrKey=key; ta.dataset.jrField=field;
-    ta.oninput=()=>{ journalEntry(key,true)[field]=ta.value; persist(); growJournalInput(ta); };
+    ta.oninput=()=>{
+      const e=journalEntry(key,true); e[field]=ta.value;
+      // when it was typed in, for the day's ⏱ Timeline: one stamp per 10 minutes of typing
+      const arr=((e.edits ||= {})[field] ||= []), t=now();
+      if (arr.length && t-arr[arr.length-1] < 600000) arr[arr.length-1]=t; else arr.push(t);
+      persist(); growJournalInput(ta);
+    };
     ta.onblur=()=>{ pruneJournal(); save(); };
     ta.addEventListener('pointerdown', e=>e.stopPropagation());
     // after layout, so scrollHeight is the real one rather than a pre-styled guess, and
@@ -13180,11 +13224,55 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ensureProjectTickets();   // the project's own ticket is titled with the name it just lost
     save(); render();   // tickets carry the name too, so the whole board must redraw
   }
+  // Asks what to do with the project's task tickets and notes (a menu at the spot you clicked),
+  // then confirms with the counts. The first three keep the project, to see the effect first.
   async function deleteProject(name){
-    const n=projectMembers(name).length;
-    const msg = n ? 'Delete project "'+name+'"?\n\nIts '+n+' ticket'+(n>1?'s are':' is')+' released — they stay on the board and keep every other field, only the project assignment is cleared.'
-                  : 'Delete project "'+name+'"? It has no tickets.';
+    const p=findProject(name), pt=projectTicketOf(p);
+    const nT=projectMembers(name).length;
+    const nN=(pt ? (pt.notes||[]).filter(n=>(n.text||'').trim() || (n.imgs&&n.imgs.length)).length : 0) + pjNotesOf(name).length;
+    if (!nT && !nN){
+      if (await askConfirm('Delete project "'+name+'"? It has no tickets.')) removeProject(name);
+      return;
+    }
+    const at=lastActPt||{ x:innerWidth/2, y:innerHeight/3 };
+    const items=[];
+    const add=(label, mode, danger)=>items.push({ label, danger, fn:()=>confirmProjectDelete(name, mode, nT, nN) });
+    if (nT) add('Delete only its task tickets ('+nT+') — keep the project', 'tickets');
+    if (nN) add('Delete only its notes ('+nN+') — keep the project', 'notes');
+    if (nT && nN) add('Delete its task tickets and notes — keep the project', 'both');
+    add('Delete the project only'+(nT ? ' — tickets stay on the board' : ''), 'project', true);
+    if (nT) add('Delete the project and its task tickets', 'project+tickets', true);
+    if (nT && nN) add('Delete the project, its task tickets and notes', 'project+all', true);
+    openCtxMenu(at.x, at.y, items);
+  }
+  async function confirmProjectDelete(name, mode, nT, nN){
+    const cnt=(n, w)=>n+' '+w+(n===1?'':'s');
+    const tix=cnt(nT,'task ticket'), nts=cnt(nN,'note');
+    const msg={
+      tickets: 'Delete the '+tix+' of "'+name+'"?\n\nThe project and its notes stay. You can undo this once.',
+      notes: 'Delete the '+nts+' of "'+name+'"?\n\nThe project and its tickets stay. This cannot be undone.',
+      both: 'Delete the '+tix+' and '+nts+' of "'+name+'"?\n\nThe project itself stays. The notes cannot be brought back.',
+      project: 'Delete project "'+name+'"?\n\nIts '+tix+' stay on the board with the project cleared. Its notes go with it.',
+      'project+tickets': 'Delete project "'+name+'" and its '+tix+'?\n\nIts notes go with the project. This cannot be undone.',
+      'project+all': 'Delete project "'+name+'", its '+tix+' and '+nts+'?\n\nThis cannot be undone.',
+    }[mode];
     if (!(await askConfirm(msg))) return;
+    const p=findProject(name), pt=projectTicketOf(p);
+    const delTix=()=>{ for (const t of projectMembers(name)) deleteTicketNow(t); };
+    const delNotes=()=>{
+      for (const n of pjNotesOf(name)) deleteTicketNow(n);
+      if (pt && (pt.notes||[]).length){ pt.notes=[]; (pt.history ||= []).push({type:'tag',t:now(),label:'Project notes deleted'}); pt.lastTouched=now(); }
+    };
+    if (mode==='tickets') withUndo('Delete tickets of '+name, delTix);
+    else if (mode==='notes'){ delNotes(); save(); render(); }
+    else if (mode==='both'){ delTix(); delNotes(); save(); render(); }
+    else {
+      if (mode!=='project') delTix();
+      if (mode==='project+all') delNotes();
+      removeProject(name);
+    }
+  }
+  function removeProject(name){
     const p=findProject(name);
     projects=projects.filter(x=>x.name!==name);
     // a PJ note has no home once its project is gone, so it is released as an ordinary temp note
@@ -21309,7 +21397,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     let btn=host.querySelector(':scope > .ta-ffocus');
     // the journal's daily boxes, and every brainstorm and note (the fields the Vim/Markdown
     // editor covers — see rtWants)
-    if (ta.id==='ff-edit' || !(ta.matches('#journal textarea[data-jr-field]') || rtWants(ta))){ if (btn) btn.remove(); return; }
+    if (ta.id==='ff-edit' || !(ta.id==='detail-text' || ta.matches('#journal textarea[data-jr-field]') || rtWants(ta))){ if (btn) btn.remove(); return; }
     if (!btn){
       btn=document.createElement('button');
       btn.type='button'; btn.className='ta-pin ta-ffocus';
@@ -24796,6 +24884,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     $('#tf-prev').hidden=!tfShown('#detail-prev'); $('#tf-prev').disabled=i<=0;
     $('#tf-next').hidden=!tfShown('#detail-next'); $('#tf-next').disabled=i<0 || i>=list.length-1;
     $('#tf-comp').hidden=!tfShown('#detail-comp-split') || draftKind!=='task';
+    $('#tf-comp-more').hidden=$('#tf-comp').hidden;
     const tb=$('#tf-brain'); tb.hidden=!tfShown('#brain-input'); tb.value=$('#brain-input').value;
   }
   // typing here writes into the sheet's brainstorm box, so Done / prev / next / complete save it
@@ -24832,6 +24921,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   $('#tf-prev').onclick=()=>tfStepTicket(-1);
   $('#tf-next').onclick=()=>tfStepTicket(1);
   $('#tf-comp').onclick=tfComplete;
+  $('#tf-comp-more').onclick=e=>{ e.stopPropagation(); openCompleteMenu(e.currentTarget.getBoundingClientRect()); };
   function closeTitleFocus(){
     if (tfEl.hidden) return;
     tfEl.hidden=true; detailText.focus({ preventScroll:true });
@@ -24942,7 +25032,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const l=t.closest('.jr-sec')?.querySelector(':scope > .jr-lbl');
       if (l) return l.firstChild.textContent;
       if (t.matches('.tk-edit')) return t.closest('.tk-sub') ? 'Note' : 'Track note';
-      if (t.matches('.nedit, #detail-text')) return 'Note';
+      if (t.id==='detail-text') return detail.classList.contains('kind-note') ? 'Note' : 'Ticket title';
+      if (t.matches('.nedit')) return 'Note';
       if (t.matches('#qnote-text')) return 'Quick note';
       if (t.matches('.tk-ta')) return t.dataset.fkey?.startsWith('tk:draft:') ? 'New track note' : 'Brainstorm';
       return rtWants(t) ? 'Brainstorm' : '';
@@ -24976,6 +25067,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const inUse = document.activeElement===t || (rtCur && rtCur.ta===t);
     let pos=0; if (editable && inUse){ try{ pos=Math.min(t.selectionStart||0, ffEdit.value.length); }catch(_){ } }
     ffHide(); ffEl.hidden=false;
+    $('#ff-comp-bar').hidden = !(t.id==='detail-text' && tfShown('#detail-comp-split') && draftKind==='task');
     const f=editable ? ffEdit : ffRead;
     if (editable) ffEdit.setSelectionRange(pos, pos);
     f.focus();
@@ -24985,7 +25077,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (ffEl.hidden) return;
     ffEl.hidden=true;
     const src=ffSrc; ffSrc=null;
-    if (src && src.isConnected && ffEditable) src.dispatchEvent(new Event('blur'));   // the box's own save-on-blur
+    $('#ff-comp-bar').hidden=true;
+    if (src && src.isConnected && ffEditable){
+      // the text goes into the field (a new entry too), the field saves as it does on blur, and the push goes out now
+      if (src.value!==ffEdit.value){ src.value=ffEdit.value; src.dispatchEvent(new Event('input', { bubbles:true })); }
+      src.dispatchEvent(new Event('blur'));
+      urgentPush=true; save();
+    }
   }
   // typing goes through the real box's own input handler, so it saves and resizes as usual
   ffEdit.addEventListener('input', ()=>{
@@ -24998,14 +25096,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (ffEditable && e.code==='KeyR' && !e.ctrlKey && !e.metaKey && (e.altKey || ffEdit.hidden)){
       e.preventDefault(); e.stopPropagation(); ffSetRendered(!ffEdit.hidden); return;
     }
-    if (e.key==='Escape' || (e.key==='Enter' && ffEdit.hidden && !e.target.closest('#ff-render'))){ e.preventDefault(); e.stopPropagation(); closeFieldFocus(); }
+    if (ffEdit.hidden && (e.key==='c' || e.key==='C') && !e.ctrlKey && !e.metaKey && !e.altKey && !$('#ff-comp-bar').hidden){ e.preventDefault(); e.stopPropagation(); completeFromDetail(); return; }
+    if (e.key==='Escape' || (e.key==='Enter' && ffEdit.hidden && !e.target.closest('#ff-render, #ff-comp-bar'))){ e.preventDefault(); e.stopPropagation(); closeFieldFocus(); }
   });
   ffEl.addEventListener('pointerdown', e=>{ if (!e.target.closest('.tf-box')) closeFieldFocus(); });
+  $('#ff-comp').onclick=()=>completeFromDetail();
+  $('#ff-comp-more').onclick=e=>{ e.stopPropagation(); openCompleteMenu(e.currentTarget.getBoundingClientRect()); };
   ffBtn.addEventListener('pointerdown', e=>e.stopPropagation());
   ffBtn.onclick=()=>{ if (ffOver) openFieldFocus(ffOver); };
   // the fields that have a ◎: journal boxes, and every brainstorm and note (see syncReadButton)
   const canFieldFocus = t => !!t && t.id!=='ff-edit'
-    && (t.matches(FF_TARGET) || (t.tagName==='TEXTAREA' && (t.matches('#journal textarea[data-jr-field]') || rtWants(t))));
+    && (t.matches(FF_TARGET) || (t.tagName==='TEXTAREA' && (t.id==='detail-text' || t.matches('#journal textarea[data-jr-field]') || rtWants(t))));
   // Field focus for the box being typed in, or back out of it when already there.
   // e.g. Alt+F (or :full in Vim) in a brainstorm opens it full screen; again returns to it.
   function fieldFocusToggle(t){
@@ -26202,6 +26303,7 @@ const SPRITES = {
   // Complete and Complete… differ only in whether a closing comment is asked for first.
   function completeFromDetail(note, minor){
     const t=editing; if(!t || draftKind!=='task') return;
+    tfEl.hidden=true; if (!ffEl.hidden) closeFieldFocus();   // completing closes the sheet, so the full-screen views go with it
     if (inSomeday(t)){ someday=someday.filter(x=>x!==t); tasks.push(t); }   // finishing a Someday ticket brings it onto the books
     t.text=detailText.value.replace(/\s+$/,''); t.tier=draftTier==='SD'?null:draftTier; t.mark=$('#mark-input').value.trim(); t.special=[...draftSpecial]; syncDoneAt(t); t.waitingOn=draftSpecial.includes('waiting')?draftWaitingOn.trim():'';
     t.project=draftProject||null;   // the project picked in the sheet is the one the timeline gets
@@ -26234,8 +26336,8 @@ const SPRITES = {
   // The other ways to complete live in a menu: the ▾ beside Comp, a right-click on Comp, or a long press.
   // Comp shows 💪 while the ticket is marked hard-won
   function syncCompLabel(){ $('#detail-complete').textContent = editing && editing.hardWon ? 'Comp 💪' : 'Comp'; }
-  function openCompleteMenu(){
-    const r=$('#detail-comp-split').getBoundingClientRect(), x=r.left, y=r.bottom+4;
+  function openCompleteMenu(at){
+    const r=at || $('#detail-comp-split').getBoundingClientRect(), x=r.left, y=r.bottom+4;
     const t=editing;
     openCtxMenu(x, y, [
       // Marks only. You still complete it with one of the items below, and it earns double XP then.
@@ -29389,6 +29491,11 @@ const SPRITES = {
           out[f]=merged;
         }
         if (out.mood==null && rEntry.mood!=null){ out.mood=rEntry.mood; changed=true; }
+        // typing times from either device are kept
+        for (const f of Object.keys(rEntry.edits||{})){
+          const have=new Set((out.edits||{})[f]||[]), add=(rEntry.edits[f]||[]).filter(t=>!have.has(t));
+          if (add.length){ out.edits={...out.edits, [f]:[...have, ...add].sort((a,b)=>a-b)}; changed=true; }
+        }
         // camouflage set on either device stays set
         for (const f of Object.keys(rEntry.camo||{})) if (!(out.camo||{})[f]){ out.camo={...out.camo, [f]:true}; changed=true; }
         for (const f of ['remember','lookout','people','books','letters','mantras']){
