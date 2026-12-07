@@ -1344,7 +1344,8 @@
   .jr-tl-btn.empty{ opacity:.55; }
   #jr-daytl .sheet{ max-width:520px; }
   .jdt-body{ max-height:68vh; overflow:auto; }
-  .jdt-size{ margin-left:auto; margin-right:10px; display:inline-flex; align-items:center; gap:4px; font:600 12px/1 ui-sans-serif,system-ui,sans-serif; }
+  .jdt-all{ margin-left:auto; }
+  .jdt-size{ margin-left:10px; margin-right:10px; display:inline-flex; align-items:center; gap:4px; font:600 12px/1 ui-sans-serif,system-ui,sans-serif; }
   .jdt-pct{ min-width:38px; text-align:center; cursor:pointer; }
   #jr-daytl .ptl{ overflow:visible; }
   #jr-daytl .ptl-item:not(.jdt-done){ opacity:.82; font-size:12px; }
@@ -11085,7 +11086,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     let ov=document.getElementById('jr-daytl');
     if (!ov){
       ov=document.createElement('div'); ov.id='jr-daytl'; ov.className='overlay'; ov.tabIndex=-1;
-      ov.innerHTML='<div class="sheet"><h3><span class="jdt-t"></span><span class="jdt-size"><button type="button" class="rl-btn" data-d="-10" title="Smaller text">A−</button><span class="jdt-pct" title="Click to reset"></span><button type="button" class="rl-btn" data-d="10" title="Larger text">A+</button></span><span class="x" title="Close (Esc)">×</span></h3><div class="jdt-body"></div></div>';
+      ov.innerHTML='<div class="sheet"><h3><span class="jdt-t"></span><button type="button" class="rl-btn jdt-all" title="Unfold every entry that has more text, or fold them all">▾ Unfold all</button><span class="jdt-size"><button type="button" class="rl-btn" data-d="-10" title="Smaller text">A−</button><span class="jdt-pct" title="Click to reset"></span><button type="button" class="rl-btn" data-d="10" title="Larger text">A+</button></span><span class="x" title="Close (Esc)">×</span></h3><div class="jdt-body"></div></div>';
       document.body.append(ov);
       const close=()=>{ ov.hidden=true; };
       ov.addEventListener('pointerdown', e=>{ if (e.target===ov) close(); });
@@ -11157,7 +11158,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // the timeline look used elsewhere: a line down the side, a circle per entry (here holding the
     // time), and a card beside it. A click on a card with more text unfolds it.
     const tl=document.createElement('div'); tl.className='ptl pj-tl';
-    const cuts=[];
+    const cuts=[], folds=[];
+    let allOpen=false;
+    const allBtn=ov.querySelector('.jdt-all');
+    // the one button: unfold everything that can unfold, or fold it all back
+    const syncAll=()=>{
+      allBtn.hidden=!folds.length;
+      allOpen=!!folds.length && folds.every(f=>f.it.classList.contains('open'));
+      allBtn.textContent=allOpen ? '▸ Fold all' : '▾ Unfold all';
+    };
+    allBtn.onclick=()=>{ const open=!allOpen; for (const f of folds) f.set(open); allOpen=open; syncAll(); };
     evs.forEach((x, i)=>{
       const day=document.createElement('div'); day.className='ptl-day'+(i===0?' first':'')+(i===evs.length-1?' last':'');
       const dot=document.createElement('div'); dot.className='ptl-dot'+(x.done?' jdt-dot-done':'');
@@ -11181,12 +11191,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // a click unfolds the rest of the text (also for a title that is only cut off by the width)
       const enable=()=>{
         line.classList.add('more'); fold.textContent='▸';
-        line.onclick=()=>{
-          const open=it.classList.toggle('open');
+        const set=open=>{
+          it.classList.toggle('open', open);
           fold.textContent=open ? '▾' : '▸';
           it.querySelector('.ptl-more')?.remove();
           if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=x.more; it.append(m); }
         };
+        line.onclick=()=>{ set(!it.classList.contains('open')); syncAll(); };
+        folds.push({ it, set });
+        if (allOpen) set(true);
       };
       if (x.more) enable(); else cuts.push({ x, tx, enable });
       card.append(it); day.append(dot, card); tl.append(day);
@@ -11195,7 +11208,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ov._setSize(jdtSize);
     ov.hidden=false; ov.focus();
     // a line the width cuts off can be unfolded to show all of it
-    ov._recheck=()=>{ for (const c of cuts) if (!c.x.more && c.tx.scrollWidth > c.tx.clientWidth+1){ c.x.more=c.x.head || c.x.text; c.enable(); } };
+    ov._recheck=()=>{ for (const c of cuts) if (!c.x.more && c.tx.scrollWidth > c.tx.clientWidth+1){ c.x.more=c.x.head || c.x.text; c.enable(); } syncAll(); };
     ov._recheck();
   }
   function journalDaySection(key){
