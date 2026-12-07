@@ -571,6 +571,10 @@
      Column order is the projects array's own order — leftmost is the most important. */
   #proj{ display:flex; gap:12px; align-items:stretch; flex:1 1 auto; min-height:0; padding-bottom:6px; }
   #proj[hidden]{ display:none; }
+  .proj-side-shut{ align-self:flex-end; cursor:pointer; padding:3px 9px; border-radius:6px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); font:700 11px/1 ui-sans-serif,system-ui,sans-serif; }
+  .proj-side-shut:hover, .proj-side-tab:hover{ color:var(--accent); border-color:var(--accent); }
+  .proj-side-tab{ flex:0 0 auto; align-self:flex-start; position:sticky; top:0; width:22px; height:90px; cursor:pointer; border-radius:8px;
+    border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); font:800 14px/1 ui-sans-serif,system-ui,sans-serif; padding:0; }
   .proj-main{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:10px; }
   /* the columns strip, and the two arrows laid over its edges */
   .proj-strip{ position:relative; flex:1 1 auto; min-height:0; min-width:0; display:flex; }
@@ -13757,8 +13761,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Right rail: search across every live ticket and drag one straight into a panel. Mirrors
   // the Short List's "Existing Tickets" column — the only way to file a ticket without
   // hunting it down on the board first.
+  // the side column can be folded all the way in (kept per device)
+  let projSideShut=false;
+  try{ projSideShut=localStorage.getItem('tier-table-proj-side-shut')==='1'; }catch(_){ }
   function buildProjSide(){
     const side=document.createElement('div'); side.className='proj-side';
+    const shut=document.createElement('button'); shut.type='button'; shut.className='proj-side-shut'; shut.textContent='» Fold';
+    shut.title='Fold this side column away';
+    shut.onclick=()=>{ projSideShut=true; try{ localStorage.setItem('tier-table-proj-side-shut','1'); }catch(_){ } renderProjects(); };
+    side.append(shut);
     const h=document.createElement('h4'); h.textContent='Existing Tickets';
     const search=document.createElement('input'); search.id='proj-search';
     search.placeholder='Search live tickets…'; search.value=projQuery;
@@ -14170,7 +14181,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!only) showViewContainer('proj');
     root.innerHTML='';
     const wrap=document.createElement('div'); wrap.className='proj-main';
-    if (only) root.append(wrap); else root.append(wrap, buildProjSide());
+    if (only) root.append(wrap);
+    else if (projSideShut){
+      // the side column folded all the way in: only a thin strip to bring it back
+      const tab=document.createElement('button'); tab.type='button'; tab.className='proj-side-tab'; tab.textContent='«';
+      tab.title='Show the side column (latest completion, Short List, existing tickets)';
+      tab.onclick=()=>{ projSideShut=false; try{ localStorage.setItem('tier-table-proj-side-shut','0'); }catch(_){ } renderProjects(); };
+      root.append(wrap, tab);
+    } else root.append(wrap, buildProjSide());
 
     const top=document.createElement('div'); top.className='proj-topbar';
     top.addEventListener('pointerdown', e=>e.stopPropagation());
