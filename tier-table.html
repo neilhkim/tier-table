@@ -18806,11 +18806,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   // Text size of the timeline, in percent. Per device. Ctrl+Shift+wheel over the timeline does the same.
   let trackSize=100;
-  try{ trackSize=Math.min(200, Math.max(60, +localStorage.getItem('tier-table-track-size')||100)); }catch(_){ }
+  // 100% is what used to be 90%: the shown percent is scaled by TK_BASE. A size saved under the old
+  // key is carried over (an old 90 reads as 100 now).
+  const TK_BASE=0.9;
+  try{
+    const now2=localStorage.getItem('tier-table-track-size2'), old=+localStorage.getItem('tier-table-track-size');
+    trackSize=Math.min(200, Math.max(60, now2 ? +now2||100 : old ? Math.round(old/TK_BASE/10)*10 : 100));
+  }catch(_){ }
   function setTrackSize(n){
     trackSize=Math.min(200, Math.max(60, n));
-    try{ localStorage.setItem('tier-table-track-size', trackSize); }catch(_){ }
-    for (const el of document.querySelectorAll('#track-view .tk-tl')) el.style.zoom=trackSize/100;
+    try{ localStorage.setItem('tier-table-track-size2', trackSize); }catch(_){ }
+    for (const el of document.querySelectorAll('#track-view .tk-tl')) el.style.zoom=trackSize/100*TK_BASE;
     for (const el of document.querySelectorAll('#track-view .tk-size-val')) el.textContent=trackSize+'%';
   }
   function trackSizeBox(){
@@ -18835,7 +18841,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // entries), with the day's circle opening that day in the Journal.
   function buildTrackTimeline(evs, opt={}){
     const wrap=document.createElement('div'); wrap.className='ptl tk-tl';
-    if (trackSize!==100) wrap.style.zoom=trackSize/100;
+    wrap.style.zoom=trackSize/100*TK_BASE;
     wrap.addEventListener('wheel', e=>{
       if (!(e.ctrlKey||e.metaKey) || !e.shiftKey) return;
       e.preventDefault(); setTrackSize(trackSize+(e.deltaY<0 ? 10 : -10));
