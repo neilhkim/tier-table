@@ -684,6 +684,10 @@
   /* folded: the header alone */
   .proj-panel.waiting{ opacity:.72; filter:saturate(.7); }
   .proj-panel.waiting:hover{ opacity:.95; filter:none; }
+  .proj-head .pchip.pclick{ cursor:pointer; background:transparent; }
+  .proj-head .pchip.pclick:hover{ border-color:var(--accent) !important; }
+  .proj-head .pchip.unset{ opacity:.45; color:var(--muted); font-weight:700; }
+  .proj-head .pchip.unset:hover{ opacity:1; }
   .proj-head .pchip.pwait{ max-width:150px; color:#d49a2a; border-color:color-mix(in srgb, #d49a2a 60%, transparent); background:color-mix(in srgb, #d49a2a 14%, transparent); font-family:ui-sans-serif,system-ui,sans-serif; }
   .proj-panel.folded{ height:auto !important; min-height:0; }
   .proj-panel.folded > :not(.proj-head):not(.proj-peek):not(.proj-edge){ display:none; }
@@ -14452,20 +14456,44 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       head.append(dueBtn);
       // importance (in front of the name) and category, read off the header without unfolding the card
       const hp=PRIORITY[proj.priority];
-      if (hp){
-        const c=document.createElement('span'); c.className='pchip'; c.innerHTML=priIcon(proj.priority, 15);
-        c.style.padding='1px 4px'; c.style.borderColor='color-mix(in srgb, '+hp.css+' 55%, transparent)';
-        c.title=hp.label+' importance'; head.insertBefore(c, pname);   // right in front of the name
+      // a click on a header chip changes it right there, from a short menu
+      const chipMenu=(c, items)=>{
+        c.addEventListener('pointerdown', e=>e.stopPropagation());
+        c.onclick=e=>{ e.stopPropagation(); const r=c.getBoundingClientRect(); openCtxMenu(r.left, r.bottom+4, items()); };
+      };
+      {
+        const c=document.createElement('button'); c.type='button'; c.className='pchip pclick'+(hp?'':' unset');
+        if (hp){ c.innerHTML=priIcon(proj.priority, 15); c.style.padding='1px 4px'; c.style.borderColor='color-mix(in srgb, '+hp.css+' 55%, transparent)'; }
+        else c.textContent='–';
+        c.title=(hp ? hp.label+' importance' : 'No importance set')+' — click to change';
+        chipMenu(c, ()=>[
+          ...PRIORITIES.map(pr=>({ label:pr.label, active:proj.priority===pr.key, fn:()=>{ if (proj.priority!==pr.key) setProjectPriority(proj, pr.key); } })),
+          ...(proj.priority ? [{ label:'Clear importance', fn:()=>setProjectPriority(proj, proj.priority) }] : []),
+        ]);
+        head.insertBefore(c, pname);   // right in front of the name
       }
       const hc=allCats().find(x=>x.key===proj.category);
       if (hc){
-        const c=document.createElement('span'); c.className='pchip'; c.textContent=hc.glyph||hc.label;
+        const c=document.createElement('button'); c.type='button'; c.className='pchip pclick'; c.textContent=hc.glyph||hc.label;
         c.style.color=hc.color; c.style.borderColor='color-mix(in srgb, '+hc.color+' 55%, transparent)';
-        c.title='Category: '+hc.label; head.append(c);
+        c.title='Category: '+hc.label+' — click to change'; head.append(c);
+        chipMenu(c, ()=>[
+          ...allCats().map(x=>({ label:(x.glyph?x.glyph+' ':'')+x.label, active:proj.category===x.key, fn:()=>{ if (proj.category!==x.key){ setProjectCategory(proj, x.key); } } })),
+          { label:'Clear category', fn:()=>setProjectCategory(proj, proj.category) },
+        ]);
+      } else {
+        const c=document.createElement('button'); c.type='button'; c.className='pchip pclick unset'; c.textContent='＋cat';
+        c.title='No category — click to set one'; head.append(c);
+        chipMenu(c, ()=>allCats().map(x=>({ label:(x.glyph?x.glyph+' ':'')+x.label, fn:()=>setProjectCategory(proj, x.key) })));
       }
       if (waiting){
         const c=document.createElement('span'); c.className='pchip pwait'; c.textContent='⏳ '+flagAbbr(waitT,'waiting').replace('WAIT','Waiting');
-        c.title=flagTitle(waitT,'waiting'); head.append(c);
+        c.title=flagTitle(waitT,'waiting')+' — click to change'; head.append(c);
+        c.style.cursor='pointer';
+        chipMenu(c, ()=>[
+          { label:'Waiting on…', fn:async ()=>{ await askWaitingOn(waitT); touch(waitT); save(); render(); } },
+          { label:'No longer waiting', fn:()=>{ waitT.special=(waitT.special||[]).filter(k=>k!=='waiting'); waitT.waitingOn=''; touch(waitT); save(); render(); } },
+        ]);
       }
       // what is missing, readable even with the card folded: no next action, no definition of done
       const hflag=(txt, title, fn)=>{
