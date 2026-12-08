@@ -13277,16 +13277,26 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     v=normYmd(v);
     if ((t.doOn||null)===v) return false;
     (t.history ||= []).push({ type:'tag', t:now(), label:'Do on: '+(t.doOn||'—')+' → '+(v||'—') });
-    t.doOn=v; touch(t);
+    t.doOn=v; if (!v) t.doAt=null; touch(t);
     return true;
   }
+  // t.doAt: an optional time of day on the Do-on day, 'HH:MM' (24h), e.g. '14:30'. Needs a day.
+  const normHm = v => /^\d{2}:\d{2}$/.test(v||'') ? v : null;
+  function setDoAt(t, v){
+    v = t.doOn ? normHm(v) : null;
+    if ((t.doAt||null)===v) return false;
+    (t.history ||= []).push({ type:'tag', t:now(), label:'Do at: '+(t.doAt||'—')+' → '+(v||'—') });
+    t.doAt=v; touch(t);
+    return true;
+  }
+  const doAtSfx = t => t.doOn && t.doAt ? ' '+t.doAt : '';
   const ymdAdd = (ymd, n) => { const a=ymdParts(ymd); const d=new Date(a[0], a[1]-1, a[2]+n);
     return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-'); };
   const ymdLong = ymd => { const a=ymdParts(ymd); return a ? new Date(a[0], a[1]-1, a[2]).toLocaleDateString(undefined, { weekday:'short', month:'short', day:'numeric', year: a[0]===new Date().getFullYear() ? undefined : 'numeric' }) : ''; };
   // the chip a card wears: its Do-on day, or (a project ticket) its due date — whichever is sooner
   function cardDateChip(t, el){
     const cands=[];
-    if (t.doOn && !isNote(t)) cands.push({ day:t.doOn, kind:'Do on' });
+    if (t.doOn && !isNote(t)) cands.push({ day:t.doOn, kind:'Do on', at:t.doAt||'' });
     const due=ticketDue(t); if (due) cands.push({ day:due, kind:'Due' });
     if (!cands.length) return null;
     cands.sort((a,b)=>a.day<b.day?-1:a.day>b.day?1:0);
@@ -13294,7 +13304,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const chip=document.createElement('span'); chip.className='cdate';
     // 📅 marks a planned day, so "📅 3d" never reads like the forget clock's "⌛3d"
     // the word says which date it is: Due (the project's deadline) or Do (the day planned for it)
-    chip.textContent = (c.kind==='Due' ? '📅 Due ' : '📅 Do ') + (n===0 ? 'TODAY' : dueLabel(c.day));
+    chip.textContent = (c.kind==='Due' ? '📅 Due ' : '📅 Do ') + (n===0 ? 'TODAY' : dueLabel(c.day)) + (c.at ? ' '+c.at : '');
     chip.title = (c.kind==='Due' ? 'Project due' : 'Do on — the day you planned to do it')+': '+ymdLong(c.day)+' — '+dueWords(c.day)
       + (n>0 ? ' (not a deadline to forget it)' : '');
     if (n===0){ chip.classList.add('today'); el.classList.add('day-today'); }
@@ -13314,6 +13324,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const inp=document.createElement('input'); inp.type='date'; inp.className='doon-date'; inp.value=v; inp.disabled=detailReadonly;
     inp.onchange=()=>set(inp.value||null);
     row.append(inp);
+    // the time of day is optional, and only makes sense once a day is set
+    const tm=document.createElement('input'); tm.type='time'; tm.className='doon-date doon-time'; tm.value=t.doAt||'';
+    tm.disabled=detailReadonly || !v; tm.title = v ? 'A time of day (optional)' : 'Pick a day first';
+    tm.onchange=()=>{ if (detailReadonly) return; if (setDoAt(t, tm.value||null)){ save(); render(); } renderDoOnRow(); };
+    row.append(tm);
     if (v){
       const st=document.createElement('span'); st.className='doon-state'+(n===0?' today':n<0?' late':'');
       st.textContent = n===0 ? '★ TODAY' : n<0 ? (-n)+' day'+(n===-1?'':'s')+' overdue' : n===1 ? 'tomorrow' : 'in '+n+' days';
@@ -13345,13 +13360,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const wrap=document.createElement('div'); wrap.className='dt-wrap'; root.append(wrap);
     const items=[];
     for (const t of tasks){
-      if (datesShow!=='due' && t.doOn && !isNote(t)) items.push({ t, day:t.doOn, kind:'doon' });
+      if (datesShow!=='due' && t.doOn && !isNote(t)) items.push({ t, day:t.doOn, kind:'doon', at:t.doAt||'' });
       if (datesShow!=='doon'){ const d=ticketDue(t); if (d) items.push({ t, day:d, kind:'due' }); }
     }
     const today=ymdToday();
-    const past=items.filter(x=>x.day<today).sort((a,b)=>a.day<b.day?-1:a.day>b.day?1:0);
-    const now0=items.filter(x=>x.day===today);
-    const next=items.filter(x=>x.day>today).sort((a,b)=>a.day<b.day?-1:a.day>b.day?1:0);
+    // by day, then by time of day; a ticket with no time goes after the timed ones
+    const byWhen=(a,b)=> a.day<b.day?-1 : a.day>b.day?1 : (a.at||'99')<(b.at||'99')?-1 : (a.at||'99')>(b.at||'99')?1 : 0;
+    const past=items.filter(x=>x.day<today).sort(byWhen);
+    const now0=items.filter(x=>x.day===today).sort(byWhen);
+    const next=items.filter(x=>x.day>today).sort(byWhen);
     // head: the title, the filter, the counts
     const head=document.createElement('div'); head.className='dt-head';
     const h=document.createElement('div'); h.className='dt-title'; h.textContent='Dates';
@@ -13378,7 +13395,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const tx=document.createElement('span'); tx.className='dt-text'; tx.textContent=(t.text||'').split('\n')[0] || '(untitled)';
       r.append(k, tx);
       if (t.project && !isProject(t)){ const pj=document.createElement('span'); pj.className='dt-proj'; pj.textContent='▤ '+t.project; r.append(pj); }
-      const when=document.createElement('span'); when.className='dt-when'; when.textContent = n===0 ? 'today' : dueLabel(x.day); when.title=ymdLong(x.day);
+      const when=document.createElement('span'); when.className='dt-when'; when.textContent = (n===0 ? 'today' : dueLabel(x.day)) + (x.at ? ' '+x.at : ''); when.title=ymdLong(x.day)+(x.at ? ' '+x.at : '');
       r.append(when);
       if (x.kind==='doon'){
         const b=document.createElement('button'); b.type='button'; b.className='dt-act'; b.textContent='+1d'; b.title='Move the Do-on day to the day after'+(n<0?' today (tomorrow)':'');
@@ -18394,7 +18411,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       : { mid:'someday', label:'Send to Someday', fn:after(()=>setTicketSomeday(t, true)) });
     if (!isProject(t)) items.push({ mid:'shortlist', label:inShortlist(t)?'Remove from short list':'Short list',
       active:inShortlist(t), fn:after(()=>{ toggleShortlist(t); render(); }) });
-    if (!isNote(t)) items.push({ mid:'doon', label: t.doOn ? 'Do on: '+(dueDaysAway(t.doOn)===0?'TODAY':dueWords(t.doOn))+'…' : 'Do on…',
+    if (!isNote(t)) items.push({ mid:'doon', label: t.doOn ? 'Do on: '+(dueDaysAway(t.doOn)===0?'TODAY':dueWords(t.doOn))+doAtSfx(t)+'…' : 'Do on…',
       active: !!t.doOn && dueDaysAway(t.doOn)===0,
       fn:()=>trackPickDay(x, y, t.doOn||ymdToday(), v=>{ if (setDoOn(t, v)){ save(); render(); } if (onAfter) onAfter(); }) });
     items.push({ mid:'project', label:t.project?('Assign project: '+t.project+' ▸'):'Assign project ▸', fn:()=>openProjectMenu(t,null,null,onAfter) });
@@ -30167,6 +30184,7 @@ const SPRITES = {
       // converted to a rank once, below in migrateProjectOrder(), then deleted.
       if (typeof t.projectOrder!=='number' || !isFinite(t.projectOrder)) t.projectOrder=null;
       t.doOn=normYmd(t.doOn);   // the Do-on day, 'YYYY-MM-DD' or null
+      t.doAt=t.doOn ? normHm(t.doAt) : null;   // its time of day, 'HH:MM' or null
     }
     // Tickets deleted on an older version sat in `deleted`; deletion is permanent now, so
     // anything still parked there stays out of sight and the list is simply emptied.
