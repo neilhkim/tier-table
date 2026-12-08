@@ -2739,6 +2739,8 @@
   .pp-open{ flex:0 0 auto; padding:0 4px; color:var(--muted); border-radius:4px; }
   .pp-open:hover{ color:var(--ink); background:var(--line); }
   .pp-empty{ padding:8px; font-size:12.5px; color:var(--muted); }
+  #pfseg.pf-paused button.on{ background:transparent; color:var(--ink-soft); outline:1px dashed var(--accent); outline-offset:-2px; }
+  #b-projpop.pf-paused #b-projpop-lbl{ text-decoration:line-through; opacity:.7; }
   #pfseg button.on{ opacity:1; background:var(--accent); color:var(--on-accent); }
   #b-projpop.on{ color:var(--ink); border-color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, var(--surface)); }
   #b-projpop-lbl{ display:inline-block; max-width:14ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
@@ -5827,10 +5829,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const PF_NONE = '\u0000none', PF_NEXT = '\u0000next';
   const PF_SPECIAL = v => v===PF_NONE || v===PF_NEXT;
   let projFilter = null;
-  const passesProjFilter = t => projFilter==null ? true
-    : projFilter===PF_NONE ? !t.project
-    : projFilter===PF_NEXT ? (!t.project || isNextAction(t))
-    : (t.project||null)===projFilter;
+  // "No project" (and "+ next actions") would empty the Projects view, so there it is set aside
+  // — not cleared: the other views still have it when you go back
+  const pfPaused = () => view==='proj' && PF_SPECIAL(projFilter);
+  const projFilterNow = () => pfPaused() ? null : projFilter;
+  const passesProjFilter = t => { const pf=projFilterNow(); return pf==null ? true
+    : pf===PF_NONE ? !t.project
+    : pf===PF_NEXT ? (!t.project || isNextAction(t))
+    : (t.project||null)===pf; };
   const passesFilterBase = t => {
     if (catFilter && (t.category||null)!==catFilter) return false;
     if (nearForgetFilter && !isNearForget(t)) return false;
@@ -14719,7 +14725,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // too, as an uncategorised ticket is.
     let shown = only ? projects.filter(p=>p.name===only)
       : projects.filter(p=>(!catFilter || p.category===catFilter)
-      && (projFilter==null || projFilter===p.name));   // filtered to one project: only its column
+      && (projFilterNow()==null || projFilter===p.name));   // filtered to one project: only its column
     if (!shown.length){
       const e=document.createElement('div'); e.className='race-empty';
       e.textContent='Every project is filtered out by the category filter — clear it in the toolbar.';
@@ -17771,6 +17777,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (v==='sl' && prev!=='sl') slLevel=1;   // Short List always opens at its simplest
     view=v;
     syncViewSwitch();
+    renderProjPopBtn();   // the No-project filter is set aside in the Projects view
     if ((prev==='notes')!==(v==='notes')) renderCatFilterButtons();
     renderNoPush();
   }
@@ -29107,8 +29114,13 @@ const SPRITES = {
   const projectActions = name => projectMembers(name).filter(t=>!isNote(t));
   function renderProjPopBtn(){
     const b=$('#b-projpop'); if(!b) return;
-    const on=projFilter!=null;
-    b.classList.toggle('on', on);
+    const on=projFilter!=null, paused=pfPaused();
+    b.classList.toggle('on', on && !paused);
+    b.classList.toggle('pf-paused', paused);
+    $('#pfseg')?.classList.toggle('pf-paused', paused);
+    $('#pfseg')?.setAttribute('title', paused
+      ? 'Set aside in the Projects view, which would otherwise be empty — it applies again in the other views'
+      : 'Which tickets: all, only those in no project, or those plus each project’s next action');
     $('#b-projpop-lbl').textContent = projFilter===PF_NONE ? 'No project' : projFilter===PF_NEXT ? 'No project + ➜' : (on ? projFilter : 'Projects');
     const pc = on && !PF_SPECIAL(projFilter) ? projectColorOf(projFilter) : null;
     b.style.borderColor = pc || '';
