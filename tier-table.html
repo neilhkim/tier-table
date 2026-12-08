@@ -1380,6 +1380,17 @@
   /* the two written halves of "I've done" sit under the ticket list, indented so the
      day still reads as one section rather than three stacked ones */
   .jr-sec-sub{ margin-top:2px; }
+  .jr-logs{ display:flex; flex-direction:column; gap:2px; }
+  .jr-log{ display:flex; align-items:flex-start; gap:6px; padding:2px 4px; border-radius:6px; font-size:13px; line-height:1.45; }
+  .jr-log:hover{ background:var(--surface-2); }
+  .jr-log-tx{ flex:1 1 auto; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .jr-log-btn{ flex:0 0 auto; opacity:0; }
+  .jr-log:hover .jr-log-btn, .jr-log-btn:focus{ opacity:.8; }
+  .jr-log-in{ width:100%; box-sizing:border-box; margin-top:2px; padding:6px 8px; border:1px solid var(--line); border-radius:8px;
+    background:var(--surface-2); color:var(--ink); font:13px/1.4 ui-sans-serif,system-ui,sans-serif; outline:none; }
+  .jr-log-in:focus{ border-color:var(--accent); }
+  .jr-only-n{ margin-left:5px; font:700 10px/1 ui-monospace,monospace; opacity:.65; }
+  .jdt-show{ margin-left:8px; font-size:12px; padding:2px 4px; border-radius:6px; }
   /* a field folded to its heading; the chevron turns, the heading stays */
   .jr-sec.jr-folded > :not(.jr-lbl){ display:none !important; }
   .jr-gone{ display:none !important; }
@@ -9973,7 +9984,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   };
   const jrFieldColor = k => JR_FIELD_COLORS[k==='mood'||k==='okFeeling'||k==='okWhy' ? 'ok' : k] || null;
   function jrTint(el, k){ const c=jrFieldColor(k); if (c){ el.style.setProperty('--jc', c); el.classList.add('jr-tinted'); } return el; }
-  const ONLY_FIELDS = ['donework','done','fieldlogs','people','work','elsewhere','parenting','faith','mood','okFeeling','mantra','etc','letters','essay','ramble','others'];
+  const ONLY_FIELDS = ['donework','done','fieldlogs','people','work','elsewhere','parenting','faith','mood','mantra','etc','letters','essay','ramble','others'];
   // people is read either as every note across every day, or narrowed to one person by name —
   // chosen from a second row that only appears once "People" itself is picked.
   let journalOnlyPerson=null;
@@ -9981,7 +9992,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // The sentinel that means "not one field, but every field that has something in it". It rides
   // in journalOnly beside the real field keys so one flag still says which reading is on.
   const ONLY_ALL = 'all';
-  const ONLY_LABEL = { donework:"Done at work", done:"Done elsewhere", people:'People', all:'All filled', mood:'Mood score', okFeeling:'Mood note' };
+  const ONLY_LABEL = { donework:"Done at work", done:"Done elsewhere", people:'People', all:'All filled', mood:'Mood' };
   const onlyLabel = k => ONLY_LABEL[k] || onlySpec(k).label;
 
   let jrOnlyBarCollapsed=false;
@@ -10006,10 +10017,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       journalOnlyMonth=null; journalOnlyDay=null; journalOnlyPerson=null;
       persist(); renderJournal(); if (journalOnly) scrollJournalOnlyToLatest(); else boardEl.scrollTop=0; };
     bar.append(all);
+    // how many days have each field filled, shown on its button
+    const days=Object.keys(journal);
     for (const k of ONLY_FIELDS){
       const b=document.createElement('button');
       b.className='jr-only-pick'+(journalOnly===k?' on':''); jrTint(b, k);
       b.textContent=onlyLabel(k);
+      const cn=document.createElement('span'); cn.className='jr-only-n';
+      cn.textContent=days.filter(d=>onlyFieldFilled(journal[d], k)).length; b.append(cn);
       b.title='Read '+onlyLabel(k)+' across every day';
       b.onclick=()=>{ journalOnly = (journalOnly===k) ? null : k;
         journalOnlyMonth=null; journalOnlyDay=null;   // a new field is a new thread: rail restarts at its newest entry
@@ -10085,7 +10100,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const onlyLettersOf = e => (e.letters||[]).filter(l=>(l.text||'').trim() || (l.to||'').trim());
   function onlyFieldFilled(e, field){
     if (!e) return false;
-    return field==='mood' ? moodOf(e)!=null
+    return field==='mood' ? moodOf(e)!=null || !!((e.okFeeling||'').trim() || (e.okWhy||'').trim())
          : field==='okFeeling' ? !!((e.okFeeling||'').trim() || (e.okWhy||'').trim())
          : field==='people' ? onlyPeopleOf(e).length>0
          : field==='letters' ? onlyLettersOf(e).length>0
@@ -11105,12 +11120,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }, true);
   // A day's ⏱ Timeline: tickets and projects completed that day and fields typed in, by the clock.
   let jdtSize=85;   // the day timeline's text size, percent
+  let jdtShow='all';   // 'all' | 'logs' | 'logs-created'
+  try{ const v=localStorage.getItem('tier-table-jdt-show'); if (v==='logs' || v==='logs-created') jdtShow=v; }catch(_){ }
   try{ jdtSize=Math.min(200, Math.max(50, +localStorage.getItem('tier-table-jdt-size')||85)); }catch(_){ }
   function openDayTimeline(key){
     let ov=document.getElementById('jr-daytl');
     if (!ov){
       ov=document.createElement('div'); ov.id='jr-daytl'; ov.className='overlay'; ov.tabIndex=-1;
-      ov.innerHTML='<div class="sheet"><h3><span class="jdt-t"></span><button type="button" class="rl-btn jdt-all" title="Unfold every entry that has more text, or fold them all">▾ Unfold all</button><span class="jdt-size"><button type="button" class="rl-btn" data-d="-10" title="Smaller text">A−</button><span class="jdt-pct" title="Click to reset"></span><button type="button" class="rl-btn" data-d="10" title="Larger text">A+</button></span><span class="x" title="Close (Esc)">×</span></h3><div class="jdt-body"></div></div>';
+      ov.innerHTML='<div class="sheet"><h3><span class="jdt-t"></span><select class="jdt-show" title="Which entries to show"><option value="all">Show all</option><option value="logs">Time logs + finished</option><option value="logs-created">Time logs + finished + created</option></select><button type="button" class="rl-btn jdt-all" title="Unfold every entry that has more text, or fold them all">▾ Unfold all</button><span class="jdt-size"><button type="button" class="rl-btn" data-d="-10" title="Smaller text">A−</button><span class="jdt-pct" title="Click to reset"></span><button type="button" class="rl-btn" data-d="10" title="Larger text">A+</button></span><span class="x" title="Close (Esc)">×</span></h3><div class="jdt-body"></div></div>';
       document.body.append(ov);
       const close=()=>{ ov.hidden=true; };
       ov.addEventListener('pointerdown', e=>{ if (e.target===ov) close(); });
@@ -11167,13 +11184,27 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (b.started===key) evs.push({ at:dayStart, ic:'📖', text:b.title||'(book)', note:'started reading', notime:true });
       if (b.finished===key) evs.push({ at:dayStart, ic:'📖', text:b.title||'(book)', note:'finished', notime:true });
     }
+    // time logs: one entry per line, at the time the line starts with
+    for (const ln of jrLogLines(key)){
+      const at=jrLogAt(key, ln);
+      evs.push({ at:at ?? dayStart, ic:'◷', text:ln.replace(JR_LOG_RE, '').trim() || ln.trim(), note:'time log', log:true, notime:at==null });
+    }
     const ed=journalEntry(key,false).edits||{};
     for (const f of Object.keys(ed)){
+      if (f.startsWith('fieldlogs')) continue;   // listed line by line above
       const label=f.startsWith('list:') ? f.slice(5) : onlyLabel(f);
       const body=f.startsWith('list:') ? '' : String((journalEntry(key,false)[f])||'').trim();
       const head=body ? label+': '+body.split(nl)[0] : label;
       const more=body && (body.includes(nl) || body.length>90) ? body : '';
       for (const t of ed[f]) evs.push({ at:t, ic:'✎', text:label, head, more, note:'typed in' });
+    }
+    // Show: everything, or only time logs and finished tickets (and, if picked, what was created)
+    const sel=ov.querySelector('.jdt-show');
+    sel.value=jdtShow;
+    sel.onchange=()=>{ jdtShow=sel.value; try{ localStorage.setItem('tier-table-jdt-show', jdtShow); }catch(_){ } openDayTimeline(key); };
+    if (jdtShow!=='all'){
+      const keep=x=>x.log || x.done || (jdtShow==='logs-created' && /created$/.test(x.note||''));
+      for (let i=evs.length-1; i>=0; i--) if (!keep(evs[i])) evs.splice(i,1);
     }
     evs.sort((a,b)=>a.at-b.at);
     ov.querySelector('.jdt-t').textContent='⏱ '+dayLabel(key)+' — '+evs.length+' action'+(evs.length===1?'':'s');
@@ -11305,8 +11336,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       sub.append(sl);
       sub.append(journalTextarea(key, spec.key, spec.placeholder, 2));
       renderImageStrip(sub, journalFieldImgsRO(key, spec.key), true, ()=>{ pruneJournal(); save(); renderJournal(); });
-      sub._jrFold=()=>sub.classList.toggle('jr-gone',
-        jrDayMode.get(key)==='filled' && !((journal[key]||{})[spec.key]||'').trim());
+      jrFoldable(sub, sl, key, spec.key);
       doneWrap.append(sub);
     }
 
@@ -12101,7 +12131,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Each field of a day folds to its heading. Fold all / Expand all set the default for every
   // field of every day and forget the one-off clicks; a click on a heading overrides it for that
   // one field of that one day. View state only, this session.
-  let jrFoldAll=false;
+  let jrFoldAll='empty';   // true = fold all, false = expand all, 'empty' = fold empty (the default)
   const jrFoldOv=new Map();   // 'day|field' -> folded?
   // One day's own fold mode, set from the buttons in its header; it beats Fold all / Expand
   // all for that day, and a heading click still beats it for that one field.
@@ -12111,10 +12141,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const jrDayMode=new Map();  // day -> 'fold' | 'open' | 'empty' | 'filled'
   function jrIsFolded(day, f){
     if (jrFoldOv.has(day+'|'+f)) return jrFoldOv.get(day+'|'+f);
-    const m=jrDayMode.get(day);
+    const m=jrDayMode.get(day) ?? (jrFoldAll==='empty' ? 'empty' : null);
     if (m==='fold') return true;
     if (m==='open' || m==='filled') return false;
-    if (m==='empty') return !jrFieldFilled(day, f);
+    if (m==='empty') return f==='fieldlogs' ? false : !jrFieldFilled(day, f);   // Time logs stay open to type in
     return jrFoldAll;
   }
   // Judged when the mode is applied, not on each keystroke: a field emptied while it is being
@@ -12197,6 +12227,70 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     });
     return wrap;
   }
+  // Time logs are kept as text, one line each, led by the time: "9:30a called the bank".
+  const JR_LOG_RE=/^\s*(\d{1,2}):(\d{2})\s*([ap])m?\b\s*/i;
+  const jrLogLines = key => String(journalEntry(key,false).fieldlogs||'').split('\n').filter(l=>l.trim());
+  // the time a log line names, on its day; null when the line has no time in front
+  function jrLogAt(key, line){
+    const m=JR_LOG_RE.exec(line); if (!m) return null;
+    let h=(+m[1])%12; if (m[3].toLowerCase()==='p') h+=12;
+    const [y,mo,d]=key.split('-').map(Number);
+    return new Date(y, mo-1, d, h, +m[2]).getTime();
+  }
+  function journalTimeLogs(key){
+    const box=document.createElement('div'); box.className='jr-logs';
+    const setLines=ls=>{ journalEntry(key,true).fieldlogs=ls.join('\n'); pruneJournal(); save(); renderJournal(); };
+    jrLogLines(key).forEach((ln, i)=>{
+      const row=document.createElement('div'); row.className='jr-log';
+      row.title='Right-click to copy to a timeline, edit or delete';
+      const tx=document.createElement('span'); tx.className='jr-log-tx'; appendLinkedText(tx, ln);
+      const cp=document.createElement('button'); cp.type='button'; cp.className='mini jr-log-btn'; cp.textContent='⧉';
+      cp.title='Copy to a project or track timeline';
+      cp.addEventListener('pointerdown', e=>e.stopPropagation());
+      cp.onclick=()=>{ const r=cp.getBoundingClientRect(); jrLogCopyMenu(key, ln, r.left, r.bottom+4); };
+      row.addEventListener('contextmenu', e=>{
+        e.preventDefault(); e.stopPropagation();
+        openCtxMenu(e.clientX, e.clientY, [
+          { label:'Copy to a timeline ▸', fn:()=>jrLogCopyMenu(key, ln, e.clientX, e.clientY) },
+          { label:'Edit…', fn:async ()=>{
+            const t=await askText('Edit time log', '', { value:ln, ok:'Save' }); if (!t) return;
+            const ls=jrLogLines(key); ls[i]=t; setLines(ls); } },
+          { label:'Delete', danger:true, fn:()=>{ const ls=jrLogLines(key); ls.splice(i,1); setLines(ls); } },
+        ]);
+      });
+      row.append(tx, cp); box.append(row);
+    });
+    const inp=document.createElement('input'); inp.type='text'; inp.className='jr-log-in';
+    inp.placeholder='What is going on — Enter adds it with the time';
+    inp.dataset.jrKey=key; inp.dataset.jrField='fieldlogs:draft';
+    inp.addEventListener('pointerdown', e=>e.stopPropagation());
+    inp.onkeydown=e=>{
+      if (e.key!=='Enter' || e.isComposing) return;
+      e.preventDefault();
+      const t=inp.value.trim(); if (!t) return;
+      setLines([...jrLogLines(key), clockOf(now())+' '+t]);
+      requestAnimationFrame(()=>document.querySelector('#journal input.jr-log-in[data-jr-key="'+key+'"]')?.focus());
+    };
+    box.append(inp);
+    return box;
+  }
+  // Copy one log line, at its time, into a project's timeline or a track's timeline.
+  function jrLogCopyMenu(key, ln, x, y){
+    const at=jrLogAt(key, ln) ?? dayKeyToMs(key);
+    const text=ln.replace(JR_LOG_RE, '').trim() || ln.trim();
+    const items=[];
+    ensureProjectTickets();
+    for (const p of projects){
+      const pt=projectTicketOf(p); if (!pt) continue;
+      items.push({ label:'Project: '+p.name, fn:()=>{
+        (pt.tlLines ||= []).push({ id:newId(), text, at }); touch(pt); save(); selToast('Copied to the project “'+p.name+'”'); } });
+    }
+    for (const tr of liveTracks()) items.push({ label:'Track: '+(tr.name||'(untitled)'), fn:()=>{
+      tr.notes.push({ id:newId(), day:key, text, at, ed:now(), off:null, jday:null, imgs:[] });
+      trackSave(); selToast('Copied to the track “'+(tr.name||'(untitled)')+'”'); } });
+    if (!items.length) items.push({ label:'No projects or tracks yet', fn:()=>{} });
+    openCtxMenu(x, y, items);
+  }
   function journalSection(key, spec){
     const wrap=document.createElement('div'); wrap.className='jr-sec';
     const lbl=document.createElement('div'); lbl.className='jr-lbl'; lbl.textContent=spec.label; jrTint(lbl, spec.key);
@@ -12211,6 +12305,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     else if (spec.key==='letters')  wrap.append(journalLetter(key));
     else if (spec.key==='books')    wrap.append(journalBooks(key));
     else if (spec.key==='mantra')   wrap.append(journalMantra(key));
+    else if (spec.key==='fieldlogs') wrap.append(journalTimeLogs(key));
     else {
       // Every field starts at the same two rows, Essay included: a tall empty box is a
       // demand for a page, and the field grows to fit what is actually written anyway.
@@ -29292,7 +29387,7 @@ const SPRITES = {
       if (typeof s.journalDays==='number' && isFinite(s.journalDays)) journalDays=clamp(Math.round(s.journalDays),1,3650);
       journalOpen = (s.journalOpen && typeof s.journalOpen==='object') ? {...s.journalOpen} : {};
       const jo = s.journalOnly==='ok' ? 'mood' : s.journalOnly;   // 'ok' was the old combined field
-      journalOnly = (jo===ONLY_ALL || ONLY_FIELDS.includes(jo)) ? jo : null;
+      journalOnly = jo==='okFeeling' ? 'mood' : (jo===ONLY_ALL || ONLY_FIELDS.includes(jo)) ? jo : null;
       if (typeof s.jrOnlyWidthPx==='number' && isFinite(s.jrOnlyWidthPx)) jrOnlyWidthPx=clamp(Math.round(s.jrOnlyWidthPx),280,1000);
       if (typeof s.jrOnlyFontPct==='number' && isFinite(s.jrOnlyFontPct)) jrOnlyFontPct=clamp(Math.round(s.jrOnlyFontPct),70,160);
       document.documentElement.style.setProperty('--jr-only-w', jrOnlyWidthPx+'px');
