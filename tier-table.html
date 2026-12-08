@@ -5889,10 +5889,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const clamp = (v,a,b)=> v<a?a:v>b?b:v;
   // Every percentage in the table moves on a 5-point grid — ticket progress, project progress,
   // and anything typed into a percentage prompt. One helper so no path can slip off the grid.
-  // Progress is kept in whole percents (a completed project ticket adds 1%, see projBump);
-  // dragging a bar still snaps to 5% steps (snap5).
+  // Progress is kept to 0.1% (small automatic steps: projBump, selfBump); dragging a bar
+  // still snaps to 5% steps (snap5).
   const PCT_STEP = 5;
-  const snapPct = v => clamp(Math.round(+v||0), 0, 100);
+  const snapPct = v => clamp(Math.round((+v||0)*10)/10, 0, 100);
   const snap5 = v => clamp(Math.round((+v||0)/PCT_STEP)*PCT_STEP, 0, 100);
   // A percentage as a bar you can drag plus a number you can type into. Projects had this
   // built into their column; books want the same thing, and a second implementation of a
@@ -19833,7 +19833,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const pt=projectTicketOf(findProject(name)); if (!pt) return;
     (pt.tlLines ||= []).push({ id:newId(), text:entryText(p), at:p.at }); touch(pt);
   }
-  function entryPutLog(tk, p){ (tk.log ||= []).push({ id:newId(), at:p.at, text:entryText(p) }); touch(tk); }
+  function entryPutLog(tk, p){ (tk.log ||= []).push({ id:newId(), at:p.at, text:entryText(p) }); selfBump(tk); touch(tk); }
   // After a transfer, a small bar offers to go to the destination; there it offers the way back.
   const xferOrigin = () => ({ view, trackSel, tid:(editing && !detail.hidden) ? editing.id : null,
     pop:(()=>{ const o=document.getElementById('ptl-pop'); return o && !o.hidden ? o._name : null; })() });
@@ -21508,6 +21508,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   ['click','input','change','keyup'].forEach(ev=>dsecSheet.addEventListener(ev, dsecMarkSoon, true));
   const detailTitleEl=$('#detail-title');
   // REMNANT: draftKanbanStage and draftPerm (Removability) were drafted here too.
+  let draftProgByLog=false;   // the draft progress moved because a log entry was added (not by you)
   let editing=null, detailIsNew=false, detailReadonly=false, draftTier, draftKind='task', draftSpecial=[], draftWaitingOn='', draftMark='', draftEffort=null, draftEst=null, draftWilling=null, draftCat, draftTime, draftTags=[], draftExempt=false, draftHl=null, draftNoteColor=null, draftEmImportance=null, draftEmUrgency=null, draftProgress=0, draftProject=null, draftAction=null;
 
   function updateDetailTitle(text){
@@ -22340,7 +22341,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // a project's category and progress live on its record, and the column may have changed
     // them since this ticket was last open
     if (isProject(t)) pullProjectFields(t);
-    detailText.value=t.text; draftTier=inSomeday(t)?'SD':t.tier; draftKind=t.kind||'task'; draftSpecial=[...(t.special||[])]; draftMark=t.mark||''; draftEffort=t.effort||null; draftEst=normEst(t.estimate); draftWilling=t.willing||null; draftCat=t.category||null; draftTime=t.timec||null; draftTags=[...(t.tags||[])]; draftExempt=!!t.forgetExempt; draftHl=t.highlight||0; draftNoteColor=normNoteColor(t.noteColor); draftEmImportance=t.emImportance||null; draftEmUrgency=t.emUrgency||null; draftProgress=t.progress||0; draftProject=t.project||null; draftAction=t.action||null;
+    draftProgByLog=false; detailText.value=t.text; draftTier=inSomeday(t)?'SD':t.tier; draftKind=t.kind||'task'; draftSpecial=[...(t.special||[])]; draftMark=t.mark||''; draftEffort=t.effort||null; draftEst=normEst(t.estimate); draftWilling=t.willing||null; draftCat=t.category||null; draftTime=t.timec||null; draftTags=[...(t.tags||[])]; draftExempt=!!t.forgetExempt; draftHl=t.highlight||0; draftNoteColor=normNoteColor(t.noteColor); draftEmImportance=t.emImportance||null; draftEmUrgency=t.emUrgency||null; draftProgress=t.progress||0; draftProject=t.project||null; draftAction=t.action||null;
     updateDetailTitle(t.text);
     detailIsNew = !!(opts&&opts.isNew);
     detailReadonly = !!(opts&&opts.readonly);
@@ -22507,7 +22508,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const sameArr=(a,b)=>JSON.stringify(a||[])===JSON.stringify(b||[]);
     const notesEdited = (t.notes||[]).some(n=>n.edit && ((n._new && n.text.trim()) || (!n._new && n.text!==n._orig)));
     // REMNANT: draftKanbanStage / draftPerm were part of this comparison and written below.
-    const changed = newText!==t.text || draftKind!==(t.kind||'task') || newMark!==t.mark
+    const changedOther = newText!==t.text || draftKind!==(t.kind||'task') || newMark!==t.mark
       || draftEffort!==t.effort || draftEst!==normEst(t.estimate) || draftWilling!==(t.willing||null) || newBrain!==t.brain
       || !sameArr(draftSpecial,t.special) || draftTier!==(inSomeday(t)?'SD':t.tier)
       || (draftSpecial.includes('waiting')?draftWaitingOn.trim():'')!==(t.waitingOn||'')
@@ -22515,8 +22516,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       || (draftAction||null)!==(t.action||null)
       || !sameArr(draftTags,t.tags) || !!draftExempt!==!!t.forgetExempt
       || (draftHl||0)!==(t.highlight||0) || (draftNoteColor||null)!==(normNoteColor(t.noteColor)) || notesEdited
-      || snapPct(draftProgress)!==snapPct(t.progress) || (draftProject||null)!==(t.project||null)
+      || (draftProject||null)!==(t.project||null)
       || (draftEmImportance||null)!==(t.emImportance||null) || (draftEmUrgency||null)!==(t.emUrgency||null);
+    const progMoved = snapPct(draftProgress)!==snapPct(t.progress);
+    // an edit to an existing ticket moves its progress a step (selfStep) — unless you set the
+    // progress yourself, or a log entry just did
+    const editBump = changedOther && !progMoved && !detailIsNew;
+    const changed = changedOther || progMoved || editBump;
     // No title means no ticket — but if anything else was filled in (or this is an existing
     // ticket whose title was erased), that is work, so ask before throwing it away. The sheet
     // stays open meanwhile: `editing` stays set, which every caller reads as "not closed".
@@ -22561,7 +22567,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     t.noteColor=draftNoteColor||null;
     t.emImportance=draftEmImportance||null;
     t.emUrgency=draftEmUrgency||null;
-    setProgress(t, draftProgress);
+    setProgress(t, editBump && !isNote(t) && !isProject(t) ? selfStep(draftProgress) : draftProgress);
     if ((draftProject||null)!==(t.project||null)){
       t.history.push({type:'tag',t:now(),label:draftProject?('Moved to project "'+draftProject+'"'):'Removed from project'});
       t.project=draftProject||null;
@@ -22810,11 +22816,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function renderProgressInput(){
     const inp=$('#progress-input'), val=$('#progress-val');
     inp.value=String(snapPct(draftProgress));
-    val.textContent=inp.value+'%';
+    val.textContent=snapPct(draftProgress)+'%';
   }
   // the range input already steps by 5, but snapPct also catches a value that arrived
   // off-grid from an old save or a keyboard nudge
-  $('#progress-input').addEventListener('input', e=>{ draftProgress=snapPct(e.target.value); $('#progress-val').textContent=draftProgress+'%'; });
+  $('#progress-input').addEventListener('input', e=>{ draftProgress=snapPct(e.target.value); draftProgByLog=false; $('#progress-val').textContent=draftProgress+'%'; });
   function nudgeProgress(){
     const inp=$('#progress-input');
     inp.focus();
@@ -25020,6 +25026,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function addLogEntry(){
     const ta=$('#log-input'), v=ta.value.trim(); if (!v || !editing) return;
     (editing.log ||= []).push({ id:newId(), at:now(), text:v });
+    // the sheet's draft is what Done writes, so the log's 1% goes there
+    if (!isNote(editing) && !isProject(editing)){ draftProgress=selfStep(draftProgress); draftProgByLog=true; renderProgressInput(); }
     ta.value=''; touch(editing); save(); renderLog();
   }
   $('#log-add').onclick=addLogEntry;
@@ -26079,14 +26087,26 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // say where else it was written, so the project timeline / track entry is not a surprise
     if (t.text.trim() && !quiet){ const ds=completionDests(t); if (ds.length) selToast('Recorded in '+destWords(ds)); }
   }
-  // A ticket in a project completed: the project's progress goes up 1%, stopping at 99%
-  // (the last 1% is yours to give). E.g. 40% → 41%. The caller saves and redraws.
+  // A ticket in a project completed: the project's progress goes up 3%, or 0.3% once it is at
+  // 97% or more. It stops at 99.9% (100% is yours to give). E.g. 40% → 43%, 98% → 98.3%.
+  // The caller saves and redraws.
   function projBump(t){
     const p=t.project && !isProject(t) ? findProject(t.project) : null;
-    if (!p || projProgress(p)>=99) return;
-    p.progress=projProgress(p)+1; p.progressAt=now();
+    if (!p) return;
+    const cur=projProgress(p);
+    if (cur>=99.9) return;
+    p.progress=snapPct(Math.min(99.9, cur + (cur>=97 ? 0.3 : 3))); p.progressAt=now();
     const pt=projectTicketOf(p);
     if (pt){ pt.progress=p.progress; pt.progressAt=p.progressAt; progLog(pt); touch(pt); }
+  }
+  // A ticket logged or edited moves its own progress: 1%, or 0.1% once it is at 80% or more,
+  // stopping at 99.9%. E.g. 20% → 21%, 85% → 85.1%. Notes and project tickets do not move.
+  const selfStep = v => { v=snapPct(v); return v>=99.9 ? v : snapPct(Math.min(99.9, v + (v>=80 ? 0.1 : 1))); };
+  function selfBump(t){
+    if (!t || isNote(t) || isProject(t)) return;
+    const v=selfStep(t.progress);
+    if (v===snapPct(t.progress)) return;
+    t.progress=v; t.progressAt=now(); progLog(t);
   }
   // A "no big deal" completion is not one of the day's done tickets, but it did happen — so its
   // title is written, as a plain line, into the text under them: "What I've done at work" for a
