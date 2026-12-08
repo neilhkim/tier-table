@@ -4362,6 +4362,7 @@
     background:var(--ink); color:var(--surface); font-size:12px; line-height:1.45; box-shadow:0 4px 14px rgba(0,0,0,.3); }
   .pg-tip-d{ font-weight:700; opacity:.8; margin-bottom:2px; }
   .pg-tip-r{ display:flex; align-items:center; gap:6px; }
+  .pg-tip-flat{ flex:0 0 auto; font-weight:600; opacity:.75; white-space:nowrap; }
   .pg-tip-n{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pg-line{ fill:none; stroke-width:2.5; stroke-linejoin:round; }
   .pg-dot{ stroke:var(--surface); stroke-width:1.5; }
@@ -13071,6 +13072,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     svg.append(guide, marks);
     const hideHover=()=>{ tip.hidden=true; guide.style.display='none'; marks.replaceChildren(); };
     const valAt=(pts, ms)=>{ let v=pts[0][1]; for (const [t,x] of pts){ if (t>ms) break; v=x; } return v; };
+    // The flat stretch the day ms sits on: from the change that set this value to the next
+    // change (or to now, if there is none yet). E.g. 40% set Mar 1, changed Apr 15 → 1m 2w 3d.
+    const flatAt=(pts, ms)=>{
+      let i=0; while (i+1<pts.length && pts[i+1][0]<=ms) i++;
+      const v=pts[i][1];
+      let a=i; while (a>0 && pts[a-1][1]===v) a--;
+      let b=i+1; while (b<pts.length && pts[b][1]===v) b++;
+      return b<pts.length ? { len:pts[b][0]-pts[a][0], open:false } : { len:now()-pts[a][0], open:true };
+    };
+    // under a week in days ("5 days"); longer as months (30 days), weeks and days ("2m 1w 3d")
+    const flatWords=ms=>{
+      const d=Math.floor(ms/DAY);
+      if (d<1) return 'under a day';
+      if (d<7) return d+(d===1?' day':' days');
+      const m=Math.floor(d/30), w=Math.floor(d%30/7), dd=d%30%7;
+      return [m?m+'m':'', w?w+'w':'', dd?dd+'d':''].filter(Boolean).join(' ');
+    };
     svg.addEventListener('pointermove', e=>{
       const r=svg.getBoundingClientRect(), k=W/r.width;
       const x=(e.clientX-r.left)*k, y=(e.clientY-r.top)*k;
@@ -13092,7 +13110,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const sw=document.createElement('span'); sw.className='pg-sw'; sw.style.background=o.sr.color||'var(--accent)';
         const nm=document.createElement('span'); nm.className='pg-tip-n'; nm.textContent=o.sr.name || 'Progress';
         const pc=document.createElement('b'); pc.textContent=o.v+'%';
-        row.append(sw, nm, pc); tip.append(row);
+        const f=flatAt(o.sr.pts, ms);
+        const fl=document.createElement('span'); fl.className='pg-tip-flat';
+        fl.textContent='flat '+flatWords(f.len)+(f.open ? ' so far' : '');
+        row.append(sw, nm, pc, fl); tip.append(row);
       }
       guide.setAttribute('x1', gx); guide.setAttribute('x2', gx); guide.style.display='';
       // a ring on each listed line, where the guide crosses it
