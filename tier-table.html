@@ -4231,6 +4231,17 @@
   #xfer-bar{ position:fixed; left:50%; bottom:56px; transform:translateX(-50%); z-index:2147482000; display:flex; gap:10px; align-items:center;
     max-width:calc(100vw - 32px); padding:8px 12px; border-radius:10px; background:var(--ink); color:var(--surface); font-size:13px; box-shadow:0 6px 20px rgba(0,0,0,.35); }
   #xfer-bar button{ font:inherit; font-weight:700; cursor:pointer; border:0; border-radius:6px; padding:3px 9px; background:var(--accent); color:var(--on-accent,#1b1b1f); }
+  .rl-bar-click{ cursor:pointer; }
+  .rl-bar-click:hover{ filter:brightness(1.08); box-shadow:0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+  #prog-graph .sheet{ width:min(660px, calc(100vw - 32px)); }
+  #prog-graph h3{ display:flex; align-items:center; gap:8px; }
+  #prog-graph .pg-t{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pg-svg{ width:100%; height:auto; display:block; }
+  .pg-svg text{ font:11px ui-sans-serif,system-ui,sans-serif; fill:var(--muted); }
+  .pg-grid{ stroke:var(--line); stroke-width:1; }
+  .pg-line{ fill:none; stroke-width:2.5; stroke-linejoin:round; }
+  .pg-dot{ stroke:var(--surface); stroke-width:1.5; }
+  .pg-note{ margin-top:6px; font-size:12px; color:var(--muted); }
   #xfer-bar button:last-child{ background:none; color:inherit; opacity:.7; padding:3px 4px; }
   #kb-gpend{ position:fixed; right:14px; bottom:14px; z-index:2147483001; padding:4px 10px; border-radius:6px; pointer-events:none;
     background:var(--surface-2); color:var(--ink); border:1px solid var(--line); font:600 12px ui-monospace,Menlo,Consolas,monospace; }
@@ -6160,7 +6171,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const v=snapPct(pct);
     if (v===snapPct(t.progress)) return false;
     t.progress=v; t.progressAt=now();
+    progLog(t);
     return true;
+  }
+  // Every progress change, kept on the ticket as [time, percent] pairs, for the Race view's graph.
+  function progLog(t){
+    const h=(t.progHist ||= []);
+    const last=h[h.length-1];
+    // changes within 2 minutes of each other are one step (a slider being dragged)
+    if (last && t.progressAt-last[0] < 120000) h[h.length-1]=[t.progressAt, t.progress]; else h.push([t.progressAt, t.progress]);
+    if (h.length>400) h.splice(0, h.length-400);
   }
   // Records where a ticket went, so the change survives a merge on another device.
   // A fresh record replaces any older one for the same id — only the latest move matters.
@@ -6599,6 +6619,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // 'board' and 'tboard' both land in renderBoard(), which reads `view` for the orientation
     if (view==='em') renderEM(); else if (view==='sl') renderSL(); else if (view==='race') renderRace(); else if (view==='proj') renderProjects(); else if (view==='graph') renderGraph(); else if (view==='notes') renderNotesView(); else if (view==='journal') renderJournal(); else if (view==='tags') renderTagsView(); else if (view==='books') renderBooksView(); else if (view==='sorts') renderSortsView(); else if (view==='recur') renderRecurView(); else if (view==='track') renderTrackView(); else if (view==='dates') renderDatesView(); else if (view==='float') renderFloat(); else renderBoard();
     if (view!=='proj' && pcardOpen()) drawProjCardPop();   // the project card pop-up, over another view
+    jumpCheck();
     applyShrink();   // shrunk tickets become slivers — Board, Columns, Matrix and Projects only
     syncUndoBtn();   // Undo shows only while its step still matches the lists
     syncSelBar();
@@ -9625,6 +9646,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Journal redraws that do not come through render() (growing the window of days, folding,
   // stepping) get the same per-redraw lookup indexes render() sets up — see memoIdx().
   function renderJournal(){
+    jumpCheck();   // Journal <-> JList switches often redraw only the journal
     if (renderMemo) return renderJournalBody();
     renderMemo={};
     try{ return renderJournalBody(); } finally { renderMemo=null; }
@@ -12774,6 +12796,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const fill=document.createElement('span'); fill.className='rl-fill';
         fill.style.width=p+'%'; fill.style.background=col;
         bar.append(fill);
+        const histOf = proj ? (projectTicketOf(proj) || t) : t;
+        if (histOf){
+          bar.classList.add('rl-bar-click'); bar.title='Click for progress over time';
+          bar.addEventListener('pointerdown', e=>e.stopPropagation());
+          bar.onclick=e=>{ e.stopPropagation(); openProgressGraph(histOf, proj ? proj.name : null, col); };
+        }
         const flags=document.createElement('span'); flags.className='rl-flags';
         for (const sp of ((t&&t.special)||[])) if (SPECIALS[sp]){
           const s=document.createElement('span'); s.className='rtag flag'; s.textContent=flagAbbr(t,sp); s.title=flagTitle(t,sp); flags.append(s);
@@ -12798,6 +12826,57 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // reflects the exclusions above rather than the whole board
     const newestMove=runners.reduce((m,r)=>Math.max(m, (r.proj?r.proj.progressAt:r.t.progressAt)||0), 0);
     calPanelInit(raceCal, newestMove||null, 'Progress updated');
+  }
+
+  // A pop-up line chart of a ticket's progress against the date. Changes made before the
+  // history was kept show as one step: from 0 when it was made to the last known value.
+  function openProgressGraph(t, projName, color){
+    const pts=[[t.createdAt || (t.progHist?.[0]?.[0]) || now(), 0]];
+    const hist=(t.progHist||[]).filter(x=>Array.isArray(x) && isFinite(x[0]) && isFinite(x[1]));
+    if (hist.length) pts.push(...hist);
+    else if (t.progressAt && t.progress>0) pts.push([t.progressAt, t.progress]);
+    pts.sort((a,b)=>a[0]-b[0]);
+    const tEnd=Math.max(now(), pts[pts.length-1][0]);
+    pts.push([tEnd, snapPct(t.progress||0)]);   // flat to today at the current value
+    let ov=document.getElementById('prog-graph');
+    if (!ov){
+      ov=document.createElement('div'); ov.id='prog-graph'; ov.className='overlay'; ov.tabIndex=-1;
+      ov.innerHTML='<div class="sheet"><h3><span class="pg-t"></span><span class="x" title="Close (Esc)">×</span></h3><div class="pg-body"></div><div class="pg-note"></div></div>';
+      document.body.append(ov);
+      const close=()=>{ ov.hidden=true; };
+      ov.addEventListener('pointerdown', e=>{ if (e.target===ov) close(); });
+      ov.querySelector('.x').onclick=close;
+      ov.addEventListener('keydown', e=>{ if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); } });
+    }
+    ov.querySelector('.pg-t').textContent='Progress — '+(projName || String(t.text||'').split(String.fromCharCode(10))[0] || '(untitled)');
+    const NS='http://www.w3.org/2000/svg';
+    const el=(tag, at, txt)=>{ const e=document.createElementNS(NS,tag); for (const k in at) e.setAttribute(k, at[k]); if (txt!=null) e.textContent=txt; return e; };
+    const W=600, H=260, L=40, R=14, T=12, B=28, pw=W-L-R, ph=H-T-B;
+    const t0=pts[0][0], span=Math.max(DAY, tEnd-t0);
+    const xOf=ms=>L+pw*(ms-t0)/span, yOf=v=>T+ph-ph*v/100;
+    const svg=el('svg', { viewBox:`0 0 ${W} ${H}`, class:'pg-svg' });
+    for (const v of [0,25,50,75,100]){
+      svg.append(el('line', { x1:L, x2:W-R, y1:yOf(v), y2:yOf(v), class:'pg-grid' }), el('text', { x:L-6, y:yOf(v)+4, 'text-anchor':'end' }, v+'%'));
+    }
+    for (let i=0;i<=4;i++){
+      const ms=t0+span*i/4;
+      svg.append(el('text', { x:xOf(ms), y:H-8, 'text-anchor': i===0 ? 'start' : i===4 ? 'end' : 'middle' }, dayStamp(ms).slice(5).replace('-','/')+(i===0||i===4 ? ' '+String(new Date(ms).getFullYear()).slice(2) : '')));
+    }
+    // a step line: the value holds until the next change
+    let d='M'+xOf(pts[0][0])+' '+yOf(pts[0][1]);
+    for (let i=1;i<pts.length;i++) d+=' H'+xOf(pts[i][0])+' V'+yOf(pts[i][1]);
+    const line=el('path', { d, class:'pg-line' }); line.style.stroke=color||'var(--accent)';
+    svg.append(line);
+    pts.slice(1, -1).forEach(([ms,v])=>{
+      const c=el('circle', { cx:xOf(ms), cy:yOf(v), r:4, class:'pg-dot' }); c.style.fill=color||'var(--accent)';
+      c.append(el('title', {}, shortWhen(ms)+' — '+v+'%'));
+      svg.append(c);
+    });
+    ov.querySelector('.pg-body').replaceChildren(svg);
+    ov.querySelector('.pg-note').textContent = hist.length
+      ? hist.length+' change'+(hist.length===1?'':'s')+' recorded. Point at a dot for its date.'
+      : 'Only the latest change is known — each change from now on is recorded.';
+    ov.hidden=false; ov.focus();
   }
 
   // ── projects view: one column per project ──
@@ -13474,7 +13553,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     p.progress=v; p.progressAt=now();
     // the project's ticket is the thing the Race view draws, so it moves with the record
     const pt=projectTicketOf(p);
-    if (pt){ pt.progress=v; pt.progressAt=p.progressAt; touch(pt); }
+    if (pt){ pt.progress=v; pt.progressAt=p.progressAt; progLog(pt); touch(pt); }
     save(); renderProjects();
   }
   async function renameProject(oldName){
@@ -19438,6 +19517,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const x=document.createElement('button'); x.type='button'; x.textContent='✕'; x.title='Dismiss'; x.onclick=xferBarHide;
     b.append(m, go, x); document.body.append(b);
     xferBarShow.t=setTimeout(xferBarHide, ms || (label==='Go there' ? 12000 : 600000));
+  }
+  // A click that lands you in another view (a date circle, "Go to track", a chart bar …) shows
+  // this bar with the way back. The view bar's own buttons and keyboard switches do not.
+  const viewName = () => view==='journal' && journalOnly ? 'jlist' : view;
+  const viewLabel = v => document.querySelector('#viewswitch button[data-v="'+v+'"]')?.textContent.trim() || v;
+  let jumpFrom=null, jumpLast=null;
+  document.addEventListener('pointerdown', e=>{
+    jumpFrom = e.target.closest && e.target.closest('#viewswitch') ? null : { ...xferOrigin(), view:viewName() };
+  }, true);
+  document.addEventListener('keydown', ()=>{ jumpFrom=null; }, true);
+  function jumpCheck(){
+    const v=viewName();
+    if (jumpLast==null || v===jumpLast){ jumpLast=v; return; }
+    const from=jumpFrom; jumpLast=v; jumpFrom=null;
+    if (!from || from.view===v) return;
+    xferBarShow('From '+viewLabel(from.view), '← Back to '+viewLabel(from.view),
+      ()=>{ xferBarHide(); jumpFrom=null; xferReturn(from); jumpLast=viewName(); }, 60000);
   }
   function xferClose(){
     if (editing && !detail.hidden){ detailContinuous=null; commitDetail(); }
