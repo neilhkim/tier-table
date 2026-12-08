@@ -3633,6 +3633,7 @@
   .tk-rail-grip:hover{ background:color-mix(in srgb, var(--accent) 30%, transparent); }
   .tk-fs{ border:0; background:transparent; color:var(--muted); cursor:pointer; font:700 11px/1 ui-sans-serif,system-ui,sans-serif; padding:2px 3px; }
   .tk-fs:hover{ color:var(--ink); }
+  .tk-emo{ font-size:var(--tk-emo,1em); line-height:1; vertical-align:-.1em; }
   .tk-row.on{ background:color-mix(in srgb, var(--tcol, var(--accent)) 20%, transparent);
     box-shadow:inset 3px 0 0 var(--tcol, var(--accent)); }
   .tk-dot{ flex:0 0 auto; width:10px; height:10px; border-radius:50%; background:var(--tcol, var(--accent)); }
@@ -18392,9 +18393,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // timeline entries unfolded past their top row — view state only
   const trackOpen = new Set();
   // rail width and name size, kept per device
-  let trackRailW=210, trackFs=12.5;
+  let trackRailW=210, trackFs=12.5, trackEmo=1;   // trackEmo: emoji size, times the name size
   try{ const w=+localStorage.getItem('tier-table-tk-rail-w'); if (w>=140 && w<=600) trackRailW=w;
-       const f=+localStorage.getItem('tier-table-tk-fs'); if (f>=9 && f<=24) trackFs=f; }catch(_){ }
+       const f=+localStorage.getItem('tier-table-tk-fs'); if (f>=9 && f<=24) trackFs=f;
+       const m=+localStorage.getItem('tier-table-tk-emo'); if (m>=1 && m<=2) trackEmo=m; }catch(_){ }
+  // Emoji (and flag pairs like 🇰🇷) in a track name, so they can be drawn bigger.
+  const TK_EMO_RE=/(\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\p{Variation_Selector}|\p{Emoji_Modifier}|\p{Join_Control}\p{Extended_Pictographic}\p{Variation_Selector}?)*)/u;
   // Put tr just before (or after) the track `to`, then number them all again.
   function dropTrack(tr, to, after){
     const live=liveTracks().filter(x=>x!==tr), n=now();
@@ -18692,6 +18696,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // ── the rail: every track, and All ──
     const rail=document.createElement('div'); rail.className='tk-rail';
     root.style.setProperty('--tk-rail-w', trackRailW+'px'); root.style.setProperty('--tk-fs', trackFs+'px');
+    root.style.setProperty('--tk-emo', trackEmo+'em');
     const grip=document.createElement('div'); grip.className='tk-rail-grip'; grip.title='Drag to change the width';
     grip.onpointerdown=e=>{
       e.preventDefault(); grip.setPointerCapture(e.pointerId);
@@ -18711,13 +18716,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       b.onclick=()=>{ trackFs=Math.max(9, Math.min(24, trackFs+d)); root.style.setProperty('--tk-fs', trackFs+'px');
         try{ localStorage.setItem('tier-table-tk-fs', String(trackFs)); }catch(_){ } };
       return b; };
-    rh.append(h, fsBtn('A−',-1), fsBtn('A+',1), cnt, add);
+    // one button steps the emoji size: 1×, 1.25×, 1.5×, 1.75×, 2×, then back to 1×
+    const emo=document.createElement('button'); emo.className='tk-fs'; emo.textContent='😀';
+    emo.title='Emoji size (now '+trackEmo+'×) — click for bigger';
+    emo.onclick=()=>{ trackEmo = trackEmo>=2 ? 1 : trackEmo+.25; root.style.setProperty('--tk-emo', trackEmo+'em');
+      emo.title='Emoji size (now '+trackEmo+'×) — click for bigger';
+      try{ localStorage.setItem('tier-table-tk-emo', String(trackEmo)); }catch(_){ } };
+    rh.append(h, fsBtn('A−',-1), fsBtn('A+',1), emo, cnt, add);
     rail.append(rh);
     const railRow=(label, color, n, on, onClick, onMenu)=>{
       const b=document.createElement('button'); b.className='tk-row'+(on?' on':'');
       if (color) b.style.setProperty('--tcol', color);
       const dot=document.createElement('span'); dot.className='tk-dot'+(color?'':' all');
-      const nm=document.createElement('span'); nm.className='tk-nm'; nm.textContent=label;
+      const nm=document.createElement('span'); nm.className='tk-nm';
+      // split() with a capture group: odd pieces are the emoji
+      label.split(TK_EMO_RE).forEach((p,k)=>{ if (!p) return;
+        if (k%2){ const e=document.createElement('span'); e.className='tk-emo'; e.textContent=p; nm.append(e); }
+        else nm.append(p); });
       const c=document.createElement('span'); c.className='tk-n'; c.textContent=n ? String(n) : '';
       b.append(dot, nm, c);
       b.onclick=onClick;
