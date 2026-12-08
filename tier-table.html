@@ -3039,6 +3039,13 @@
   #detail .dsec[data-k="brainstorm"]{ --sc:#e477b8; }   /* pink, like the 🧠 badge */
   #detail .dsec[data-k="flags"], #detail .dsec[data-k="progress"], #detail .dsec[data-k="physical-action"]{ --sc:#6cc36f; }
   #detail .dsec[data-k="importance"], #detail .dsec[data-k="urgency"]{ --sc:#ef7a5a; }
+  /* Importance, Urgency and Willingness share one section: a row each, any of them left unpicked */
+  /* Marker is retired (Category does its job): its section stays in the page for the code that reads it, never shown */
+  #detail .dsec[data-k="marker"]{ display:none !important; }
+  .em-pair{ display:flex; align-items:center; gap:8px; margin:0 0 6px; }
+  .em-pair:last-child{ margin-bottom:12px; }
+  .em-sub{ flex:0 0 78px; font:700 10.5px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); }
+  .em-pair .seg{ margin:0; flex:1 1 auto; }
   #detail .dsec[data-k="do-on"]{ --sc:#f0b429; }
   /* the Do-on field: a date, one-click days, and — on the day — a field that cannot be missed */
   .doon-row{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:2px 0 12px; }
@@ -4936,13 +4943,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         <input type="range" id="progress-input" min="0" max="100" step="5" value="0" />
       </div>
       <div class="field-label">Marker</div>
-      <input id="mark-input" class="mark-input" placeholder="e.g.  call · 15m · @home · waiting" maxlength="40" autocomplete="off" />
+      <input id="mark-input" hidden class="mark-input" placeholder="e.g.  call · 15m · @home · waiting" maxlength="40" autocomplete="off" />
       <div class="field-label">Category</div>
       <div class="seg" id="cat-row"></div>
-      <div class="field-label task-only note-keep">Importance</div>
-      <div class="seg task-only note-keep" id="em-importance-row"></div>
-      <div class="field-label task-only">Urgency</div>
-      <div class="seg task-only" id="em-urgency-row"></div>
+      <div class="field-label task-only note-keep" data-k="importance">Importance · Urgency · Willingness</div>
+      <div class="em-pair task-only note-keep"><span class="em-sub">Importance</span><div class="seg" id="em-importance-row"></div></div>
+      <div class="em-pair task-only"><span class="em-sub">Urgency</span><div class="seg" id="em-urgency-row"></div></div>
+      <div class="em-pair task-only"><span class="em-sub">Willingness</span><div class="seg" id="willing-row"></div></div>
       <div class="field-label" id="project-lbl">Project</div>
       <div class="seg" id="project-row"></div>
       <div class="field-label task-only note-keep">Notes</div>
@@ -4961,8 +4968,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div class="log-list task-only note-keep" id="log-list"></div>
       <div class="field-label">Time</div>
       <div class="seg" id="time-row"></div>
-      <div class="field-label task-only">Willingness</div>
-      <div class="seg task-only" id="willing-row"></div>
       <div class="field-label task-only" id="forget-lbl">Auto-forget</div>
       <div class="seg task-only" id="forget-row"></div>
       <!-- REMNANT: Removability field — forgotten is never permanent, completed is never removed, deleted is instant
@@ -5025,8 +5030,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div class="seg" id="quick-effort"></div>
       <div class="field-label">Send to</div>
       <div class="seg" id="quick-targets"></div>
-      <div class="field-label">Marker</div>
-      <input id="quick-mark" class="mark-input" placeholder="e.g.  call · 15m · @home · waiting" maxlength="40" autocomplete="off" />
+      <div class="field-label" hidden>Marker</div>
+      <input id="quick-mark" hidden class="mark-input" placeholder="e.g.  call · 15m · @home · waiting" maxlength="40" autocomplete="off" />
       <div class="actions">
         <button class="btn primary" id="quick-add">Add</button>
         <button class="btn" id="quick-split-finish" hidden>Add as last sister</button>
@@ -6463,7 +6468,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     if (kids) el.classList.add('rel-kids');
     // a custom mark always shows; the first #tag shows when Show › Tag is on (not twice)
-    const mark=(t.mark||'').trim();
+    const mark='';   // REMNANT: Marker is retired; t.mark is kept but no longer shown
     const tag0=markShow.tag ? ticketTags(t)[0] : null;
     const tagMark=tag0 && '#'+tag0!==mark ? '#'+tag0 : '';
     const noteCount=isNote(t)?0:(t.notes||[]).filter(n=>(n?.text||'').trim()).length;
@@ -18798,7 +18803,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     items.push(
       { mid:'tags', label:(t.tags||[]).length ? ('Tags: '+t.tags.map(g=>'#'+g).join(' ')+' ▸') : 'Tag ▸', fn:()=>openTagMenu(t,onAfter) },
-      { mid:'marker', label:t.mark ? ('Marker: '+t.mark+'…') : 'Marker…', fn:()=>askMarkFor(t,onAfter) },
       { mid:'never', label:'∞ Never forget', active:!!t.forgetExempt, fn:()=>setTicketField(t,'forgetExempt',!t.forgetExempt,t.forgetExempt?'May be forgotten':'Never forget',onAfter) },
     );
     items.push(
@@ -18886,7 +18890,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ['tier','Set tier'], ['colour','Colour (notes)'], ['flag','Set work status'],
     ['category','Category'], ['effort','Effort'], ['willing','Willingness'],
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
-    ['tags','Tags'], ['marker','Marker'], ['never','Never forget'], ['tonote','Turn into note'],
+    ['tags','Tags'], ['never','Never forget'], ['tonote','Turn into note'],
     ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['complete','Complete'],
     ['forget','Forget'], ['someday','Send to Someday'], ['shortlist','Short list'], ['doon','Do on (date)'], ['project','Assign project'], ['track','Track'],
     ['next','Next action (in a project)'], ['family','Family'], ['duplicate','Duplicate'], ['delete','Delete'],
@@ -21907,7 +21911,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     progress: ()=>(+draftProgress||0)>0,
     marker: ()=>!!$('#mark-input').value.trim(),
     category: ()=>!!draftCat,
-    importance: ()=>!!draftEmImportance,
+    importance: ()=>!!(draftEmImportance || draftEmUrgency || draftWilling),   // the section holds all three
     urgency: ()=>!!draftEmUrgency,
     project: ()=>!!draftProject,
     notes: ()=>(editing.notes||[]).length>0,
@@ -23248,7 +23252,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const on=(draftEmImportance||'')===val;
       const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label;
       if (on) b.style.background='var(--tier-S)';
-      b.onclick=()=>{ draftEmImportance = (draftEmImportance===val ? null : val); renderEmImportanceRow(); }; w.append(b);
+      b.title = on ? 'Click again to leave it unpicked' : ''; b.onclick=()=>{ draftEmImportance = (draftEmImportance===val ? null : val); renderEmImportanceRow(); }; w.append(b);
     };
     mk('high','Important'); mk('low','Not important');
   }
@@ -23258,7 +23262,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const on=(draftEmUrgency||'')===val;
       const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label;
       if (on) b.style.background='var(--tier-A)';
-      b.onclick=()=>{ draftEmUrgency = (draftEmUrgency===val ? null : val); renderEmUrgencyRow(); }; w.append(b);
+      b.title = on ? 'Click again to leave it unpicked' : ''; b.onclick=()=>{ draftEmUrgency = (draftEmUrgency===val ? null : val); renderEmUrgencyRow(); }; w.append(b);
     };
     mk('high','Urgent'); mk('low','Not urgent');
   }
@@ -32693,10 +32697,6 @@ const SPRITES = {
         { label:'+ Add a tag…', key:'a', fn:async ()=>{ const v=await askText('Add a tag to '+n+' tickets', 'Letters, digits and dashes; a leading # is fine.', { placeholder:'#tag', ok:'Add' }); const tg=v&&normTag(v); if (tg) bulk('#'+tg, t=>{ if ((t.tags||[]).includes(tg)) return false; t.tags=[...(t.tags||[]), tg]; }); } },
         ...used.map(tg=>({ label:'Remove #'+tg+mark(t=>(t.tags||[]).includes(tg)), fn:()=>bulk('Removed #'+tg, t=>{ if (!(t.tags||[]).includes(tg)) return false; t.tags=t.tags.filter(x=>x!==tg); }) })),
       ]);
-    });
-    b('Marker','Set the short label shown on each ticket (empty clears it)', async ()=>{
-      const v=await askText('Marker for '+n+' tickets', 'A short label shown on the ticket. Leave it empty to clear.', { placeholder:'e.g. call, 15m, @home', ok:'Set' });
-      if (v!=null) setField(v.trim()?'Marker "'+v.trim()+'"':'Marker cleared', 'mark', v.trim());
     });
     b('Project ▾','File them all into a project', x=>selMenu(x, [
       ...projects.map(p=>({ label:p.name+mark(t=>t.project===p.name), fn:()=>bulk('Project '+p.name, t=>{ if (t.project===p.name) return false; t.project=p.name; t.projectOrder=projOrderForInsert(p.name,null,t.id); }) })),
