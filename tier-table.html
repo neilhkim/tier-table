@@ -4236,8 +4236,20 @@
   .rl-bar-click{ cursor:pointer; }
   .rl-bar-click:hover{ filter:brightness(1.08); box-shadow:0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
   #prog-graph .sheet{ width:min(660px, calc(100vw - 32px)); }
-  #prog-graph h3{ display:flex; align-items:center; gap:8px; }
-  #prog-graph .pg-t{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #prog-compare .sheet{ width:min(960px, calc(100vw - 32px)); }
+  .pg-ov h3{ display:flex; align-items:center; gap:8px; }
+  .pg-main{ display:flex; gap:12px; align-items:flex-start; }
+  .pg-body{ flex:1 1 auto; min-width:0; }
+  .pg-list{ flex:0 0 260px; max-height:60vh; overflow:auto; display:flex; flex-direction:column; gap:2px; font-size:12.5px; }
+  .pg-acts{ display:flex; gap:4px; margin-bottom:4px; }
+  .pg-acts .rl-btn{ font-size:11px; padding:3px 8px; }
+  .pg-item{ display:flex; align-items:center; gap:6px; padding:3px 4px; border-radius:6px; cursor:pointer; }
+  .pg-item:hover{ background:var(--surface-2); }
+  .pg-sw{ flex:0 0 auto; width:10px; height:10px; border-radius:3px; }
+  .pg-nm{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pg-pc{ flex:0 0 auto; font:700 10px/1 ui-monospace,monospace; color:var(--muted); }
+  @media (max-width:720px){ .pg-main{ flex-direction:column; } .pg-list{ flex:none; width:100%; max-height:30vh; } }
+  .pg-ov .pg-t{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pg-svg{ width:100%; height:auto; display:block; }
   .pg-svg text{ font:11px ui-sans-serif,system-ui,sans-serif; fill:var(--muted); }
   .pg-grid{ stroke:var(--line); stroke-width:1; }
@@ -12758,6 +12770,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       .sort((a,b)=> b.p-a.p || a.t.order-b.t.order);
 
     const runners=[...projRunners, ...taskRunners];
+    const cmp=document.createElement('button'); cmp.className='rl-btn race-cmp'; cmp.type='button'; cmp.textContent='📈 Compare';
+    cmp.title='Several progresses on one graph — tick which to show';
+    cmp.onclick=()=>openProgressCompare(runners);
+    head.append(cmp);
 
     // the rail: one standing calendar for the whole view, same shape as the Projects sidebar
     const side=document.createElement('div'); side.className='race-side';
@@ -12831,29 +12847,24 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
   // A pop-up line chart of a ticket's progress against the date. Changes made before the
   // history was kept show as one step: from 0 when it was made to the last known value.
-  function openProgressGraph(t, projName, color){
+  // [time, percent] points: 0 when made, each recorded change, then flat to today
+  function progPoints(t){
     const pts=[[t.createdAt || (t.progHist?.[0]?.[0]) || now(), 0]];
     const hist=(t.progHist||[]).filter(x=>Array.isArray(x) && isFinite(x[0]) && isFinite(x[1]));
     if (hist.length) pts.push(...hist);
     else if (t.progressAt && t.progress>0) pts.push([t.progressAt, t.progress]);
     pts.sort((a,b)=>a[0]-b[0]);
-    const tEnd=Math.max(now(), pts[pts.length-1][0]);
-    pts.push([tEnd, snapPct(t.progress||0)]);   // flat to today at the current value
-    let ov=document.getElementById('prog-graph');
-    if (!ov){
-      ov=document.createElement('div'); ov.id='prog-graph'; ov.className='overlay'; ov.tabIndex=-1;
-      ov.innerHTML='<div class="sheet"><h3><span class="pg-t"></span><span class="x" title="Close (Esc)">×</span></h3><div class="pg-body"></div><div class="pg-note"></div></div>';
-      document.body.append(ov);
-      const close=()=>{ ov.hidden=true; };
-      ov.addEventListener('pointerdown', e=>{ if (e.target===ov) close(); });
-      ov.querySelector('.x').onclick=close;
-      ov.addEventListener('keydown', e=>{ if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); } });
-    }
-    ov.querySelector('.pg-t').textContent='Progress — '+(projName || String(t.text||'').split(String.fromCharCode(10))[0] || '(untitled)');
+    pts.push([Math.max(now(), pts[pts.length-1][0]), snapPct(t.progress||0)]);
+    return { pts, hist };
+  }
+  // The chart itself: series = [{ pts, color, name }], drawn on one time axis.
+  function progSvg(series){
     const NS='http://www.w3.org/2000/svg';
     const el=(tag, at, txt)=>{ const e=document.createElementNS(NS,tag); for (const k in at) e.setAttribute(k, at[k]); if (txt!=null) e.textContent=txt; return e; };
     const W=600, H=260, L=40, R=14, T=12, B=28, pw=W-L-R, ph=H-T-B;
-    const t0=pts[0][0], span=Math.max(DAY, tEnd-t0);
+    const all=series.flatMap(x=>x.pts);
+    const t0=all.length ? Math.min(...all.map(x=>x[0])) : now()-DAY, tEnd=all.length ? Math.max(...all.map(x=>x[0])) : now();
+    const span=Math.max(DAY, tEnd-t0);
     const xOf=ms=>L+pw*(ms-t0)/span, yOf=v=>T+ph-ph*v/100;
     const svg=el('svg', { viewBox:`0 0 ${W} ${H}`, class:'pg-svg' });
     for (const v of [0,25,50,75,100]){
@@ -12863,17 +12874,79 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const ms=t0+span*i/4;
       svg.append(el('text', { x:xOf(ms), y:H-8, 'text-anchor': i===0 ? 'start' : i===4 ? 'end' : 'middle' }, dayStamp(ms).slice(5).replace('-','/')+(i===0||i===4 ? ' '+String(new Date(ms).getFullYear()).slice(2) : '')));
     }
-    // a step line: the value holds until the next change
-    let d='M'+xOf(pts[0][0])+' '+yOf(pts[0][1]);
-    for (let i=1;i<pts.length;i++) d+=' H'+xOf(pts[i][0])+' V'+yOf(pts[i][1]);
-    const line=el('path', { d, class:'pg-line' }); line.style.stroke=color||'var(--accent)';
-    svg.append(line);
-    pts.slice(1, -1).forEach(([ms,v])=>{
-      const c=el('circle', { cx:xOf(ms), cy:yOf(v), r:4, class:'pg-dot' }); c.style.fill=color||'var(--accent)';
-      c.append(el('title', {}, shortWhen(ms)+' — '+v+'%'));
-      svg.append(c);
-    });
-    ov.querySelector('.pg-body').replaceChildren(svg);
+    for (const sr of series){
+      const pts=sr.pts;
+      // a step line: the value holds until the next change
+      let d='M'+xOf(pts[0][0])+' '+yOf(pts[0][1]);
+      for (let i=1;i<pts.length;i++) d+=' H'+xOf(pts[i][0])+' V'+yOf(pts[i][1]);
+      const line=el('path', { d, class:'pg-line' }); line.style.stroke=sr.color||'var(--accent)';
+      if (sr.name) line.append(el('title', {}, sr.name));
+      svg.append(line);
+      pts.slice(1, -1).forEach(([ms,v])=>{
+        const c=el('circle', { cx:xOf(ms), cy:yOf(v), r:4, class:'pg-dot' }); c.style.fill=sr.color||'var(--accent)';
+        c.append(el('title', {}, (sr.name ? sr.name+'\n' : '')+shortWhen(ms)+' — '+v+'%'));
+        svg.append(c);
+      });
+    }
+    return svg;
+  }
+  function progOverlay(id){
+    let ov=document.getElementById(id);
+    if (!ov){
+      ov=document.createElement('div'); ov.id=id; ov.className='overlay pg-ov'; ov.tabIndex=-1;
+      ov.innerHTML='<div class="sheet"><h3><span class="pg-t"></span><span class="x" title="Close (Esc)">×</span></h3><div class="pg-main"><div class="pg-body"></div></div><div class="pg-note"></div></div>';
+      document.body.append(ov);
+      const close=()=>{ ov.hidden=true; };
+      ov.addEventListener('pointerdown', e=>{ if (e.target===ov) close(); });
+      ov.querySelector('.x').onclick=close;
+      ov.addEventListener('keydown', e=>{ if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); } });
+    }
+    return ov;
+  }
+  // Several lanes on one graph, with a check box per lane for which to show.
+  const PG_COLORS=['#4e8fd6','#e0605f','#3fae74','#e0904a','#9782d6','#d96aa6','#48b5a8','#c9a24a','#6b7cff','#8a8f98'];
+  let pgPicked=null;   // keys of the lanes shown; null = pick the started ones
+  function openProgressCompare(runners){
+    const items=runners.map((r,i)=>{
+      const t = r.proj ? (projectTicketOf(r.proj) || r.t) : r.t;
+      return t ? { key:(r.proj ? 'p:'+r.proj.name : 't:'+t.id), name:r.proj ? r.proj.name : (String(t.text||'').split(String.fromCharCode(10))[0] || '(untitled)'),
+        t, p:r.p, color:PG_COLORS[i % PG_COLORS.length] } : null;
+    }).filter(Boolean);
+    if (!pgPicked) pgPicked=new Set(items.filter(x=>x.p>0).slice(0,6).map(x=>x.key));
+    const ov=progOverlay('prog-compare');
+    ov.querySelector('.pg-t').textContent='Progress — compare';
+    const main=ov.querySelector('.pg-main'), body=ov.querySelector('.pg-body');
+    main.querySelector('.pg-list')?.remove();
+    const list=document.createElement('div'); list.className='pg-list';
+    const draw=()=>{
+      const shown=items.filter(x=>pgPicked.has(x.key));
+      body.replaceChildren(progSvg(shown.map(x=>({ pts:progPoints(x.t).pts, color:x.color, name:x.name }))));
+      ov.querySelector('.pg-note').textContent = shown.length ? shown.length+' shown. Point at a line or dot for its name and date.' : 'Tick a lane on the left to show it.';
+    };
+    const acts=document.createElement('div'); acts.className='pg-acts';
+    const mk=(txt, fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='rl-btn'; b.textContent=txt; b.onclick=()=>{ fn(); list.querySelectorAll('input').forEach(c=>c.checked=pgPicked.has(c.value)); draw(); }; acts.append(b); };
+    mk('All', ()=>items.forEach(x=>pgPicked.add(x.key)));
+    mk('None', ()=>pgPicked.clear());
+    mk('Started', ()=>{ pgPicked.clear(); items.filter(x=>x.p>0).forEach(x=>pgPicked.add(x.key)); });
+    list.append(acts);
+    for (const x of items){
+      const lb=document.createElement('label'); lb.className='pg-item';
+      const cb=document.createElement('input'); cb.type='checkbox'; cb.value=x.key; cb.checked=pgPicked.has(x.key);
+      cb.onchange=()=>{ if (cb.checked) pgPicked.add(x.key); else pgPicked.delete(x.key); draw(); };
+      const sw=document.createElement('span'); sw.className='pg-sw'; sw.style.background=x.color;
+      const nm=document.createElement('span'); nm.className='pg-nm'; nm.textContent=x.name; nm.title=x.name;
+      const pc=document.createElement('span'); pc.className='pg-pc'; pc.textContent=x.p+'%';
+      lb.append(cb, sw, nm, pc); list.append(lb);
+    }
+    main.prepend(list);
+    draw();
+    ov.hidden=false; ov.focus();
+  }
+  function openProgressGraph(t, projName, color){
+    const { pts, hist }=progPoints(t);
+    const ov=progOverlay('prog-graph');
+    ov.querySelector('.pg-t').textContent='Progress — '+(projName || String(t.text||'').split(String.fromCharCode(10))[0] || '(untitled)');
+    ov.querySelector('.pg-body').replaceChildren(progSvg([{ pts, color }]));
     ov.querySelector('.pg-note').textContent = hist.length
       ? hist.length+' change'+(hist.length===1?'':'s')+' recorded. Point at a dot for its date.'
       : 'Only the latest change is known — each change from now on is recorded.';
