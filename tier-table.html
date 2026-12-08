@@ -3047,6 +3047,7 @@
   .em-sub{ flex:0 0 78px; font:700 10.5px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); }
   .em-pair .seg{ margin:0; flex:1 1 auto; }
   #detail .dsec[data-k="do-on"]{ --sc:#f0b429; }
+  #detail .dsec[data-k="highlight"]{ --sc:#f0b429; }   /* a gold star */
   /* the Do-on field: a date, one-click days, and — on the day — a field that cannot be missed */
   .doon-row{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:2px 0 12px; }
   .doon-date{ background:var(--surface-2); color:var(--ink); border:1px solid var(--line); border-radius:7px; padding:4px 7px; font:600 12px/1.2 ui-sans-serif,system-ui,sans-serif; color-scheme:light dark; }
@@ -4974,7 +4975,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div class="field-label">Removability</div>
       <div class="seg" id="perm-row"></div>
       -->
-      <div class="field-label">Type</div>
+      <div class="field-label" data-k="type">Task / Note</div>
       <div class="seg" id="kind-row"></div>
       <div class="field-label" id="tier-lbl">Tier</div>
       <div class="seg" id="tier-row"></div>
@@ -18448,7 +18449,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const BRAIN_SVG='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3.2v9.8"/><path d="M8 3.2C7.4 2.3 5.8 2 4.9 3 3.6 3 3 4.3 3.6 5.3 2.5 6 2.6 7.5 3.4 8.1 2.7 9 3.2 10.5 4.3 10.7 4.4 11.8 5.6 12.5 6.6 12.1 7 12.8 8 13"/><path d="M8 3.2c.6-.9 2.2-1.2 3.1-.2 1.3 0 1.9 1.3 1.3 2.3 1.1.7 1 2.2.2 2.8.7.9.2 2.4-.9 2.6-.1 1.1-1.3 1.8-2.3 1.4-.4.7-1.4.9-1.4.9"/></svg>';
   // plain text glyphs (︎ keeps ⏱ from turning into a colour emoji), tinted with the section
   const DSEC_ICONS={ 'estimated-time':'⏱︎', 'do-on':'◷', brainstorm:BRAIN_SVG, family:FAMILY_SVG, flags:'⚑', progress:'◔',
-    marker:'⌖', project:'▤', notes:'¶', tags:'#',
+    marker:'⌖', project:'▤', notes:'¶', tags:'#', highlight:'★',
+    // mist: what is left alone too long fades away
+    'auto-forget':'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 5c1.5-1.2 3-1.2 4.5 0s3 1.2 4.5 0 2.2-.8 3 0M2 8.5c1.5-1.2 3-1.2 4.5 0s3 1.2 4.5 0 2.2-.8 3 0M4 12c1.2-1 2.6-1 3.8 0s2.6 1 3.8 0"/></svg>',
+    // an ink pen and the line it wrote
+    history:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 1.8l3.2 3.2-6.4 6.4-3.6.8.8-3.6z"/><path d="M9 3.3l3.2 3.2"/><path d="M1.5 14.2c1.2-1 2.2-1 3 0s1.8 1 3 0 2.2-.8 3.2 0"/></svg>',
     // five short lines stacked: a log is a list of entries
     log:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2.5 2.5h11M2.5 5.25h11M2.5 8h11M2.5 10.75h11M2.5 13.5h7"/></svg>',
     // work + home, the two categories every table starts with
@@ -18464,7 +18469,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     urgency:'<svg viewBox="0 0 16 16"><circle cx="10.3" cy="2.6" r="1.7" fill="currentColor"/><path d="M9.3 5.2 7.2 9.6M4.6 6.6 8 5.3l3.4 2.2M7.2 9.6l2.9 1.6-.5 3.4M7.2 9.6 5.5 12.3l-2.9.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     willingness:'<svg viewBox="0 0 16 16"><path d="M8 14s-5.6-3.4-5.6-7.3A3 3 0 0 1 8 4.7a3 3 0 0 1 5.6 2C13.6 10.6 8 14 8 14z" fill="currentColor"/></svg>' };
   // The detail sheet's section colours (the --sc values in the CSS), for the menus that wear the same icons
-  const DSEC_COLORS={ think:'#5b9bd5', doing:'#3fae74', priority:'#e0605f', doon:'#f0b429', label:'#a07ad8', tag:'#d96aa6', effort:'#d39b2a', none:'var(--muted)' };
+  const DSEC_COLORS={ think:'#6f97f0', doing:'#6cc36f', priority:'#ef7a5a', doon:'#f0b429', label:'#a07ae6', tag:'#3fb6c6', effort:'#b4c24f', none:'var(--muted)' };
 
   const CTX_ICONS = (()=>{
     const I=DSEC_ICONS, C=DSEC_COLORS;
@@ -23129,7 +23134,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // project owns a column and a record of its own, so picking it runs the conversion rather
     // than flipping t.kind and leaving the record behind. Which is also why it is the one
     // button here that acts immediately instead of waiting for the panel to close.
+    // Project is not offered here any more (right-click ▸ Turn into a project does it); a ticket that
+    // already is one still shows it, so it can be turned back
     const isP = draftKind==='project';
+    if (!isP){ applyKindVisibility(); return; }
     const pb=document.createElement('button');
     pb.className = isP ? 'on' : '';
     pb.textContent = 'Project';
