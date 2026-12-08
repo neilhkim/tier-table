@@ -1248,9 +1248,14 @@
   #sorts-view .nv-body{ gap:5px; }
   #sorts-view .nv-item{ padding:5px 10px; }
   #sorts-view .nv-it{ flex-direction:row; align-items:baseline; gap:8px; }
-  #sorts-view .nv-it .t1{ font-size:12px; line-height:1.15; flex:0 1 auto; }
-  #sorts-view .nv-it .t2{ flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #sorts-view .st-val{ padding:3px 7px; }
+  #sorts-view{ --st-fs:13px; }
+  #sorts-view .nv-it .t1{ font-size:var(--st-fs); line-height:1.15; flex:0 1 auto; }
+  #sorts-view .nv-it .t2{ font-size:calc(var(--st-fs) - 1.5px); flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #sorts-view .st-val{ padding:3px 7px; font-size:calc(var(--st-fs) - 1px); }
+  #sorts-view .st-rank{ font-size:calc(var(--st-fs) - 2px); width:calc(var(--st-fs) * 2.2); }
+  .st-fs{ display:inline-flex; gap:2px; }
+  .st-fs button{ cursor:pointer; font:700 11px/1 ui-sans-serif,system-ui,sans-serif; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:6px; padding:5px 7px; }
+  .st-fs button:hover{ color:var(--ink); }
   #sorts-view .st-search{ margin-left:auto; width:min(220px,45vw); padding:4px 9px; font:inherit; font-size:12px;
     border:1px solid var(--line, #8884); border-radius:6px; background:transparent; color:inherit; }
   #sorts-view .nv-item[hidden]{ display:none; }
@@ -8410,7 +8415,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   //
   // The old shape is still read from disk: {work:true,home:false} becomes {only:['work']}.
   // Sorts view: which single field orders the flat list, and which way it points.
-  let sortsKey='tier', sortsAsc=true;
+  let sortsKey='tier', sortsAsc=true, sortsFont=13;   // sortsFont: title size in px; A− / A+ change it
   let sortsQuery='';   // Sorts search text — this session only, survives re-renders
   // The Reference Notes list has no category row of its own any more: it follows the toolbar's
   // category bar, the same one every other view reads. The only thing that bar cannot say is
@@ -9061,7 +9066,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     };
     q.addEventListener('input', applyQuery);
     q.addEventListener('keydown', e=>{ if (e.key==='Escape' && q.value){ e.stopPropagation(); q.value=''; applyQuery(); } });
-    head.append(h,cnt,q); main.append(head);
+    // A− / A+: the size of the rows' text, kept between visits
+    root.style.setProperty('--st-fs', sortsFont+'px');
+    const fs=document.createElement('span'); fs.className='st-fs';
+    for (const [lbl,d] of [['A−',-1],['A+',1]]){
+      const b=document.createElement('button'); b.textContent=lbl; b.title=(d<0?'Smaller':'Bigger')+' text ('+sortsFont+'px now)';
+      b.onclick=()=>{ sortsFont=Math.max(10, Math.min(22, sortsFont+d)); persist(); renderSortsView(); };
+      fs.append(b);
+    }
+    head.append(h,cnt,q,fs); main.append(head);
 
     const keys=document.createElement('div'); keys.className='st-keys';
     for (const d of SORT_KEYS){
@@ -29730,7 +29743,7 @@ const SPRITES = {
   }
   const serialize=()=>({ kind:'tier-table', version:1, savedAt:new Date().toISOString(), forgetDays, forgetDaysBL, activeTiers, tierOverflow, noteCols,
     catFilter, refCatFilter, projFilter, timeFilter, actionFilter, flagFilter, startedFilter, attrFilter, markShow, relFilter, raceHide0, raceHide100,
-    notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesSortV:2, notesScope, graphScope, sortsKey, sortsAsc, userCats, catBarHidden, tagsSelected, imgQuality,
+    notesMarkRead, notesMemorize, notesStarredOnly, notesSort, notesSortV:2, notesScope, graphScope, sortsKey, sortsAsc, sortsFont, userCats, catBarHidden, tagsSelected, imgQuality,
     journal, journalDays, journalOpen, periods, journalScope, journalAnchor, journalOnly, jrOnlyWidthPx, jrOnlyFontPct, journalAddTier, books, booksWindow, tracks, trackSel, trackNewFirst, hero, streakKeepAt,
     projects, forgottenProjects, completedProjects, projCollapsed, projTl, projCols, projSort, projSideW, projPanelSize, projLayout, projPeekLines, forgetDaysProj, graphOpts, recurring,
     cardW:widthPct, rowH:rowhPct, blW:blWPct, blH:blHPct, blCols, ttsLang, colW:colWPct, subW:subWPct, view, nextId, tasks:tasks.filter(keepTicket), forgotten, completed, deleted, graveyard, shortlist, shortlistAt, someday:someday.filter(keepTicket) });
@@ -29902,6 +29915,7 @@ const SPRITES = {
       // leaving the view sorted by a field it cannot read
       if (typeof s.sortsKey==='string' && SORT_KEYS.some(d=>d.key===s.sortsKey)) sortsKey=s.sortsKey;
       if (typeof s.sortsAsc==='boolean') sortsAsc=s.sortsAsc;
+      if (typeof s.sortsFont==='number') sortsFont=s.sortsFont;
       graphScope=readScope(s.graphScope);
       if (typeof s.notesMarkRead==='boolean') notesMarkRead=s.notesMarkRead;
       // notesMemorize is not restored: the page always opens in browse mode, and you enter Memorize on purpose
