@@ -18273,6 +18273,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     else if (!isNote(t)) items.push(
       { mid:'forget', label:'Forget', fn:after(()=>forgetTicket(t)) },
     );
+    // Someday is its own list, off the board; a project lives on as a column and stays out of it
+    if (!isProject(t)) items.push(inSomeday(t)
+      ? { mid:'someday', label:'Bring back from Someday', fn:after(()=>setTicketSomeday(t, false)) }
+      : { mid:'someday', label:'Send to Someday', fn:after(()=>setTicketSomeday(t, true)) });
     if (!isProject(t)) items.push({ mid:'shortlist', label:inShortlist(t)?'Remove from short list':'Short list',
       active:inShortlist(t), fn:after(()=>{ toggleShortlist(t); render(); }) });
     if (!isNote(t)) items.push({ mid:'doon', label: t.doOn ? 'Do on: '+(dueDaysAway(t.doOn)===0?'TODAY':dueWords(t.doOn))+'…' : 'Do on…',
@@ -18321,7 +18325,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
     ['tags','Tags'], ['marker','Marker'], ['never','Never forget'], ['tonote','Turn into note'],
     ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['complete','Complete'],
-    ['forget','Forget'], ['shortlist','Short list'], ['doon','Do on (date)'], ['project','Assign project'], ['track','Track'],
+    ['forget','Forget'], ['someday','Send to Someday'], ['shortlist','Short list'], ['doon','Do on (date)'], ['project','Assign project'], ['track','Track'],
     ['next','Next action (in a project)'], ['family','Family'], ['duplicate','Duplicate'], ['delete','Delete'],
   ];
   const CTX_LAYOUT_KEY='tt.ctxMenuLayout';
@@ -18447,6 +18451,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function openTicketMenu(t,x,y,onAfter){
     openCtxMenu(x,y, ticketMenuItems(t,x,y,onAfter));
+  }
+  // Move a ticket into the Someday list or back out to the Backlog — the same move the detail
+  // sheet's Someday tier button makes on save. An open sheet on it is kept in step, or its save
+  // would move the ticket straight back.
+  function setTicketSomeday(t, on){
+    if (isProject(t) || on===inSomeday(t)) return;
+    if (on){ tasks=tasks.filter(x=>x!==t); someday.push(t); }
+    else {
+      someday=someday.filter(x=>x!==t); t.tier=null;
+      t.order=orderForInsert(displayKeyFor(null), null); tasks.push(t);
+    }
+    t.history.push({ type:'tag', t:now(), label: on ? 'Tier: '+(t.tier==null?'Backlog':t.tier)+' → Someday' : 'Tier: Someday → Backlog' });
+    if (on) selIds.delete(t.id);
+    if (editing && editing.id===t.id){ draftTier = on ? 'SD' : null; renderTierBtns(); renderRelations(); }
+    touch(t); save(); render();
+    if (!$('#someday').hidden) renderSomeday();
   }
   function setTicketTier(t, tier, onAfter){
     if (isProject(t)) return;
