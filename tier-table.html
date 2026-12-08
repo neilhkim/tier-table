@@ -4254,6 +4254,7 @@
   .pg-svg text{ font:11px ui-sans-serif,system-ui,sans-serif; fill:var(--muted); }
   .pg-grid{ stroke:var(--line); stroke-width:1; }
   .pg-wrap{ position:relative; }
+  .pg-mark{ fill:var(--surface); stroke-width:3; pointer-events:none; }
   .pg-guide{ stroke:var(--muted); stroke-width:1; stroke-dasharray:3 3; pointer-events:none; }
   .pg-tip{ position:absolute; z-index:2; pointer-events:none; max-width:280px; padding:6px 8px; border-radius:8px;
     background:var(--ink); color:var(--surface); font-size:12px; line-height:1.45; box-shadow:0 4px 14px rgba(0,0,0,.3); }
@@ -12900,21 +12901,26 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const wrap=document.createElement('div'); wrap.className='pg-wrap';
     const tip=document.createElement('div'); tip.className='pg-tip'; tip.hidden=true;
     const guide=el('line', { y1:T, y2:T+ph, class:'pg-guide' }); guide.style.display='none';
-    svg.append(guide);
+    const marks=el('g', { class:'pg-marks' });
+    svg.append(guide, marks);
+    const hideHover=()=>{ tip.hidden=true; guide.style.display='none'; marks.replaceChildren(); };
     const valAt=(pts, ms)=>{ let v=pts[0][1]; for (const [t,x] of pts){ if (t>ms) break; v=x; } return v; };
     svg.addEventListener('pointermove', e=>{
       const r=svg.getBoundingClientRect(), k=W/r.width;
       const x=(e.clientX-r.left)*k, y=(e.clientY-r.top)*k;
-      if (!series.length || x<L || x>W-R){ tip.hidden=true; guide.style.display='none'; return; }
-      const ms=t0+span*(x-L)/pw;
+      if (!series.length || x<L || x>W-R){ hideHover(); return; }
+      // whole days only: the day under the pointer, read at its end
+      const d0=new Date(t0+span*(x-L)/pw); d0.setHours(0,0,0,0);
+      const day=d0.getTime(), ms=day+DAY-1;
+      const gx=Math.max(L, Math.min(W-R, xOf(day+DAY/2)));
       // lines resting at 0% are left out: at the start every line sits there
       const vals=series.map(sr=>({ sr, v:valAt(sr.pts, ms) })).filter(o=>o.v>0);
-      if (!vals.length){ tip.hidden=true; guide.style.display='none'; return; }
+      if (!vals.length){ hideHover(); return; }
       const near=Math.min(...vals.map(o=>Math.abs(yOf(o.v)-y)));
       // within 4 px of the nearest line counts as "on it"
       const hit=vals.filter(o=>Math.abs(yOf(o.v)-y)<=near+4);
       tip.replaceChildren();
-      const h=document.createElement('div'); h.className='pg-tip-d'; h.textContent=shortWhen(ms); tip.append(h);
+      const h=document.createElement('div'); h.className='pg-tip-d'; h.textContent=WDAY3[d0.getDay()]+' '+dayStamp(day); tip.append(h);
       for (const o of hit){
         const row=document.createElement('div'); row.className='pg-tip-r';
         const sw=document.createElement('span'); sw.className='pg-sw'; sw.style.background=o.sr.color||'var(--accent)';
@@ -12922,14 +12928,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const pc=document.createElement('b'); pc.textContent=o.v+'%';
         row.append(sw, nm, pc); tip.append(row);
       }
-      guide.setAttribute('x1', x); guide.setAttribute('x2', x); guide.style.display='';
+      guide.setAttribute('x1', gx); guide.setAttribute('x2', gx); guide.style.display='';
+      // a ring on each listed line, where the guide crosses it
+      marks.replaceChildren(...hit.map(o=>{ const c=el('circle', { cx:gx, cy:yOf(o.v), r:6, class:'pg-mark' }); c.style.stroke=o.sr.color||'var(--accent)'; return c; }));
       tip.hidden=false;
       const wr=wrap.getBoundingClientRect();
       let left=e.clientX-wr.left+14, top=e.clientY-wr.top+14;
       if (left+tip.offsetWidth > wr.width) left=e.clientX-wr.left-tip.offsetWidth-14;
       tip.style.left=Math.max(0,left)+'px'; tip.style.top=top+'px';
     });
-    svg.addEventListener('pointerleave', ()=>{ tip.hidden=true; guide.style.display='none'; });
+    svg.addEventListener('pointerleave', hideHover);
     wrap.append(svg, tip);
     return wrap;
   }
