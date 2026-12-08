@@ -2171,6 +2171,7 @@
   .nv-mem-exit{ cursor:pointer; font-weight:700; font-size:12px; border:1px solid rgba(255,255,255,.5); background:rgba(255,255,255,.12); color:#fff; border-radius:8px; padding:7px 12px; }
   .nv-mem-exit:hover{ background:rgba(255,255,255,.25); }
   #notes-view.memorizing .nv-main{ border-radius:14px; outline:2px solid color-mix(in srgb, var(--perm) 45%, transparent); outline-offset:4px; }
+  .nv-sort.nv-cat.on{ border-color:var(--accent); color:var(--ink); }
   .nv-sort{ cursor:pointer; font-weight:700; font-size:11px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:8px; padding:6px 8px; }
   .nv-toggle:hover{ color:var(--ink); }
   .nv-toggle.on{ background:var(--perm); border-color:transparent; color:#fff; }
@@ -9141,19 +9142,24 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     sortSel.value=notesSort;
     sortSel.onchange=()=>{ notesSort=sortSel.value; persist(); renderNotesView(); };
     const tools=document.createElement('div'); tools.className='nv-tools';
-    // categories come from the toolbar bar; only "no category" needs a button here
-    const unf=document.createElement('button');
-    unf.className='nv-toggle'+(refCatFilter==null && notesUnfiled?' on':'');
-    unf.textContent='Unfiled';
-    unf.title=notesUnfiled ? 'Showing only notes with no category — click for all'
-                           : 'Show only notes with no category (the category bar above picks the rest)';
-    unf.onclick=()=>{
-      const turnOn = refCatFilter!=null || !notesUnfiled;
-      notesUnfiled=turnOn;
-      if (refCatFilter!=null){ refCatFilter=null; renderCatFilterButtons(); }
-      persist(); renderNotesView();
+    // The view's own category pick: only the reference categories, plus Unfiled. It is this
+    // view's filter alone (refCatFilter) — the board's category stays as it was — and the
+    // toolbar's category bar, which shows the same pick while you are here, follows it.
+    const catSel=document.createElement('select'); catSel.className='nv-sort nv-cat';
+    catSel.title='Category — only the Reference Notes view is filtered by this';
+    const opt=(v,l)=>{ const o=document.createElement('option'); o.value=v; o.textContent=l; catSel.append(o); };
+    opt('', 'All categories');
+    for (const c of catsFor(true)) opt(c.key, (c.glyph ? c.glyph+' ' : '')+c.label);
+    opt('__unfiled__', 'Unfiled (no category)');
+    catSel.value = refCatFilter!=null ? refCatFilter : notesUnfiled ? '__unfiled__' : '';
+    catSel.classList.toggle('on', refCatFilter!=null || notesUnfiled);
+    catSel.onchange=()=>{
+      const v=catSel.value;
+      notesUnfiled = v==='__unfiled__';
+      refCatFilter = (v && !notesUnfiled) ? v : null;
+      renderCatFilterButtons(); persist(); renderNotesView();
     };
-    tools.append(unf, markBtn, starBtn, sortSel, addBtn, memBtn);
+    tools.append(catSel, markBtn, starBtn, sortSel, addBtn, memBtn);
     head.append(h,cnt);
     main.append(head);
     if (notesMemorize){
