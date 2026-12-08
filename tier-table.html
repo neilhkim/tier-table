@@ -1424,8 +1424,14 @@
   /* a field's own colour (JR_FIELD_COLORS) on its heading */
   /* a field's colour (JR_FIELD_COLORS) is only a small, muted dot before its name — the text
      itself stays the page's grey, so a day does not turn into a paint chart */
-  .jr-tinted{ --jdot:color-mix(in srgb, var(--jc) 60%, var(--muted)); }
-  .jr-lbl.jr-tinted::before{ content:''; flex:0 0 auto; width:5px; height:5px; border-radius:50%; background:var(--jdot); }
+  /* (now in full colour: the dot, and the heading text tinted, so fields tell apart at a glance;
+     on a light page the hue is darkened to stay readable) */
+  .jr-tinted{ --jdot:var(--jc); --jtx:var(--jc); }
+  :root[data-theme="light"] .jr-tinted{ --jtx:color-mix(in srgb, var(--jc) 62%, #000); }
+  @media (prefers-color-scheme:light){ :root:not([data-theme]) .jr-tinted{ --jtx:color-mix(in srgb, var(--jc) 62%, #000); } }
+  .jr-lbl.jr-tinted{ color:color-mix(in srgb, var(--jtx) 75%, var(--muted)); }
+  .jr-lbl.jr-tinted.jr-filled{ color:var(--jtx); }
+  .jr-lbl.jr-tinted::before{ content:''; flex:0 0 auto; width:8px; height:8px; border-radius:50%; background:var(--jdot); }
   /* Quiet by default: a heading's explanation is its tooltip, not a line of text beside it; a box's
      example text shows only once the box is being typed in; a section's add / cite buttons stay
      faint until the section is pointed at or worked in. */
@@ -1587,7 +1593,12 @@
   .jr-only-sel.on{ border-color:var(--accent); color:var(--ink); }
   .jr-only-pick:hover{ color:var(--ink); border-color:var(--accent); }
   .jr-only-pick.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
-  .jr-only-pick.jr-tinted::before, .jr-all-lbl.jr-tinted::before{ content:''; display:inline-block; width:5px; height:5px; border-radius:50%; background:var(--jdot); margin-right:5px; vertical-align:2px; }
+  .jr-only-pick.jr-tinted::before, .jr-all-lbl.jr-tinted::before{ content:''; display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--jdot); margin-right:5px; vertical-align:1px; }
+  /* JList: a field's pill and its row label wear its colour outright */
+  .jr-only-pick.jr-tinted:not(.on){ color:var(--jtx); border-color:color-mix(in srgb, var(--jc) 55%, transparent);
+    background:color-mix(in srgb, var(--jc) 12%, var(--surface-2)); }
+  .jr-only-pick.jr-tinted.on{ background:var(--jc); border-color:var(--jc); color:#16161a; }
+  .jr-all-lbl.jr-tinted{ color:var(--jtx); }
   .jr-only-pick.jr-tinted.on::before{ background:currentColor; }
   .jr-only-fs{ display:flex; align-items:center; gap:2px; margin-left:6px; }
   .jr-only-fs button{ cursor:pointer; font-weight:700; font-size:10px; line-height:1; color:var(--muted);
@@ -10057,10 +10068,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // button and row labels in JList, so a field is found by colour before it is read. The mood
   // score and its note are one field ('ok') on the page and share its red.
   const JR_FIELD_COLORS={
-    tickets:'#79b874', donework:'#e8964a', done:'#c9a24a',
-    people:'#e57ba6', work:'#5b9bd5', elsewhere:'#48b5a8', remember:'#9a84dc', lookout:'#7f9cf5',
-    mantra:'#e3c04a', etc:'#7cbf6b', letters:'#d17fd9', ok:'#e0605f', essay:'#b9a27c',
-    ramble:'#a3b85a', fieldlogs:'#d4a35a', parenting:'#f29e7d', faith:'#b8a6f0', books:'#6fc3df', others:'#9aa0a8',
+    // spread round the wheel and saturated, so no two fields read as the same colour at a glance
+    tickets:'#3fcf6f', donework:'#ff7a1a', done:'#ffb020',
+    people:'#ff6fa8', work:'#4f8cff', elsewhere:'#1fd1c1', remember:'#a66bff', lookout:'#8f93ff',
+    mantra:'#ffe45c', etc:'#8bd450', letters:'#e65ce6', ok:'#ff4d4d', essay:'#e6cfa3',
+    ramble:'#d4e157', fieldlogs:'#c9844a', parenting:'#ffab91', faith:'#d6b0ff', books:'#38bdf8', others:'#a3abbd',
   };
   const jrFieldColor = k => JR_FIELD_COLORS[k==='mood'||k==='okFeeling'||k==='okWhy' ? 'ok' : k] || null;
   function jrTint(el, k){ const c=jrFieldColor(k); if (c){ el.style.setProperty('--jc', c); el.classList.add('jr-tinted'); } return el; }
