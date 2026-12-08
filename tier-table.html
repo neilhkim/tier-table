@@ -6549,6 +6549,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // not a drag, a marquee or a long-press on whatever is underneath
     el.addEventListener('pointerdown', e=>e.stopPropagation());
     const ids=list.map(t=>t.id);
+    // a ticket dragged in front of the sliver lands before the first ticket it stands for
+    el.dataset.firstId=ids[0];
     const menu=e=>openCtxMenu(e.clientX, e.clientY, [
       { label:'↩ Bring '+(list.length>1 ? 'all '+list.length : 'it')+' back', key:'b', fn:()=>unshrink(ids) },
       ...(list.length>1 ? list.map((t,i)=>({ label:'↩ '+(titles[i].length>40 ? titles[i].slice(0,39)+'…' : titles[i]), fn:()=>unshrink([t.id]) })) : []),
@@ -21010,13 +21012,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       || (view==='tboard' ? overEl?.closest?.('.row')?.querySelector?.('.track') : null);
     if (!track){ ins.style.display='none'; dropTarget=null; return; }
     track.closest('.row').classList.add('dragover');
-    const cards=[...track.querySelectorAll('.card')].filter(c=>c!==drag.node);
+    // a shrunk sliver is a place too: dropping in front of it goes before the tickets it holds
+    const cards=[...track.querySelectorAll('.card, .shrunk')].filter(c=>c!==drag.node);
+    const idOf = c => c.dataset.id || c.dataset.firstId;
     const tr=track.getBoundingClientRect();
     let beforeId=null;
     if (view==='tboard'){
       // a tier is a column here, so position is decided on Y and the marker lies flat
       let markY=null;
-      for (const c of cards){ const r=c.getBoundingClientRect(); if (y<r.top+r.height/2){ beforeId=c.dataset.id; markY=r.top-4; break; } }
+      for (const c of cards){ const r=c.getBoundingClientRect(); if (y<r.top+r.height/2){ beforeId=idOf(c); markY=r.top-4; break; } }
       if (markY==null){ const last=cards[cards.length-1]; markY=last?last.getBoundingClientRect().bottom+4:tr.top+10; }
       dropTarget={ key:track.dataset.tier, beforeId };
       ins.style.display='block';
@@ -21028,7 +21032,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // place is found by row first: above a card's row, or on its row and left of its middle.
     if (track.closest('.row.backlog')){
       let at=null;
-      for (const c of cards){ const r=c.getBoundingClientRect(); if (y<r.top || (y<=r.bottom && x<r.left+r.width/2)){ beforeId=c.dataset.id; at=r; break; } }
+      for (const c of cards){ const r=c.getBoundingClientRect(); if (y<r.top || (y<=r.bottom && x<r.left+r.width/2)){ beforeId=idOf(c); at=r; break; } }
       let left, top, h;
       if (at){ left=at.left-4; top=at.top; h=at.height; }
       else { const last=cards[cards.length-1], r=last&&last.getBoundingClientRect(); left=r?r.right+4:tr.left+10; top=r?r.top:tr.top+6; h=r?r.height:tr.height-12; }
@@ -21038,7 +21042,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       return;
     }
     let markX=null;
-    for (const c of cards){ const r=c.getBoundingClientRect(); if (x<r.left+r.width/2){ beforeId=c.dataset.id; markX=r.left-4; break; } }
+    for (const c of cards){ const r=c.getBoundingClientRect(); if (x<r.left+r.width/2){ beforeId=idOf(c); markX=r.left-4; break; } }
     if (markX==null){ const last=cards[cards.length-1]; markX=last?last.getBoundingClientRect().right+4:tr.left+10; }
     dropTarget={ key:track.dataset.tier, beforeId };
     ins.style.display='block'; ins.style.width='3px';
