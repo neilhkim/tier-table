@@ -112,6 +112,8 @@
   #board{ position:fixed; inset:0; overflow:auto; padding:12px 12px 16px; scrollbar-width:thin; transition:padding-top .15s ease;
     display:flex; flex-direction:column; min-height:100%; }
   body.scrolltail #board::after{ content:''; flex:0 0 35vh; }
+  /* with the room above, a view must not also fill the screen: a short list would then scroll off the top */
+  body.scrolltail #board > div{ min-height:0; }
   #rows{ display:flex; flex-direction:column; gap:6px; flex:1 0 auto; }
   /* the transposed board manages its own scrolling inside each column, so the page itself
      must not also stretch vertically to fit them. The project columns and the graph canvas
@@ -1231,6 +1233,8 @@
   #recur-view[hidden]{ display:none; }
   #recur-view{ display:flex; flex-direction:column; gap:12px; min-height:100%; padding-bottom:20px; }
   .st-main{ flex:0 1 900px; min-width:0; max-width:900px; width:100%; display:flex; flex-direction:column; gap:12px; }
+  .st-top{ position:sticky; top:0; z-index:5; display:flex; flex-direction:column; gap:12px; background:var(--bg); padding-bottom:8px;
+    box-shadow:0 -14px 0 var(--bg), 0 10px 12px -12px rgba(0,0,0,.45); }
   .st-keys{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
   /* the sort key doubles as the direction control: pressing the active key flips it, so there
      is no second row of asc/desc buttons to keep in sync with it */
@@ -6969,7 +6973,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     document.body.classList.toggle('jrday-open', view==='journal' && journalScope==='day');
     // the views that scroll as a page get room after their last item, so it can scroll up
     // toward the middle of the screen (e.g. today's panel in the journal) instead of the bottom edge
-    document.body.classList.toggle('scrolltail', !['board','tboard','proj','graph','float'].includes(view) && !(view==='journal' && journalScope!=='day'));
+    document.body.classList.toggle('scrolltail', !['board','tboard','proj','graph','float','em'].includes(view) && !(view==='journal' && journalScope!=='day'));
     // may run before the curtain's own setup during boot; it is resynced there too
     // Deferred a frame: it measures the bar, and measuring here forced a full layout of the
     // view just unhidden — still holding the previous render's DOM, about to be thrown away.
@@ -9151,7 +9155,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       b.onclick=()=>{ sortsFont=Math.max(10, Math.min(22, sortsFont+d)); persist(); renderSortsView(); };
       fs.append(b);
     }
-    head.append(h,cnt,q,fs); main.append(head);
+    // the title row and the sort keys stay at the top while the list scrolls
+    const top=document.createElement('div'); top.className='st-top'; main.append(top);
+    head.append(h,cnt,q,fs); top.append(head);
 
     const keys=document.createElement('div'); keys.className='st-keys';
     for (const d of SORT_KEYS){
@@ -9169,7 +9175,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       b.onclick=()=>{ if (on) sortsAsc=!sortsAsc; else { sortsKey=d.key; sortsAsc=d.asc; } persist(); renderSortsView(); };
       keys.append(b);
     }
-    main.append(keys);
+    top.append(keys);
 
     if (!pool.length){
       const e=document.createElement('div'); e.className='st-empty';
