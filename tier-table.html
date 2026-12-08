@@ -3696,9 +3696,10 @@
     border-radius:7px; padding:4px 9px; font-size:12px; cursor:pointer; text-align:left; }
   .tk-chip:hover{ border-color:var(--accent); border-left-color:var(--tier, var(--muted)); }
   .tk-tl.ptl{ flex:none; overflow:visible; padding:4px 0 0; }
-  .tk-tl .ptl-dot{ cursor:pointer; padding:0; }
-  .tk-tl .ptl-dot:hover{ background:var(--pcol, var(--accent)); color:var(--on-accent); }
-  .tk-tl .ptl-dot:hover .y{ color:var(--on-accent); }
+  .tk-tl .ptl-dot, .ptl-dot.pj-jump{ cursor:pointer; padding:0; font:inherit; }
+  .tk-tl .ptl-dot:hover, .ptl-dot.pj-jump:hover{ background:var(--pcol, var(--accent)); color:var(--on-accent); }
+  .tk-tl .ptl-dot:hover .y, .ptl-dot.pj-jump:hover .y{ color:var(--on-accent); }
+  .ptl-dot.pj-jump.has-j{ box-shadow:0 0 0 3px color-mix(in srgb, var(--pcol, var(--accent)) 28%, transparent); }
   /* a day the journal has something for */
   .tk-tl .ptl-dot.has-j{ box-shadow:0 0 0 3px color-mix(in srgb, var(--pcol, var(--accent)) 28%, transparent), 0 2px 6px rgba(0,0,0,.25); }
   /* days still to come: drawn in outline */
@@ -15320,9 +15321,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (i===0) day.classList.add('first');
       if (i===days.length-1) day.classList.add('last');
       const dt=new Date(d.at);
-      const dot=document.createElement('div'); dot.className='ptl-dot';
+      const dk=dayKeyOf(d.at);
+      const dot=document.createElement('button'); dot.type='button'; dot.className='ptl-dot pj-jump'+(journalHasDay(dk)?' has-j':'');
+      // a click opens the day in the Journal, the same as on a track's timeline
+      dot.onclick=e=>{
+        e.stopPropagation();
+        const pop=document.getElementById('ptl-pop'); if (pop && pop.contains(dot)) pop.hidden=true;
+        if (detail.contains(dot) && editing) commitDetail();
+        goToJournalDay(dk);
+      };
       dot.innerHTML='<span class="m">'+MON[dt.getMonth()]+'</span><span class="d">'+dt.getDate()+'<small>('+WDAY3[dt.getDay()].slice(0,2)+')</small></span><span class="y">'+dt.getFullYear()+'</span>';
-      dot.title=d.k+' · '+agoWords(d.at);
+      dot.title=d.k+' · '+agoWords(d.at)+'\n\nOpen this day in the Journal'+(journalHasDay(dk)?'':' (nothing written that day yet)');
       const card=document.createElement('div'); card.className='ptl-card';
       for (const e of d.items){
         const key=keyOf(e), open=!!e.more && projTlOpen.has(key);
