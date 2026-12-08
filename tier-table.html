@@ -2942,6 +2942,10 @@
   /* effort / ETA: one chip per level, then a box for any other time */
   .est-row{ align-items:center; }
   .seg .eff-chip{ display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 9px; }
+  #est-row{ display:grid; grid-template-columns:repeat(7, minmax(0,1fr)) minmax(90px,1.6fr); gap:5px; }
+  #est-row button{ padding:8px 2px; text-align:center; }
+  #est-row .eff-lvl{ padding:6px 2px; font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #est-row .est-input{ width:auto; min-width:0; }
   .seg .eff-chip small{ font-size:10px; font-weight:600; opacity:.75; }
   /* "2h is a big chunk — split it?" under the ETA row */
   #est-ask{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0 2px; padding:7px 9px;
@@ -3139,7 +3143,9 @@
   /* The progress row lost its own <label>: the field label above it already says "Progress",
      and printing it twice was just noise. Without the label the percentage would slide into
      the empty first column, so it is pinned to the right where it has always sat. */
-  .progress-setting .val{ grid-column:2; }
+  .progress-setting .val{ grid-column:2; grid-row:1; }
+  /* slider and percentage on one line */
+  .progress-setting input[type=range]{ grid-column:1; grid-row:1; margin:0; }
   .keys{ font-size:11px; line-height:1.7; color:var(--muted); margin-top:4px; }
   .keys kbd{ font:700 10px/1 ui-monospace,monospace; color:var(--ink-soft); background:var(--surface-2); border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
 
@@ -4841,7 +4847,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <!-- REMNANT: the Physical action section (#action-lbl, #action-row). The field lives on in the
            ticket menu, the filters and the cards; renderActionRow() finds no row and does nothing. -->
       <div class="field-label task-only">Progress</div>
-      <div class="setting task-only progress-setting" style="margin-bottom:16px">
+      <div class="setting task-only progress-setting" style="margin-bottom:6px">
         <span class="val" id="progress-val">0%</span>
         <input type="range" id="progress-input" min="0" max="100" step="5" value="0" />
       </div>
@@ -25462,19 +25468,27 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     b.append(a,c); return b;
   }
   function renderEstRow(){
+    // Two rows in one grid: times on top, the effort level of each time right under it.
+    // Clicking either picks that column. A typed time lights only its effort level.
     const w=$('#est-row'); w.innerHTML='';
-    const chips=EFFORT_LEVELS.map(v=>{
-      const b=effortChip(v);
-      b.onclick=()=>{ draftEst=(draftEffort===v?null:EFFORT_EST[v]); draftEffort=effortOfEst(draftEst); estAskMaybe(); renderEstRow(); };
-      w.append(b); return [v,b];
+    const pick=v=>{ draftEst=(draftEffort===v && draftEst===EFFORT_EST[v] ? null : EFFORT_EST[v]); draftEffort=effortOfEst(draftEst); estAskMaybe(); renderEstRow(); };
+    const cols=EFFORT_LEVELS.map((v,i)=>{
+      const tb=document.createElement('button'); tb.textContent=fmtEst(EFFORT_EST[v]); tb.style.gridArea=(1)+'/'+(i+1);
+      const eb=document.createElement('button'); eb.className='eff-lvl'; eb.textContent=EFFORT_SHORT[v]; eb.style.gridArea=(2)+'/'+(i+1);
+      eb.title=EFFORT_LABELS[v]+': '+EFFORT_SPAN[v];
+      tb.onclick=eb.onclick=()=>pick(v);
+      w.append(tb, eb); return [v,tb,eb];
     });
-    const sync=()=>{ for (const [v,b] of chips){ const on=draftEffort===v; b.className='eff-chip'+(on?' on':''); b.style.background=on?EFFORT_COLORS[v]:''; } };
+    const sync=()=>{ for (const [v,tb,eb] of cols){
+      const tOn=draftEst===EFFORT_EST[v], eOn=draftEffort===v;
+      tb.classList.toggle('on', tOn); tb.style.background=tOn?'var(--accent)':'';
+      eb.classList.toggle('on', eOn); eb.style.background=eOn?EFFORT_COLORS[v]:''; } };
     // the box shows a value only when no chip shows it
     const shown=()=> draftEst!=null && draftEst!==EFFORT_EST[draftEffort] ? fmtEst(draftEst) : '';
     const inp=document.createElement('input');
     inp.className='est-input'; inp.autocomplete='off'; inp.placeholder='Other: 45m, 1h30m';
     inp.title='Type minutes, or use h and m. Examples: 90, 45m, 1.5h, 1h30m. Clear the box to remove the estimate.';
-    inp.value=shown(); inp.readOnly=detailReadonly;
+    inp.value=shown(); inp.readOnly=detailReadonly; inp.style.gridArea='1/8';
     inp.oninput=()=>{
       const v=parseEst(inp.value);
       inp.classList.toggle('bad', Number.isNaN(v));
