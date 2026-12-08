@@ -2739,6 +2739,7 @@
   .pp-open{ flex:0 0 auto; padding:0 4px; color:var(--muted); border-radius:4px; }
   .pp-open:hover{ color:var(--ink); background:var(--line); }
   .pp-empty{ padding:8px; font-size:12.5px; color:var(--muted); }
+  #pfseg button.on{ opacity:1; background:var(--accent); color:var(--on-accent); }
   #b-projpop.on{ color:var(--ink); border-color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, var(--surface)); }
   #b-projpop-lbl{ display:inline-block; max-width:14ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
   .fltdd-search{ display:flex; align-items:center; gap:8px; margin:10px; padding:7px 10px; border:1.5px solid var(--line); border-radius:8px; color:var(--muted); background:var(--surface-2); }
@@ -4691,6 +4692,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <button id="b-projpop" class="tbtn" title="Projects — see every project and its next action; pick one to show only its tickets  ( shift+P )">▤ <span id="b-projpop-lbl">Projects</span></button>
       <div class="fltdd-pop projpop-pop" id="projpop-pop" hidden></div>
     </div>
+    <!-- the project filter's three common settings, one click each: filled by renderPfSeg() -->
+    <div id="pfseg" class="vf bar-keep" title="Which tickets: all, only those in no project, or those plus each project's next action"></div>
     <!-- every filter but Category, as check boxes in one dropdown. Filled by renderFltDd(). -->
     <div id="fltdd" class="fltdd bar-keep">
       <button id="b-fltdd" class="tbtn" title="Filter by time, work status, attributes and family. Inside a group a ticket needs ANY checked box; across groups it needs them all."><svg class="fltdd-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 4h12M4.5 8h7M7 12h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>Filter<span class="fltdd-n" id="fltdd-n" hidden></span></button>
@@ -5820,10 +5823,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Reference note is never part of any ordinary view — the Reference Notes view calls passesFilterNoCat.
   // Project filter, set from the Projects popup: null = off, a project's name = only its
   // tickets, PF_NONE = only tickets that belong to no project (GTD: loose actions).
-  const PF_NONE = '\u0000none';
+  // PF_NEXT = those, plus each project's next action (GTD: everything that can be done now).
+  const PF_NONE = '\u0000none', PF_NEXT = '\u0000next';
+  const PF_SPECIAL = v => v===PF_NONE || v===PF_NEXT;
   let projFilter = null;
   const passesProjFilter = t => projFilter==null ? true
-    : projFilter===PF_NONE ? !t.project : (t.project||null)===projFilter;
+    : projFilter===PF_NONE ? !t.project
+    : projFilter===PF_NEXT ? (!t.project || isNextAction(t))
+    : (t.project||null)===projFilter;
   const passesFilterBase = t => {
     if (catFilter && (t.category||null)!==catFilter) return false;
     if (nearForgetFilter && !isNearForget(t)) return false;
@@ -6666,7 +6673,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!suppressPush && tasks.some(isPJ)) foldPjNotes();
     syncProjectEmptiness();
     // a project completed, forgotten or deleted takes its filter with it
-    if (projFilter!=null && projFilter!==PF_NONE && !findProject(projFilter)){ projFilter=null; renderViewFilter(); }
+    if (projFilter!=null && !PF_SPECIAL(projFilter) && !findProject(projFilter)){ projFilter=null; renderViewFilter(); }
     syncViewSwitch();
     const focused=captureFocus();
     // REMNANT: if (view==='kanban') renderKanban(); else …
@@ -27582,7 +27589,7 @@ const SPRITES = {
     const one = a => a.length===1 ? a[0] : null;
     const set = (k,v)=>{ if (v!=null) doneAttr[k]=v; };
     set('cat', catFilter);
-    if (projFilter!=null) doneProject = projFilter===PF_NONE ? 'none' : projFilter;
+    if (projFilter!=null && projFilter!==PF_NEXT) doneProject = projFilter===PF_NONE ? 'none' : projFilter;
     set('time', one(timeFilter));
     set('action', actionFilter);
     set('flag', one(Object.keys(flagFilter).filter(k=>flagFilter[k])));
@@ -29094,9 +29101,23 @@ const SPRITES = {
     const b=$('#b-projpop'); if(!b) return;
     const on=projFilter!=null;
     b.classList.toggle('on', on);
-    $('#b-projpop-lbl').textContent = projFilter===PF_NONE ? 'No project' : (on ? projFilter : 'Projects');
-    const pc = on && projFilter!==PF_NONE ? projectColorOf(projFilter) : null;
+    $('#b-projpop-lbl').textContent = projFilter===PF_NONE ? 'No project' : projFilter===PF_NEXT ? 'No project + ➜' : (on ? projFilter : 'Projects');
+    const pc = on && !PF_SPECIAL(projFilter) ? projectColorOf(projFilter) : null;
     b.style.borderColor = pc || '';
+    renderPfSeg();
+  }
+  function renderPfSeg(){
+    const box=$('#pfseg'); if (!box) return;
+    if (!box.firstChild){
+      for (const [v,lbl,tip] of [[null,'All','Every ticket, in a project or not'],
+                                 [PF_NONE,'No project','Only tickets that belong to no project'],
+                                 [PF_NEXT,'+ ➜ Next','Tickets in no project, plus each project’s next action']]){
+        const b=document.createElement('button'); b.type='button'; b.textContent=lbl; b.title=tip;
+        b._v=v; b.onclick=()=>{ projFilter=v; closeProjPop(); persist(); afterFilterChange(); };
+        box.append(b);
+      }
+    }
+    for (const b of box.children) b.classList.toggle('on', b._v===projFilter);
   }
   function setProjFilter(v){
     projFilter = (v==null || projFilter===v) ? null : v;
@@ -29139,6 +29160,8 @@ const SPRITES = {
     const live=tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t) && !isNote(t));
     row('All tickets', live.length, null, { title:'No project filter' });
     row('No project', live.filter(t=>!t.project).length, PF_NONE, { title:'Only tickets that belong to no project' });
+    row('No project + next actions', live.filter(t=>!t.project || isNextAction(t)).length, PF_NEXT,
+      { title:'Tickets in no project, plus each project’s next action' });
     if (!projects.length){
       const e=document.createElement('div'); e.className='pp-empty';
       e.textContent='No projects yet — open the Projects view and use “+ New project”.';
@@ -29917,7 +29940,7 @@ const SPRITES = {
             ...(Number.isInteger(p.peek) && p.peek>=0 && p.peek<=12 ? { peek:p.peek } : {}) };
       if (Array.isArray(s.projects)) projects=s.projects.map(toProject).filter(p=>p.name);
       // loads after the projects, so a filter on a project that has since gone is dropped
-      projFilter = s.projFilter===PF_NONE ? PF_NONE
+      projFilter = PF_SPECIAL(s.projFilter) ? s.projFilter
         : (typeof s.projFilter==='string' && projects.some(p=>p.name===s.projFilter)) ? s.projFilter : null;
       forgottenProjects = Array.isArray(s.forgottenProjects)
         ? s.forgottenProjects.map(p=>({ ...toProject(p), forgottenAt:(typeof p.forgottenAt==='number'?p.forgottenAt:now()) })).filter(p=>p.name)
