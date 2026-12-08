@@ -10053,16 +10053,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // REMNANT: this was a second row of name buttons under the bar. Both rows were sticky at the
   // same height, so the names covered the field buttons.
   function journalOnlyPersonSelect(){
-    const names=new Set();
+    // name -> how many days have a written note about that person
+    const names=new Map(); let every=0;
     for (const k of Object.keys(journal)){
-      for (const p of (journal[k]?.people||[])) if ((p.name||'').trim()) names.add(p.name.trim());
+      const ppl=journal[k]?.people||[], seen=new Set();
+      for (const p of ppl) if ((p.name||'').trim()){
+        const nm=p.name.trim(); if (!names.has(nm)) names.set(nm, 0);
+        if ((p.text||'').trim() && !seen.has(nm)){ seen.add(nm); names.set(nm, names.get(nm)+1); }
+      }
+      if (ppl.some(p=>(p.text||'').trim())) every++;
     }
     if (!names.size) return null;
     const sel=document.createElement('select'); sel.className='jr-only-sel';
     sel.title='Whose notes to read';
     const opt=(v,t)=>{ const o=document.createElement('option'); o.value=v; o.textContent=t; sel.append(o); };
-    opt('', 'Everyone');
-    for (const name of [...names].sort((a,b)=>a.localeCompare(b))) opt(name, name);
+    opt('', 'Everyone ('+every+')');
+    for (const name of [...names.keys()].sort((a,b)=>a.localeCompare(b))) opt(name, name+' ('+names.get(name)+')');
     sel.value = journalOnly==='people' ? (journalOnlyPerson||'') : '';
     if (journalOnly==='people') sel.classList.add('on');
     sel.onchange=()=>{
