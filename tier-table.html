@@ -4253,6 +4253,8 @@
   .pg-svg{ width:100%; height:auto; display:block; }
   .pg-svg text{ font:11px ui-sans-serif,system-ui,sans-serif; fill:var(--muted); }
   .pg-grid{ stroke:var(--line); stroke-width:1; }
+  .pg-band{ fill:var(--ink); opacity:.035; }
+  .pg-svg text.pg-mon{ font-size:9.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; fill:var(--muted); opacity:.75; }
   .pg-wrap{ position:relative; }
   .pg-mark{ fill:var(--surface); stroke-width:3; pointer-events:none; }
   .pg-guide{ stroke:var(--muted); stroke-width:1; stroke-dasharray:3 3; pointer-events:none; }
@@ -12875,6 +12877,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const span=Math.max(DAY, tEnd-t0);
     const xOf=ms=>L+pw*(ms-t0)/span, yOf=v=>T+ph-ph*v/100;
     const svg=el('svg', { viewBox:`0 0 ${W} ${H}`, class:'pg-svg' });
+    // months: every other month gets a faint band, and each month its short name at the top
+    { const m=new Date(t0); m.setDate(1); m.setHours(0,0,0,0);
+      while (m.getTime() < tEnd){
+        const a=Math.max(t0, m.getTime()), next=new Date(m.getFullYear(), m.getMonth()+1, 1).getTime(), b=Math.min(t0+span, next);
+        const x1=xOf(a), x2=xOf(b);
+        if (m.getMonth()%2) svg.append(el('rect', { x:x1, y:T, width:Math.max(0,x2-x1), height:ph, class:'pg-band' }));
+        if (x2-x1 > 26) svg.append(el('text', { x:x1+5, y:T+11, class:'pg-mon' }, MONTH_NAMES[m.getMonth()]));
+        m.setMonth(m.getMonth()+1);
+      } }
     for (const v of [0,25,50,75,100]){
       svg.append(el('line', { x1:L, x2:W-R, y1:yOf(v), y2:yOf(v), class:'pg-grid' }), el('text', { x:L-6, y:yOf(v)+4, 'text-anchor':'end' }, v+'%'));
     }
