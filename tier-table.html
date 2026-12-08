@@ -4356,6 +4356,10 @@
   .pg-band{ fill:var(--ink); opacity:.035; }
   .pg-svg text.pg-mon{ font-size:9.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; fill:var(--muted); opacity:.75; }
   .pg-wrap{ position:relative; }
+  .pg-svg{ cursor:grab; touch-action:none; user-select:none; } .pg-svg.dragging{ cursor:grabbing; }
+  .pg-zoom{ position:absolute; top:4px; right:4px; display:flex; gap:3px; }
+  .pg-zoom button{ cursor:pointer; min-width:24px; padding:3px 6px; border-radius:6px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); font:700 11px/1 ui-sans-serif,system-ui,sans-serif; }
+  .pg-zoom button:disabled{ opacity:.4; cursor:default; }
   .pg-mark{ fill:var(--surface); stroke-width:3; pointer-events:none; }
   .pg-guide{ stroke:var(--muted); stroke-width:1; stroke-dasharray:3 3; pointer-events:none; }
   .pg-tip{ position:absolute; z-index:2; pointer-events:none; max-width:280px; padding:6px 8px; border-radius:8px;
@@ -13024,45 +13028,66 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return { pts, hist };
   }
   // The chart itself: series = [{ pts, color, name }], drawn on one time axis.
+  // The time window a progress chart shows ({ a, b } in ms), or null for all of it. It lasts
+  // while one chart stays open, so ticking lanes in Compare keeps the zoom.
+  let pgView=null, pgClipN=0;
   function progSvg(series){
     const NS='http://www.w3.org/2000/svg';
     const el=(tag, at, txt)=>{ const e=document.createElementNS(NS,tag); for (const k in at) e.setAttribute(k, at[k]); if (txt!=null) e.textContent=txt; return e; };
     const W=600, H=260, L=40, R=14, T=12, B=28, pw=W-L-R, ph=H-T-B;
     const all=series.flatMap(x=>x.pts);
-    const t0=all.length ? Math.min(...all.map(x=>x[0])) : now()-DAY, tEnd=all.length ? Math.max(...all.map(x=>x[0])) : now();
-    const span=Math.max(DAY, tEnd-t0);
+    const D0=all.length ? Math.min(...all.map(x=>x[0])) : now()-DAY, DEnd=all.length ? Math.max(...all.map(x=>x[0])) : now();
+    const full=Math.max(DAY, DEnd-D0);
+    // t0 / span: the window on screen. It is never narrower than a day, and never goes past the data.
+    let t0=D0, span=full;
+    const setView=(a, w)=>{
+      w=Math.max(DAY, Math.min(full, w));
+      t0=Math.max(D0, Math.min(D0+full-w, a)); span=w;
+      pgView = span>=full ? null : { a:t0, b:t0+span };
+    };
+    if (pgView) setView(pgView.a, pgView.b-pgView.a);
     const xOf=ms=>L+pw*(ms-t0)/span, yOf=v=>T+ph-ph*v/100;
     const svg=el('svg', { viewBox:`0 0 ${W} ${H}`, class:'pg-svg' });
+    // lines and dots outside the plot are cut off at its edges
+    const clipId='pg-clip-'+(++pgClipN);
+    const defs=el('defs', {}), cp=el('clipPath', { id:clipId }); cp.append(el('rect', { x:L, y:T-6, width:pw, height:ph+12 })); defs.append(cp);
+    const layer=el('g', {});
+    svg.append(defs, layer);
+    const draw=()=>{
+    layer.replaceChildren();
+    const tEnd=t0+span;
     // months: every other month gets a faint band, and each month its short name at the top
     { const m=new Date(t0); m.setDate(1); m.setHours(0,0,0,0);
       while (m.getTime() < tEnd){
         const a=Math.max(t0, m.getTime()), next=new Date(m.getFullYear(), m.getMonth()+1, 1).getTime(), b=Math.min(t0+span, next);
         const x1=xOf(a), x2=xOf(b);
-        if (m.getMonth()%2) svg.append(el('rect', { x:x1, y:T, width:Math.max(0,x2-x1), height:ph, class:'pg-band' }));
-        if (x2-x1 > 26) svg.append(el('text', { x:x1+5, y:T+11, class:'pg-mon' }, MONTH_NAMES[m.getMonth()]));
+        if (m.getMonth()%2) layer.append(el('rect', { x:x1, y:T, width:Math.max(0,x2-x1), height:ph, class:'pg-band' }));
+        if (x2-x1 > 26) layer.append(el('text', { x:x1+5, y:T+11, class:'pg-mon' }, MONTH_NAMES[m.getMonth()]));
         m.setMonth(m.getMonth()+1);
       } }
     for (const v of [0,25,50,75,100]){
-      svg.append(el('line', { x1:L, x2:W-R, y1:yOf(v), y2:yOf(v), class:'pg-grid' }), el('text', { x:L-6, y:yOf(v)+4, 'text-anchor':'end' }, v+'%'));
+      layer.append(el('line', { x1:L, x2:W-R, y1:yOf(v), y2:yOf(v), class:'pg-grid' }), el('text', { x:L-6, y:yOf(v)+4, 'text-anchor':'end' }, v+'%'));
     }
     for (let i=0;i<=4;i++){
       const ms=t0+span*i/4;
-      svg.append(el('text', { x:xOf(ms), y:H-8, 'text-anchor': i===0 ? 'start' : i===4 ? 'end' : 'middle' }, dayStamp(ms).slice(5).replace('-','/')+(i===0||i===4 ? ' '+String(new Date(ms).getFullYear()).slice(2) : '')));
+      layer.append(el('text', { x:xOf(ms), y:H-8, 'text-anchor': i===0 ? 'start' : i===4 ? 'end' : 'middle' }, dayStamp(ms).slice(5).replace('-','/')+(i===0||i===4 ? ' '+String(new Date(ms).getFullYear()).slice(2) : '')));
     }
     for (const sr of series){
       const pts=sr.pts;
       // a step line: the value holds until the next change
       let d='M'+xOf(pts[0][0])+' '+yOf(pts[0][1]);
       for (let i=1;i<pts.length;i++) d+=' H'+xOf(pts[i][0])+' V'+yOf(pts[i][1]);
-      const line=el('path', { d, class:'pg-line' }); line.style.stroke=sr.color||'var(--accent)';
+      const line=el('path', { d, class:'pg-line', 'clip-path':'url(#'+clipId+')' }); line.style.stroke=sr.color||'var(--accent)';
       if (sr.name) line.append(el('title', {}, sr.name));
-      svg.append(line);
-      pts.slice(1, -1).forEach(([ms,v])=>{
+      layer.append(line);
+      pts.slice(1, -1).filter(([ms])=>ms>=t0 && ms<=tEnd).forEach(([ms,v])=>{
         const c=el('circle', { cx:xOf(ms), cy:yOf(v), r:4, class:'pg-dot' }); c.style.fill=sr.color||'var(--accent)';
         c.append(el('title', {}, (sr.name ? sr.name+'\n' : '')+shortWhen(ms)+' — '+v+'%'));
-        svg.append(c);
+        layer.append(c);
       });
     }
+    };
+    draw();
     // Hover: a guide line at the pointer, and a box naming the line(s) nearest the pointer,
     // with the date and their value there. Lines at the same value are all listed.
     const wrap=document.createElement('div'); wrap.className='pg-wrap';
@@ -13071,6 +13096,35 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const marks=el('g', { class:'pg-marks' });
     svg.append(guide, marks);
     const hideHover=()=>{ tip.hidden=true; guide.style.display='none'; marks.replaceChildren(); };
+    // Zoom and side scroll. Wheel: zoom around the pointer. Sideways wheel or Shift+wheel: scroll.
+    // Drag: scroll. Double-click: show everything again.
+    const svgX=e=>{ const r=svg.getBoundingClientRect(); return (e.clientX-r.left)*W/r.width; };
+    const zoomAt=(x, f)=>{
+      const fx=Math.max(0, Math.min(1, (x-L)/pw)), tc=t0+span*fx, w=span*f;
+      setView(tc-w*fx, w); draw(); syncZoomBtns();
+    };
+    svg.addEventListener('wheel', e=>{
+      e.preventDefault(); hideHover();
+      const sideways = e.shiftKey || Math.abs(e.deltaX)>Math.abs(e.deltaY);
+      if (sideways){ const r=svg.getBoundingClientRect(); setView(t0+span*(e.deltaX||e.deltaY)/r.width, span); draw(); syncZoomBtns(); }
+      else zoomAt(svgX(e), e.deltaY>0 ? 1.25 : 0.8);
+    }, { passive:false });
+    let drag=null;
+    svg.addEventListener('pointerdown', e=>{
+      if (e.button!==0) return;
+      drag={ x:e.clientX, t0, w:svg.getBoundingClientRect().width };
+      svg.setPointerCapture(e.pointerId); svg.classList.add('dragging'); hideHover();
+    });
+    const endDrag=()=>{ drag=null; svg.classList.remove('dragging'); };
+    svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
+    svg.addEventListener('dblclick', ()=>{ setView(D0, full); draw(); syncZoomBtns(); });
+    const zb=document.createElement('div'); zb.className='pg-zoom';
+    const zbtn=(txt, tip, fn)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=txt; b.title=tip; b.onclick=fn; zb.append(b); return b; };
+    const zOut=zbtn('−', 'Zoom out (or scroll the wheel down)', ()=>zoomAt(L+pw/2, 1.5));
+    zbtn('+', 'Zoom in (or scroll the wheel up over a spot)', ()=>zoomAt(L+pw/2, 1/1.5));
+    const zFit=zbtn('Fit', 'Show the whole time (or double-click the chart)', ()=>{ setView(D0, full); draw(); syncZoomBtns(); });
+    const syncZoomBtns=()=>{ const all0=span>=full; zOut.disabled=all0; zFit.disabled=all0; };
+    syncZoomBtns();
     const valAt=(pts, ms)=>{ let v=pts[0][1]; for (const [t,x] of pts){ if (t>ms) break; v=x; } return v; };
     // The flat stretch the day ms sits on: from the change that set this value to the next
     // change (or to now, if there is none yet). E.g. 40% set Mar 1, changed Apr 15 → 1m 2w 3d.
@@ -13090,6 +13144,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       return [m?m+'m':'', w?w+'w':'', dd?dd+'d':''].filter(Boolean).join(' ');
     };
     svg.addEventListener('pointermove', e=>{
+      if (drag){ setView(drag.t0 - span*(e.clientX-drag.x)/(drag.w*pw/W), span); draw(); return; }
       const r=svg.getBoundingClientRect(), k=W/r.width;
       const x=(e.clientX-r.left)*k, y=(e.clientY-r.top)*k;
       if (!series.length || x<L || x>W-R){ hideHover(); return; }
@@ -13125,7 +13180,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       tip.style.left=Math.max(0,left)+'px'; tip.style.top=top+'px';
     });
     svg.addEventListener('pointerleave', hideHover);
-    wrap.append(svg, tip);
+    wrap.append(svg, tip, zb);
     return wrap;
   }
   function progOverlay(id){
@@ -13154,6 +13209,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         t, p:r.p, color:PG_COLORS[i % PG_COLORS.length] } : null;
     }).filter(Boolean);
     if (!pgPicked) pgPicked=new Set(items.filter(x=>x.p>0).slice(0,6).map(x=>x.key));
+    pgView=null;
     const ov=progOverlay('prog-compare');
     ov.querySelector('.pg-t').textContent='Progress — compare';
     const main=ov.querySelector('.pg-main'), body=ov.querySelector('.pg-body');
@@ -13188,6 +13244,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function openProgressGraph(t, projName, color){
     const { pts, hist }=progPoints(t);
+    pgView=null;
     const ov=progOverlay('prog-graph');
     ov.querySelector('.pg-t').textContent='Progress — '+(projName || String(t.text||'').split(String.fromCharCode(10))[0] || '(untitled)');
     ov.querySelector('.pg-body').replaceChildren(progSvg([{ pts, color }]));
