@@ -14595,6 +14595,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     tgt.addEventListener('pointermove', move); tgt.addEventListener('pointerup', end); tgt.addEventListener('pointercancel', end);
   }
 
+  // Open a project's definition of done for writing: unfold the panel, its properties and the
+  // DoD box, then put the caret in the box with the box in the middle of the screen (typing at
+  // the screen's edge is what this is for avoiding). Done after the redraw has settled, since
+  // the redraw restores the old scroll positions first.
+  function openProjDod(name){
+    delete projCollapsed[name]; projPropsOpen[name]=true; projDodOpen[name]=true;
+    persist(); renderProjects();
+    const go=()=>{
+      const ta=[...document.querySelectorAll('#proj textarea.proj-dod-input')].find(x=>x.dataset.dodFor===name);
+      if (!ta) return;
+      ta.focus({ preventScroll:true });
+      ta.scrollIntoView({ block:'center', inline:'nearest', behavior:'smooth' });
+      // on a phone the keyboard then takes the lower half: centre again in what is left
+      window.visualViewport?.addEventListener('resize', ()=>ta.scrollIntoView({ block:'center', inline:'nearest' }), { once:true });
+    };
+    requestAnimationFrame(()=>requestAnimationFrame(go));
+  }
   function renderProjects(){
     // an open project card pop-up is drawn again too; the view itself only while it is shown
     if (pcardOpen()){ drawProjCardPop(); if (view!=='proj') return; }
@@ -14924,7 +14941,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         head.append(c);
       };
       if (!projectNextAction(proj)) hflag('No NA', 'No next action — click to open this project and set one', ()=>{ delete projCollapsed[name]; persist(); renderProjects(); });
-      if (!(proj.dod||'').trim()) hflag('No DoD', 'No definition of done — click to write one', ()=>{ delete projCollapsed[name]; projPropsOpen[name]=true; projDodOpen[name]=true; persist(); renderProjects(); });
+      if (!(proj.dod||'').trim()) hflag('No DoD', 'No definition of done — click to write one', ()=>openProjDod(name));
       head.append(count);
       // REMNANT: a ↥ mark here said the project was promoted from a ticket; the header menu still offers turning it back
       // an empty project is on its way out — show how long it has left
@@ -15079,7 +15096,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         peek.textContent = dodText ? dodText.split('\n')[0] : 'This project is done when… — click to write';
         peek.title=dodLbl.title||'';
         peek.addEventListener('pointerdown', e=>e.stopPropagation());
-        peek.onclick=e=>{ e.stopPropagation(); projDodOpen[name]=true; renderProjects(); };
+        peek.onclick=e=>{ e.stopPropagation(); openProjDod(name); };
       }
       dodLbl.title=dodText ? dodText+'\n\nClick to '+(open?'fold':'expand and edit') : 'No definition of done yet — click to write one';
       dodLbl.addEventListener('pointerdown', e=>e.stopPropagation());
@@ -15088,7 +15105,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (peek) dodWrap.append(peek);
       if (open){
         const dta=document.createElement('textarea');
-        dta.className='proj-note-input proj-dod-input'; dta.rows=2;
+        dta.className='proj-note-input proj-dod-input'; dta.rows=2; dta.dataset.dodFor=name;
         dta.placeholder='This project is done when…';
         dta.value=proj.dod||'';
         dta.oninput=()=>{ proj.dod=dta.value; persist(); };
@@ -15323,7 +15340,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (cat) chip((cat.glyph?cat.glyph+' ':'')+cat.label);
       const dodFirst=(proj.dod||'').trim().split('\n')[0];
       if (dodFirst) chip('Done when: '+dodFirst, 'dod');
-      else chip('⚠ No definition of done', 'nodod');
+      else {
+        // the warning is also the way in: straight to the box, opened and centred
+        const c=chip('⚠ No definition of done', 'nodod');
+        c.title='No definition of done yet — click to write one';
+        c.addEventListener('pointerdown', e=>e.stopPropagation());
+        c.onclick=e=>{ e.stopPropagation(); openProjDod(name); };
+      }
       pLbl.append(pTxt);
       pLbl.title = pOpen ? 'Fold the properties to one line' : 'Priority, colour, category and definition of done — click to change';
       pLbl.addEventListener('pointerdown', e=>e.stopPropagation());
