@@ -3054,6 +3054,13 @@
   .dt-seg{ display:flex; gap:4px; }
   .dt-seg button{ cursor:pointer; font:700 11px/1 ui-sans-serif,system-ui,sans-serif; padding:5px 10px; border-radius:999px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); }
   .dt-seg button.on{ background:var(--v-dates); border-color:var(--v-dates); color:#1b1b1f; }
+  .dt-nav{ display:flex; align-items:center; gap:4px; }
+  .dt-nav button{ cursor:pointer; font:700 11px/1 ui-sans-serif,system-ui,sans-serif; padding:5px 9px; border-radius:6px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); }
+  .dt-nav button:hover:not(:disabled){ color:var(--ink); border-color:var(--v-dates); }
+  .dt-nav button:disabled{ opacity:.4; cursor:default; }
+  .dt-pick{ font:600 11px/1 ui-sans-serif,system-ui,sans-serif; padding:3px 5px; border-radius:6px; border:1px solid var(--line); background:var(--surface); color:var(--ink); }
+  .dt-day{ cursor:pointer; } .dt-day:hover{ color:var(--v-dates); }
+  .dt-row.done{ opacity:.6; } .dt-row.done .dt-text{ text-decoration:line-through; }
   .dt-count{ margin-left:auto; font:600 11px/1 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
   .dt-empty, .dt-none{ color:var(--muted); font:500 12.5px/1.5 ui-sans-serif,system-ui,sans-serif; padding:6px 2px; }
   .dt-sec{ display:flex; flex-direction:column; gap:5px; }
@@ -13354,6 +13361,25 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // "Due" narrow it to one of the two.
   let datesShow='all';
   try{ const v=localStorage.getItem('tier-table-dates-show'); if (v==='doon'||v==='due') datesShow=v; }catch(_){ }
+  // null: the list of all days. A 'YYYY-MM-DD': only that day, stepped with ‹ › (or ← →).
+  let datesDay=null;
+  // the days that have something on them, oldest first (completed tickets count by their Do-on day)
+  function datesDaysList(){
+    const ds=new Set();
+    for (const t of tasks){
+      if (datesShow!=='due' && t.doOn && !isNote(t)) ds.add(t.doOn);
+      if (datesShow!=='doon'){ const d=ticketDue(t); if (d) ds.add(d); }
+    }
+    if (datesShow!=='due') for (const c of completed) if (c.doOn) ds.add(c.doOn);
+    return [...ds].sort();
+  }
+  // dir -1 / 1: the nearest earlier / later day that has something on it
+  function stepDatesDay(dir){
+    const cur=datesDay||ymdToday(), ds=datesDaysList();
+    const d = dir<0 ? ds.filter(x=>x<cur).pop() : ds.find(x=>x>cur);
+    if (!d) return;
+    datesDay=d; renderDatesView();
+  }
   function renderDatesView(){
     showViewContainer('dates');
     const root=$('#dates-view'); root.textContent='';
@@ -13364,6 +13390,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (datesShow!=='doon'){ const d=ticketDue(t); if (d) items.push({ t, day:d, kind:'due' }); }
     }
     const today=ymdToday();
+    if (datesDay){
+      if (datesShow!=='due') for (const c of completed) if (c.doOn===datesDay) items.push({ t:c, day:c.doOn, kind:'doon', at:c.doAt||'', done:true });
+      items.splice(0, items.length, ...items.filter(x=>x.day===datesDay));
+    }
     // by day, then by time of day; a ticket with no time goes after the timed ones
     const byWhen=(a,b)=> a.day<b.day?-1 : a.day>b.day?1 : (a.at||'99')<(b.at||'99')?-1 : (a.at||'99')>(b.at||'99')?1 : 0;
     const past=items.filter(x=>x.day<today).sort(byWhen);
@@ -13378,10 +13408,28 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       b.onclick=()=>{ datesShow=k; try{ localStorage.setItem('tier-table-dates-show', k); }catch(_){ } renderDatesView(); };
       seg.append(b);
     }
+    // the day stepper: ‹ and › go to the previous / next day that has something on it
+    const nav=document.createElement('div'); nav.className='dt-nav';
+    const ds=datesDaysList(), cur=datesDay||today;
+    const prevD=ds.filter(x=>x<cur).pop(), nextD=ds.find(x=>x>cur);
+    const pb=document.createElement('button'); pb.type='button'; pb.textContent='‹'; pb.disabled=!prevD;
+    pb.title = prevD ? 'Previous day with something on it: '+ymdLong(prevD)+' (←)' : 'No earlier day';
+    pb.onclick=()=>stepDatesDay(-1);
+    const di=document.createElement('input'); di.type='date'; di.className='dt-pick'; di.value=datesDay||''; di.title='Show one day';
+    di.onchange=()=>{ datesDay=di.value||null; renderDatesView(); };
+    const nb=document.createElement('button'); nb.type='button'; nb.textContent='›'; nb.disabled=!nextD;
+    nb.title = nextD ? 'Next day with something on it: '+ymdLong(nextD)+' (→)' : 'No later day';
+    nb.onclick=()=>stepDatesDay(1);
+    nav.append(pb, di, nb);
+    if (datesDay!==today){ const tb=document.createElement('button'); tb.type='button'; tb.textContent='Today'; tb.title='Show only today';
+      tb.onclick=()=>{ datesDay=today; renderDatesView(); }; nav.append(tb); }
+    if (datesDay){ const ab=document.createElement('button'); ab.type='button'; ab.textContent='All days'; ab.title='Back to the list of all days';
+      ab.onclick=()=>{ datesDay=null; renderDatesView(); }; nav.append(ab); }
     const cnt=document.createElement('div'); cnt.className='dt-count';
-    cnt.textContent=[past.length?past.length+' overdue':'', now0.length+' today', next.length+' coming up'].filter(Boolean).join(' · ');
-    head.append(h, seg, cnt); wrap.append(head);
-    if (!items.length){
+    cnt.textContent = datesDay ? items.length+' on this day'
+      : [past.length?past.length+' overdue':'', now0.length+' today', next.length+' coming up'].filter(Boolean).join(' · ');
+    head.append(h, seg, nav, cnt); wrap.append(head);
+    if (!items.length && !datesDay){
       const em=document.createElement('div'); em.className='dt-empty';
       em.textContent = datesShow==='due' ? 'No project has a due date.'
         : 'No dates yet — give a ticket a Do-on day in its info panel (or right-click ▸ Do on…)'+(datesShow==='all' ? ', or a project a due date.' : '.');
@@ -13389,14 +13437,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     const rowOf=x=>{
       const t=x.t, n=dueDaysAway(x.day);
-      const r=document.createElement('div'); r.className='dt-row'+(n===0?' today':n<0?' late':'');
+      const r=document.createElement('div'); r.className='dt-row'+(x.done?' done':n===0?' today':n<0?' late':'');
       r.style.setProperty('--tier', isProject(t) ? 'var(--accent)' : tierVar(t.tier));
-      const k=document.createElement('span'); k.className='dt-kind '+x.kind; k.textContent = x.kind==='due' ? 'Due' : 'Do on';
+      const k=document.createElement('span'); k.className='dt-kind '+x.kind; k.textContent = x.done ? (x.t.notDone ? '✗ Closed' : '✓ Done') : x.kind==='due' ? 'Due' : 'Do on';
       const tx=document.createElement('span'); tx.className='dt-text'; tx.textContent=(t.text||'').split('\n')[0] || '(untitled)';
       r.append(k, tx);
       if (t.project && !isProject(t)){ const pj=document.createElement('span'); pj.className='dt-proj'; pj.textContent='▤ '+t.project; r.append(pj); }
       const when=document.createElement('span'); when.className='dt-when'; when.textContent = (n===0 ? 'today' : dueLabel(x.day)) + (x.at ? ' '+x.at : ''); when.title=ymdLong(x.day)+(x.at ? ' '+x.at : '');
       r.append(when);
+      if (x.done){ r.onclick=()=>openDetail(t, { readonly:true }); return r; }
       if (x.kind==='doon'){
         const b=document.createElement('button'); b.type='button'; b.className='dt-act'; b.textContent='+1d'; b.title='Move the Do-on day to the day after'+(n<0?' today (tomorrow)':'');
         b.onclick=e=>{ e.stopPropagation(); setDoOn(t, ymdAdd(n<0 ? today : x.day, 1)); save(); render(); };
@@ -13424,13 +13473,25 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const x of list){
         if (byDay && x.day!==lastDay){
           lastDay=x.day;
-          const dh=document.createElement('div'); dh.className='dt-day'; dh.textContent=ymdLong(x.day)+' · '+(dueDaysAway(x.day)<0 ? (-dueDaysAway(x.day))+'d ago' : dueDaysAway(x.day)===1 ? 'tomorrow' : 'in '+dueDaysAway(x.day)+' days');
+          const dh=document.createElement('div'); dh.className='dt-day'; const d0=x.day; dh.title='Show only this day'; dh.onclick=()=>{ datesDay=d0; renderDatesView(); }; dh.textContent=ymdLong(x.day)+' · '+(dueDaysAway(x.day)<0 ? (-dueDaysAway(x.day))+'d ago' : dueDaysAway(x.day)===1 ? 'tomorrow' : 'in '+dueDaysAway(x.day)+' days');
           sec.append(dh);
         }
         sec.append(rowOf(x));
       }
       wrap.append(sec);
     };
+    if (datesDay){
+      const n=dueDaysAway(datesDay);
+      const sec=document.createElement('section'); sec.className='dt-sec'+(n===0?' today':n<0?' past':'');
+      const sh=document.createElement('div'); sh.className='dt-sec-h';
+      const tt=document.createElement('span'); tt.textContent=ymdLong(datesDay);
+      const sub=document.createElement('span'); sub.className='dt-sec-sub'; sub.textContent = n===0 ? 'today' : n===1 ? 'tomorrow' : n===-1 ? 'yesterday' : n<0 ? (-n)+' days ago' : 'in '+n+' days';
+      sh.append(tt, sub); sec.append(sh);
+      if (!items.length){ const em=document.createElement('div'); em.className='dt-none'; em.textContent='Nothing on this day.'; sec.append(em); }
+      // the open ones first, then the completed ones
+      for (const x of items.sort((a,b)=>(a.done?1:0)-(b.done?1:0) || byWhen(a,b))) sec.append(rowOf(x));
+      wrap.append(sec); return;
+    }
     if (past.length) section('past', 'Overdue', past.length+'', past, true);
     section('today', 'Today', ymdLong(today), now0, false);
     section('next', 'Coming up', next.length ? next.length+'' : '', next, true);
@@ -17258,7 +17319,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       tags:t.tags||[], parentId:(t.parentId??null), highlight:t.highlight||0, noteColor:normNoteColor(t.noteColor), forgetExempt:!!t.forgetExempt,
       emImportance:t.emImportance||null, emUrgency:t.emUrgency||null, progress:snapPct(t.progress),
       project:t.project||null, projectOrder:(typeof t.projectOrder==='number'?t.projectOrder:null),
-      notes:t.notes||[], log:t.log||[], imgs:t.imgs||[], history:t.history||[], createdAt:t.createdAt, recurId:t.recurId||undefined, hardWon:t.hardWon||undefined }, extra||{});
+      notes:t.notes||[], log:t.log||[], imgs:t.imgs||[], history:t.history||[], createdAt:t.createdAt, recurId:t.recurId||undefined, hardWon:t.hardWon||undefined, doOn:t.doOn||undefined, doAt:t.doAt||undefined }, extra||{});
     setTaskKanbanStage(task, task.kanbanStage ?? task.status);
     return task;
   }
@@ -30840,6 +30901,13 @@ const SPRITES = {
         || !qnote.hidden || !ctx.hidden || !ctxSub.hidden || !picker.hidden || !dpop.hidden
         || !$('#daypop').hidden || !$('#preview').hidden || !findEl.hidden;
       if (!typing && !sheetOpen && !focusJustLost()){ e.preventDefault(); toggleScratch(); return; }
+    }
+    // ── Dates view: ← / → step to the previous / next day that has something on it ──
+    if (view==='dates' && (e.key==='ArrowLeft' || e.key==='ArrowRight') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey){
+      const el=document.activeElement;
+      const busy = (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) || !detail.hidden || !settings.hidden
+        || !drawer.hidden || !quick.hidden || !qnote.hidden || !ctx.hidden || !ctxSub.hidden || !picker.hidden || !dpop.hidden || !findEl.hidden;
+      if (!busy){ e.preventDefault(); stepDatesDay(e.key==='ArrowLeft' ? -1 : 1); return; }
     }
     // ── journal keys ──
     // Only while the journal is the view and nothing else owns the keyboard: these are bare
