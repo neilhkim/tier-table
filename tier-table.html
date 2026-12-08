@@ -3050,6 +3050,9 @@
   .doon-state{ font:800 11px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; color:var(--ink-soft); padding:5px 8px; border-radius:6px; background:var(--surface-2); }
   .doon-state.late{ color:#fff; background:var(--tier-S); }
   .doon-state.today{ color:#1b1b1f; background:#ffcc33; letter-spacing:.12em; animation:day-ring 1.6s ease-in-out infinite; }
+  .due-line{ flex-basis:100%; display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:2px; }
+  .due-lbl{ font:800 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); padding:4px 6px; border-radius:5px; background:color-mix(in srgb, var(--accent) 22%, transparent); }
+  .due-warn{ font:600 11px/1 ui-sans-serif,system-ui,sans-serif; color:#ef7a5a; }
   .doon-due{ flex-basis:100%; font:600 11px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
   .doon-due.today{ color:#c98a00; font-weight:800; }
   #detail .dsec.doon-today{ background:linear-gradient(90deg, rgba(255,204,51,.30), rgba(255,204,51,.06)); border-left:4px solid #ffcc33; border-radius:8px;
@@ -4912,7 +4915,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div id="detail-titlehist" class="titlehist" hidden></div>
       <div class="field-label task-only" data-k="estimated-time">Effort / ETA</div>
       <div class="seg task-only est-row" id="est-row"></div>
-      <div class="field-label task-only" data-k="do-on">Do on</div>
+      <div class="field-label task-only" data-k="do-on">Do on · Due</div>
       <div class="doon-row task-only" id="doon-row"></div>
       <div class="field-label task-only note-keep brain-field">Brainstorm <button class="speak-btn" id="brain-speak" title="Read the brainstorm aloud (press again to stop)">🔊</button></div>
       <textarea id="brain-input" class="brain-input task-only note-keep brain-field" rows="3" placeholder="Steps, ideas, sub-thoughts… — can't list the steps? probably split it"></textarea>
@@ -13524,7 +13527,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // when the day comes the card and the field light up. A project ticket also has its project's
   // due date; the Dates view lists both.
   const normYmd = v => /^\d{4}-\d{2}-\d{2}$/.test(v||'') ? v : null;
-  function ticketDue(t){ if (!t || !isProject(t)) return null; const p=projectOf(t); return p ? normYmd(p.due) : null; }
+  // a project ticket's due date is its project's; any other ticket (not a note) can have its own
+  function ticketDue(t){
+    if (!t) return null;
+    if (isProject(t)){ const p=projectOf(t); return p ? normYmd(p.due) : null; }
+    return isNote(t) ? null : normYmd(t.due);
+  }
+  function setDue(t, v){
+    v=normYmd(v);
+    if ((t.due||null)===v) return false;
+    (t.history ||= []).push({ type:'tag', t:now(), label:'Due: '+(t.due||'—')+' → '+(v||'—') });
+    t.due=v; touch(t);
+    return true;
+  }
   function setDoOn(t, v){
     v=normYmd(v);
     if ((t.doOn||null)===v) return false;
@@ -13557,7 +13572,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // 📅 marks a planned day, so "📅 3d" never reads like the forget clock's "⌛3d"
     // the word says which date it is: Due (the project's deadline) or Do (the day planned for it)
     chip.textContent = (c.kind==='Due' ? '📅 Due ' : '📅 Do ') + (n===0 ? 'TODAY' : dueLabel(c.day)) + (c.at ? ' '+c.at : '');
-    chip.title = (c.kind==='Due' ? 'Project due' : 'Do on — the day you planned to do it')+': '+ymdLong(c.day)+' — '+dueWords(c.day)
+    chip.title = (c.kind==='Due' ? (isProject(t) ? 'Project due' : 'Due') : 'Do on — the day you planned to do it')+': '+ymdLong(c.day)+' — '+dueWords(c.day)
       + (n>0 ? ' (not a deadline to forget it)' : '');
     if (n===0){ chip.classList.add('today'); el.classList.add('day-today'); }
     else if (n<0){ chip.classList.add('late'); el.classList.add('day-late'); }
@@ -13595,10 +13610,30 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     if (v){ const c=document.createElement('button'); c.type='button'; c.className='doon-btn clear'; c.textContent='Clear'; c.disabled=detailReadonly; c.onclick=()=>set(null); row.append(c); }
     const due=ticketDue(t);
-    if (due){
-      const d=document.createElement('div'); d.className='doon-due'+(dueDaysAway(due)===0?' today':'');
-      d.textContent='Project due: '+ymdLong(due)+' ('+(dueDaysAway(due)===0?'TODAY':dueWords(due))+')';
-      row.append(d);
+    if (isProject(t)){
+      if (due){
+        const d=document.createElement('div'); d.className='doon-due'+(dueDaysAway(due)===0?' today':'');
+        d.textContent='Project due: '+ymdLong(due)+' ('+(dueDaysAway(due)===0?'TODAY':dueWords(due))+')';
+        row.append(d);
+      }
+    } else {
+      // its own deadline, apart from the day planned to do it
+      const line=document.createElement('div'); line.className='due-line';
+      const lb=document.createElement('span'); lb.className='due-lbl'; lb.textContent='Due';
+      const di=document.createElement('input'); di.type='date'; di.className='doon-date'; di.value=due||''; di.disabled=detailReadonly;
+      di.title='The deadline — the date it must be done by';
+      const setD=d=>{ if (detailReadonly) return; if (setDue(t, d)){ save(); render(); } renderDoOnRow(); };
+      di.onchange=()=>setD(di.value||null);
+      line.append(lb, di);
+      if (due){
+        const dn=dueDaysAway(due);
+        const st=document.createElement('span'); st.className='doon-state'+(dn===0?' today':dn<0?' late':'');
+        st.textContent = dn===0 ? 'DUE TODAY' : dn<0 ? (-dn)+' day'+(dn===-1?'':'s')+' late' : dn===1 ? 'due tomorrow' : 'in '+dn+' days';
+        line.append(st);
+        if (t.doOn && t.doOn>due){ const w=document.createElement('span'); w.className='due-warn'; w.textContent='⚠ Do on is after Due'; line.append(w); }
+        const c=document.createElement('button'); c.type='button'; c.className='doon-btn clear'; c.textContent='Clear'; c.disabled=detailReadonly; c.onclick=()=>setD(null); line.append(c);
+      }
+      row.append(line);
     }
   }
   // ── Dates view ── what is to be done today, what is overdue, and what is coming up.
@@ -13734,7 +13769,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const head=document.createElement('div'); head.className='dt-head';
     const h=document.createElement('div'); h.className='dt-title'; h.textContent='Dates';
     const seg=document.createElement('div'); seg.className='dt-seg';
-    for (const [k,lbl,tip] of [['all','All','Do-on days and project due dates'],['doon','Do on','Only tickets with a Do-on day'],['due','Due','Only projects with a due date']]){
+    for (const [k,lbl,tip] of [['all','All','Do-on days and due dates'],['doon','Do on','Only tickets with a Do-on day'],['due','Due','Only due dates (tickets and projects)']]){
       const b=document.createElement('button'); b.type='button'; b.textContent=lbl; b.title=tip; b.classList.toggle('on', datesShow===k);
       b.onclick=()=>{ datesShow=k; try{ localStorage.setItem('tier-table-dates-show', k); }catch(_){ } renderDatesView(); };
       seg.append(b);
@@ -13763,7 +13798,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     cols.append(main, datesCalendar(today)); wrap.append(cols);
     if (!items.length && !datesDay){
       const em=document.createElement('div'); em.className='dt-empty';
-      em.textContent = datesShow==='due' ? 'No project has a due date.'
+      em.textContent = datesShow==='due' ? 'Nothing has a due date — set one in a ticket’s info panel (Do on · Due), or on a project.'
         : 'No dates yet — give a ticket a Do-on day in its info panel (or right-click ▸ Do on…)'+(datesShow==='all' ? ', or a project a due date.' : '.');
       main.append(em); return;
     }
@@ -17651,7 +17686,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       tags:t.tags||[], parentId:(t.parentId??null), highlight:t.highlight||0, noteColor:normNoteColor(t.noteColor), forgetExempt:!!t.forgetExempt,
       emImportance:t.emImportance||null, emUrgency:t.emUrgency||null, progress:snapPct(t.progress),
       project:t.project||null, projectOrder:(typeof t.projectOrder==='number'?t.projectOrder:null),
-      notes:t.notes||[], log:t.log||[], imgs:t.imgs||[], history:t.history||[], createdAt:t.createdAt, recurId:t.recurId||undefined, hardWon:t.hardWon||undefined, doOn:t.doOn||undefined, doAt:t.doAt||undefined }, extra||{});
+      notes:t.notes||[], log:t.log||[], imgs:t.imgs||[], history:t.history||[], createdAt:t.createdAt, recurId:t.recurId||undefined, hardWon:t.hardWon||undefined, doOn:t.doOn||undefined, doAt:t.doAt||undefined, due:t.due||undefined }, extra||{});
     setTaskKanbanStage(task, task.kanbanStage ?? task.status);
     return task;
   }
@@ -18807,6 +18842,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!isNote(t)) items.push({ mid:'doon', label: t.doOn ? 'Do on: '+(dueDaysAway(t.doOn)===0?'TODAY':dueWords(t.doOn))+doAtSfx(t)+'…' : 'Do on…',
       active: !!t.doOn && dueDaysAway(t.doOn)===0,
       fn:()=>trackPickDay(x, y, t.doOn||ymdToday(), v=>{ if (setDoOn(t, v)){ save(); render(); } if (onAfter) onAfter(); }) });
+    if (!isNote(t) && !isProject(t)) items.push({ mid:'due', label: t.due ? 'Due: '+(dueDaysAway(t.due)===0?'TODAY':dueWords(t.due))+'…' : 'Due…',
+      active: !!t.due && dueDaysAway(t.due)<=0,
+      fn:()=>trackPickDay(x, y, t.due||ymdToday(), v=>{ if (setDue(t, v)){ save(); render(); } if (onAfter) onAfter(); }) });
     items.push({ mid:'project', label:t.project?('Assign project: '+t.project+' ▸'):'Assign project ▸', fn:()=>openProjectMenu(t,null,null,onAfter) });
     items.push({ mid:'track', label:trackMenuLabel(t), submenu:true, fn:()=>openTrackLinkMenu(t, onAfter) });
     // GTD: in a project with several actions, any of them can be named the next one
@@ -21860,7 +21898,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // only when Never forget is on.
   const DSEC_FILLED={
     'estimated-time': ()=>draftEst!=null,
-    'do-on': ()=>!!(editing && editing.doOn),
+    'do-on': ()=>!!(editing && (editing.doOn || editing.due)),
     brainstorm: ()=>!!$('#brain-input').value.trim(),
     family: ()=>(editing.parentId!=null && !!findTask(editing.parentId)) || famKidsOf(editing).length>0
       || (!isProject(editing) && !!editing.project && !!findProject(editing.project)),   // a ticket filed in a project has it as family, like the preview shows   // a project's filed tickets count as daughters
@@ -30585,6 +30623,7 @@ const SPRITES = {
       if (typeof t.projectOrder!=='number' || !isFinite(t.projectOrder)) t.projectOrder=null;
       t.doOn=normYmd(t.doOn);   // the Do-on day, 'YYYY-MM-DD' or null
       t.doAt=t.doOn ? normHm(t.doAt) : null;   // its time of day, 'HH:MM' or null
+      t.due=normYmd(t.due);   // its own deadline, 'YYYY-MM-DD' or null (a project ticket uses its project's)
     }
     // Tickets deleted on an older version sat in `deleted`; deletion is permanent now, so
     // anything still parked there stays out of sight and the list is simply emptied.
