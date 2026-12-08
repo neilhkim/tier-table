@@ -4241,7 +4241,7 @@
   .pg-main{ display:flex; gap:12px; align-items:flex-start; }
   .pg-body{ flex:1 1 auto; min-width:0; }
   .pg-list{ flex:0 0 260px; max-height:60vh; overflow:auto; display:flex; flex-direction:column; gap:2px; font-size:12.5px; }
-  .pg-acts{ display:flex; gap:4px; margin-bottom:4px; }
+  .pg-acts{ display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
   .pg-acts .rl-btn{ font-size:11px; padding:3px 8px; }
   .pg-item{ display:flex; align-items:center; gap:6px; padding:3px 4px; border-radius:6px; cursor:pointer; }
   .pg-item:hover{ background:var(--surface-2); }
@@ -12905,7 +12905,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   // Several lanes on one graph, with a check box per lane for which to show.
   const PG_COLORS=['#4e8fd6','#e0605f','#3fae74','#e0904a','#9782d6','#d96aa6','#48b5a8','#c9a24a','#6b7cff','#8a8f98'];
-  let pgPicked=null;   // keys of the lanes shown; null = pick the started ones
+  // keys of the lanes shown, kept per device; null = pick the started ones
+  let pgPicked=null;
+  try{ const v=JSON.parse(localStorage.getItem('tier-table-pg-picked')); if (Array.isArray(v)) pgPicked=new Set(v); }catch(_){ }
+  const pgSave=()=>{ try{ localStorage.setItem('tier-table-pg-picked', JSON.stringify([...pgPicked])); }catch(_){ } };
   function openProgressCompare(runners){
     const items=runners.map((r,i)=>{
       const t = r.proj ? (projectTicketOf(r.proj) || r.t) : r.t;
@@ -12919,6 +12922,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     main.querySelector('.pg-list')?.remove();
     const list=document.createElement('div'); list.className='pg-list';
     const draw=()=>{
+      pgSave();
       const shown=items.filter(x=>pgPicked.has(x.key));
       body.replaceChildren(progSvg(shown.map(x=>({ pts:progPoints(x.t).pts, color:x.color, name:x.name }))));
       ov.querySelector('.pg-note').textContent = shown.length ? shown.length+' shown. Point at a line or dot for its name and date.' : 'Tick a lane on the left to show it.';
@@ -12928,6 +12932,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     mk('All', ()=>items.forEach(x=>pgPicked.add(x.key)));
     mk('None', ()=>pgPicked.clear());
     mk('Started', ()=>{ pgPicked.clear(); items.filter(x=>x.p>0).forEach(x=>pgPicked.add(x.key)); });
+    mk('Projects', ()=>{ pgPicked.clear(); items.filter(x=>x.key.startsWith('p:')).forEach(x=>pgPicked.add(x.key)); });
+    mk('Tasks', ()=>{ pgPicked.clear(); items.filter(x=>x.key.startsWith('t:')).forEach(x=>pgPicked.add(x.key)); });
     list.append(acts);
     for (const x of items){
       const lb=document.createElement('label'); lb.className='pg-item';
