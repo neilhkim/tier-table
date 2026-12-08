@@ -19843,6 +19843,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ...(e.state==='done' ? [{ label:'Show in Journal', fn:()=>showInJournal(r) }] : []),
       ...trackJournalItems(e, x, y),
       ...(!ro ? [{ label:'Ticket menu ▸', icon:'☰', fn:()=>openCtxMenu(null, null, ticketMenuItems(r, x, y)) }] : []),
+      ...(e.state==='done' && completed.includes(r) ? completedRecItems(r, x, y) : []),
       { label:(e.l.title||'').trim() ? 'Title on this track: “'+e.l.title.trim().slice(0,40)+'” — change…' : 'Give it a title on this track…', fn:()=>askTrackTitle(e.tr, e.l) },
       { label:'Track ▸', fn:()=>openTrackLinkMenu(r) },
       moveTrackItem(e),
@@ -20405,6 +20406,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'Show in Journal', fn:()=>showInJournal(rec) },
       ...(extra||[]),
       { label:trackMenuLabel(rec), fn:()=>openTrackLinkMenu(rec) },
+      ...completedRecItems(rec, x, y),
+      { label:'Use as template', fn:()=>{ closeFind(); templateFromCompleted(rec); } },
+      { label:'Delete for good…', danger:true, fn:()=>deleteCompleted(rec) },
+    ]);
+  }
+  // What can be done to a completed record itself — the star, hard-won, failed / no-go, its date.
+  // Shared by every menu a completed ticket has (the track timeline keeps its own menu around them).
+  function completedRecItems(rec, x, y){
+    return [
       { label: rec.doneStar ? 'Peel off the star sticker' : 'Star sticker — mark it a highlight', icon: rec.doneStar ? '☆' : '⭐', iconColor:'#dcbf51',
         fn:()=>{ toggleDoneStar(rec); render(); if (view==='journal') renderJournal(); if (view==='track') renderTrackView(); if (!drawer.hidden) renderList(); } },
       // a "no big deal" completion earns a flat 1 XP, so there is nothing for hard-won to double
@@ -20415,9 +20425,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         ? { label:'Undo failed / no-go — it was achieved', icon:'✓', iconColor:'#79b874', fn:()=>setCompletedNoGo(rec, false) }
         : { label:'Mark as failed / set no-go…', icon:'<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>', iconColor:'#e0605f', fn:()=>setCompletedNoGo(rec, true) },
       { label:'Change the completion date…', fn:()=>openDatePop(rec, x, y) },
-      { label:'Use as template', fn:()=>{ closeFind(); templateFromCompleted(rec); } },
-      { label:'Delete for good…', danger:true, fn:()=>deleteCompleted(rec) },
-    ]);
+    ];
   }
   // The ⭐ star sticker on a completed record (rec.doneStar): a mark only — no XP, no count. The
   // same record shows it in the Journal, the project and track timelines and the Completed
