@@ -1486,6 +1486,15 @@
   .jr-foldlbl .fold{ font-weight:800; font-size:8px; line-height:1; transition:transform .15s ease; }
   .jr-foldlbl.closed .fold{ transform:rotate(-90deg); }
   .jr-foldlbl .jr-n{ margin-left:auto; }
+  /* I've been doing: quieter and shorter than I've done — one thin line per ticket */
+  .jr-doing{ opacity:.8; }
+  .jr-doing .jr-lbl{ font-size:11px; }
+  .jr-doing .jr-n{ margin:0 6px 0 4px; }
+  .jr-doing-list{ display:flex; flex-direction:column; gap:1px; padding:1px 2px; }
+  .jr-doing-r{ display:flex; align-items:baseline; gap:8px; min-width:0; cursor:pointer; padding:1px 6px; border-left:3px solid var(--tier); border-radius:3px; font-size:11.5px; line-height:1.35; color:var(--ink-soft); }
+  .jr-doing-r:hover{ background:var(--surface-2); color:var(--ink); }
+  .jr-doing-t{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .jr-doing-w{ flex:0 0 auto; font-size:10px; color:var(--muted); white-space:nowrap; }
   .jr-done-list, .jr-prog-list{ display:flex; flex-direction:column; gap:4px;
     border:1px solid transparent; border-radius:9px; padding:2px; min-height:34px; }
   .jr-done-list.dragover{ border-color:var(--accent);
@@ -4226,15 +4235,27 @@
   /* notes */
   .notes-head{ display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
   .notes-grid{ display:grid; grid-template-columns:minmax(0,1fr); gap:8px; align-items:start; }   /* one column: each note reads full width */
-  .log-add{ display:flex; gap:6px; align-items:flex-start; margin-bottom:6px; }
-  .log-add textarea{ flex:1; min-width:0; }
-  .log-list{ display:flex; flex-direction:column; gap:6px; }
-  .log-row{ display:flex; gap:8px; align-items:flex-start; border:1px solid var(--line); background:var(--surface-2); border-radius:8px; padding:6px 8px; }
-  .log-time{ flex:none; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; padding-top:2px; }
+  /* Log: a one-line box with Add inside the same frame, then the entries as a thin timeline */
+  .log-add{ display:flex; gap:6px; align-items:flex-end; margin-bottom:6px; padding:3px 3px 3px 2px; border:1px solid var(--line); border-radius:10px; background:var(--surface-2); }
+  .log-add:focus-within{ border-color:var(--accent); }
+  .log-add textarea.brain-input{ flex:1; min-width:0; border:0; background:transparent; resize:none; padding:5px 8px; min-height:0; line-height:1.4; overflow-y:auto; }
+  .log-add textarea.brain-input:focus{ border:0; }
+  .log-add #log-add{ flex:none; background:var(--accent); border-color:var(--accent); color:#fff; padding:5px 12px; }
+  .log-tools{ display:flex; justify-content:flex-end; margin:-2px 0 2px; }
+  .log-tools.hide{ display:none; }
+  .log-tools #log-sort{ background:none; border:0; padding:2px 4px; font-size:11px; color:var(--muted); }
+  .log-tools #log-sort:hover{ color:var(--ink); }
+  .log-list{ display:flex; flex-direction:column; gap:0; margin-left:5px; border-left:2px solid var(--line); }
+  .log-list:empty{ display:none; }
+  .log-row{ position:relative; display:flex; gap:10px; align-items:baseline; padding:4px 6px 4px 12px; border-radius:0 7px 7px 0; }
+  .log-row::before{ content:''; position:absolute; left:-5px; top:10px; width:8px; height:8px; border-radius:50%; background:var(--surface); border:2px solid var(--accent); box-sizing:border-box; }
+  .log-row:hover{ background:var(--surface-2); }
+  .log-time{ flex:none; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
   .log-time-edit{ flex:none; font:inherit; font-size:11px; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:6px; }
   .log-tx{ flex:1; min-width:0; white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.4; cursor:text; }
   .log-tx textarea{ width:100%; }
-  .log-del{ flex:none; border:0; background:none; color:var(--muted); cursor:pointer; }
+  .log-del{ flex:none; border:0; background:none; color:var(--muted); cursor:pointer; opacity:0; }
+  .log-row:hover .log-del, .log-del:focus-visible{ opacity:1; }
   .log-del:hover{ color:var(--ink); }
   @keyframes dg-flash{ 0%,60%{ box-shadow:0 0 0 3px #3fae74, 0 0 18px 4px rgba(63,174,116,.75); } 100%{ box-shadow:0 0 0 0 rgba(63,174,116,0); } }
   #doing.dg-flash, .dg-card.dg-flash{ animation:dg-flash 1.8s ease-out; }
@@ -4923,10 +4944,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div class="notes-grid task-only note-keep" id="notes-grid"></div>
       <div class="field-label task-only note-keep">Log</div>
       <div class="log-add task-only note-keep">
-        <textarea id="log-input" class="brain-input" rows="2" placeholder="What happened? Each entry is time-stamped when you add it  (Ctrl+Enter adds)"></textarea>
+        <textarea id="log-input" class="brain-input" rows="1" placeholder="What happened? — time-stamped when added (Ctrl+Enter)" title="Each entry is time-stamped when you add it. Ctrl+Enter adds"></textarea>
         <button class="rel-add" id="log-add">Add</button>
-        <button class="rel-add" id="log-sort" title="Order of the log">Oldest first</button>
       </div>
+      <div class="log-tools task-only note-keep"><button class="rel-add" id="log-sort" title="Order of the log — click to switch">Oldest first</button></div>
       <div class="log-list task-only note-keep" id="log-list"></div>
       <div class="field-label">Time</div>
       <div class="seg" id="time-row"></div>
@@ -6802,8 +6823,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     $('#n-forgotten').textContent=forgotten.length;
     $('#n-done').textContent=doneCount();
     renderXp();
-    // the first time a ticket is flagged Doing, however that happened, is stamped for the Started filter
-    for (const t of tasks) if (!t.doingAt && (t.special||[]).includes('doing')) t.doingAt=now();
+    // the first time a ticket is flagged Doing, however that happened, is stamped for the Started filter;
+    // and each day it is flagged Doing is kept in doingDays, for the journal's I've been doing
+    { const tk=todayKey();
+      for (const t of tasks){
+        if (!(t.special||[]).includes('doing')) continue;
+        if (!t.doingAt) t.doingAt=now();
+        const d=(t.doingDays ||= []);
+        if (d[d.length-1]!==tk){ d.push(tk); if (d.length>90) d.splice(0, d.length-90); }
+      } }
     renderDoing();
     // A render that is not renderNoPush() follows a real change to the data — a ticket made,
     // edited, completed, moved or deleted — so it is written straight away. A view-only redraw
@@ -11513,6 +11541,44 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ov._recheck=()=>{ for (const c of cuts) if (!c.x.more && c.tx.scrollWidth > c.tx.clientWidth+1){ c.x.more=c.x.head || c.x.text; c.enable(); } syncAll(); };
     ov._recheck();
   }
+  // Open tickets flagged Doing at some point of a day (Waiting and the rest do not count).
+  // A completed ticket leaves `tasks`, so it moves to I've done on its own.
+  // Returns [{ t, now }] — now: still flagged Doing (today only); those come first.
+  function doingOn(key){
+    const onDay=ms=>!!ms && dayKeyOf(ms)===key, isToday=key===todayKey(), out=[];
+    for (const t of tasks){
+      if (isNote(t) || isProject(t) || isPJ(t) || isPerm(t)) continue;
+      const nowDoing = isToday && (t.special||[]).includes('doing');
+      const was = nowDoing || (t.doingDays||[]).includes(key) || onDay(t.doingAt)
+        || (t.history||[]).some(h=>onDay(h.t) && /^Work status: .*[+]Doing/.test(h.label||''));
+      if (was) out.push({ t, now:nowDoing });
+    }
+    return out.sort((a,b)=>(b.now?1:0)-(a.now?1:0));
+  }
+  // I've been doing: a short, quiet list under I've done. Left out when there is nothing.
+  function journalDoingList(key){
+    const list=doingOn(key);
+    if (!list.length) return null;
+    const wrap=document.createElement('div'); wrap.className='jr-sec jr-doing';
+    const lbl=document.createElement('div'); lbl.className='jr-lbl'; lbl.textContent="I've been doing";
+    const hint=document.createElement('span'); hint.className='jr-hint'; hint.textContent='Open tickets flagged Doing on this day — they move to I’ve done when completed';
+    const n=document.createElement('span'); n.className='jr-n'; n.textContent=list.length;
+    lbl.append(n, hint); lbl.title=hint.textContent;
+    wrap.append(lbl);
+    const box=document.createElement('div'); box.className='jr-doing-list';
+    for (const { t, now:nowDoing } of list){
+      const r=document.createElement('div'); r.className='jr-doing-r';
+      r.style.setProperty('--tier', tierVar(t.tier));
+      const tx=document.createElement('span'); tx.className='jr-doing-t'; tx.textContent=String(t.text||'').split('\n')[0] || '(untitled)';
+      r.append(tx);
+      if (nowDoing){ const w=document.createElement('span'); w.className='jr-doing-w'; w.textContent='doing now'; r.append(w); }
+      r.title=tx.textContent;
+      r.onclick=e=>{ e.stopPropagation(); openDetail(t); };
+      box.append(r);
+    }
+    wrap.append(box);
+    return wrap;
+  }
   function journalDaySection(key){
     const isToday = key===todayKey();
     const sec=document.createElement('section'); sec.className='jr-day'+(isToday?' today':'')+(key===journalPickedDay?' picked':'');
@@ -11597,6 +11663,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const left =document.createElement('div'); left.className='jr-daycol';
     const right=document.createElement('div'); right.className='jr-daycol';
     left.append(doneWrap);
+    { const dg=journalDoingList(key); if (dg) left.append(dg); }
     for (const s of JOURNAL_LEFT_SECTIONS) left.append(journalSection(key, s));
     // in progress: folded, because it is context for the day rather than a record of it
     left.append(journalProgressFold(key));
@@ -25350,7 +25417,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   try{ logNewFirst = localStorage.getItem('tier-table-log-new-first')==='1'; }catch(_){ }
   function renderLog(){
     const list=$('#log-list'), t=editing; if (!list || !t) return;
-    $('#log-sort').textContent = logNewFirst ? 'Newest first' : 'Oldest first';
+    $('#log-sort').textContent = (logNewFirst ? 'Newest first' : 'Oldest first')+' ⇅';
+    $('#log-sort').parentElement.classList.toggle('hide', (t.log||[]).length<2);   // order only matters with two or more
     list.innerHTML='';
     const items=(t.log||[]).slice().sort((a,b)=>logNewFirst ? b.at-a.at : a.at-b.at);
     for (const e of items){
@@ -25391,8 +25459,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     (editing.log ||= []).push({ id:newId(), at:now(), text:v });
     // the sheet's draft is what Done writes, so the log's 1% goes there
     if (!isNote(editing) && !isProject(editing)){ draftProgress=selfStep(draftProgress); draftProgByLog=true; renderProgressInput(); }
-    ta.value=''; touch(editing); save(); renderLog();
+    ta.value=''; logGrow(); touch(editing); save(); renderLog();
   }
+  // the log box starts one line tall and grows with what is typed (up to about 8 lines)
+  const logGrow=()=>{ const ta=$('#log-input'); ta.style.height='auto'; ta.style.height=Math.min(170, ta.scrollHeight+2)+'px'; };
+  $('#log-input').addEventListener('input', logGrow);
   $('#log-add').onclick=addLogEntry;
   $('#log-input').onkeydown=ev=>{ if (ev.key==='Enter' && (ev.ctrlKey||ev.metaKey)){ ev.preventDefault(); ev.stopPropagation(); addLogEntry(); } };
   $('#log-sort').onclick=()=>{ logNewFirst=!logNewFirst; try{ localStorage.setItem('tier-table-log-new-first', logNewFirst?'1':'0'); }catch(_){ } renderLog(); };
