@@ -14653,6 +14653,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     foldAll.onclick=e=>{ e.stopPropagation();
       projCollapsed={}; if (anyOpen) for (const p of projects) projCollapsed[p.name]=true;
       persist(); renderProjects(); };
+    // Headers only: every project folded to its header row, with no summary lines under it —
+    // the shortest list of projects there is. Lit while that is what is showing; clicking it
+    // then puts the summary lines back (2 under every header), still folded.
+    const bare = !projects.some(p=>!projCollapsed[p.name]) && !projects.some(p=>projPeekN(p)>0);
+    const hdrOnly=document.createElement('button'); hdrOnly.className='rl-btn'+(bare?' on':'');
+    hdrOnly.textContent = bare ? '☰ Show summary lines' : '▭ Headers only';
+    hdrOnly.title = bare
+      ? 'Put back the summary lines under every folded header (Next action and the like)'
+      : 'Fold every project to its header row alone — no summary lines under it';
+    hdrOnly.onclick=e=>{ e.stopPropagation();
+      for (const p of projects){ projCollapsed[p.name]=true; delete p.peek; }
+      projPeekLines = bare ? 2 : 0;
+      persist(); renderProjects(); };
     rowsBox.append('Columns', rowsSeg);
     // Layout: the ranked grid, or free — every panel where you drop it
     const layBox=document.createElement('div'); layBox.className='proj-rows';
@@ -14687,7 +14700,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     sortBox.append('Sort', sortSel, sortDir);
     top.append(h,add,layBox);
     if (projLayout==='free') top.append(arrange);
-    top.append(rowsBox,sortBox,foldAll);
+    top.append(rowsBox,sortBox,foldAll,hdrOnly);
     if (!only) wrap.append(top);
 
     if (!projects.length){
