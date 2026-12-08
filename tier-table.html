@@ -3048,7 +3048,26 @@
   @media (prefers-reduced-motion: reduce){ .card.day-today, .doon-state.today, .dt-row.today{ animation:none; } }
   /* ── Dates view ── */
   #dates-view{ flex-direction:column; align-items:center; padding:10px 16px 40px; }
-  .dt-wrap{ width:min(860px,100%); display:flex; flex-direction:column; gap:14px; }
+  .dt-wrap{ width:min(1180px,100%); display:flex; flex-direction:column; gap:14px; }
+  .dt-cols{ display:flex; gap:18px; align-items:flex-start; }
+  .dt-main{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:14px; }
+  .dt-cal{ flex:0 0 280px; position:sticky; top:0; padding:10px; border-radius:12px; background:var(--surface); border:1px solid var(--line); }
+  @media (max-width:760px){ .dt-cols{ flex-direction:column-reverse; } .dt-cal{ position:static; align-self:center; } }
+  .dt-cal-h{ display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px; font:800 13px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink); }
+  .dt-cal-h button{ cursor:pointer; font:700 13px/1 ui-sans-serif,system-ui,sans-serif; padding:3px 9px; border-radius:6px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); }
+  .dt-cal-g{ display:grid; grid-template-columns:repeat(7,1fr); gap:3px; }
+  .dt-cal-wd{ text-align:center; font:700 9.5px/1 ui-sans-serif,system-ui,sans-serif; color:var(--muted); padding:2px 0 4px; }
+  .dt-cal-d{ cursor:pointer; aspect-ratio:1; display:flex; align-items:center; justify-content:center; border-radius:7px; border:2px solid transparent; background:none; font:600 12px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); padding:0; }
+  .dt-cal-d.out{ opacity:.35; }
+  .dt-cal-d.has{ background:var(--dc); color:#1b1b1f; font-weight:800; }
+  .dt-cal-d.has.alldone{ background:color-mix(in srgb, var(--dc) 40%, transparent); color:var(--ink-soft); }
+  .dt-cal-d.today{ border-color:var(--ink); }
+  .dt-cal-d.sel{ box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--v-dates); }
+  .dt-cal-d:hover, .dt-cal-d.dt-hl{ transform:scale(1.15); box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--accent); position:relative; z-index:1; }
+  .dt-cd{ flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:18px; padding:0 4px; border-radius:5px; font:800 10.5px/1 ui-sans-serif,system-ui,sans-serif; color:#1b1b1f; }
+  .dt-day .dt-cd{ margin-right:6px; }
+  .dt-row.dt-hl{ border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
+  .dt-day.dt-hl{ color:var(--ink); }
   .dt-head{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
   .dt-title{ font:800 18px/1 ui-sans-serif,system-ui,sans-serif; color:var(--v-dates); }
   .dt-seg{ display:flex; gap:4px; }
@@ -13378,12 +13397,70 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const cur=datesDay||ymdToday(), ds=datesDaysList();
     const d = dir<0 ? ds.filter(x=>x<cur).pop() : ds.find(x=>x>cur);
     if (!d) return;
-    datesDay=d; renderDatesView();
+    datesDay=d; datesCalMonth=null; renderDatesView();
+  }
+  // Each day that has something on it gets a colour, so a ticket's chip matches its day on the
+  // calendar. Colours go in date order, so two days next to each other never share one.
+  const DT_COLORS=['#ef7a5a','#f0b429','#6cc36f','#3fb6c6','#6f97f0','#a07ae6','#e477b8','#b4c24f'];
+  let datesColors=new Map();   // day → colour, set at the start of each render
+  const datesColorOf = day => datesColors.get(day)||null;
+  function datesChip(day){
+    const c=document.createElement('span'); c.className='dt-cd'; c.dataset.day=day;
+    c.style.background=datesColorOf(day)||'var(--surface-2)'; c.textContent=+day.slice(8); c.title=ymdLong(day);
+    return c;
+  }
+  // the month shown on the calendar ('YYYY-MM'); null follows the picked day, or today
+  let datesCalMonth=null;
+  function datesCalendar(today){
+    const mk=datesCalMonth || (datesDay||today).slice(0,7);
+    const [y,m]=mk.split('-').map(Number);
+    // how many open / done entries each day has
+    const cnt={};
+    const add=(d,k)=>{ (cnt[d] ||= { open:0, done:0 })[k]++; };
+    for (const t of tasks){
+      if (datesShow!=='due' && t.doOn && !isNote(t)) add(t.doOn,'open');
+      if (datesShow!=='doon'){ const d=ticketDue(t); if (d) add(d,'open'); }
+    }
+    if (datesShow!=='due') for (const c of completed) if (c.doOn) add(c.doOn,'done');
+    const box=document.createElement('aside'); box.className='dt-cal';
+    const hd=document.createElement('div'); hd.className='dt-cal-h';
+    const mv=n=>{ const d=new Date(y, m-1+n, 1); datesCalMonth=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); renderDatesView(); };
+    const pb=document.createElement('button'); pb.type='button'; pb.textContent='‹'; pb.title='Previous month'; pb.onclick=()=>mv(-1);
+    const nb=document.createElement('button'); nb.type='button'; nb.textContent='›'; nb.title='Next month'; nb.onclick=()=>mv(1);
+    const tl=document.createElement('span'); tl.textContent=new Date(y, m-1, 1).toLocaleDateString(undefined, { month:'long', year:'numeric' });
+    hd.append(pb, tl, nb); box.append(hd);
+    const g=document.createElement('div'); g.className='dt-cal-g';
+    for (const w of WD_LETTERS){ const e=document.createElement('div'); e.className='dt-cal-wd'; e.textContent=w; g.append(e); }
+    // Monday first, always six weeks, so the grid keeps its height from month to month
+    const first=new Date(y, m-1, 1), lead=(first.getDay()+6)%7;
+    for (let i=0;i<42;i++){
+      const d=new Date(y, m-1, 1-lead+i);
+      const key=[d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
+      const c=document.createElement('button'); c.type='button'; c.className='dt-cal-d'; c.dataset.day=key; c.textContent=d.getDate();
+      if (d.getMonth()!==m-1) c.classList.add('out');
+      if (key===today) c.classList.add('today');
+      if (key===datesDay) c.classList.add('sel');
+      const n=cnt[key];
+      if (n){
+        c.classList.add('has'); c.style.setProperty('--dc', datesColorOf(key)||'var(--v-dates)');
+        if (!n.open) c.classList.add('alldone');
+        c.title=ymdLong(key)+' — '+[n.open?n.open+' open':'', n.done?n.done+' done':''].filter(Boolean).join(', ');
+      } else c.title=ymdLong(key);
+      c.onclick=()=>{ datesDay = datesDay===key ? null : key; datesCalMonth=null; renderDatesView(); };
+      g.append(c);
+    }
+    box.append(g);
+    return box;
   }
   function renderDatesView(){
     showViewContainer('dates');
+    datesColors=new Map(datesDaysList().map((d,i)=>[d, DT_COLORS[i%DT_COLORS.length]]));
     const root=$('#dates-view'); root.textContent='';
     const wrap=document.createElement('div'); wrap.className='dt-wrap'; root.append(wrap);
+    // hovering a ticket or a calendar day lights up everything else on that day
+    const hl=(e,on)=>{ const el=e.target.closest('[data-day]'); if (!el || (e.relatedTarget && el.contains(e.relatedTarget))) return;
+      root.querySelectorAll('[data-day="'+el.dataset.day+'"]').forEach(x=>x.classList.toggle('dt-hl', on)); };
+    root.onmouseover=e=>hl(e,true); root.onmouseout=e=>hl(e,false);
     const items=[];
     for (const t of tasks){
       if (datesShow!=='due' && t.doOn && !isNote(t)) items.push({ t, day:t.doOn, kind:'doon', at:t.doAt||'' });
@@ -13416,29 +13493,32 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     pb.title = prevD ? 'Previous day with something on it: '+ymdLong(prevD)+' (←)' : 'No earlier day';
     pb.onclick=()=>stepDatesDay(-1);
     const di=document.createElement('input'); di.type='date'; di.className='dt-pick'; di.value=datesDay||''; di.title='Show one day';
-    di.onchange=()=>{ datesDay=di.value||null; renderDatesView(); };
+    di.onchange=()=>{ datesDay=di.value||null; datesCalMonth=null; renderDatesView(); };
     const nb=document.createElement('button'); nb.type='button'; nb.textContent='›'; nb.disabled=!nextD;
     nb.title = nextD ? 'Next day with something on it: '+ymdLong(nextD)+' (→)' : 'No later day';
     nb.onclick=()=>stepDatesDay(1);
     nav.append(pb, di, nb);
     if (datesDay!==today){ const tb=document.createElement('button'); tb.type='button'; tb.textContent='Today'; tb.title='Show only today';
-      tb.onclick=()=>{ datesDay=today; renderDatesView(); }; nav.append(tb); }
+      tb.onclick=()=>{ datesDay=today; datesCalMonth=null; renderDatesView(); }; nav.append(tb); }
     if (datesDay){ const ab=document.createElement('button'); ab.type='button'; ab.textContent='All days'; ab.title='Back to the list of all days';
-      ab.onclick=()=>{ datesDay=null; renderDatesView(); }; nav.append(ab); }
+      ab.onclick=()=>{ datesDay=null; datesCalMonth=null; renderDatesView(); }; nav.append(ab); }
     const cnt=document.createElement('div'); cnt.className='dt-count';
     cnt.textContent = datesDay ? items.length+' on this day'
       : [past.length?past.length+' overdue':'', now0.length+' today', next.length+' coming up'].filter(Boolean).join(' · ');
     head.append(h, seg, nav, cnt); wrap.append(head);
+    const cols=document.createElement('div'); cols.className='dt-cols';
+    const main=document.createElement('div'); main.className='dt-main';
+    cols.append(main, datesCalendar(today)); wrap.append(cols);
     if (!items.length && !datesDay){
       const em=document.createElement('div'); em.className='dt-empty';
       em.textContent = datesShow==='due' ? 'No project has a due date.'
         : 'No dates yet — give a ticket a Do-on day in its info panel (or right-click ▸ Do on…)'+(datesShow==='all' ? ', or a project a due date.' : '.');
-      wrap.append(em); return;
+      main.append(em); return;
     }
     const rowOf=x=>{
       const t=x.t, n=dueDaysAway(x.day);
       const r=document.createElement('div'); r.className='dt-row'+(x.done?' done':n===0?' today':n<0?' late':'');
-      r.style.setProperty('--tier', isProject(t) ? 'var(--accent)' : tierVar(t.tier));
+      r.style.setProperty('--tier', isProject(t) ? 'var(--accent)' : tierVar(t.tier)); r.dataset.day=x.day; r.append(datesChip(x.day));
       const k=document.createElement('span'); k.className='dt-kind '+x.kind; k.textContent = x.done ? (x.t.notDone ? '✗ Closed' : '✓ Done') : x.kind==='due' ? 'Due' : 'Do on';
       const tx=document.createElement('span'); tx.className='dt-text'; tx.textContent=(t.text||'').split('\n')[0] || '(untitled)';
       r.append(k, tx);
@@ -13473,12 +13553,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const x of list){
         if (byDay && x.day!==lastDay){
           lastDay=x.day;
-          const dh=document.createElement('div'); dh.className='dt-day'; const d0=x.day; dh.title='Show only this day'; dh.onclick=()=>{ datesDay=d0; renderDatesView(); }; dh.textContent=ymdLong(x.day)+' · '+(dueDaysAway(x.day)<0 ? (-dueDaysAway(x.day))+'d ago' : dueDaysAway(x.day)===1 ? 'tomorrow' : 'in '+dueDaysAway(x.day)+' days');
+          const dh=document.createElement('div'); dh.className='dt-day'; const d0=x.day; dh.title='Show only this day'; dh.dataset.day=d0; dh.onclick=()=>{ datesDay=d0; datesCalMonth=null; renderDatesView(); }; dh.append(datesChip(d0), ymdLong(x.day)+' · '+(dueDaysAway(x.day)<0 ? (-dueDaysAway(x.day))+'d ago' : dueDaysAway(x.day)===1 ? 'tomorrow' : 'in '+dueDaysAway(x.day)+' days'));
           sec.append(dh);
         }
         sec.append(rowOf(x));
       }
-      wrap.append(sec);
+      main.append(sec);
     };
     if (datesDay){
       const n=dueDaysAway(datesDay);
@@ -13490,7 +13570,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (!items.length){ const em=document.createElement('div'); em.className='dt-none'; em.textContent='Nothing on this day.'; sec.append(em); }
       // the open ones first, then the completed ones
       for (const x of items.sort((a,b)=>(a.done?1:0)-(b.done?1:0) || byWhen(a,b))) sec.append(rowOf(x));
-      wrap.append(sec); return;
+      main.append(sec); return;
     }
     if (past.length) section('past', 'Overdue', past.length+'', past, true);
     section('today', 'Today', ymdLong(today), now0, false);
