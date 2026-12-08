@@ -4253,6 +4253,13 @@
   .pg-svg{ width:100%; height:auto; display:block; }
   .pg-svg text{ font:11px ui-sans-serif,system-ui,sans-serif; fill:var(--muted); }
   .pg-grid{ stroke:var(--line); stroke-width:1; }
+  .pg-wrap{ position:relative; }
+  .pg-guide{ stroke:var(--muted); stroke-width:1; stroke-dasharray:3 3; pointer-events:none; }
+  .pg-tip{ position:absolute; z-index:2; pointer-events:none; max-width:280px; padding:6px 8px; border-radius:8px;
+    background:var(--ink); color:var(--surface); font-size:12px; line-height:1.45; box-shadow:0 4px 14px rgba(0,0,0,.3); }
+  .pg-tip-d{ font-weight:700; opacity:.8; margin-bottom:2px; }
+  .pg-tip-r{ display:flex; align-items:center; gap:6px; }
+  .pg-tip-n{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pg-line{ fill:none; stroke-width:2.5; stroke-linejoin:round; }
   .pg-dot{ stroke:var(--surface); stroke-width:1.5; }
   .pg-note{ margin-top:6px; font-size:12px; color:var(--muted); }
@@ -12888,7 +12895,41 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         svg.append(c);
       });
     }
-    return svg;
+    // Hover: a guide line at the pointer, and a box naming the line(s) nearest the pointer,
+    // with the date and their value there. Lines at the same value are all listed.
+    const wrap=document.createElement('div'); wrap.className='pg-wrap';
+    const tip=document.createElement('div'); tip.className='pg-tip'; tip.hidden=true;
+    const guide=el('line', { y1:T, y2:T+ph, class:'pg-guide' }); guide.style.display='none';
+    svg.append(guide);
+    const valAt=(pts, ms)=>{ let v=pts[0][1]; for (const [t,x] of pts){ if (t>ms) break; v=x; } return v; };
+    svg.addEventListener('pointermove', e=>{
+      const r=svg.getBoundingClientRect(), k=W/r.width;
+      const x=(e.clientX-r.left)*k, y=(e.clientY-r.top)*k;
+      if (!series.length || x<L || x>W-R){ tip.hidden=true; guide.style.display='none'; return; }
+      const ms=t0+span*(x-L)/pw;
+      const vals=series.map(sr=>({ sr, v:valAt(sr.pts, ms) }));
+      const near=Math.min(...vals.map(o=>Math.abs(yOf(o.v)-y)));
+      // within 4 px of the nearest line counts as "on it"
+      const hit=vals.filter(o=>Math.abs(yOf(o.v)-y)<=near+4);
+      tip.replaceChildren();
+      const h=document.createElement('div'); h.className='pg-tip-d'; h.textContent=shortWhen(ms); tip.append(h);
+      for (const o of hit){
+        const row=document.createElement('div'); row.className='pg-tip-r';
+        const sw=document.createElement('span'); sw.className='pg-sw'; sw.style.background=o.sr.color||'var(--accent)';
+        const nm=document.createElement('span'); nm.className='pg-tip-n'; nm.textContent=o.sr.name || 'Progress';
+        const pc=document.createElement('b'); pc.textContent=o.v+'%';
+        row.append(sw, nm, pc); tip.append(row);
+      }
+      guide.setAttribute('x1', x); guide.setAttribute('x2', x); guide.style.display='';
+      tip.hidden=false;
+      const wr=wrap.getBoundingClientRect();
+      let left=e.clientX-wr.left+14, top=e.clientY-wr.top+14;
+      if (left+tip.offsetWidth > wr.width) left=e.clientX-wr.left-tip.offsetWidth-14;
+      tip.style.left=Math.max(0,left)+'px'; tip.style.top=top+'px';
+    });
+    svg.addEventListener('pointerleave', ()=>{ tip.hidden=true; guide.style.display='none'; });
+    wrap.append(svg, tip);
+    return wrap;
   }
   function progOverlay(id){
     let ov=document.getElementById(id);
