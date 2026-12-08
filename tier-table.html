@@ -3064,6 +3064,13 @@
   .dt-cal-d.today{ border-color:var(--ink); }
   .dt-cal-d.sel{ box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--v-dates); }
   .dt-cal-d:hover, .dt-cal-d.dt-hl{ transform:scale(1.15); box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--accent); position:relative; z-index:1; }
+  .dt-peek{ margin-top:10px; padding-top:8px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:4px; max-height:40vh; overflow:auto; }
+  .dt-peek-h{ display:flex; align-items:center; gap:6px; font:800 11.5px/1.2 ui-sans-serif,system-ui,sans-serif; color:var(--ink); padding-bottom:2px; }
+  .dt-peek-none{ font:500 11.5px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
+  .dt-peek-r{ display:flex; align-items:center; gap:6px; min-width:0; cursor:pointer; padding:4px 6px; border-radius:6px; background:var(--surface-2); }
+  .dt-peek-r:hover{ outline:1px solid var(--accent); }
+  .dt-peek-r .dt-text{ font-size:12px; }
+  .dt-peek-r.done{ opacity:.65; } .dt-peek-r.done .dt-text{ text-decoration:line-through; }
   .dt-cd{ flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:18px; padding:0 4px; border-radius:5px; font:800 10.5px/1 ui-sans-serif,system-ui,sans-serif; color:#1b1b1f; }
   .dt-day .dt-cd{ margin-right:6px; }
   .dt-row.dt-hl{ border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
@@ -13414,14 +13421,36 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function datesCalendar(today){
     const mk=datesCalMonth || (datesDay||today).slice(0,7);
     const [y,m]=mk.split('-').map(Number);
-    // how many open / done entries each day has
-    const cnt={};
-    const add=(d,k)=>{ (cnt[d] ||= { open:0, done:0 })[k]++; };
+    // each day's entries: open ones, and completed ones by their Do-on day
+    const byDay={};
+    const add=(d,t,kind,done)=>{ (byDay[d] ||= []).push({ t, kind, done }); };
     for (const t of tasks){
-      if (datesShow!=='due' && t.doOn && !isNote(t)) add(t.doOn,'open');
-      if (datesShow!=='doon'){ const d=ticketDue(t); if (d) add(d,'open'); }
+      if (datesShow!=='due' && t.doOn && !isNote(t)) add(t.doOn, t, 'doon', false);
+      if (datesShow!=='doon'){ const d=ticketDue(t); if (d) add(d, t, 'due', false); }
     }
-    if (datesShow!=='due') for (const c of completed) if (c.doOn) add(c.doOn,'done');
+    if (datesShow!=='due') for (const c of completed) if (c.doOn) add(c.doOn, c, 'doon', true);
+    const cnt={};
+    for (const [d,l] of Object.entries(byDay)) cnt[d]={ open:l.filter(x=>!x.done).length, done:l.filter(x=>x.done).length };
+    // under the grid: the hovered day's tickets, so a day whose tickets are not in the list
+    // (completed ones) still shows what was on it
+    const peek=document.createElement('div'); peek.className='dt-peek';
+    const peekHint=()=>{ peek.textContent=''; const h=document.createElement('div'); h.className='dt-peek-none'; h.textContent='Hover a day to see its tickets.'; peek.append(h); };
+    const peekDay=key=>{
+      peek.textContent='';
+      const h=document.createElement('div'); h.className='dt-peek-h'; h.append(datesChip(key), ymdLong(key)); peek.append(h);
+      const l=byDay[key]||[];
+      if (!l.length){ const e=document.createElement('div'); e.className='dt-peek-none'; e.textContent='Nothing on this day.'; peek.append(e); }
+      for (const x of l.slice().sort((a,b)=>(a.done?1:0)-(b.done?1:0))){
+        const r=document.createElement('div'); r.className='dt-peek-r'+(x.done?' done':'');
+        const k=document.createElement('span'); k.className='dt-kind '+x.kind; k.textContent = x.done ? (x.t.notDone ? '✗' : '✓ Done') : x.kind==='due' ? 'Due' : 'Do on';
+        const tx=document.createElement('span'); tx.className='dt-text'; tx.textContent=(x.t.text||'').split('\n')[0] || '(untitled)';
+        r.append(k, tx); r.title=tx.textContent;
+        r.onclick=()=>openDetail(x.t, x.done ? { readonly:true } : undefined);
+        peek.append(r);
+      }
+    };
+    peekHint();
+    box.addEventListener('mouseleave', peekHint);
     const box=document.createElement('aside'); box.className='dt-cal';
     const hd=document.createElement('div'); hd.className='dt-cal-h';
     const mv=n=>{ const d=new Date(y, m-1+n, 1); datesCalMonth=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); renderDatesView(); };
@@ -13447,9 +13476,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         c.title=ymdLong(key)+' — '+[n.open?n.open+' open':'', n.done?n.done+' done':''].filter(Boolean).join(', ');
       } else c.title=ymdLong(key);
       c.onclick=()=>{ datesDay = datesDay===key ? null : key; datesCalMonth=null; renderDatesView(); };
+      // show the day's tickets below, and bring its first row in the list into view
+      c.addEventListener('mouseenter', ()=>{
+        peekDay(key);
+        box.closest('#dates-view')?.querySelector('.dt-main .dt-row[data-day="'+key+'"]')?.scrollIntoView({ block:'nearest', behavior:'smooth' });
+      });
       g.append(c);
     }
-    box.append(g);
+    box.append(g, peek);
     return box;
   }
   function renderDatesView(){
