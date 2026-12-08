@@ -1173,6 +1173,11 @@
   /* no priority set reads as an empty slot rather than a fourth level */
   .race-lane .rl-pri.none{ background:transparent; color:var(--muted); border:1px solid var(--line);
     padding:1.5px 3px; }
+  .race-group{ display:inline-flex; align-items:center; gap:5px; font:600 12px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); }
+  .race-group select{ font:600 12px/1 ui-sans-serif,system-ui,sans-serif; padding:3px 5px; border-radius:6px; border:1px solid var(--line); background:var(--surface); color:var(--ink); }
+  .race-gh{ display:flex; align-items:baseline; gap:8px; margin-top:6px; padding:4px 2px; border-bottom:1px solid var(--line); font:800 11px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-soft); }
+  .race-gh:first-child{ margin-top:0; }
+  .race-gh-sub{ font-weight:600; letter-spacing:.02em; text-transform:none; color:var(--muted); }
   .race-empty{ color:var(--muted); font-size:12px; font-style:italic; padding:8px 4px; }
 
   /* ── graph view: the reference-note web as a force-directed map ──
@@ -12897,6 +12902,33 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // ── race view: one lane per ticket, running left-to-right toward the 100% finish line ──
   // Excluding 0% by default keeps the lanes to work that has actually started.
   let raceHide0 = true, raceHide100 = false;
+  // Group by: how the lanes are split under headers. Kept per device.
+  let raceGroup='none';
+  try{ const v=localStorage.getItem('tier-table-race-group'); if (v) raceGroup=v; }catch(_){ }
+  // Each way of grouping: its label, and for a runner r the groups it goes in as [[key, label], …]
+  // (a ticket with two tags goes in both), and the order of the groups (lower first).
+  const RACE_GROUPS={
+    none:{ label:'None' },
+    kind:{ label:'Kind', of:r=>[r.proj ? ['p','Projects'] : ['t','Tickets']], rank:k=>k==='p'?0:1 },
+    tier:{ label:'Tier', of:r=>{ const v=r.t?.tier; return [v && TIER_UNIVERSE.includes(v) ? [v, v+' tier'] : ['BL','Backlog']]; },
+      rank:k=>{ const i=TIER_UNIVERSE.indexOf(k); return i<0 ? 99 : i; } },
+    category:{ label:'Category', of:r=>{ const k=r.proj ? r.proj.category : r.t?.category; const c=k && allCats().find(x=>x.key===k);
+      return [k ? [k, c ? c.label : k] : ['', 'No category']]; }, rank:k=>{ const i=allCats().findIndex(x=>x.key===k); return k==='' ? 999 : i<0 ? 998 : i; } },
+    project:{ label:'Project', of:r=>{ const n=r.proj ? r.proj.name : r.t?.project; return [n ? [n, '▤ '+n] : ['', 'No project']]; },
+      rank:k=>{ const i=projects.findIndex(x=>x.name===k); return k==='' ? 1e6 : i<0 ? 1e5 : i; } },
+    tag:{ label:'Tag', of:r=>{ const ts=(r.t?.tags||[]).filter(Boolean); return ts.length ? ts.map(x=>[x, '#'+x]) : [['', 'No tag']]; },
+      rank:k=>k==='' ? '￿' : k.toLowerCase() },
+    flag:{ label:'Flag', of:r=>{ const fs=(r.t?.special||[]).filter(x=>SPECIALS[x]); return fs.length ? fs.map(x=>[x, SPECIALS[x].name]) : [['', 'No flag']]; },
+      rank:k=>{ const i=Object.keys(SPECIALS).indexOf(k); return i<0 ? 99 : i; } },
+    progress:{ label:'Progress', of:r=>{ const p=r.p, b = p>=100 ? 4 : p>=75 ? 3 : p>=50 ? 2 : p>=25 ? 1 : p>0 ? 0 : -1;
+      return [[String(b), ['1–24%','25–49%','50–74%','75–99%','100%'][b] || '0%']]; }, rank:k=>-Number(k) },
+    moved:{ label:'Last moved', of:r=>{ const at=(r.proj ? r.proj.progressAt : r.t?.progressAt)||0;
+        if (!at) return [['5','Never moved']];
+        const d=(now()-at)/DAY, b = d<1 ? 0 : d<7 ? 1 : d<30 ? 2 : d<90 ? 3 : 4;
+        return [[String(b), ['Today','This week','This month','1–3 months ago','Over 3 months ago'][b]]]; }, rank:k=>Number(k) },
+    effort:{ label:'Effort', of:r=>{ const e=r.t ? effortFrom(r.t) : null; return [e ? [e, EFFORT_LABELS[e]] : ['', 'No effort set']]; },
+      rank:k=>{ const i=EFFORT_LEVELS.indexOf(k); return i<0 ? 99 : i; } },
+  };
   function renderRace(){
     showViewContainer('race');
     const race=$('#race'); race.innerHTML='';
@@ -12915,7 +12947,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     };
     mkToggle('Exclude 0%','Hide tickets that have not started', ()=>raceHide0, v=>raceHide0=v);
     mkToggle('Exclude 100%','Hide tickets that already crossed the finish line', ()=>raceHide100, v=>raceHide100=v);
-    head.append(h,toggles);
+    if (!RACE_GROUPS[raceGroup]) raceGroup='none';
+    const gb=document.createElement('label'); gb.className='race-group'; gb.textContent='Group by ';
+    const gs=document.createElement('select');
+    for (const [k,g] of Object.entries(RACE_GROUPS)){ const o=document.createElement('option'); o.value=k; o.textContent=g.label; gs.append(o); }
+    gs.value=raceGroup;
+    gs.onchange=()=>{ raceGroup=gs.value; try{ localStorage.setItem('tier-table-race-group', raceGroup); }catch(_){ } renderRace(); };
+    gb.append(gs);
+    head.append(h,toggles,gb);
     main.append(head);
 
     // Projects run too, and they run at the front: a project is the bigger thing, so how far
@@ -12957,7 +12996,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       track.append(e);
     } else {
       // REMNANT: a 'finish line' was drawn at the panel's right edge; it sat past the % column, not at 100%.
-      for (const r of runners){
+      const laneOf=r=>{
         const { t, p, proj } = r;
         // A project lane draws from the project record, which is where a project's name,
         // colour and progress live; its ticket half only supplies the flags and the menu.
@@ -13004,7 +13043,27 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (t) lane.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(t, e.clientX, e.clientY, ()=>renderRace()); });
         // hovering the lane swings the rail's calendar to the day the progress last moved
         attachCalHover(lane, moved, raceCal, false, 'Progress updated');
-        track.append(lane);
+        return lane;
+      };
+      const G=RACE_GROUPS[raceGroup];
+      if (!G.of) for (const r of runners) track.append(laneOf(r));
+      else {
+        // groups keep the lanes in the usual order inside them
+        const groups=new Map();
+        for (const r of runners) for (const [k,lbl] of G.of(r)){
+          if (!groups.has(k)) groups.set(k, { k, lbl, rs:[] });
+          groups.get(k).rs.push(r);
+        }
+        const rk=k=>G.rank(k);
+        const list=[...groups.values()].sort((a,b)=>{ const x=rk(a.k), y=rk(b.k); return x<y?-1 : x>y?1 : 0; });
+        for (const g of list){
+          const gh=document.createElement('div'); gh.className='race-gh';
+          const avg=Math.round(g.rs.reduce((s,r)=>s+r.p, 0)/g.rs.length);
+          const nm=document.createElement('span'); nm.textContent=g.lbl;
+          const sub=document.createElement('span'); sub.className='race-gh-sub'; sub.textContent=g.rs.length+' · avg '+avg+'%';
+          gh.append(nm, sub); track.append(gh);
+          for (const r of g.rs) track.append(laneOf(r));
+        }
       }
     }
     main.append(track);
