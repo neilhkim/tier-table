@@ -10478,7 +10478,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     rail.querySelectorAll('.mc-day[data-day]').forEach(c=>{ if (!has.has(c.dataset.day)) c.classList.add('nofield'); });
     const legend=document.createElement('div'); legend.className='jr-only-legend';
     legend.textContent = 'Dimmed days have nothing in '+(field===ONLY_ALL?'any field':onlyLabel(field).toLowerCase())+'.';
-    rail.append(journalCalSwitch(), journalGraph(month));
+    // no standing "selected day" here: JList marks a bar only while its entry is pointed at
+    rail.append(journalCalSwitch(), journalGraph(month, { noSel:true }));
     rail.append(legend);
     return rail;
   }
@@ -10688,7 +10689,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Bars under the calendar: per day (the month shown), per week (13) or per month (12), of
   // whatever the calendar is painting. Drag or scroll sideways to see other dates.
   // A click opens that day, week or month.
-  function journalGraph(month){
+  function journalGraph(month, gopts){
     const u=journalGraphUnit;
     if (journalGraphBase!==u+'|'+month){ journalGraphBase=u+'|'+month; journalGraphOff=0; }
     const host=document.createElement('div'); host.className='fgraph-pan';
@@ -10716,7 +10717,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       }
       // day bars use the calendar's own scale; week/month bars are scaled among themselves
       const col = (mood || u==='day') ? paintColorFn() : paintColorFn(Math.max(0, ...buckets.map(b=>b.n)));
-      const sel = journalScope==='day' ? (u==='day' ? (journalPickedDay||journalReadingDay) : null)
+      const sel = gopts?.noSel ? null : journalScope==='day' ? (u==='day' ? (journalPickedDay||journalReadingDay) : null)
                 : (u===journalScope ? journalAnchorKey() : null);
       return freqGraph({
         title:(mood?'Mood':journalCalPaint==='prod'?'Completed':'Entries')+' per '+u, unit:u, buckets, width:240, selKey:sel, noPan:true,
