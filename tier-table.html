@@ -1767,6 +1767,7 @@
   .fgraph .col.on .bar{ fill:var(--accent); }
   .fgraph .col.on .hit{ fill:color-mix(in srgb, var(--accent) 14%, transparent); }
   .fgraph .col.focus .hit{ fill:color-mix(in srgb, var(--accent) 22%, transparent); }
+  .fgraph .col.focus .bar{ stroke:var(--accent); stroke-width:2; }
   .tl-tick{ cursor:pointer; }
   .fgraph text{ font:600 9px ui-monospace,monospace; fill:var(--muted); }
   .fgraph .grid{ stroke:var(--line); stroke-width:1; }
@@ -9436,7 +9437,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const labEvery=Math.max(1, Math.ceil(bs.length/8));
       bs.forEach((b,i)=>{
         const x=L+i*cw;
-        const g=el('g',{class:'col'+(b.key===opts.selKey?' on':'')+(b.key===opts.focusKey?' focus':'')});
+        const g=el('g',{class:'col'+(b.key===opts.selKey?' on':'')+(b.key===opts.focusKey?' focus':''), 'data-key':b.key});
         g.append(el('rect',{class:'hit',x,y:T,width:cw,height:ph,fill:'transparent'}));
         if (b.n!=null && (b.n || opts.signed)){
           // a neutral 0 still gets a sliver, so a scored day never looks unscored
@@ -10222,6 +10223,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const rail=outer.querySelector('.jr-only-rail'); if (!rail) return;
     rail.querySelectorAll('.mc-day.sel').forEach(c=>c.classList.remove('sel'));
     if (k) rail.querySelector('.mc-day[data-day="'+cssEscape(k)+'"]')?.classList.add('sel');
+    rail.querySelector('.fgraph-pan')?._focus?.(k);
   }
   function journalOnlyBody(field){
     const outer=document.createElement('div'); outer.className='jr-only-wrap';
@@ -10640,6 +10642,28 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     };
     const draw=()=>host.replaceChildren(build());
     draw();
+    // Mark the bar of day k (or the week / month holding it), and pan the bars to it when it
+    // is off to one side. Used by JList while an entry is pointed at; null clears the mark.
+    host._focus=k=>{
+      host.querySelectorAll('.col.focus').forEach(g=>g.classList.remove('focus'));
+      if (!k) return;
+      const bk = u==='day' ? k : periodKeyOf(u, dayKeyToMs(k));
+      const find=()=>host.querySelector('.col[data-key="'+cssEscape(bk)+'"]');
+      if (!find()){
+        if (u==='day'){
+          const m0=periodRange('month', month)[0];
+          journalGraphOff = Math.round((dayKeyToMs(k)-m0)/DAY) < 0 || dayKeyToMs(k)>=periodRange('month', month)[1]
+            ? Math.round((dayKeyToMs(k)-m0)/DAY)-14 : 0;
+        } else {
+          // count the steps from this week/month back (or on) to the one that holds k
+          let p=periodKeyOf(u, now()), n=0; const dir = dayKeyToMs(k)<now() ? -1 : 1;
+          while (p!==bk && Math.abs(n)<600){ p=periodStep(u, p, dir); n+=dir; }
+          journalGraphOff=n;
+        }
+        draw();
+      }
+      find()?.classList.add('focus');
+    };
     // pan: drag the bars, or scroll over them in any direction
     const bucketPx=()=>{ const svg=host.querySelector('svg'); const n=host.querySelectorAll('.col').length||1; return (svg?svg.getBoundingClientRect().width:240)/n; };
     let drag=null;
