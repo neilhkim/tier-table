@@ -3747,6 +3747,10 @@
   .tk-item:hover .tk-sub-add, .tk-sub-add:focus-visible, .tk-subs:has(.tk-sub) .tk-sub-add{ opacity:1; }
   .tk-sub-add:hover{ color:var(--accent); }
   .tk-empty{ color:var(--muted); font-size:12.5px; font-style:italic; padding:8px 4px; }
+  .tk-hidfold{ align-self:flex-start; margin-top:6px; background:none; border:0; cursor:pointer; padding:4px 8px;
+    font:700 11px/1.2 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; color:var(--muted); }
+  .tk-hidfold:hover{ color:var(--accent); }
+  .tk-row.tk-hid:not(.on){ opacity:.55; }
   /* on a phone, room to scroll past the last entry, so the entry box can be brought up to mid-screen
      instead of being typed into at the very bottom edge */
   @media (max-width:720px), (hover:none) and (pointer:coarse){
@@ -18755,7 +18759,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // tracks[] = { id, name, color, brain, brainAt, order, createdAt, editedAt, deletedAt,
   //              links:[{ tid, at, ed, off, jday }], notes:[{ id, day, text, at, ed, off, jday }] }
   //   brain     the track's own brainstorm: the overall picture, kept beside its timeline
-  //   editedAt  when name / colour / order last changed — the newer copy wins on a merge
+  //   hidden    kept off the rail and out of All tracks (listed under the rail's Hidden fold)
+  //   editedAt  when name / colour / order / hidden last changed — the newer copy wins on a merge
   //   brainAt   the same, for the brainstorm alone, so a rename never clobbers it
   //   deletedAt a deleted track stays as a tombstone, so another device cannot bring it back
   //   links     tickets on the track, by ticket id (a ticket keeps its id when completed)
@@ -18792,6 +18797,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let trackLines = 4;   // lines a folded entry previews (0 = title only)
   try{ const v=parseInt(localStorage.getItem('tier-table-tk-lines'),10); if (v>=0 && v<=20) trackLines=v; }catch(_){ }
   try{ trackAddShut = localStorage.getItem('tier-table-tk-add-shut')==='1'; }catch(_){ }
+  let trackHiddenOpen = false;  // the rail's Hidden fold opened — view state only
   let trackShown = null;        // the track the view last drew, to tell a switch from a redraw
   let trackScrollEnd = false;   // the next draw shows the latest entry (after adding one)
   const TRACK_ALL = '*all*';
@@ -18957,13 +18963,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function moveTrack(tr, d){
     const live=liveTracks(), n=now();
     live.forEach((x,k)=>{ if (x.order!==k){ x.order=k; x.editedAt=n; } });
-    const i=live.indexOf(tr), j=i+d;
-    if (i<0 || j<0 || j>=live.length) return;
-    const o=live[j]; [tr.order, o.order]=[o.order, tr.order]; tr.editedAt=o.editedAt=n;
+    // a move steps past its neighbour on the rail, shown or hidden as it is itself
+    const grp=live.filter(x=>!!x.hidden===!!tr.hidden), i=grp.indexOf(tr), j=i+d;
+    if (i<0 || j<0 || j>=grp.length) return;
+    const o=grp[j]; [tr.order, o.order]=[o.order, tr.order]; tr.editedAt=o.editedAt=n;
     trackSave(); render();
   }
   function openTrackMenu(tr, x, y){
-    const live=liveTracks(), i=live.indexOf(tr);
+    const live=liveTracks().filter(x=>!!x.hidden===!!tr.hidden), i=live.indexOf(tr);
     openCtxMenu(x, y, [
       { label:'Rename…', fn:async ()=>{
         const nm=await askText('Rename track', '', { value:tr.name, ok:'Rename' });
@@ -18972,6 +18979,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'Link a ticket…', icon:'⟿', iconColor:'#4fb3a9', fn:()=>openTrackPicker(tr) },
       ...(i>0 ? [{ label:'Move up', fn:()=>moveTrack(tr,-1) }] : []),
       ...(i>=0 && i<live.length-1 ? [{ label:'Move down', fn:()=>moveTrack(tr,1) }] : []),
+      tr.hidden
+        ? { label:'Show track', icon:'👁', fn:()=>{ tr.hidden=false; tr.editedAt=now(); trackSave(); render(); } }
+        : { label:'Hide track', icon:'🙈', fn:()=>{
+            tr.hidden=true; tr.editedAt=now();
+            if (String(trackSel)===String(tr.id)) trackSel=null;
+            trackSave(); render(); } },
       { label:'Delete track…', danger:true, fn:async ()=>{
         if (!await askConfirm('Delete the track “'+(tr.name||'(untitled)')+'”?',
           'Its brainstorm and its own dated notes go with it. Linked tickets stay where they are.')) return;
@@ -19070,7 +19083,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const root=$('#track-view'); root.innerHTML='';
     // the board's press-to-pan lives on an ancestor; text here is for selecting, not dragging
     root.onpointerdown=e=>e.stopPropagation();
-    const live=liveTracks();
+    // hidden tracks keep off the rail and out of All tracks; one picked from the Hidden fold
+    // still opens as usual
+    const all=liveTracks(), live=all.filter(t=>!t.hidden), hid=all.filter(t=>t.hidden);
     if (trackSel!==TRACK_ALL && !trackById(trackSel)) trackSel = live.length ? live[0].id : null;
     if (trackSel===TRACK_ALL && !live.length) trackSel=null;
     const evCount = tr => trackEvents(tr).length;
@@ -19107,8 +19122,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       try{ localStorage.setItem('tier-table-tk-emo', String(trackEmo)); }catch(_){ } };
     rh.append(h, fsBtn('A−',-1), fsBtn('A+',1), emo, cnt, add);
     rail.append(rh);
-    const railRow=(label, color, n, on, onClick, onMenu)=>{
-      const b=document.createElement('button'); b.className='tk-row'+(on?' on':'');
+    const railRow=(label, color, n, on, onClick, onMenu, cls)=>{
+      const b=document.createElement('button'); b.className='tk-row'+(on?' on':'')+(cls?' '+cls:'');
       if (color) b.style.setProperty('--tcol', color);
       const dot=document.createElement('span'); dot.className='tk-dot'+(color?'':' all');
       const nm=document.createElement('span'); nm.className='tk-nm';
@@ -19129,7 +19144,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const b=railRow(tr.name||'(untitled track)', tr.color, evCount(tr), String(trackSel)===String(tr.id),
         ()=>{ trackSel=tr.id; trackEditNote=null; trackEditDraft=null; persist(); renderTrackView(); },
         e=>openTrackMenu(tr, e.clientX, e.clientY));
-      b.title='Drag to reorder. Right-click to rename, recolour or delete';
+      b.title='Drag to reorder. Right-click to rename, recolour, hide or delete';
       b.draggable=true;
       b.ondragstart=e=>{ dragTrack=tr; e.dataTransfer.effectAllowed='move'; };
       b.ondragend=()=>{ dragTrack=null; };
@@ -19140,17 +19155,33 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       b.ondrop=e=>{ e.preventDefault(); b.classList.remove('drop-above','drop-below');
         const d=dragTrack; dragTrack=null; if (d && d!==tr) dropTrack(d, tr, below(e)); };
     }
-    if (!live.length){
+    if (!all.length){
       const e=document.createElement('div'); e.className='tk-empty';
       e.textContent='No tracks yet.';
       rail.append(e);
+    }
+    if (hid.length){
+      const selHid=hid.some(t=>String(t.id)===String(trackSel)), open=trackHiddenOpen||selHid;
+      const f=document.createElement('button'); f.className='tk-hidfold'; f.type='button';
+      f.textContent=(open?'▾ ':'▸ ')+'Hidden ('+hid.length+')';
+      f.title=open ? 'Fold the hidden tracks away' : 'Show the hidden tracks: '+hid.map(t=>t.name||'(untitled)').join(', ');
+      f.onclick=()=>{ trackHiddenOpen=!open;
+        if (!trackHiddenOpen && selHid) trackSel = live.length ? live[0].id : null;
+        renderTrackView(); };
+      rail.append(f);
+      if (open) for (const tr of hid){
+        const b=railRow(tr.name||'(untitled track)', tr.color, evCount(tr), String(trackSel)===String(tr.id),
+          ()=>{ trackSel=tr.id; trackEditNote=null; trackEditDraft=null; persist(); renderTrackView(); },
+          e=>openTrackMenu(tr, e.clientX, e.clientY), 'tk-hid');
+        b.title='Hidden — right-click to show it again';
+      }
     }
     root.append(rail);
 
     const main=document.createElement('div'); main.className='tk-main';
     root.append(main);
 
-    if (!live.length){
+    if (!all.length){
       const box=document.createElement('div'); box.className='tk-box tk-welcome';
       const p=document.createElement('div'); p.className='tk-intro';
       p.textContent='A track is a running concern of life that never really finishes — taxes, the car, hospital visits. '
@@ -19169,6 +19200,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       return;
     }
 
+    if (trackSel==null){
+      const box=document.createElement('div'); box.className='tk-box tk-welcome';
+      const p=document.createElement('div'); p.className='tk-intro';
+      p.textContent='Every track is hidden. Open one from “Hidden” in the list, or right-click it → Show track.';
+      box.append(p); main.append(box);
+      return;
+    }
     if (trackSel===TRACK_ALL){
       const head=document.createElement('div'); head.className='tk-head';
       const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='All tracks';
@@ -19782,7 +19820,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     return {
       id:t.id, name:str(t.name), color:str(t.color)||TRACK_COLORS[(i||0)%TRACK_COLORS.length],
-      brain:str(t.brain), brainAt:num(t.brainAt), order:num(t.order),
+      brain:str(t.brain), brainAt:num(t.brainAt), order:num(t.order), hidden:!!t.hidden,
       createdAt:num(t.createdAt)||now(), editedAt:num(t.editedAt), deletedAt:num(t.deletedAt)||null,
       links:[...links.values()],
       notes:(Array.isArray(t.notes) ? t.notes : []).filter(n=>n && typeof n==='object' && n.id!=null && DK.test(n.day||''))
@@ -19803,7 +19841,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (!lt){ tracks.push(rt); n++; return; }
       if ((rt.deletedAt||0)>(lt.deletedAt||0)){ lt.deletedAt=rt.deletedAt; n++; }
       if (rt.editedAt>lt.editedAt){
-        for (const f of ['name','color','order']) if (lt[f]!==rt[f]){ lt[f]=rt[f]; n++; }
+        for (const f of ['name','color','order','hidden']) if (lt[f]!==rt[f]){ lt[f]=rt[f]; n++; }
         lt.editedAt=rt.editedAt;
       }
       if (rt.brainAt>lt.brainAt){ if (lt.brain!==rt.brain){ lt.brain=rt.brain; n++; } lt.brainAt=rt.brainAt; }
