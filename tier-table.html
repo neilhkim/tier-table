@@ -5889,8 +5889,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const clamp = (v,a,b)=> v<a?a:v>b?b:v;
   // Every percentage in the table moves on a 5-point grid — ticket progress, project progress,
   // and anything typed into a percentage prompt. One helper so no path can slip off the grid.
+  // Progress is kept in whole percents (a completed project ticket adds 1%, see projBump);
+  // dragging a bar still snaps to 5% steps (snap5).
   const PCT_STEP = 5;
-  const snapPct = v => clamp(Math.round((+v||0)/PCT_STEP)*PCT_STEP, 0, 100);
+  const snapPct = v => clamp(Math.round(+v||0), 0, 100);
+  const snap5 = v => clamp(Math.round((+v||0)/PCT_STEP)*PCT_STEP, 0, 100);
   // A percentage as a bar you can drag plus a number you can type into. Projects had this
   // built into their column; books want the same thing, and a second implementation of a
   // drag-to-set control is exactly the kind of thing that drifts, so it is one function.
@@ -5904,8 +5907,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const fill=document.createElement('div'); fill.className='proj-prog-fill'; fill.style.width=pct+'%';
     bar.append(fill);
     const pctEl=document.createElement('span'); pctEl.className='proj-prog-pct'; pctEl.textContent=pct+'%';
-    pctEl.title='Click to type a percentage (rounded to the nearest 5%)';
-    const pctFrom = ev => { const r=bar.getBoundingClientRect(); return snapPct((ev.clientX-r.left)/Math.max(1,r.width)*100); };
+    pctEl.title='Click to type a percentage';
+    const pctFrom = ev => { const r=bar.getBoundingClientRect(); return snap5((ev.clientX-r.left)/Math.max(1,r.width)*100); };
     bar.addEventListener('pointerdown', e=>{
       if (e.button!==0) return;
       e.stopPropagation(); e.preventDefault();
@@ -5923,7 +5926,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     pctEl.addEventListener('pointerdown', e=>e.stopPropagation());
     pctEl.onclick=async e=>{
       e.stopPropagation();
-      const raw=(await askText(o.promptTitle||'Percentage (0–100, snapped to 5%):', '',{ raw:true, value:String(pct) }));
+      const raw=(await askText(o.promptTitle||'Percentage (0–100):', '',{ raw:true, value:String(pct) }));
       if (raw===null) return;
       const v=parseFloat(raw);
       if (isFinite(v)) commit(v);
@@ -7530,7 +7533,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (b.progress===100 && !b.finished && !b.dropped) b.finished=todayKey();
       save(); renderBooksView();
     }, { barTitle:'How much of it is read — drag to set (5% steps)',
-         promptTitle:'How far into “'+(b.title||'this book')+'” (0–100, snapped to 5%):' }));
+         promptTitle:'How far into “'+(b.title||'this book')+'” (0–100):' }));
 
     // The standing note about the book itself, as against the day notes below, which are what
     // was thought on one particular day.
@@ -15113,7 +15116,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       props.append(progLbl);
       props.append(pctScrubRow(projProgress(proj), v=>setProjectProgress(proj, v), {
         barTitle:'Project progress — drag to set (5% steps)',
-        promptTitle:'Progress for “'+name+'” (0–100, snapped to 5%):',
+        promptTitle:'Progress for “'+name+'” (0–100):',
       }));
 
       // next action (GTD): marked inside the ticket list below, not on a line of its own.
@@ -22823,7 +22826,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Right-click flag toggles happen outside the detail sheet, so ask for the new value inline.
   async function promptProgressFor(t){
     const cur=snapPct(t.progress);
-    const raw=(await askText('Progress for "'+((t.text||'(untitled)').trim())+'" (0-100%, snapped to 5%)', '',{ raw:true, value:String(cur) }));
+    const raw=(await askText('Progress for "'+((t.text||'(untitled)').trim())+'" (0-100%)', '',{ raw:true, value:String(cur) }));
     if (raw===null) return;
     const n=parseInt(String(raw).replace('%','').trim(),10);
     if (!isFinite(n)) return;
@@ -26070,10 +26073,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     tombstone(t.id, t.text.trim() ? 'completed' : 'gone');
     tasks=tasks.filter(x=>x.id!==t.id);
     if (editing && editing.id===t.id){ detail.hidden=true; editing=null; }
+    if (t.text.trim() && !notDone) projBump(t);
     render();
     if (t.text.trim() && !quiet){ flashXp(minor===true ? 1 : xpOf(t)); if (minor!==true) celebrate(t, at); }
     // say where else it was written, so the project timeline / track entry is not a surprise
     if (t.text.trim() && !quiet){ const ds=completionDests(t); if (ds.length) selToast('Recorded in '+destWords(ds)); }
+  }
+  // A ticket in a project completed: the project's progress goes up 1%, stopping at 99%
+  // (the last 1% is yours to give). E.g. 40% → 41%. The caller saves and redraws.
+  function projBump(t){
+    const p=t.project && !isProject(t) ? findProject(t.project) : null;
+    if (!p || projProgress(p)>=99) return;
+    p.progress=projProgress(p)+1; p.progressAt=now();
+    const pt=projectTicketOf(p);
+    if (pt){ pt.progress=p.progress; pt.progressAt=p.progressAt; progLog(pt); touch(pt); }
   }
   // A "no big deal" completion is not one of the day's done tickets, but it did happen — so its
   // title is written, as a plain line, into the text under them: "What I've done at work" for a
@@ -28727,6 +28740,7 @@ const SPRITES = {
       delete rec.forgottenAt;
       completed.unshift(rec);
       tombstone(x.id, 'completed');
+      projBump(rec);
       save(); renderList(); render();
       if (view==='journal') renderJournal();
       flashXp(xpOf(rec));
@@ -30095,7 +30109,7 @@ const SPRITES = {
       if (!Array.isArray(t.special)) t.special=(t.tag==='waiting')?['waiting']:[];
       delete t.tag; if (typeof t.mark!=='string') t.mark=''; t.estimate=normEst(t.estimate); if (typeof t.brain!=='string') t.brain='';
       if (typeof t.progress!=='number' || !isFinite(t.progress)) t.progress=0;
-      t.progress=snapPct(t.progress);   // older saves stored any integer; the grid is 5% now
+      t.progress=snapPct(t.progress);   // whole percents, 0–100
       // when the last move happened. A save written before this existed has no stamp: a ticket
       // already underway falls back to lastTouched, and one at 0% has genuinely never moved.
       if (typeof t.progressAt!=='number' || !isFinite(t.progressAt))
