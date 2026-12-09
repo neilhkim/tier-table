@@ -4428,6 +4428,9 @@
   /* ── keyboard layer: hint labels (f) and the shortcut list (?) ── */
   #kb-hints, #kb-ranks{ position:fixed; inset:0; z-index:2147483000; pointer-events:none; }
   #kb-hints.peek{ visibility:hidden; }   /* Space held: see what the labels cover */
+  /* ;fs — every pane that can scroll is outlined while one is picked; the one picked flashes */
+  .kb-scroll-cand{ outline:2px dashed color-mix(in srgb, var(--accent) 80%, transparent) !important; outline-offset:-2px; }
+  .kb-scroll-on{ outline:3px solid var(--accent) !important; outline-offset:-3px; transition:outline-color .6s; }
   /* rank badges (# or a pending count): same chip as a hint, inverted so the two never read alike */
   .kb-hint.kb-rank{ background:var(--ink); color:var(--surface); text-transform:none; }
   .kb-hint{ position:fixed; padding:1px 4px; border-radius:4px; font:700 11px/1.25 ui-monospace,Menlo,Consolas,monospace;
@@ -32414,6 +32417,7 @@ const SPRITES = {
       [['j','k'],'Scroll down / up'],
       [[';',"'"],'Scroll down / up, a bigger step than j / k'],
       [['h','l'],'Scroll left / right'],
+      [[';','f','s'],'Pick the pane the scroll keys move (labels on every pane that scrolls); a view switch goes back to the pane under the middle'],
       [['d','e'],'Half a page down / up (u also goes up; in Journal, d scrolls once Daily is on)'],
       [['Space','Shift','Space'],'A page down / up'],
       [['g','g'],'Top'],
@@ -32597,7 +32601,51 @@ const SPRITES = {
     if (kbTyping(back)) back.blur();
     kbHints={ ts, typed:'', ctx:!!ctxOnly, back: kbTyping(back) ? back : null };
   }
-  function kbHintsClose(){ $('#kb-hints')?.remove(); kbHints=null; }
+  function kbHintsClose(){
+    $('#kb-hints')?.remove(); kbHints=null;
+    document.querySelectorAll('.kb-scroll-cand').forEach(e=>e.classList.remove('kb-scroll-cand'));
+  }
+  // ;fs — labels on every pane on screen that scrolls; the one typed becomes what j / k / d / e /
+  // u / Space / gg / G (and h / l / 0 / $, when it scrolls sideways) move.
+  function kbScrollPick(){
+    kbHintsClose();
+    const ts=[];
+    for (const el of document.body.getElementsByTagName('*')){
+      if (el.closest('#kb-hints')) continue;
+      if (!kbCanScroll(el,'y') && !kbCanScroll(el,'x')) continue;
+      const r=el.getBoundingClientRect();
+      if (r.width<40 || r.height<30) continue;
+      const pt=kbHitPoint(el,r); if (!pt) continue;
+      ts.push({ el, r, x:pt.x, y:pt.y });
+    }
+    if (!ts.length){ kbNote('Nothing on screen scrolls'); return; }
+    if (ts.length===1){ kbScrollPinTo(ts[0].el); return; }
+    ts.sort((a,b)=> (Math.round(a.r.top/10)-Math.round(b.r.top/10)) || (a.r.left-b.r.left));
+    const labels=kbLabels(ts.length);
+    const layer=document.createElement('div'); layer.id='kb-hints';
+    ts.forEach((t,i)=>{
+      t.label=labels[i];
+      t.el.classList.add('kb-scroll-cand');
+      t.node=document.createElement('span'); t.node.className='kb-hint'; t.node.textContent=t.label;
+      // inside the pane's top-left corner, so nested panes keep their labels apart
+      t.node.style.left=Math.max(0, Math.min(Math.max(t.r.left,0)+6, innerWidth-28))+'px';
+      t.node.style.top=Math.max(0, Math.min(Math.max(t.r.top,0)+6, innerHeight-18))+'px';
+      layer.appendChild(t.node);
+    });
+    document.body.appendChild(layer);
+    const back=document.activeElement;
+    if (kbTyping(back)) back.blur();
+    kbHints={ ts, typed:'', scroll:true, back: kbTyping(back) ? back : null };
+    kbNote('Type a label: the scroll keys will move that pane');
+  }
+  function kbScrollPinTo(el){
+    const path=kbPathOf(el);
+    let idx=0; try{ idx=[...document.querySelectorAll(path)].indexOf(el); }catch(_){ }
+    kbScrollPin={ el, path, idx:Math.max(0,idx), view:markViewKey() };
+    el.classList.add('kb-scroll-on');
+    setTimeout(()=>el.classList.remove('kb-scroll-on'), 900);
+    kbNote('j / k / d / e / u now scroll this pane — until you switch views (;fs to pick another)');
+  }
   const kbHintsPeek = on => $('#kb-hints')?.classList.toggle('peek', on);
   window.addEventListener('keyup', e=>{ if (kbHints && e.code==='Space'){ e.preventDefault(); kbHintsPeek(false); } }, true);
   function kbHintsPaint(){
@@ -32663,6 +32711,7 @@ const SPRITES = {
       const typed=kbHints.typed+m[1].toLowerCase();
       const left=kbHints.ts.filter(t=>t.label.startsWith(typed));
       if (!left.length) return;   // a typo: keep the hints rather than lose them
+      if (left.length===1 && left[0].label===typed && kbHints.scroll){ kbHintsClose(); kbScrollPinTo(left[0].el); return; }
       if (left.length===1 && left[0].label===typed){ const right=e.shiftKey || kbHints.ctx; kbHintsClose(); kbActivate(left[0], right); return; }
       kbHints.typed=typed; kbHintsPaint();
       return;
@@ -32687,6 +32736,7 @@ const SPRITES = {
   // letters, '/', '\') has been taken — and preventDefault-ed — before this sees it.
   const KB_G_MS=1200;
   let kbG=0;   // when 'g' was pressed, for gg and g+view
+  let kbSemi=null;   // ; pressed: { f, at, undo } while ; f s may still be under way
   const kbTyping = el => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
   function kbSheetOpen(){
     return [detail, settings, drawer, quick, qnote, ctx, ctxSub, picker, dpop, findEl, kbHelp,
@@ -32694,8 +32744,38 @@ const SPRITES = {
       $('#lightbox'), $('#title-focus'), $('#field-focus'), $('#fam')].some(n=>n && !n.hidden)
       || !!document.querySelector('.overlay:not([hidden])');   // and any other popup (Someday, images, categories…)
   }
+  // ;fs: a pane picked by hand. Kept as the element plus a way to find it again (views redraw
+  // and replace their elements), and only for the view it was picked in.
+  let kbScrollPin=null;   // { el, path, idx, view }
+  const kbCanScroll = (el, axis) => {
+    const cs=getComputedStyle(el), ov=axis==='x'?cs.overflowX:cs.overflowY;
+    const more = axis==='x' ? el.scrollWidth>el.clientWidth+1 : el.scrollHeight>el.clientHeight+1;
+    return /auto|scroll/.test(ov) && more;
+  };
+  function kbPathOf(el){
+    const parts=[];
+    for (let n=el; n && n!==document.body; n=n.parentElement){
+      if (n.id){ parts.unshift('#'+CSS.escape(n.id)); break; }
+      const cls=[...n.classList].filter(c=>!/^kb-|^(on|cur|sel|open|closed|folded|hover|dragover)$/.test(c));
+      parts.unshift(n.tagName.toLowerCase()+cls.map(c=>'.'+CSS.escape(c)).join(''));
+    }
+    return parts.join(' > ');
+  }
+  function kbPinnedScroller(){
+    const p=kbScrollPin; if (!p) return null;
+    if (p.view!==markViewKey()){ kbScrollPin=null; return null; }
+    if (!p.el.isConnected){
+      let found=null;
+      try{ const all=document.querySelectorAll(p.path); found=all[p.idx] || (all.length===1 ? all[0] : null); }catch(_){ }
+      if (!found) return null;          // not drawn right now (a folded rail, say): keep it for when it is
+      p.el=found;
+    }
+    return p.el.getClientRects().length ? p.el : null;
+  }
   // the scroller under the middle of the screen — each view scrolls a different element
   function kbScroller(axis){
+    const pinned=kbPinnedScroller();
+    if (pinned && kbCanScroll(pinned, axis)) return pinned;
     for (let el=document.elementFromPoint(innerWidth/2, innerHeight*0.6); el && el!==document.body; el=el.parentElement){
       const cs=getComputedStyle(el), ov=axis==='x'?cs.overflowX:cs.overflowY;
       const more = axis==='x' ? el.scrollWidth>el.clientWidth+1 : el.scrollHeight>el.clientHeight+1;
@@ -33285,6 +33365,18 @@ const SPRITES = {
       }
     }
     if (k==='?'){ e.preventDefault(); kbHelp.hidden ? openKbHelp() : closeKbHelp(); return; }
+    // ; f s — the ; still scrolled (as it always has); finishing the sequence takes that step back
+    if (kbSemi){
+      const st=kbSemi; kbSemi=null;
+      if (Date.now()-st.at < KB_G_MS){
+        if (!st.f && k==='f'){ e.preventDefault(); kbSemi={ f:true, at:Date.now(), undo:st.undo }; kbNote(';f …  s: pick the pane to scroll'); return; }
+        if (st.f){
+          e.preventDefault(); kbNote(null);
+          if (k==='s'){ st.undo(); requestAnimationFrame(()=>requestAnimationFrame(kbScrollPick)); }
+          return;   // ;f then anything else: dropped, rather than opening the click hints
+        }
+      }
+    }
     if (k==='f'){ e.preventDefault(); kbHintsOpen(false); return; }
     if (k==='i'){ e.preventDefault(); kbHintsOpen(true); return; }
     if (k==='q'){ e.preventDefault(); kbHintsOpen(false, true); return; }
@@ -33306,7 +33398,13 @@ const SPRITES = {
       case 'k': kbScroll('y', -60); break;
       // a bigger step than j / k (140 vs 60)
       case "'": kbScroll('y', -140); break;
-      case ';': kbScroll('y', 140); break;
+      case ';': {
+        // remember where it was, so finishing ; f s can put it straight back
+        const sc=kbScroller('y'), from=sc.scrollTop;
+        kbScroll('y', 140);
+        kbSemi={ f:false, at:Date.now(), undo:()=>{ if (kbGlide){ cancelAnimationFrame(kbGlide.raf); kbGlide=null; } sc.scrollTop=from; } };
+        break;
+      }
       case 'h': kbScroll('x', -60); break;
       case 'l': kbScroll('x', 60); break;
       case 'd': kbScroll('y', half()); break;
