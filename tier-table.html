@@ -2610,6 +2610,9 @@
   #nextup-fold:hover{ opacity:1; }
   #nextup.folded{ bottom:0; padding:2px 4px; border-bottom:0; border-radius:8px 8px 0 0; box-shadow:0 -2px 10px rgba(0,0,0,.25); opacity:.7; }
   #nextup.folded:hover{ opacity:1; }
+  /* moved up off the bottom edge, the folded tab is a whole pill rather than a tab on the edge */
+  #nextup.folded.moved{ border-bottom:1px solid var(--line); border-radius:8px; box-shadow:0 4px 14px rgba(0,0,0,.3); }
+  #nextup{ cursor:grab; touch-action:none; } #nextup.dragging{ cursor:grabbing; user-select:none; opacity:1; }
   #nextup.folded > :not(#nextup-fold){ display:none !important; }
   #nextup.folded #nextup-fold{ padding:1px 12px; font-size:11px; line-height:1; min-height:0; opacity:1; }
   #nextup-said{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -31697,7 +31700,7 @@ const SPRITES = {
     b.textContent=on ? '▴' : '▾';
     b.title=on ? 'Show Scratch and 🎲' : 'Fold this bar out of the way ( \\ and N still work )';
     b.setAttribute('aria-label', on ? 'Unfold' : 'Fold');
-    try{ localStorage.setItem('tier-table-nextup-folded', on ? '1' : ''); }catch(_){ }
+    try{ localStorage.setItem('tier-table-nextup-folded', on ? '1' : '0'); }catch(_){ }
   }
   $('#doing-head').onclick=()=>{
     doingFolded=!doingFolded;
@@ -31785,7 +31788,46 @@ const SPRITES = {
   floatPanel($('#doing'), $('#doing-head'), 'tier-table-doing-box');
   floatPanel($('#scratch'), $('#scratch-head'), 'tier-table-scratch-box');
   $('#nextup-fold').onclick=()=>setNextupFolded(!$('#nextup').classList.contains('folded'));
-  try{ if (localStorage.getItem('tier-table-nextup-folded')) setNextupFolded(true); }catch(_){ }
+  // folded unless it was unfolded on purpose ('0'); an older '' meant unfolded too, but folded is the new default
+  { let v=null; try{ v=localStorage.getItem('tier-table-nextup-folded'); }catch(_){ } setNextupFolded(v!=='0'); }
+  // Drag the bar (or its folded tab) anywhere: press and move. A press that does not move is a
+  // normal click. Where it sits is kept on this device as its centre x and its distance from the
+  // bottom; double-click the bar's empty space to put it back in the middle.
+  {
+    const bar=$('#nextup'), KEY='tier-table-nextup-pos';
+    let pos=null; try{ pos=JSON.parse(localStorage.getItem(KEY)||'null'); }catch(_){ }
+    const place=()=>{
+      if (!pos){ bar.style.left=''; bar.style.bottom=''; bar.classList.remove('moved'); return; }
+      const w=bar.offsetWidth||40, h=bar.offsetHeight||20;
+      const x=Math.max(w/2+4, Math.min(innerWidth-w/2-4, pos.x)), y=Math.max(0, Math.min(innerHeight-h-4, pos.y));
+      bar.style.left=x+'px'; bar.style.bottom=y+'px'; bar.classList.toggle('moved', y>2);
+    };
+    place();
+    addEventListener('resize', place);
+    new MutationObserver(place).observe(bar, { attributes:true, attributeFilter:['class'] });   // folding changes its size
+    let drag=null, moved=false;
+    bar.addEventListener('pointerdown', e=>{
+      if (e.button!==0) return;
+      const r=bar.getBoundingClientRect();
+      drag={ sx:e.clientX, sy:e.clientY, cx:r.left+r.width/2, by:innerHeight-r.bottom, id:e.pointerId }; moved=false;
+    });
+    addEventListener('pointermove', e=>{
+      if (!drag || e.pointerId!==drag.id) return;
+      const dx=e.clientX-drag.sx, dy=e.clientY-drag.sy;
+      if (!moved && Math.hypot(dx,dy)<5) return;
+      if (!moved){ moved=true; bar.classList.add('dragging'); try{ bar.setPointerCapture(drag.id); }catch(_){ } }
+      pos={ x:drag.cx+dx, y:drag.by-dy }; place();
+    });
+    const end=()=>{
+      if (!drag) return;
+      drag=null; bar.classList.remove('dragging');
+      if (moved){ try{ localStorage.setItem(KEY, JSON.stringify(pos)); }catch(_){ } }
+    };
+    addEventListener('pointerup', end); addEventListener('pointercancel', end);
+    // the click that ends a drag is not a click on whatever button it started on
+    bar.addEventListener('click', e=>{ if (moved){ e.stopPropagation(); e.preventDefault(); moved=false; } }, true);
+    bar.addEventListener('dblclick', e=>{ if (e.target!==bar) return; pos=null; try{ localStorage.removeItem(KEY); }catch(_){ } place(); });
+  }
 
   // ── staying current ──
   // Pushing alone is not sync. A device that never pulls keeps an increasingly stale picture,
