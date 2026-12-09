@@ -3108,7 +3108,7 @@
   #detail.kind-project #detail-comp-split,
   #detail.kind-project #detail-prev,
   /* a project's sheet can fold its timeline out under the header */
-  #detail:not(.kind-project) #detail-ptl, #detail:not(.kind-project) #detail-ptl-box{ display:none !important; }
+  #detail.kind-note #detail-ptl, #detail.kind-note #detail-ptl-box{ display:none !important; }
   #detail-ptl.on{ color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
   /* the ⏱ buttons: a count of entries, or faded with a dash when the timeline is empty */
   .ptl-n{ margin-left:4px; font:800 9px/1 ui-monospace,monospace; padding:1px 4px; border-radius:6px;
@@ -4722,8 +4722,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 #pcard-pop .pcard-acts{ flex:0 0 auto; }
 #pcard-pop .pcard-acts{ display:flex; gap:6px; margin-left:auto; align-items:center; }
 #pcard-pop .pcard-body{ flex:1 1 auto; min-height:0; display:flex; }
-#ptl-pop .sheet{ width:min(760px, calc(100% - 16px)); max-height:calc(100vh - 40px); display:flex; flex-direction:column; }
-#ptl-pop .ptl-pop-body{ overflow:auto; min-height:0; flex:1 1 auto; padding:4px 2px 10px; }
+#ptl-pop .sheet, #ttl-pop .sheet{ width:min(760px, calc(100% - 16px)); max-height:calc(100vh - 40px); display:flex; flex-direction:column; }
+#ptl-pop .ptl-pop-body, #ttl-pop .ptl-pop-body{ overflow:auto; min-height:0; flex:1 1 auto; padding:4px 2px 10px; }
 /* track: a roomier timeline — entries fold to a readable top row */
 .tk-preview{ margin:4px 0 2px 20px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.55; color:var(--ink-soft);
   display:-webkit-box; -webkit-line-clamp:var(--tk-lines,4); -webkit-box-orient:vertical; overflow:hidden; cursor:pointer; }
@@ -16765,6 +16765,106 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     });
     return wrap;
   }
+  // ── a task ticket's timeline ──
+  // The project timeline's look, for one ticket: when it was made, its History (changes), its
+  // log entries and when it was completed, by day, newest first.
+  const ticketTlCount = t => (t.log||[]).length + (t.history||[]).length;
+  function histEntry(h){
+    const how = h => !String(h.from||'').trim() ? 'added' : !String(h.to||'').trim() ? 'cleared' : 'edited';
+    if (h.type==='text') return { head:'Title changed', more:'Before: '+(h.text||'') };
+    if (h.type==='brain' || h.type==='note') return { head:(h.type==='brain'?'Brainstorm ':'Note ')+how(h), more:String(h.to||h.from||'').trim() };
+    const d=document.createElement('div'); d.innerHTML=h.label||''; return { head:d.textContent||'(change)', more:'' };
+  }
+  function buildTicketTimeline(t, rerender){
+    const wrap=document.createElement('div'); wrap.className='ptl pj-tl';
+    wrap.addEventListener('pointerdown', e=>e.stopPropagation());
+    const ev=[];
+    if (t.createdAt) ev.push({ at:t.createdAt, kind:'chg', ic:'＋', head:'Created', more:'', key:'c' });
+    (t.history||[]).forEach((h,i)=>{ if (h.t) ev.push({ at:h.t, kind:'chg', ic:'•', key:'h'+i, ...histEntry(h) }); });
+    for (const l of (t.log||[])){
+      const all=String(l.text||'').trim(), nl=all.indexOf('\n');
+      ev.push({ at:l.at, kind:'line', ic:'✎', x:l, key:'l'+l.id, head:nl<0?all:all.slice(0,nl), more:nl<0?'':all.slice(nl+1).trim() });
+    }
+    if (t.completedAt) ev.push({ at:t.completedAt, kind:'done', ic:'✓', head:'Completed', more:'', key:'d' });
+    const keyOf = e => 'tk:'+t.id+':'+e.key;
+    const keys=ev.filter(e=>e.more).map(keyOf);
+    const top=document.createElement('div'); top.className='pj-tl-top';
+    if (keys.length){
+      const anyOpen=keys.some(k=>projTlOpen.has(k));
+      const fb=document.createElement('button'); fb.className='rl-btn pj-tl-fold';
+      fb.textContent=anyOpen ? '▴ Fold all' : '▾ Unfold all';
+      fb.onclick=()=>{ for (const k of keys){ if (anyOpen) projTlOpen.delete(k); else projTlOpen.add(k); } rerender(); };
+      top.append(fb);
+    }
+    top.append(tlCopyBtn(()=>wrap, ()=>'⏱ '+(String(t.text||'').split('\n')[0]||'(untitled)')));
+    wrap.append(top);
+    if (!ev.length){
+      const e=document.createElement('div'); e.className='proj-empty';
+      e.textContent='Nothing yet — log entries and changes to this ticket appear here, by day.';
+      wrap.append(e); return wrap;
+    }
+    ev.sort((a,b)=>b.at-a.at);
+    const days=[];
+    for (const e of ev){ const k=dayStamp(e.at); if (!days.length || days[days.length-1].k!==k) days.push({k, at:e.at, items:[]}); days[days.length-1].items.push(e); }
+    const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    days.forEach((d,i)=>{
+      const day=document.createElement('div'); day.className='ptl-day'+(i===0?' first':'')+(i===days.length-1?' last':'');
+      const dt=new Date(d.at), dk=dayKeyOf(d.at);
+      const dot=document.createElement('button'); dot.type='button'; dot.className='ptl-dot pj-jump'+(journalHasDay(dk)?' has-j':'');
+      dot.onclick=e=>{
+        e.stopPropagation();
+        const pop=document.getElementById('ttl-pop'); if (pop && pop.contains(dot)) pop.hidden=true;
+        if (detail.contains(dot) && editing) commitDetail();
+        goToJournalDay(dk);
+      };
+      dot.innerHTML='<span class="m">'+MON[dt.getMonth()]+'</span><span class="d">'+dt.getDate()+'<small>('+WDAY3[dt.getDay()].slice(0,2)+')</small></span><span class="y">'+dt.getFullYear()+'</span>';
+      dot.title=d.k+' · '+agoWords(d.at)+'\n\nOpen this day in the Journal';
+      const card=document.createElement('div'); card.className='ptl-card';
+      for (const e of d.items){
+        const key=keyOf(e), open=!!e.more && projTlOpen.has(key);
+        const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':''); it._more=e.more||'';
+        const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
+        const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmmDay(e.at);
+        const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent=e.ic;
+        const tx=document.createElement('span'); tx.className='ptl-tx';
+        const picOnly=e.kind==='line' && !e.head && picTitle(tx, e.x);
+        if (!picOnly) tx.textContent=e.head||(e.x && linkTitle(e.x))||'(empty)';
+        const line=document.createElement('div'); line.className='ptl-line'+(e.more?' more':''); line.append(fold, tm, ic, tx);
+        it.append(line);
+        if (e.more){
+          line.onclick=ev2=>{ ev2.stopPropagation(); if (open) projTlOpen.delete(key); else projTlOpen.add(key); rerender(); };
+          if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=e.more; it.append(m); }
+        }
+        if (e.kind==='line' && !picOnly){ renderImageStrip(it, e.x, false, ()=>{}); renderLinkedImgs(it, e.x); }
+        if (e.kind==='chg') it.classList.add('minor');
+        card.append(it);
+      }
+      day.append(dot,card);
+      wrap.append(day);
+    });
+    return wrap;
+  }
+  function openTicketTimelinePop(t){
+    let ov=document.getElementById('ttl-pop');
+    if (!ov){
+      ov=document.createElement('div'); ov.id='ttl-pop'; ov.className='overlay';
+      ov.innerHTML='<div class="sheet"><h3><span class="ptl-pop-t"></span><span class="x" title="Close (Esc)">×</span></h3><div class="ptl-pop-body"></div></div>';
+      document.body.append(ov);
+      const close=()=>{ ov.hidden=true; ov._t=null; };
+      ov.addEventListener('pointerdown', e=>{ if (e.target===ov) close(); });
+      ov.querySelector('.x').onclick=close;
+      ov.addEventListener('keydown', e=>{ if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); } });
+      ov.tabIndex=-1;
+    }
+    ov._t=t;
+    const draw=()=>{
+      if (ov.hidden || ov._t!==t) return;
+      ov.querySelector('.ptl-pop-t').textContent='⏱ '+(String(t.text||'').split('\n')[0]||'(untitled)');
+      const body=ov.querySelector('.ptl-pop-body'), keep=body.scrollTop;
+      body.innerHTML=''; body.append(buildTicketTimeline(t, draw)); body.scrollTop=keep;
+    };
+    ov.hidden=false; draw(); ov.focus();
+  }
   // Which card in a project column a drop at `clientY` should land above (null = the end).
   // Shared by the HTML5 rail drop, the click-to-add, and the pointer-driven card drag.
   function dropBeforeIdIn(body, clientY, movingId){
@@ -19404,6 +19504,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     else if (!isNote(t)){
       items.push({ mid:'complete', label:'Complete', fn:after(()=>completeTicket(t)) });
       items.push({ mid:'compyday', label:yesterdayLabel(), fn:after(()=>completeYesterday(t)) });
+      items.push({ mid:'timeline', label:'⏱ Timeline', fn:()=>openTicketTimelinePop(t) });
     }
     if (isProject(t)) items.push({ mid:'forget', label:'Forget project', fn:after(()=>{
       // forgetTicket() refuses a project outright, so this menu entry used to do nothing at
@@ -19472,7 +19573,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ['category','Category'], ['effort','Effort'], ['willing','Willingness'],
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
     ['tags','Tags'], ['never','Never forget'], ['tonote','Turn into note'],
-    ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['complete','Complete'], ['compyday','Complete yesterday'],
+    ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['complete','Complete'], ['compyday','Complete yesterday'], ['timeline','Timeline'],
     ['forget','Forget'], ['someday','Send to Someday'], ['shortlist','Short list'], ['doon','Do on (date)'], ['due','Due (date)'], ['tojournal','Copy to Journal (notes)'], ['project','Assign project'], ['track','Track'],
     ['next','Next action (in a project)'], ['family','Family'], ['duplicate','Duplicate'], ['delete','Delete'],
   ];
@@ -23844,15 +23945,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function renderDetailPtl(){
     const box=$('#detail-ptl-box'), btn=$('#detail-ptl'); if (!box || !btn) return;
     const p = draftKind==='project' ? projectOf(editing) : null;
-    btn.classList.toggle('on', !!(p && detailPtlOpen));
-    btn.disabled = !p; btn.style.opacity = p ? '' : '.35';
-    btn.textContent='⏱ Timeline'; btn.title='Timeline — what this project completed and noted, day by day';
-    if (p) markTlBtn(btn, projTlCount(p.name));
-    box.innerHTML=''; box.hidden = !(p && detailPtlOpen);
+    const tk = !p && draftKind==='task' && editing && !detailIsNew ? editing : null;   // a task ticket: its own timeline
+    btn.classList.toggle('on', !!((p||tk) && detailPtlOpen));
+    btn.disabled = !(p||tk); btn.style.opacity = (p||tk) ? '' : '.35';
+    btn.textContent='⏱ Timeline';
+    btn.title = tk ? 'Timeline — this ticket\'s log and changes, day by day' : 'Timeline — what this project completed and noted, day by day';
+    if (p) markTlBtn(btn, projTlCount(p.name)); else if (tk) markTlBtn(btn, ticketTlCount(tk));
+    box.innerHTML=''; box.hidden = !((p||tk) && detailPtlOpen);
     if (box.hidden) return;
-    box.append(buildProjTimeline(p.name, {
-      rerender: renderDetailPtl,
-    }));
+    box.append(p ? buildProjTimeline(p.name, { rerender: renderDetailPtl }) : buildTicketTimeline(tk, renderDetailPtl));
   }
   // The badge beside the kicker: which list the open ticket is in. Read from the lists themselves
   // every time, never from how the panel was opened, so it cannot disagree with the record.
@@ -26201,6 +26302,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let logNewFirst=false;
   try{ logNewFirst = localStorage.getItem('tier-table-log-new-first')==='1'; }catch(_){ }
   function renderLog(){
+    if (detailPtlOpen && draftKind==='task') renderDetailPtl();
     const list=$('#log-list'), t=editing; if (!list || !t) return;
     $('#log-sort').textContent = (logNewFirst ? 'Newest first' : 'Oldest first')+' ⇅';
     $('#log-sort').parentElement.classList.toggle('hide', (t.log||[]).length<2);   // order only matters with two or more
@@ -26927,6 +27029,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // History shows the latest change; the earlier ones fold under a button (per ticket opened)
   let histOpenFor=null, histExpanded=false;
   function renderHistory(){
+    if (detailPtlOpen && draftKind==='task') renderDetailPtl();
     const w=$('#hist'); w.innerHTML='';
     const H=editing.history;
     if (histOpenFor!==editing.id){ histOpenFor=editing.id; histExpanded=false; }
