@@ -1406,6 +1406,10 @@
   #jr-daytl .sheet{ max-width:520px; }
   .jdt-body{ max-height:68vh; overflow:auto; }
   .jdt-all{ margin-left:auto; }
+  /* the header wraps rather than scrolls sideways; ⧉ Copy text sits right when Unfold all is hidden */
+  #jr-daytl .sheet > h3{ flex-wrap:wrap; row-gap:6px; }
+  #jr-daytl .tl-copy-wrap{ margin-left:auto; }
+  #jr-daytl .jdt-all:not([hidden]) + .tl-copy-wrap{ margin-left:6px; }
   .jdt-size{ margin-left:10px; margin-right:10px; display:inline-flex; align-items:center; gap:4px; font:600 12px/1 ui-sans-serif,system-ui,sans-serif; }
   .jdt-pct{ min-width:38px; text-align:center; cursor:pointer; }
   #jr-daytl .ptl{ overflow:visible; }
@@ -1437,6 +1441,7 @@
   .jr-log-in{ width:100%; box-sizing:border-box; margin-top:2px; padding:6px 8px; border:1px solid var(--line); border-radius:8px;
     background:var(--surface-2); color:var(--ink); font:13px/1.4 ui-sans-serif,system-ui,sans-serif; outline:none; }
   .jr-log-in:focus{ border-color:var(--accent); }
+  .tl-copy-wrap{ display:inline-flex; gap:4px; }
   .jr-log-inrow{ display:flex; gap:6px; align-items:center; margin-top:2px; }
   .jr-log-inrow .jr-log-in{ flex:1; min-width:0; margin-top:0; }
   /* 🖼: attach a picture from a file */
@@ -11586,6 +11591,73 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const arr=((journalEntry(day,true).edits ||= {})[f] ||= []), t=now();
     if (arr.length && t-arr[arr.length-1] < 600000) arr[arr.length-1]=t; else arr.push(t);
   }, true);
+  // ── copy a timeline to the clipboard as plain text ──
+  // It reads the timeline as it is drawn, so filters and the chosen order carry over. Folded
+  // text is copied too: an item keeps its hidden text in `_more`.
+  // Example output:
+  //   Wed, Dec 9, 2026
+  //     9:30a ✓ Fix the login page
+  //         the rest of its text
+  function timelineText(root, title){
+    const out=title ? [title, ''] : [];
+    const clean=s=>String(s||'').replace(/\s+/g,' ').trim();
+    const pad=(t, sp)=>String(t).trim().split('\n').map(l=>sp+l).join('\n');
+    const tls=root.matches('.ptl, .tl') ? [root] : [...root.querySelectorAll('.ptl, .tl')].filter(x=>!x.parentElement.closest('.ptl, .tl'));
+    for (const tl of tls){
+      if (tl.classList.contains('tl')){   // the drawer strip: one column per day
+        for (const col of tl.querySelectorAll('.tl-day')){
+          out.push(dayLabel(col.dataset.day));
+          for (const c of col.querySelectorAll('.tl-card')){
+            const st=clean(c.querySelector('.st')?.textContent);
+            out.push('  • '+clean(c.querySelector('.tx')?.textContent)+(st ? ' ('+st+')' : ''));
+          }
+          out.push('');
+        }
+        continue;
+      }
+      for (const day of tl.querySelectorAll(':scope > .ptl-day')){
+        const k=day.dataset.day;
+        // a day's own timeline has no day rows: the circle holds the item's time instead
+        const dot=day.querySelector('.ptl-dot');
+        const dotTime = !k && dot?.querySelector('.m') ? clean(dot.querySelector('.d')?.textContent)+clean(dot.querySelector('.m')?.textContent) : '';
+        if (k) out.push(dayLabel(k));
+        for (const it of day.querySelectorAll('.ptl-card > .ptl-item')){
+          const line=it.querySelector('.ptl-line'); if (!line) continue;
+          const tx=line.querySelector('.ptl-tx'), sup=tx?.querySelector('.tk-super');
+          const text = sup ? clean(sup.textContent)+' — '+clean(tx.querySelector('.tk-under')?.textContent) : clean(tx?.textContent);
+          const timeEl=line.querySelector('.ptl-time');
+          const parts = k ? [clean(timeEl?.textContent).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+/,''), clean(line.querySelector('.ptl-ic')?.textContent), text]
+                          : [dotTime, clean(line.querySelector('.ptl-ic')?.textContent), text, timeEl ? '— '+clean(timeEl.textContent) : ''];
+          const sub=clean(line.querySelector('.ptl-sub')?.textContent);
+          if (sub) parts.push('('+sub+')');
+          out.push('  '+parts.filter(Boolean).join(' '));
+          const more = it._more ?? it.querySelector('.ptl-more')?.textContent;
+          if (more && String(more).trim() && String(more).trim()!==text) out.push(pad(more, '      '));
+        }
+        if (k) out.push('');
+      }
+    }
+    return out.join('\n').trim();
+  }
+  // save text as a .txt file, named after its title and today: "Proj 1 timeline 2026-12-09.txt"
+  function downloadText(title, text){
+    const name=(String(title||'timeline').replace(/[⏱]/g,'').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80) || 'timeline')
+      +' timeline '+todayKey()+'.txt';
+    const url=URL.createObjectURL(new Blob([text], { type:'text/plain;charset=utf-8' }));
+    const a=document.createElement('a'); a.href=url; a.download=name; document.body.append(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 1000);
+  }
+  // two buttons: copy to the clipboard, and save as a .txt file
+  function tlCopyBtn(getRoot, getTitle){
+    const w=document.createElement('span'); w.className='tl-copy-wrap';
+    const mk=(label, title, fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='rl-btn tl-copy'; b.textContent=label; b.title=title;
+      b.addEventListener('pointerdown', e=>e.stopPropagation());
+      b.onclick=e=>{ e.stopPropagation(); fn(b); }; w.append(b); };
+    const text=()=>timelineText(getRoot(), getTitle && getTitle()) || '(empty)';
+    mk('⧉ Copy text', 'Copy this timeline to the clipboard as plain text, as it is shown now (filters and order included, folded text too)', b=>copyNoteText(b, text()));
+    mk('⤓ .txt', 'Save the same text as a .txt file', ()=>downloadText(getTitle && getTitle(), text()));
+    return w;
+  }
   // A day's ⏱ Timeline: tickets and projects completed that day and fields typed in, by the clock.
   let jdtSize=85;   // the day timeline's text size, percent
   let jdtShow='logs';   // 'all' | 'logs' | 'logs-created' — Time logs + finished unless another was picked
@@ -11601,6 +11673,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ov.addEventListener('pointerdown', e=>{ if (e.target===ov) close(); });
       ov.querySelector('.x').onclick=close;
       ov.addEventListener('keydown', e=>{ if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); } });
+      ov.querySelector('.jdt-all').after(tlCopyBtn(()=>ov.querySelector('.jdt-body'), ()=>ov.querySelector('.jdt-t').textContent));
       // text size, in percent; kept for this device. Ctrl+Shift+wheel does the same.
       const setSize=n=>{
         jdtSize=Math.min(200, Math.max(50, n));
@@ -11703,7 +11776,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (dayKeyOf(x.at)!==key){ const y=document.createElement('span'); y.className='y'; y.textContent=shortDay(dayKeyOf(x.at)); dot.append(y); }
       }
       const card=document.createElement('div'); card.className='ptl-card';
-      const it=document.createElement('div'); it.className='ptl-item'+(x.done?' jdt-done':'');
+      const it=document.createElement('div'); it.className='ptl-item'+(x.done?' jdt-done':''); it._more=x.more||'';
       const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent=x.more ? '▸' : '';
       const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent=x.ic;
       const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=x.head || x.text;
@@ -16570,6 +16643,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       fb.onclick=()=>{ for (const k of keys){ if (anyOpen) projTlOpen.delete(k); else projTlOpen.add(k); } rerender(); };
       top.append(fb);
     }
+    top.append(tlCopyBtn(()=>top.closest('.ptl'), ()=>'⏱ '+name));
     trackQueueGrow(ta);
     return top;
   }
@@ -16622,7 +16696,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const card=document.createElement('div'); card.className='ptl-card';
       for (const e of d.items){
         const key=keyOf(e), open=!!e.more && projTlOpen.has(key);
-        const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':'');
+        const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':''); it._more=e.more||'';
         // ▸ / ▾ when there is more to see; an empty slot otherwise, so the rows line up
         const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
         const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmmDay(e.at);
@@ -20288,7 +20362,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (trackSel===TRACK_ALL){
       const head=document.createElement('div'); head.className='tk-head';
       const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='All tracks';
-      head.append(t, trackSizeBox(), trackOrderBtn());
+      head.append(t, trackSizeBox(), trackOrderBtn(), tlCopyBtn(()=>main, ()=>'⏱ All tracks'));
       main.append(head);
       const evs=live.flatMap(trackEvents);
       const st=document.createElement('div'); st.className='tk-stat';
@@ -20339,7 +20413,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         setTopShut(false); requestAnimationFrame(()=>{ const f=$('#track-view textarea[data-fkey="tk:draft:'+tr.id+'"]'); if (f) f.focus(); }); };
       head.append(addBtn);
     }
-    head.append(lines, linkBtn, trackSizeBox(), trackOrderBtn(), more);
+    head.append(lines, linkBtn, trackSizeBox(), trackOrderBtn(), tlCopyBtn(()=>main, ()=>'⏱ '+(tr.name||'(untitled)')), more);
     top.append(head);
     top.classList.toggle('shut', trackTopShut);
     if (trackTopShut){ main.append(buildTrackTimeline(evs, { color:tr.color })); return; }
@@ -20546,6 +20620,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const nSubs=subs.filter(x=>(x.text||'').trim()).length;
       if (nSubs) mark('🗒 '+nSubs, nSubs+' note'+(nSubs===1?'':'s')+' under it');
       if (rest) mark('…', 'More text — click to unfold');
+      it._more=[rest, ...subs.map(x=>String(x.text||'').trim()).filter(Boolean).map(t=>'Note: '+t)].filter(Boolean).join('\n\n');
       line.title=(open?'Click to fold':'Click to unfold')+' · right-click to add a note, re-date, link a journal day or delete';
       it.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openTrackNoteMenu(e, ev.clientX, ev.clientY); });
       if (open){
@@ -20576,6 +20651,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (notes.length) mark('🗒 '+notes.length, notes.length+' note'+(notes.length===1?'':'s'));
       if (brain) mark('🧠', 'Has a brainstorm');
       if (restT) mark('…', 'More text — click to unfold');
+      it._more=[restT, brain && 'Brainstorm: '+brain, ...notes.map(x=>'Note: '+x.text.trim())].filter(Boolean).join('\n\n');
       const st=document.createElement('span'); st.className='tk-st'; st.textContent=word; marks.append(st);
       line.title=word+(e.state==='done' ? ' '+shortWhen(e.at) : e.state==='forgot' ? ' '+shortWhen(e.at) : ', made '+shortWhen(e.at))
         +'\n\n'+(open?'Click to fold':'Click to unfold')+' · right-click for more';
@@ -29006,6 +29082,12 @@ const SPRITES = {
       lay('☰ List', !drawerTimeline, false, null, 'A plain list');
       lay('⟷ Strip', drawerTimeline && drawerTlStyle==='strip', true, 'strip', 'Days left to right, each day\'s tickets stacked — scroll sideways');
       lay('⏱ Timeline', drawerTimeline && drawerTlStyle==='circles', true, 'circles', 'Days top to bottom on a line of day circles, like a project\'s timeline');
+      if (drawerTimeline){
+        const cb=mk('⧉ Copy text', null, ()=>copyNoteText(cb, timelineText($('#list'), '⏱ '+drawerMode.charAt(0).toUpperCase()+drawerMode.slice(1)) || '(empty)'),
+          'Copy this timeline to the clipboard as plain text, as it is shown now (filters included)');
+        mk('⤓ .txt', null, ()=>downloadText(drawerMode, timelineText($('#list'), '⏱ '+drawerMode.charAt(0).toUpperCase()+drawerMode.slice(1)) || '(empty)'),
+          'Save the same text as a .txt file');
+      }
     }
     if (drawerMode==='created'){ mkShuffle(); return; }
     if (drawerMode==='backlog'){
