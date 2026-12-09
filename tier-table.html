@@ -16700,7 +16700,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         // ▸ / ▾ when there is more to see; an empty slot otherwise, so the rows line up
         const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
         const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmmDay(e.at);
-        const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=e.head||'(untitled)';
+        const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=e.head||linkTitle(e.x)||((e.x.imgs||[]).length ? '(picture)' : '(untitled)');
         const line=document.createElement('div'); line.className='ptl-line'+(e.more?' more':''); line.append(fold,tm);
         if (e.kind==='done'){ const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent='✓'; line.append(ic, doneStarBtn(e.x, rerender)); if (e.x.doneStar) it.classList.add('starred'); }
         line.append(tx);
@@ -16709,6 +16709,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           line.onclick=ev2=>{ ev2.stopPropagation(); if (open) projTlOpen.delete(key); else projTlOpen.add(key); rerender(); };
           if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=e.more; it.append(m); }
         }
+        if (e.kind==='line'){ renderImageStrip(it, e.x, false, ()=>{}); renderLinkedImgs(it, e.x); }
         if (e.kind==='done'){
           it.style.borderLeftColor=tierVar(e.x.tier);
           it.title=(e.x.text||'(untitled)')+'\n\nCompleted '+shortWhen(e.at)+' ('+agoWords(e.at)+'). Right-click to delete it for good.';
@@ -16718,6 +16719,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation();
             openCtxMenu(ev2.clientX, ev2.clientY, [
               ...entryTransferItems({ text:e.x.text||'', at:e.x.at, subs:[], ticket:projectTicketOf(findProject(name)),
+                imgs:e.x.imgs, imgLink:e.x.imgLink, link:{ pid:projectTicketOf(findProject(name))?.id, lid:e.x.id },
                 remove:()=>deleteProjTlLine(name, e.x) }, ev2.clientX, ev2.clientY),
               { label:'Delete this line', danger:true, key:'d', fn:()=>{ deleteProjTlLine(name, e.x); rerender(); } }]); });
         }
@@ -20615,8 +20617,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ic.hidden=true;   // no mark before a note's title: ✎ read as "edit", which a click here is not
       it.style.borderLeftColor=tr.color;
       const all=String(n.text||'').trim(), title=firstLine(all), rest=all.slice(title.length).trim();
-      appendLinkedText(tx, title||((n.imgs&&n.imgs.length) ? '(picture)' : '(empty)'));
+      appendLinkedText(tx, title||linkTitle(n)||((n.imgs&&n.imgs.length) ? '(picture)' : '(empty)'));
       if (n.imgs && n.imgs.length) mark('🖼 '+n.imgs.length, n.imgs.length+' picture'+(n.imgs.length===1?'':'s'));
+      const nLinked=linkedImgs(n).length;
+      if (nLinked) mark('🔗🖼 '+nLinked, 'Linked from '+imgLinkSrc(n.imgLink).from);
       const nSubs=subs.filter(x=>(x.text||'').trim()).length;
       if (nSubs) mark('🗒 '+nSubs, nSubs+' note'+(nSubs===1?'':'s')+' under it');
       if (rest) mark('…', 'More text — click to unfold');
@@ -20627,6 +20631,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (trackEditNote===n.id) body.append(trackNoteEditBox(n));
         else if (rest){ const t=textEl(rest); t.title='Click to edit'; t.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; trackEditNote=n.id; trackEditDraft=null; renderTrackView(); }; body.append(t); }
         renderImageStrip(body, n, trackEditNote===n.id, ()=>{ n.ed=now(); trackSave(); renderTrackView(); });
+        renderLinkedImgs(body, n);
         sec(subs.length ? 'Notes' : '', trackSubsEl(tr, n));   // no header over a lone "+ note"
       }
       const edit=full=>{ trackOpen.add(key); trackEditNote=n.id; trackEditDraft=null; trackEditFull=!!full; renderTrackView(); };
@@ -20806,9 +20811,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         renderImageStrip(row, s, true, ()=>{ s.ed=now(); trackSave(); renderTrackView(); });
       } else {
         const tx=document.createElement('span'); tx.className='tk-sub-tx';
-        appendLinkedText(tx, s.text||'');
+        appendLinkedText(tx, s.text||linkTitle(s));
         row.append(tm, tx);
         renderImageStrip(row, s, false, ()=>{});
+        renderLinkedImgs(row, s);
         row.title='Click to edit · right-click for more';
         row.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; ev.stopPropagation(); trackEditNote=s.id; trackEditDraft=null; renderTrackView(); };
         row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
@@ -20850,23 +20856,58 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Pictures only go to a track (the other two hold text); subnotes become extra lines.
   const entryText = p => [p.text, ...(p.subs||[]).map(x=>x.text)].filter(x=>(x||'').trim()).join(String.fromCharCode(10));
   const entryImgs = a => (a||[]).map(im=>({ ...im, id:noteSeq++ }));
+  // The pictures an entry gets: a copy links to the original's pictures (no second copy of the
+  // bytes); a move takes them along, since the original goes away. p.moving is set by the menu.
+  function entryPics(dst, p){
+    const own=(p.imgs||[]).length ? p.imgs : linkedImgs(p);   // a copy of a copy still shows them
+    if (!own.length) return dst;
+    if (!p.moving && (p.link || p.imgLink)) dst.imgLink=p.imgLink || p.link;
+    else dst.imgs=entryImgs(own);
+    return dst;
+  }
   function entryPutTrack(tr, p){
     const t=now(), id=newId(), day=p.day || dayKeyOf(p.at);
-    const m={ id, day, text:p.text, at:p.rawAt||p.at, ed:t, off:null, jday:null };
-    if ((p.imgs||[]).length) m.imgs=entryImgs(p.imgs);
-    tr.notes.push(m);
-    for (const x of (p.subs||[])){
-      const sn={ id:newId(), parent:id, day, text:x.text, at:x.at, ed:t, off:null, jday:null };
-      if ((x.imgs||[]).length) sn.imgs=entryImgs(x.imgs);
-      tr.notes.push(sn);
-    }
+    tr.notes.push(entryPics({ id, day, text:p.text, at:p.rawAt||p.at, ed:t, off:null, jday:null }, p));
+    for (const x of (p.subs||[]))
+      tr.notes.push(entryPics({ id:newId(), parent:id, day, text:x.text, at:x.at, ed:t, off:null, jday:null }, { ...x, moving:p.moving }));
   }
   function entryPutProject(name, p){
     ensureProjectTickets();
     const pt=projectTicketOf(findProject(name)); if (!pt) return;
-    (pt.tlLines ||= []).push({ id:newId(), text:entryText(p), at:p.at }); touch(pt);
+    (pt.tlLines ||= []).push(entryPics({ id:newId(), text:entryText(p), at:p.at }, p)); touch(pt);
   }
-  function entryPutLog(tk, p){ (tk.log ||= []).push({ id:newId(), at:p.at, text:entryText(p) }); selfBump(tk); touch(tk); }
+  function entryPutLog(tk, p){ (tk.log ||= []).push(entryPics({ id:newId(), at:p.at, text:entryText(p) }, p)); selfBump(tk); touch(tk); }
+  // A link to another entry's pictures: { tid, lid } is log entry lid of ticket tid; { trk, nid }
+  // is note nid on track trk; { pid, lid } is line lid on the timeline of project ticket pid.
+  const cleanImgLink = v => !v || typeof v!=='object' ? null
+    : v.tid!=null && v.lid!=null ? { tid:v.tid, lid:v.lid }
+    : v.trk!=null && v.nid!=null ? { trk:v.trk, nid:v.nid }
+    : v.pid!=null && v.lid!=null ? { pid:v.pid, lid:v.lid } : null;
+  // the entry a link points to, and where it is: { imgs, from } or null when it is gone
+  function imgLinkSrc(link){
+    if (!link) return null;
+    const same=(a,b)=>String(a)===String(b);
+    if (link.trk!=null){
+      const tr=tracks.find(t=>same(t.id, link.trk) && !t.deletedAt);
+      const n=tr && tr.notes.find(x=>same(x.id, link.nid) && !x.off);
+      return n ? { imgs:n.imgs||[], from:'track '+(tr.name||'(untitled)') } : null;
+    }
+    const got=trackRecOf(link.tid!=null ? link.tid : link.pid); if (!got) return null;
+    const e=(link.tid!=null ? got.rec.log : got.rec.tlLines)?.find(x=>same(x.id, link.lid));
+    return e ? { imgs:e.imgs||[], from:firstLine(got.rec.text)||'(untitled)' } : null;
+  }
+  const linkedImgs = o => (o && o.imgLink && imgLinkSrc(o.imgLink)?.imgs) || [];
+  // the title of an entry that is only a linked picture
+  const linkTitle = o => { if (!o || !o.imgLink) return ''; const l=imgLinkSrc(o.imgLink);
+    return l ? '(picture from “'+l.from+'”)' : '(picture — the original was deleted)'; };
+  // the linked pictures, read only: they are changed where they live
+  function renderLinkedImgs(host, o){
+    const imgs=linkedImgs(o); if (!imgs.length) return;
+    const before=host.lastChild;
+    renderImageStrip(host, { imgs }, false, ()=>{});
+    const strip=before ? before.nextSibling : host.firstChild;
+    if (strip) strip.title='Linked from '+(imgLinkSrc(o.imgLink)?.from||'the original')+' — change it there';
+  }
   // After a transfer, a small bar offers to go to the destination; there it offers the way back.
   const xferOrigin = () => ({ view, trackSel, tid:(editing && !detail.hidden) ? editing.id : null,
     pop:(()=>{ const o=document.getElementById('ptl-pop'); return o && !o.hidden ? o._name : null; })() });
@@ -20911,6 +20952,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function entryTransferItems(src, x, y){
     const dests = isMove => {
+      src.moving=isMove;
       const origin = xferOrigin();
       const done = (fn, dest) => { fn(); if (isMove) src.remove(); trackSave(); render(); if (editing && !detail.hidden) renderLog();
         xferBarShow((isMove?'Moved':'Copied')+' to '+dest.label, 'Go there', ()=>{ xferGo(dest); xferBarShow('At '+dest.label, '← Back', ()=>{ xferReturn(origin); xferBarHide(); }); }); };
@@ -20925,8 +20967,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function trackNoteSrc(e){
     const n=e.n, tr=e.tr;
-    return { text:n.text||'', at:trackNoteAt(n), rawAt:n.at, day:n.day, imgs:n.imgs, track:tr,
-      subs:trackSubsOf(tr, n).map(s=>({ text:s.text||'', at:s.at, imgs:s.imgs })),
+    return { text:n.text||'', at:trackNoteAt(n), rawAt:n.at, day:n.day, imgs:n.imgs, imgLink:n.imgLink, link:{ trk:tr.id, nid:n.id }, track:tr,
+      subs:trackSubsOf(tr, n).map(s=>({ text:s.text||'', at:s.at, imgs:s.imgs, imgLink:s.imgLink, link:{ trk:tr.id, nid:s.id } })),
       remove:()=>{ const t=now(); for (const x of tr.notes) if (!x.off && (x===n || String(x.parent)===String(n.id))){ x.off=t; x.ed=t; } } };
   }
   const moveTrackItem = e => ({ label:'Move to another track ▸', icon:'⇄', fn:()=>openCtxMenu(null, null,
@@ -20984,7 +21026,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       notes:(Array.isArray(t.notes) ? t.notes : []).filter(n=>n && typeof n==='object' && n.id!=null && DK.test(n.day||''))
         .map(n=>({ id:n.id, day:n.day, text:str(n.text), at:num(n.at), ed:num(n.ed), off:num(n.off)||null, jday:dk(n.jday),
                    parent: n.parent!=null ? n.parent : null,
-                   imgs: Array.isArray(n.imgs) && n.imgs.length ? n.imgs.filter(isCleanImg).map(cleanImg) : [] })),
+                   imgs: Array.isArray(n.imgs) && n.imgs.length ? n.imgs.filter(isCleanImg).map(cleanImg) : [],
+                   ...(cleanImgLink(n.imgLink) ? { imgLink:cleanImgLink(n.imgLink) } : {}) })),
     };
   }
   // Tracks are unioned by id. Name, colour and order follow whichever device changed them last,
@@ -25773,6 +25816,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         addOwner(t, t.text||'(untitled)');
         for (const n of (t.notes||[])) addOwner(n, (t.text||'(untitled)')+' · note');
         for (const l of (t.log||[])) addOwner(l, (t.text||'(untitled)')+' · log');
+        for (const l of (t.tlLines||[])) addOwner(l, (t.text||'(untitled)')+' · timeline');
       }
     }
     for (const k of Object.keys(journal)){
@@ -25836,7 +25880,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const t of arr){
         for (const im of (t.imgs||[])) push(im, t, kind, { task:t });
         for (const n of (t.notes||[])) for (const im of (n.imgs||[])) push(im, n, kind, { task:t, note:n });
-        for (const l of (t.log||[])) for (const im of (l.imgs||[])) push(im, l, kind, { task:t, note:l, isLog:true });
+        for (const l of (t.log||[])) for (const im of (l.imgs||[])) push(im, l, kind, { task:t, note:l, sect:'log' });
+        for (const l of (t.tlLines||[])) for (const im of (l.imgs||[])) push(im, l, kind, { task:t, note:l, sect:'timeline' });
       }
     }
     for (const k of Object.keys(journal)){
@@ -25869,7 +25914,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       return;
     }
     const label = r => r.journalKey ? (dayLabel(r.journalKey)+' · '+r.journalField)
-                 : ((r.task && r.task.text) || '(untitled)') + (r.isLog ? ' · log' : r.note ? ' · note' : '');
+                 : ((r.task && r.task.text) || '(untitled)') + (r.sect ? ' · '+r.sect : r.note ? ' · note' : '');
     if (imgmgrSort==='size')      rows.sort((a,b)=>b.bytes-a.bytes);
     else if (imgmgrSort==='size-asc') rows.sort((a,b)=>a.bytes-b.bytes);
     else rows.sort((a,b)=>label(a).localeCompare(label(b)));
@@ -26112,21 +26157,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         inp.onblur=()=>fin(true);
         inp.onkeydown=ev=>{ if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); fin(false); } else if (ev.key==='Enter'){ ev.preventDefault(); fin(true); } };
       };
-      const tx=document.createElement('div'); tx.className='log-tx'; tx.textContent=e.text; tx.title='Click to edit';
+      const tx=document.createElement('div'); tx.className='log-tx'; tx.textContent=e.text || linkTitle(e); tx.title='Click to edit';
       tx.onclick=()=>{
         const ta=document.createElement('textarea'); ta.className='brain-input'; ta.value=e.text; tx.replaceWith(ta); ta.focus();
         // a picture pasted while editing joins this entry (the text is saved first, as on blur)
         bindImagePaste(ta, ()=>{ const v=ta.value.trim(); if (v) e.text=v; return e; }, ()=>{ touch(t); save(); renderLog(); });
-        ta.onblur=()=>{ const v=ta.value.trim(); if (!v && !(e.imgs||[]).length) t.log=t.log.filter(x=>x!==e); else e.text=v; touch(t); save(); renderLog(); };
+        ta.onblur=()=>{ const v=ta.value.trim(); if (!v && !(e.imgs||[]).length && !e.imgLink) t.log=t.log.filter(x=>x!==e); else e.text=v; touch(t); save(); renderLog(); };
         ta.onkeydown=ev=>{ if (ev.key==='Escape' || (ev.key==='Enter' && ev.ctrlKey)){ ev.preventDefault(); ev.stopPropagation(); ta.blur(); } };
       };
       const body=document.createElement('div'); body.className='log-body'; body.append(tx);
       renderImageStrip(body, e, !detailReadonly, ()=>{ if (!e.imgs.length) delete e.imgs; touch(t); save(); renderLog(); });
+      renderLinkedImgs(body, e);
       const del=document.createElement('button'); del.className='log-del'; del.textContent='✕'; del.title='Delete this entry';
       del.onclick=()=>{ t.log=t.log.filter(x=>x!==e); touch(t); save(); renderLog(); };
       row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation();
         openCtxMenu(ev.clientX, ev.clientY, [
-          ...entryTransferItems({ text:e.text, at:e.at, subs:[], ticket:t, remove:()=>{ t.log=t.log.filter(x=>x!==e); touch(t); } }, ev.clientX, ev.clientY),
+          ...entryTransferItems({ text:e.text, at:e.at, subs:[], ticket:t, imgs:e.imgs, imgLink:e.imgLink, link:e.id!=null ? { tid:t.id, lid:e.id } : null,
+            remove:()=>{ t.log=t.log.filter(x=>x!==e); touch(t); } }, ev.clientX, ev.clientY),
           { label:'Delete this entry', danger:true, fn:()=>{ t.log=t.log.filter(x=>x!==e); touch(t); save(); renderLog(); } }]); });
       row.append(tm,body,del); list.append(row);
     }
