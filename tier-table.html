@@ -9931,6 +9931,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // stepping) get the same per-redraw lookup indexes render() sets up — see memoIdx().
   function renderJournal(){
     jumpCheck();   // Journal <-> JList switches often redraw only the journal
+    // fields filled in code (e.g. a copied note) show their links and marks right away, not only after a blur
+    setTimeout(()=>{ for (const ta of document.querySelectorAll('#journal textarea')) if (document.activeElement!==ta && !ta.closest('.ta-wrap.fmt-on')) showFmtPreview(ta); }, 0);
     if (renderMemo) return renderJournalBody();
     renderMemo={};
     try{ return renderJournalBody(); } finally { renderMemo=null; }
@@ -22748,7 +22750,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     && (ta.matches(FMT_PREVIEW_SCOPE) || ta.closest(FMT_PREVIEW_SCOPE))
     // nothing to resolve: skip the whole overlay rather than cover the box for no reason.
     // A #tag counts: it is shown as a tag whenever the field is not being edited
-    && (FMT_CHARS.test(ta.value||'') || /(^|[^\w#])#[\w-]*[a-z_-]/i.test(ta.value||''));
+    && (FMT_CHARS.test(ta.value||'') || /(^|[^\w#])#[\w-]*[a-z_-]/i.test(ta.value||'') || /https?:\/\/|www\./i.test(ta.value||''));
 
   function hideFmtPreview(ta){
     const host=ta && ta.closest('.ta-wrap');
