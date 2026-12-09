@@ -1186,6 +1186,8 @@
   .race-group select{ font:600 12px/1 ui-sans-serif,system-ui,sans-serif; padding:3px 5px; border-radius:6px; border:1px solid var(--line); background:var(--surface); color:var(--ink); }
   .race-gh{ display:flex; align-items:baseline; gap:8px; margin-top:6px; padding:4px 2px; border-bottom:1px solid var(--line); font:800 11px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-soft); }
   .race-gh:first-child{ margin-top:0; }
+  .race-daybn{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-weight:700; color:var(--ink); padding:6px 10px;
+    border-radius:8px; background:color-mix(in srgb, #6f97f0 20%, var(--surface)); border:1px solid #6f97f0; }
   .race-gh-sub{ font-weight:600; letter-spacing:.02em; text-transform:none; color:var(--muted); }
   .race-empty{ color:var(--muted); font-size:12px; font-style:italic; padding:8px 4px; }
 
@@ -13311,6 +13313,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     effort:{ label:'Effort', of:r=>{ const e=r.t ? effortFrom(r.t) : null; return [e ? [e, EFFORT_LABELS[e]] : ['', 'No effort set']]; },
       rank:k=>{ const i=EFFORT_LEVELS.indexOf(k); return i<0 ? 99 : i; } },
   };
+  // a day picked on the Race calendar: only the lanes whose progress moved that day (this session)
+  let raceDay=null;
+  // the days a live lane's progress changed on: its recorded changes, plus the last one
+  function raceMoveDays(r){
+    const t = r.proj ? (projectTicketOf(r.proj) || r.t) : r.t;
+    const days=new Set();
+    for (const x of ((t&&t.progHist)||[])) if (Array.isArray(x) && isFinite(x[0])) days.add(dayKeyOf(x[0]));
+    const last = r.proj ? r.proj.progressAt : t && t.progressAt;
+    if (last) days.add(dayKeyOf(last));
+    return days;
+  }
   function renderRace(){
     showViewContainer('race');
     const race=$('#race'); race.innerHTML='';
@@ -13372,7 +13385,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       .filter(pr=>!catFilter || pr.category===catFilter)
       .slice().sort((a,b)=>(b.completedAt||0)-(a.completedAt||0))
       .map(pr=>({ proj:pr, t:pr.ticket||null, p:100, done:true })) : [];
-    const runners = raceDone ? doneRunners : [...projRunners, ...taskRunners];
+    const allRunners = raceDone ? doneRunners : [...projRunners, ...taskRunners];
+    if (raceDone) raceDay=null;
+    const moveDays=new Map(allRunners.map(r=>[r, raceDone ? new Set() : raceMoveDays(r)]));
+    const runners = raceDay ? allRunners.filter(r=>moveDays.get(r).has(raceDay)) : allRunners;
+    if (raceDay){
+      const bn=document.createElement('div'); bn.className='race-daybn';
+      bn.append('Progress updated on '+dayLabel(raceDay)+' · '+runners.length+' ');
+      const x=document.createElement('button'); x.type='button'; x.className='rl-btn'; x.textContent='✕ Show all';
+      x.onclick=()=>{ raceDay=null; renderRace(); };
+      bn.append(x); main.append(bn);
+    }
     if (!raceDone){
       const cmp=document.createElement('button'); cmp.className='rl-btn race-cmp'; cmp.type='button'; cmp.textContent='📈 Compare';
       cmp.title='Several progresses on one graph — tick which to show';
@@ -13407,7 +13430,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const track=document.createElement('div'); track.className='race-track';
     if (!runners.length){
       const e=document.createElement('div'); e.className='race-empty';
-      e.textContent = raceDone ? (catFilter ? 'No completed projects in this category.' : 'No completed projects yet — finish one from its column menu in the Projects view.')
+      e.textContent = raceDay ? 'Nothing here had its progress updated on that day.' : raceDone ? (catFilter ? 'No completed projects in this category.' : 'No completed projects yet — finish one from its column menu in the Projects view.')
         : 'No runners — set a progress value on a ticket or a project, or turn off the exclusions above.';
       track.append(e);
     } else {
@@ -13501,7 +13524,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // reflects the exclusions above rather than the whole board
     const newestMove=runners.reduce((m,r)=>Math.max(m, (r.done?r.proj.completedAt:r.proj?r.proj.progressAt:r.t.progressAt)||0), 0);
     if (raceDone){ const ex=cpCalExtra(cpList); calPanelInit(raceCal, newestMove||null, cpList.length ? 'Runs · start → completed' : 'Completed', ex || undefined); }
-    else calPanelInit(raceCal, newestMove||null, 'Progress updated');
+    else {
+      // click a day: list only what moved that day (click it again, or ✕ Show all, to undo).
+      // Days with any move get a heat square, darker for more lanes moved.
+      const perDay=new Map();
+      for (const r of allRunners) for (const d of moveDays.get(r)) perDay.set(d, (perDay.get(d)||0)+1);
+      const mx=Math.max(1, ...perDay.values());
+      calPanelInit(raceCal, raceDay ? dayKeyToMs(raceDay) : (newestMove||null), raceDay ? 'Updated on the picked day' : 'Progress updated · click a day', {
+        onPick: dk=>{ raceDay = raceDay===dk ? null : dk; renderRace(); },
+        highlight: d=>{ const st=calPanels.get(raceCal); if (d===raceDay) return 'sel';
+          return st && st.hovered && st.ms!=null && d===dayKeyOf(st.ms) ? 'range' : null; },
+        heat: d=>{ const n=perDay.get(d)||0; return n ? { lvl:heatLevel(n, mx), title:dayLabel(d)+' — '+n+' updated · click to list them' } : { lvl:0, title:dayLabel(d) }; },
+        dots:false,
+      });
+    }
   }
 
   // A pop-up line chart of a ticket's progress against the date. Changes made before the
