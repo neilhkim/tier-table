@@ -30967,7 +30967,17 @@ const SPRITES = {
   // GitHub answers these GETs with `Cache-Control: private, max-age=60`, so the browser is free
   // to hand back a body it fetched a minute ago — which means a stale sha, which means every
   // PUT after the first comes back 409 and the push never lands. Nothing here may be cached.
-  const ghFetch = (url, init) => fetch(url, { cache:'no-store', ...init, headers:{ ...ghHeaders(), ...(init&&init.headers) } });
+  // A stalled connection would otherwise leave fetch waiting forever and the chip on
+  // "Pulling..." for minutes: every call gets a deadline, and a timeout says so in plain words.
+  const GH_TIMEOUT_MS = 45000;
+  const ghFetch = async (url, init) => {
+    try{
+      return await fetch(url, { cache:'no-store', signal:AbortSignal.timeout(GH_TIMEOUT_MS), ...init, headers:{ ...ghHeaders(), ...(init&&init.headers) } });
+    }catch(err){
+      if (err && (err.name==='TimeoutError' || err.name==='AbortError')) throw new Error('GitHub did not answer within '+(GH_TIMEOUT_MS/1000)+'s (connection stalled)');
+      throw err;
+    }
+  };
   // GitHub's error body says *why* (bad credentials, expired token, no write access). Dropping
   // it and reporting a bare status code makes an expired PAT look identical to a network blip.
   async function ghError(res){
@@ -31356,7 +31366,14 @@ const SPRITES = {
     const silent = !!opts.silent;
     setCloudStatus('busy','Pulling…','Fetching the latest table from the cloud');
     try{
-      const file=await ghReadFile();
+      // one quiet retry: a stalled or dropped connection usually works at the second try
+      let file;
+      try{ file=await ghReadFile(); }
+      catch(e1){
+        if (/^HTTP 4/.test(e1.message)) throw e1;   // bad token / no access: retrying won't help
+        setCloudStatus('busy','Pulling… (retry)','First try failed ('+e1.message+'); trying again');
+        file=await ghReadFile();
+      }
       if (file.missing) throw new Error('nothing saved in the cloud yet');
       const data=JSON.parse(file.text);
       if(data.kind!=='tier-table') throw new Error('Not a tier-table file');
