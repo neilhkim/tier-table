@@ -31917,15 +31917,25 @@ const SPRITES = {
   {
     const bar=$('#nextup'), KEY='tier-table-nextup-pos';
     let pos=null; try{ pos=JSON.parse(localStorage.getItem(KEY)||'null'); }catch(_){ }
+    // place() writes the 'moved' class, and the observer below watches the class for folding.
+    // Writing it even with no change (classList.remove of an absent class still rewrites the
+    // attribute) fired the observer again, forever: a phone keyboard resizing the window froze
+    // the page the moment a field was tapped. So the class is only written when it changes,
+    // and the observer reacts only to 'folded' changing.
+    const setMoved=on=>{ if (bar.classList.contains('moved')!==on) bar.classList.toggle('moved', on); };
     const place=()=>{
-      if (!pos){ bar.style.left=''; bar.style.bottom=''; bar.classList.remove('moved'); return; }
+      if (!pos){ bar.style.left=''; bar.style.bottom=''; setMoved(false); return; }
       const w=bar.offsetWidth||40, h=bar.offsetHeight||20;
       const x=Math.max(w/2+4, Math.min(innerWidth-w/2-4, pos.x)), y=Math.max(0, Math.min(innerHeight-h-4, pos.y));
-      bar.style.left=x+'px'; bar.style.bottom=y+'px'; bar.classList.toggle('moved', y>2);
+      bar.style.left=x+'px'; bar.style.bottom=y+'px'; setMoved(y>2);
     };
     place();
     addEventListener('resize', place);
-    new MutationObserver(place).observe(bar, { attributes:true, attributeFilter:['class'] });   // folding changes its size
+    let wasFolded=bar.classList.contains('folded');
+    new MutationObserver(()=>{   // folding changes its size
+      const f=bar.classList.contains('folded');
+      if (f!==wasFolded){ wasFolded=f; place(); }
+    }).observe(bar, { attributes:true, attributeFilter:['class'] });
     let drag=null, moved=false;
     bar.addEventListener('pointerdown', e=>{
       if (e.button!==0) return;
