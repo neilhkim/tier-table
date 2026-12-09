@@ -5624,7 +5624,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const md=rtMd && rtWants(ta);
       wrap.className='rt-cm'+(md?' rt-md':'')+(vim?' rt-vim':'');
       for (const p of RT_STYLE) wrap.style[p]=cs[p];
-      wrap.style.minHeight=ta.offsetHeight+'px';
+      // CodeMirror 5 places its cursor wrong inside CSS zoom (the Tracks view's text size): at zoom
+      // .9 every position lands 10% short. So the editor undoes the zoom and scales its own sizes
+      // instead, and looks the same: at zoom .9, a 16px font becomes 14.4px at zoom 1.
+      const z=ta.currentCSSZoom||1;
+      if (Math.abs(z-1)>.001){
+        wrap.style.zoom=1/z;
+        for (const p of RT_STYLE) if (/px$/.test(wrap.style[p])) wrap.style[p]=parseFloat(wrap.style[p])*z+'px';
+      }
+      wrap.style.minHeight=ta.offsetHeight*z+'px';
       ta.after(wrap);
       const cm=CodeMirror(wrap, {
         value:ta.value,
@@ -5637,7 +5645,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const maxH=parseFloat(cs.maxHeight);
       if (isFinite(maxH)){
         const padV=parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom)+parseFloat(cs.borderTopWidth)+parseFloat(cs.borderBottomWidth);
-        cm.getScrollerElement().style.maxHeight=Math.max(40, maxH-padV)+'px';
+        cm.getScrollerElement().style.maxHeight=Math.max(40, (maxH-padV)*z)+'px';
       }
       ta.classList.add('rt-under');
       const st={ ta, cm, wrap, quiet:false, vim };
