@@ -932,9 +932,9 @@
     overflow:hidden; overflow-wrap:break-word; overscroll-behavior:contain;
     border:1px solid transparent; border-radius:inherit;
     white-space:pre-wrap; color:var(--ink);
-    background:var(--surface-2); cursor:text;
+    background:transparent; cursor:text;
   }
-  .ta-wrap.fmt-on > textarea{ /* kept in flow: it is still what sets the height */ opacity:0; }
+  .ta-wrap.fmt-on > textarea{ /* kept in flow: it is still what sets the height; its box shows, its text does not */ color:transparent; -webkit-text-fill-color:transparent; }
   /* Links inside the preview stay clickable; everything else passes focus to the field.
      Given the accent rather than the browser's default blue, which on the dark ground is
      nearly invisible. */
@@ -3055,6 +3055,8 @@
   /* Importance, Urgency and Willingness share one section: a row each, any of them left unpicked */
   /* Marker is retired (Category does its job): its section stays in the page for the code that reads it, never shown */
   #detail .dsec[data-k="marker"]{ display:none !important; }
+  /* no Tags field either: tags are the #words written in the title, brainstorm and notes */
+  #detail .dsec[data-k="tags"]{ display:none !important; }
   .em-pair{ display:flex; align-items:center; gap:8px; margin:0 0 6px; }
   .em-pair:last-child{ margin-bottom:12px; }
   .em-sub{ flex:0 0 78px; font:700 10.5px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); }
@@ -6483,8 +6485,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (kids) el.classList.add('rel-kids');
     // a custom mark always shows; the first #tag shows when Show › Tag is on (not twice)
     const mark='';   // REMNANT: Marker is retired; t.mark is kept but no longer shown
-    const tag0=markShow.tag ? ticketTags(t)[0] : null;
-    const tagMark=tag0 && '#'+tag0!==mark ? '#'+tag0 : '';
+    const tagMarks=markShow.tag ? ticketTags(t).slice(0,3).map(x=>'#'+x) : [];
+    const tagMark=tagMarks.length ? tagMarks[0] : '';
     const noteCount=isNote(t)?0:(t.notes||[]).filter(n=>(n?.text||'').trim()).length;
     const hasBrain=!isNote(t) && !!(t.brain||'').trim();
     const showCat = t.category && markShow.category, showTime = t.timec && markShow.time;
@@ -6511,7 +6513,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         s.title = t.action==='defined' ? 'Physical action defined' : 'Physical action not yet defined';
         m.append(s);
       }
-      for (const [mk,cls] of [[mark,'cr mk'],[tagMark,'cr mk tg']]) if (mk){ const s=document.createElement('span'); s.className=cls; s.textContent=mk.length>14?mk.slice(0,14)+'…':mk; s.title=mk; m.append(s); }
+      for (const [mk,cls] of [[mark,'cr mk'], ...tagMarks.map(x=>[x,'cr mk tg'])]) if (mk){ const s=document.createElement('span'); s.className=cls; s.textContent=mk.length>14?mk.slice(0,14)+'…':mk; s.title=mk; m.append(s); }
       if (showTime){ const s=document.createElement('span'); s.className='cr'; s.textContent=t.timec==='business'?'BH':'WK'; s.title=t.timec==='business'?'business hours':'weekend'; s.style.color=`var(--time-${t.timec})`; m.append(s); }
       if (noteCount){ const s=document.createElement('span'); s.className='cr note'; s.textContent='📝'+noteCount; s.title=noteCount+' note'+(noteCount>1?'s':''); m.append(s); }
       if (hasBrain){ const s=document.createElement('span'); s.className='cr brain'; s.textContent='🧠'; s.title='Has brainstorm'; m.append(s); }
@@ -22654,11 +22656,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // re-readable. The brainstorm field is the same kind of writing at ticket scale. Every other
   // textarea in the app is a title or a line in a list, where covering the box would cost more
   // than the markers are worth — so they keep the plain text they have always had.
-  const FMT_PREVIEW_SCOPE = '#journal, #brain-input';
+  const FMT_PREVIEW_SCOPE = '#journal, #brain-input, #detail-text';   // the ticket title too: its #tags light up
   const fmtPreviewable = ta => ta && ta.tagName==='TEXTAREA' && !ta.disabled
     && (ta.matches(FMT_PREVIEW_SCOPE) || ta.closest(FMT_PREVIEW_SCOPE))
-    // nothing to resolve: skip the whole overlay rather than cover the box for no reason
-    && FMT_CHARS.test(ta.value||'');
+    // nothing to resolve: skip the whole overlay rather than cover the box for no reason.
+    // A #tag counts: it is shown as a tag whenever the field is not being edited
+    && (FMT_CHARS.test(ta.value||'') || /(^|[^\w#])#[\w-]*[a-z_-]/i.test(ta.value||''));
 
   function hideFmtPreview(ta){
     const host=ta && ta.closest('.ta-wrap');
@@ -22937,6 +22940,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // the panel is about to be refilled by assignment, which fires no event: drop any preview
     // still standing over the ticket that was open
     clearFmtPreviews(detail);
+    // once the fields are filled, the title and brainstorm show their #tags (and formatting) until clicked into
+    setTimeout(()=>{ for (const id of ['#detail-text','#brain-input']){ const ta=$(id); if (ta && !detail.hidden && document.activeElement!==ta) showFmtPreview(ta); } }, 60);
     // Opening the info panel IS the act of reading a Reference note.
     if (isPerm(t)) markPermRead(t);
     // a project's category and progress live on its record, and the column may have changed
