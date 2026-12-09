@@ -14302,7 +14302,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     setView('proj');
     const go=()=>{
       const el=[...document.querySelectorAll('#proj-cols .proj-panel')].find(e=>e.dataset.project===name);
-      if (!el) return;
+      if (!el){ openProjectDetail(name); return; }   // filtered or paused out of the columns: its ticket, then
       el.scrollIntoView({ inline:'center', block:'nearest', behavior:'smooth' });
       el.classList.remove('found-flash'); void el.offsetWidth; el.classList.add('found-flash');
       setTimeout(()=>el.classList.remove('found-flash'), 1600);
@@ -18239,6 +18239,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return tasks.some(t=>String(t.id)===String(rec.id));   // a live ticket, merely filtered out
   }
   function findViewFor(rec){
+    // a project ticket is drawn as its whole panel in Projects, never as a card in any pool
+    if (isProject(rec) && projectOf(rec)) return 'proj';
     if (findHas(findPool(view), rec)) return view;
     if (findFilterHidden(view, rec)) return view;     // staying put only costs a filter
     for (const v of FIND_ELSEWHERE) if (v!==view && findHas(findPool(v), rec)) return v;
@@ -18409,6 +18411,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const v=findViewFor(rec);
     closeFind();
     if (!v){ openDetail(rec); return; }   // nowhere to point at — the sheet is the honest answer
+    if (v==='proj' && isProject(rec)){ showProjectInProjects(projectOf(rec).name); return; }
     if (v!==view) setView(v); else renderNoPush();
     requestAnimationFrame(()=>revealTicket(rec, v));
   }
