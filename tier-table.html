@@ -8032,7 +8032,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       c.classList.add('tag-hit');
       first = first || c;
     });
-    if (first && scroll) try{ first.scrollIntoView({ block:'center', behavior:'smooth' }); }catch(_){}
+    if (first && scroll){ revealDetailFor(first); try{ first.scrollIntoView({ block:'center', behavior:'smooth' }); }catch(_){} }   // a folded section would hide it
   }
   // Marks fade once the record is no longer the thing you just arrived at — any click that is
   // not on a marked box, or a switch to another view, puts it back to looking like itself.
@@ -22215,6 +22215,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     dsecShowOnly = dsecShowOnly===b.dataset.only ? null : b.dataset.only;
     dsecOnlyApply();
   });
+  // Something is about to be written into section k from elsewhere (a button outside it, or
+  // in another view): it must be on screen and open first, or the new box is hidden and the
+  // caret lands nowhere visible. Filled only / Empty only that hide it give way to every field;
+  // a fold is lifted (only on screen for Mine, so the saved layout is not rewritten).
+  function revealDetailSection(k){
+    const sec=dsecs.get(k); if (!sec) return;
+    if (sec.classList.contains('fo-hide')){ dsecShowOnly=null; dsecOnlyApply(); }
+    if (sec.classList.contains('folded')){
+      if (!dsecShowOnly && dsecLayout.use==='mine') sec.classList.remove('folded');
+      else { const fs=dsecFoldGet(); fs.delete(k); dsecFoldPut(fs); }
+    }
+  }
+  function revealDetailFor(el){
+    const sec=el && el.closest && el.closest('#detail .dsec');
+    if (sec && sec.dataset.k) revealDetailSection(sec.dataset.k);
+  }
   function dsecMarks(){
     if (!editing || detail.hidden) return;
     for (const [k,sec] of dsecs){
@@ -23250,7 +23266,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const newText=detailText.value.replace(/\s+$/,'');
     // Refuse the save and keep the panel open so the user can rename; returning early
     // leaves `editing` set, which every caller here treats as "still editing".
-    if (newText.trim() && blockDuplicateTitle(newText, t.id)){ detailText.focus(); detailText.select(); return; }
+    // Only a title that was changed is checked: a ticket that already shares its name with another
+    // (from a sync, or made before the rule) must still save its other edits untouched.
+    if (newText.trim() && titleKey(newText)!==titleKey(t.text) && blockDuplicateTitle(newText, t.id)){ detailText.focus(); detailText.select(); return; }
     // Named drafts are intent, not scratch: Done commits them rather than discarding them.
     // Runs after the mother's title has cleared its own duplicate check, so a refused save
     // never leaves a batch of daughters hanging off a ticket that was not saved.
@@ -25250,7 +25268,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           const zz=!!n._zz; delete n._zz;
           const full=!!n._full; delete n._full;
           if (full) requestAnimationFrame(()=>{ try{ ta.setSelectionRange(0,0); }catch(_){ } ta.focus(); openFieldFocus(ta); });
-          else requestAnimationFrame(()=>{ if (zz){ try{ ta.setSelectionRange(0,0); }catch(_){ } } ta.focus(); if (zz){ try{ ta.setSelectionRange(0,0); }catch(_){ } noteEditZz(ta); } });
+          else requestAnimationFrame(()=>{
+            revealDetailFor(ta);   // a folded or hidden Notes section would swallow the caret
+            if (zz){ try{ ta.setSelectionRange(0,0); }catch(_){ } }
+            ta.focus({ preventScroll:true });
+            if (zz){ try{ ta.setSelectionRange(0,0); }catch(_){ } noteEditZz(ta); }
+            else ta.scrollIntoView({ block:'center' });
+          });
         }
       } else {
         const txt=document.createElement('div'); txt.className='ntxt'+(n.text.trim()?'':' empty');
@@ -25838,7 +25862,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const go=()=>{
       const el=document.querySelector('#notes-grid .note[data-nid="'+cssEscape(String(nid))+'"]');
       if (!el) return;
-      const sec=el.closest('.dsec'); if (sec) sec.classList.remove('folded');   // shown, even if the layout keeps Notes folded
+      revealDetailFor(el);   // shown, even if the layout keeps Notes folded or Filled / Empty only hides it
       el.scrollIntoView({ block:'center' });
       el.classList.remove('found-flash'); void el.offsetWidth; el.classList.add('found-flash');
       setTimeout(()=>el.classList.remove('found-flash'), 1600);
@@ -26086,7 +26110,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   window.addEventListener('pointerup', ()=>endNote(false));
   window.addEventListener('pointercancel', ()=>endNote(true));
   attachNotesDrag(notesGrid);
-  $('#note-add').onclick=()=>{ closeOtherNoteEdits(editing, null); editing.notes.unshift({id:noteSeq++, text:'', hl:false, color:null, expanded:true, edit:true, _new:true, _orig:'', _focus:true, history:[], at:now()}); renderNotes(); save(); };
+  $('#note-add').onclick=()=>{ revealDetailSection('notes'); closeOtherNoteEdits(editing, null); editing.notes.unshift({id:noteSeq++, text:'', hl:false, color:null, expanded:true, edit:true, _new:true, _orig:'', _focus:true, history:[], at:now()}); renderNotes(); save(); };
   $('#note-expand').onclick=()=>{ editing.notes.forEach(n=>n.expanded=true); renderNotes(); save(); };
   $('#note-collapse').onclick=()=>{ editing.notes.forEach(n=>n.expanded=false); renderNotes(); save(); };
 
@@ -31843,6 +31867,7 @@ const SPRITES = {
   // Ring and focus the element a suggestion points at, once the view has rendered it.
   function spotlight(find){
     requestAnimationFrame(()=>{ const el=find(); if (!el) return;
+      revealDetailFor(el);   // in a folded or hidden section of the info panel it could not be seen
       el.scrollIntoView({ block:'center', behavior:'smooth' }); el.focus({ preventScroll:true });
       el.classList.remove('spot'); void el.offsetWidth; el.classList.add('spot'); });
   }
