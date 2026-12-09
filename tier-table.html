@@ -1802,6 +1802,23 @@
   @keyframes mc-pop{ 0%{ transform:scale(.85); } 60%{ transform:scale(1.2); } 100%{ transform:scale(1.1); } }
   @media (prefers-reduced-motion:reduce){ .mc-day, .mc-wn{ transition:none; animation:none !important; } }
   /* one dot per finished ticket, plus a hollow one when the day was written in */
+  /* a completed project's run, from start to finish: one thin bar per ticked project, at the
+     same height in every cell, so a range reads as one line across the weeks */
+  .mc-bands{ position:absolute; left:-2px; right:-2px; bottom:1px; display:flex; flex-direction:column; pointer-events:none; }
+  .mc-bands i{ display:block; }
+  .mc-bands i.s{ margin-left:calc(50% - 3px); border-radius:3px 0 0 3px; }
+  .mc-bands i.e{ margin-right:calc(50% - 3px); border-radius:0 3px 3px 0; }
+  .mc-bands i.s.e{ border-radius:3px; }
+  .cpr-legend{ margin-top:8px; display:flex; flex-direction:column; gap:3px; }
+  .cpr-row{ display:flex; align-items:center; gap:6px; font-size:11px; line-height:1.25; color:var(--ink-soft); cursor:pointer; border-radius:6px; padding:2px 4px; }
+  .cpr-row:hover{ background:rgba(128,128,128,.12); }
+  .cpr-sw{ flex:0 0 auto; width:12px; height:4px; border-radius:2px; }
+  .cpr-nm{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); font-weight:600; }
+  .cpr-when{ flex:0 0 auto; font:600 10px/1 ui-monospace,monospace; color:var(--muted); }
+  input.cp-pick{ flex:0 0 auto; width:16px; height:16px; margin:0; cursor:pointer; accent-color:var(--accent); }
+  .race-donegraph{ background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; padding:8px 10px; }
+  .race-dg-head{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px; font-size:11.5px; color:var(--muted); }
+  .race-dg-head span{ flex:1 1 auto; }
   .mc-dots{ position:absolute; left:0; right:0; bottom:2.5px; display:flex; justify-content:center; gap:1.5px; }
   .mc-dots i{ width:3px; height:3px; border-radius:50%; background:var(--ink-soft); opacity:.75; }
   .mc-dots i.wrote{ background:transparent; box-shadow:inset 0 0 0 1px var(--perm); }
@@ -9648,6 +9665,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
             cell.title=dayLabel(dk)+' — '+(n?n+' completed':'nothing completed')+(wrote?', journalled':'');
           } else cell.title=dayLabel(dk);
         }
+        const bands = opts.bands ? opts.bands(dk) : null;
+        if (bands && bands.length){
+          const n=bands.length, gap = n>4 ? 0 : 1, h=Math.max(1, Math.min(3, (9-gap*(n-1))/n));
+          const bx=document.createElement('span'); bx.className='mc-bands'; bx.style.gap=gap+'px';
+          for (const b of bands){
+            const i=document.createElement('i'); i.style.height=h+'px';
+            if (b){ i.style.background=b.color; if (b.s) i.classList.add('s'); if (b.e) i.classList.add('e'); }
+            bx.append(i);
+          }
+          cell.append(bx);
+          cell.style.paddingBottom=Math.ceil(n*h+gap*(n-1)+3)+'px';
+          const on=bands.filter(Boolean);
+          if (on.length) cell.title=dayLabel(dk)+'\n'+on.map(b=>b.name+(b.s?' — started':b.e?' — completed':'')).join('\n');
+        }
         if (opts.onPick) cell.onclick=e=>{ e.stopPropagation(); opts.onPick(dk); };
         else if (!opts.onHover) cell.disabled=true;
         if (opts.onHover){
@@ -9919,13 +9950,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const mk = st.hovered ? monthKeyOf(st.ms) : (st.browse || monthKeyOf(st.ms));
     host.append(miniCal(mk, {
       highlight: d => (dk && d===dk) ? 'sel' : null,
-      ...(st.extra && { onStep: n=>{ st.browse=periodStep('month', mk, n); st.extra.onHover(null); calPanelRender(host); } }),
+      ...(st.extra && { onStep: n=>{ st.browse=periodStep('month', mk, n); if (st.extra.onHover) st.extra.onHover(null); else calPanelRender(host); } }),
       ...st.extra }));
     const foot=document.createElement('div'); foot.className='calp-foot';
     foot.textContent = st.hovered
       ? shortWhen(st.ms)
       : 'Hover a ticket to place it on the calendar';
     host.append(foot);
+    if (st.extra && st.extra.legend) host.append(st.extra.legend(host, st));
   }
   // Swing a panel to a date (hover) or let it fall back to its resting month (hover out).
   function calPanelShow(host, ms, note){
@@ -13239,6 +13271,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Group by: how the lanes are split under headers. Kept per device.
   let raceGroup='none';
   try{ const v=localStorage.getItem('tier-table-race-group'); if (v) raceGroup=v; }catch(_){ }
+  // Completed: the lanes are the completed projects, over a graph of their progress to the finish
+  let raceDone=false;
+  try{ raceDone=localStorage.getItem('tier-table-race-done')==='1'; }catch(_){ }
   // Each way of grouping: its label, and for a runner r the groups it goes in as [[key, label], …]
   // (a ticket with two tags goes in both), and the order of the groups (lower first).
   const RACE_GROUPS={
@@ -13271,7 +13306,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     race.append(main);
 
     const head=document.createElement('div'); head.className='race-head';
-    const h=document.createElement('h4'); h.textContent='Race';
+    const h=document.createElement('h4'); h.textContent = raceDone ? 'Race · Completed' : 'Race';
     const toggles=document.createElement('div'); toggles.className='race-toggles';
     const mkToggle=(label,title,get,set)=>{
       const b=document.createElement('button'); b.textContent=label; b.title=title;
@@ -13279,8 +13314,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       b.onclick=()=>{ set(!get()); persist(); renderRace(); };   // view-only toggle: no push
       toggles.append(b);
     };
-    mkToggle('Exclude 0%','Hide tickets that have not started', ()=>raceHide0, v=>raceHide0=v);
-    mkToggle('Exclude 100%','Hide tickets that already crossed the finish line', ()=>raceHide100, v=>raceHide100=v);
+    if (!raceDone){
+      mkToggle('Exclude 0%','Hide tickets that have not started', ()=>raceHide0, v=>raceHide0=v);
+      mkToggle('Exclude 100%','Hide tickets that already crossed the finish line', ()=>raceHide100, v=>raceHide100=v);
+    }
+    { const b=document.createElement('button'); b.textContent='✓ Completed';
+      b.title = raceDone ? 'Back to the race of live work' : 'Completed projects only, with a graph of how each one got to 100%';
+      b.classList.toggle('on', raceDone);
+      b.onclick=()=>{ raceDone=!raceDone; try{ localStorage.setItem('tier-table-race-done', raceDone?'1':''); }catch(_){ } renderRace(); };
+      toggles.append(b); }
     if (!RACE_GROUPS[raceGroup]) raceGroup='none';
     const gb=document.createElement('label'); gb.className='race-group'; gb.textContent='Group by ';
     const gs=document.createElement('select');
@@ -13312,11 +13354,37 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       .filter(r=>!(raceHide100 && r.p===100))
       .sort((a,b)=> b.p-a.p || a.t.order-b.t.order);
 
-    const runners=[...projRunners, ...taskRunners];
-    const cmp=document.createElement('button'); cmp.className='rl-btn race-cmp'; cmp.type='button'; cmp.textContent='📈 Compare';
-    cmp.title='Several progresses on one graph — tick which to show';
-    cmp.onclick=()=>openProgressCompare(runners);
-    head.append(cmp);
+    // Completed mode: the archived projects, newest finish first
+    const doneRunners = raceDone ? completedProjects
+      .filter(pr=>!catFilter || pr.category===catFilter)
+      .slice().sort((a,b)=>(b.completedAt||0)-(a.completedAt||0))
+      .map(pr=>({ proj:pr, t:pr.ticket||null, p:100, done:true })) : [];
+    const runners = raceDone ? doneRunners : [...projRunners, ...taskRunners];
+    if (!raceDone){
+      const cmp=document.createElement('button'); cmp.className='rl-btn race-cmp'; cmp.type='button'; cmp.textContent='📈 Compare';
+      cmp.title='Several progresses on one graph — tick which to show';
+      cmp.onclick=()=>openProgressCompare(runners);
+      head.append(cmp);
+    }
+    // the graph: every ticked completed project's progress from its start to its finish
+    let cpList=[];
+    if (raceDone && doneRunners.length){
+      const picked=cpPickedGet();
+      cpList=doneRunners.filter(r=>picked.has(r.proj.name)).map(r=>r.proj);
+      const box=document.createElement('div'); box.className='race-donegraph';
+      const gh=document.createElement('div'); gh.className='race-dg-head';
+      const say=document.createElement('span');
+      say.textContent = cpList.length ? cpList.length+' of '+doneRunners.length+' completed projects drawn — tick lanes below to choose. Point at a line for its name and date.' : 'Tick lanes below to draw their progress.';
+      gh.append(say);
+      const mk=(txt, tip, fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='rl-btn'; b.textContent=txt; b.title=tip; b.onclick=()=>{ fn(); renderRace(); }; gh.append(b); };
+      mk('All', 'Draw every completed project listed', ()=>cpPickPut([...cpPickedGet(), ...doneRunners.map(r=>r.proj.name)]));
+      mk('None', 'Clear the graph', ()=>{ const names=new Set(doneRunners.map(r=>r.proj.name)); cpPickPut([...cpPickedGet()].filter(n=>!names.has(n))); });
+      mk('Newest 5', 'The five finished most recently', ()=>{ const names=new Set(doneRunners.map(r=>r.proj.name)); cpPickPut([...[...cpPickedGet()].filter(n=>!names.has(n)), ...doneRunners.slice(0,5).map(r=>r.proj.name)]); });
+      box.append(gh);
+      pgView=null;
+      if (cpList.length) box.append(progSvg(cpList.map(p=>({ pts:cpProgPoints(p), color:cpColor(p), name:p.name, end:p.completedAt }))));
+      main.append(box);
+    }
 
     // the rail: one standing calendar for the whole view, same shape as the Projects sidebar
     const side=document.createElement('div'); side.className='race-side';
@@ -13326,7 +13394,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const track=document.createElement('div'); track.className='race-track';
     if (!runners.length){
       const e=document.createElement('div'); e.className='race-empty';
-      e.textContent='No runners — set a progress value on a ticket or a project, or turn off the exclusions above.';
+      e.textContent = raceDone ? (catFilter ? 'No completed projects in this category.' : 'No completed projects yet — finish one from its column menu in the Projects view.')
+        : 'No runners — set a progress value on a ticket or a project, or turn off the exclusions above.';
       track.append(e);
     } else {
       // REMNANT: a 'finish line' was drawn at the panel's right edge; it sat past the % column, not at 100%.
@@ -13336,14 +13405,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         // colour and progress live; its ticket half only supplies the flags and the menu.
         const lane=document.createElement('div');
         lane.className='race-lane'+(p===100?' done':'')+(proj?' projlane':'');
-        if (t) lane.dataset.id=t.id;
-        const col = proj ? (projectColorCss(proj.color) || 'var(--accent)') : tierVar(t.tier);
+        if (t && !r.done) lane.dataset.id=t.id;
+        const col = r.done ? cpColor(proj) : proj ? (projectColorCss(proj.color) || 'var(--accent)') : tierVar(t.tier);
         const name=document.createElement('span'); name.className='rl-name';
         const label = proj ? proj.name : (t.text||'(untitled)');
         name.textContent=label; name.title=label;
         name.style.borderLeftColor=col;
-        name.onclick=()=>{ proj ? openProjectDetail(proj.name) : openDetail(t); };
-        if (proj){
+        name.onclick=()=>{ r.done ? openDrawer('completed-projects') : proj ? openProjectDetail(proj.name) : openDetail(t); };
+        if (r.done) name.title=label+'\n'+cpRangeWords(proj)+'\n\nClick to see it in Completed projects';
+        if (proj && !r.done){
           // the priority the block is ordered by, said out loud on the lane itself
           const pr=PRIORITY[proj.priority];
           const chip=document.createElement('span');
@@ -13356,7 +13426,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const fill=document.createElement('span'); fill.className='rl-fill';
         fill.style.width=p+'%'; fill.style.background=col;
         bar.append(fill);
-        const histOf = proj ? (projectTicketOf(proj) || t) : t;
+        const histOf = r.done ? null : proj ? (projectTicketOf(proj) || t) : t;
+        if (r.done){
+          bar.classList.add('rl-bar-click'); bar.title='Click for its progress from start to finish';
+          bar.addEventListener('pointerdown', e=>e.stopPropagation());
+          bar.onclick=e=>{ e.stopPropagation(); openProgressGraph(t, proj.name, col, cpProgPoints(proj)); };
+        }
         if (histOf){
           bar.classList.add('rl-bar-click'); bar.title='Click for progress over time';
           bar.addEventListener('pointerdown', e=>e.stopPropagation());
@@ -13368,15 +13443,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         }
         const pct=document.createElement('span'); pct.className='rl-pct'; pct.textContent=p+'%';
         // when this lane last moved — the fact the calendar rail is here to place
-        const moved=(proj?proj.progressAt:t.progressAt)||null;
+        const moved=(r.done ? proj.completedAt : proj?proj.progressAt:t.progressAt)||null;
         const when=document.createElement('span'); when.className='rl-when';
-        when.textContent = moved ? agoWords(moved) : '—';
-        when.title = moved ? 'Progress last updated '+shortWhen(moved) : 'Progress has never been updated';
+        when.textContent = r.done ? cpDays(proj)+'d' : moved ? agoWords(moved) : '—';
+        when.title = r.done ? cpRangeWords(proj) : moved ? 'Progress last updated '+shortWhen(moved) : 'Progress has never been updated';
         lane.append(name,bar,flags,pct,when);
+        if (r.done){
+          const pick=document.createElement('input'); pick.type='checkbox'; pick.className='cp-pick';
+          pick.checked=cpPickedGet().has(proj.name);
+          pick.title='Draw it on the graph above and its run on the calendar';
+          pick.onchange=()=>{ cpPickToggle(proj.name, pick.checked); renderRace(); };
+          lane.prepend(pick);
+        }
         if (moved) lane.classList.add('has-move');
-        if (t) lane.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(t, e.clientX, e.clientY, ()=>renderRace()); });
+        if (t && !r.done) lane.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(t, e.clientX, e.clientY, ()=>renderRace()); });
         // hovering the lane swings the rail's calendar to the day the progress last moved
-        attachCalHover(lane, moved, raceCal, false, 'Progress updated');
+        attachCalHover(lane, moved, raceCal, false, r.done ? 'Completed' : 'Progress updated');
         return lane;
       };
       const G=RACE_GROUPS[raceGroup];
@@ -13404,8 +13486,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     race.append(side);
     // rests on the most recent movement among the lanes actually on screen, so the panel
     // reflects the exclusions above rather than the whole board
-    const newestMove=runners.reduce((m,r)=>Math.max(m, (r.proj?r.proj.progressAt:r.t.progressAt)||0), 0);
-    calPanelInit(raceCal, newestMove||null, 'Progress updated');
+    const newestMove=runners.reduce((m,r)=>Math.max(m, (r.done?r.proj.completedAt:r.proj?r.proj.progressAt:r.t.progressAt)||0), 0);
+    if (raceDone){ const ex=cpCalExtra(cpList); calPanelInit(raceCal, newestMove||null, cpList.length ? 'Runs · start → completed' : 'Completed', ex || undefined); }
+    else calPanelInit(raceCal, newestMove||null, 'Progress updated');
   }
 
   // A pop-up line chart of a ticket's progress against the date. Changes made before the
@@ -13546,7 +13629,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const day=d0.getTime(), ms=day+DAY-1;
       const gx=Math.max(L, Math.min(W-R, xOf(day+DAY/2)));
       // lines resting at 0% are left out: at the start every line sits there
-      const vals=series.map(sr=>({ sr, v:valAt(sr.pts, ms) })).filter(o=>o.v>0);
+      const vals=series.filter(sr=>!sr.end || day<=sr.end).map(sr=>({ sr, v:valAt(sr.pts, ms) })).filter(o=>o.v>0);
       if (!vals.length){ hideHover(); return; }
       const near=Math.min(...vals.map(o=>Math.abs(yOf(o.v)-y)));
       // within 4 px of the nearest line counts as "on it"
@@ -13560,7 +13643,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const pc=document.createElement('b'); pc.textContent=o.v+'%';
         const f=flatAt(o.sr.pts, ms);
         const fl=document.createElement('span'); fl.className='pg-tip-flat';
-        fl.textContent='flat '+flatWords(f.len)+(f.open ? ' so far' : '');
+        fl.textContent = (o.sr.end && o.v>=100) ? 'completed '+dayStamp(o.sr.end) : 'flat '+flatWords(f.len)+(f.open ? ' so far' : '');
         row.append(sw, nm, pc, fl); tip.append(row);
       }
       guide.setAttribute('x1', gx); guide.setAttribute('x2', gx); guide.style.display='';
@@ -13635,12 +13718,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     draw();
     ov.hidden=false; ov.focus();
   }
-  function openProgressGraph(t, projName, color){
-    const { pts, hist }=progPoints(t);
+  function openProgressGraph(t, projName, color, ready){
+    const { pts, hist }= ready ? { pts:ready, hist:ready.slice(1, -2) } : progPoints(t);
     pgView=null;
     const ov=progOverlay('prog-graph');
     ov.querySelector('.pg-t').textContent='Progress — '+(projName || String(t.text||'').split(String.fromCharCode(10))[0] || '(untitled)');
-    ov.querySelector('.pg-body').replaceChildren(progSvg([{ pts, color }]));
+    ov.querySelector('.pg-body').replaceChildren(progSvg([{ pts, color, end: ready ? pts[pts.length-1][0] : undefined }]));
     ov.querySelector('.pg-note').textContent = hist.length
       ? hist.length+' change'+(hist.length===1?'':'s')+' recorded. Point at a dot for its date.'
       : 'Only the latest change is known — each change from now on is recorded.';
@@ -14686,7 +14769,59 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return completed.filter(x=>x.completedAt && ((x.project||null)===p.name || ids.has(String(x.id))))
       .sort((a,b)=>(b.completedAt||0)-(a.completedAt||0));
   };
+  let cpFocusMs=null;   // the start of the run ticked last: where the drawer's calendar opens
   const cpOpen=new Set();   // which archived projects are unfolded in the drawer (view state)
+  // Completed projects ticked to compare: their runs (start → completion) are drawn on the
+  // Completed projects calendar, and their progress on the Race view's Completed graph. One
+  // choice for both, kept per device by name. Until something is ticked, the 5 newest are.
+  let cpPicked=null;
+  try{ const v=JSON.parse(localStorage.getItem('tier-table-cp-picked')); if (Array.isArray(v)) cpPicked=new Set(v); }catch(_){ }
+  const cpPickedGet=()=>cpPicked || new Set([...completedProjects].sort((a,b)=>(b.completedAt||0)-(a.completedAt||0)).slice(0,5).map(p=>p.name));
+  function cpPickPut(set){ cpPicked=new Set(set); try{ localStorage.setItem('tier-table-cp-picked', JSON.stringify([...cpPicked])); }catch(_){ } }
+  function cpPickToggle(name, on){ const s=new Set(cpPickedGet()); if (on) s.add(name); else s.delete(name); cpPickPut(s); }
+  // when an archived project began: its own stamp, its ticket's, when it was promoted, or its
+  // earliest finished ticket — failing all of those, the day it was completed
+  function cpStartOf(p){
+    const c=[p.createdAt, p.ticket && p.ticket.createdAt, p.origin && (p.origin.convertedAt || p.origin.createdAt)].filter(x=>typeof x==='number' && x>0);
+    if (c.length) return Math.min(c[0], p.completedAt||c[0]);
+    const ts=archivedDone(p).map(x=>x.createdAt).filter(Boolean);
+    return ts.length ? Math.min(...ts) : (p.completedAt||now());
+  }
+  const cpColor=p=>projectColorCss(p.color) || PG_COLORS[Math.max(0, completedProjects.indexOf(p)) % PG_COLORS.length];
+  const cpDays=p=>Math.max(1, Math.round(((p.completedAt||now())-cpStartOf(p))/DAY)+1);
+  const cpRangeWords=p=>dayStamp(cpStartOf(p))+' → '+dayStamp(p.completedAt)+' · '+cpDays(p)+' day'+(cpDays(p)===1?'':'s');
+  // Progress over its life, ending at completion: 0 at the start, each recorded change, 100 at the end.
+  function cpProgPoints(p){
+    const a=cpStartOf(p), b=p.completedAt||now();
+    const hist=((p.ticket && p.ticket.progHist)||[]).filter(x=>Array.isArray(x) && isFinite(x[0]) && isFinite(x[1]) && x[0]>=a && x[0]<b && x[1]<100);
+    const pts=[[a,0], ...hist].sort((x,y)=>x[0]-y[0]);
+    pts.push([b,100], [b,100]);   // the repeat ends the line and leaves a dot on the finish
+    return pts;
+  }
+  // The extras that draw the ticked projects' runs on a standing calendar, with a legend under
+  // it (a row click turns the calendar to that run's first month).
+  function cpCalExtra(list){
+    if (!list.length) return null;
+    const runs=list.map(p=>({ p, a:dayKeyOf(cpStartOf(p)), b:dayKeyOf(p.completedAt||now()), color:cpColor(p) }));
+    return {
+      dots:false,
+      bands: dk => runs.some(r=>dk>=r.a && dk<=r.b) ? runs.map(r=>(dk>=r.a && dk<=r.b) ? { color:r.color, s:dk===r.a, e:dk===r.b, name:r.p.name } : null) : null,
+      legend:(host, st)=>{
+        const lg=document.createElement('div'); lg.className='cpr-legend';
+        for (const r of runs){
+          const row=document.createElement('div'); row.className='cpr-row';
+          row.title=r.p.name+'\n'+cpRangeWords(r.p)+'\n\nClick to turn the calendar to where it started';
+          const sw=document.createElement('span'); sw.className='cpr-sw'; sw.style.background=r.color;
+          const nm=document.createElement('span'); nm.className='cpr-nm'; nm.textContent=r.p.name;
+          const wh=document.createElement('span'); wh.className='cpr-when'; const yr=String(new Date().getFullYear()), md=k=>k.slice(0,4)===yr ? k.slice(5).replace('-','/') : "'"+k.slice(2).replace(/-/g,'/'); wh.textContent=md(r.a)+'→'+md(r.b);
+          row.append(sw, nm, wh);
+          row.onclick=e=>{ e.stopPropagation(); st.browse=monthKeyOf(cpStartOf(r.p)); st.hovered=false; st.ms=st.restMs; st.note=''; calPanelRender(host); };
+          lg.append(row);
+        }
+        return lg;
+      },
+    };
+  }
   // Taking a PJ note OUT of an archive is a deliberate act: it becomes a live note of the chosen
   // kind with no project, and leaves the record.
   function extractArchivedPJNote(p, n, kind){
@@ -29210,7 +29345,13 @@ const SPRITES = {
     if (drawerMode==='completed-projects'){
       const src=completedProjects.filter(p=>!q||fuzzyHas(p.name, q)||fuzzyHas(p.note, q)||(p.pjNotes||[]).some(n=>fuzzyHas(n.text, q)));
       const newestCP=src.reduce((m,p)=>Math.max(m, p.completedAt||0), 0);
-      calPanelInit(doneCal, newestCP||null, 'Completed');
+      // ticked records draw their runs; the calendar opens on the month the last-ticked one began
+      const cpCal=()=>{
+        const picked=cpPickedGet(), list=completedProjects.filter(p=>picked.has(p.name));
+        const ex=cpCalExtra(list);
+        calPanelInit(doneCal, cpFocusMs || newestCP || null, list.length ? 'Completed · '+list.length+' run'+(list.length===1?'':'s')+' shown' : 'Completed', ex || undefined);
+      };
+      cpCal();
       if (!src.length){ listEl.innerHTML='<div class="list-empty">'+(q?'No completed projects match that search.':'No completed projects yet — finish one from its column menu in the Projects view.')+'</div>'; return; }
       for (const p of src){
         const item=document.createElement('div'); item.className='item done-item';
@@ -29231,6 +29372,7 @@ const SPRITES = {
         if ((p.note||'').trim()) bits.push('note kept');
         if ((p.dod||'').trim()) bits.push('definition of done kept');
         const doneTix=archivedDone(p), pjn=(p.pjNotes||[]);
+        bits.unshift(cpRangeWords(p));
         if (doneTix.length) bits.push(doneTix.length+' completed');
         if (pjn.length) bits.push(pjn.length+' project note'+(pjn.length===1?'':'s'));
         t2.textContent=bits.join(' · ');
@@ -29255,7 +29397,12 @@ const SPRITES = {
           completedProjects=completedProjects.filter(x=>x!==p); save(); renderList(); render();
         };
         const btns=document.createElement('div'); btns.className='item-btns'; btns.append(reopen,kill);
-        item.append(dot,it,btns);
+        const pick=document.createElement('input'); pick.type='checkbox'; pick.className='cp-pick';
+        pick.checked=cpPickedGet().has(p.name);
+        pick.title='Show when this project ran (start → completion) on the calendar — tick several to see them side by side';
+        pick.onclick=e=>e.stopPropagation();
+        pick.onchange=()=>{ cpPickToggle(p.name, pick.checked); cpFocusMs = pick.checked ? cpStartOf(p) : null; cpCal(); };
+        item.append(pick,dot,it,btns);
         attachCalHover(item, p.completedAt, doneCal, false, 'Completed');
         listEl.append(item);
       }
