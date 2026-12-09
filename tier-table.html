@@ -3205,7 +3205,6 @@
   #detail.ro #detail-comp-split,
   #detail.ro #detail-del-top{ display:none !important; }
   /* a completed ticket keeps Del: it asks Y/N, then deletes the record for good */
-  #detail.ro.ro-done #detail-del-top{ display:inline-flex !important; }
 
   .actions{ display:flex; gap:8px; margin-top:16px; }
   .btn{ cursor:pointer; font-weight:700; font-size:12px; line-height:1; border-radius:10px; padding:11px 14px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); }
@@ -4677,6 +4676,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 .proj-empty-btn .pe-main{ font:700 13.5px/1.2 ui-sans-serif,system-ui,sans-serif; color:var(--accent); }
 .proj-empty-btn .pe-sub{ font-size:11px; color:var(--muted); }
 #detail.ro #detail-daughter, #detail.ro #detail-do, #detail.ro #detail-do-dd{ display:none; }
+/* a completed ticket being edited: nothing to complete, start or split */
+#detail.done-edit #detail-comp-split, #detail.done-edit #detail-daughter, #detail.done-edit #detail-do, #detail.done-edit #detail-do-dd{ display:none !important; }
 #detail-do-dd{ padding-left:4px; padding-right:4px; margin-left:-4px; }
 #detail-do.on{ background:#3fae74; border-color:#3fae74; color:#fff; }
 /* the info panel's header buttons, a size down */
@@ -22981,9 +22982,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     draftProgByLog=false; detailText.value=t.text; draftTier=inSomeday(t)?'SD':t.tier; draftKind=t.kind||'task'; draftSpecial=[...(t.special||[])]; draftMark=t.mark||''; draftEffort=effortFrom(t); draftEst=estFrom(t); draftWilling=t.willing||null; draftCat=t.category||null; draftTime=t.timec||null; draftTags=[...(t.tags||[])]; draftExempt=!!t.forgetExempt; draftHl=t.highlight||0; draftNoteColor=normNoteColor(t.noteColor); draftEmImportance=t.emImportance||null; draftEmUrgency=t.emUrgency||null; draftProgress=t.progress||0; draftProject=t.project||null; draftAction=t.action||null;
     updateDetailTitle(t.text);
     detailIsNew = !!(opts&&opts.isNew);
-    detailReadonly = !!(opts&&opts.readonly);
+    // a completed ticket opens editable (only forgotten ones stay read only); it keeps its place in Completed
+    const isDoneT=completed.includes(t);
+    detailReadonly = !!(opts&&opts.readonly) && !isDoneT;
     detail.classList.toggle('ro', detailReadonly);
-    detail.classList.toggle('ro-done', detailReadonly && completed.includes(t));
+    detail.classList.toggle('done-edit', isDoneT);
     // a forgotten ticket gets a Revive button at the top: back to its old tier, sheet closes
     const rv=$('#detail-revive'); rv.hidden=!forgotten.includes(t);
     rv.onclick=()=>{ detail.hidden=true; editing=null; detailReadonly=false; drawerReturnPending=false; doRestore(forgotten, t, t.tier||null); save(); revealRevived(t.id); };
@@ -23158,12 +23161,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const progMoved = snapPct(draftProgress)!==snapPct(t.progress);
     // an edit to an existing ticket moves its progress a step (selfStep) — unless you set the
     // progress yourself, or a log entry just did
-    const editBump = changedOther && !progMoved && !detailIsNew;
+    const isDoneT = completed.includes(t);
+    const editBump = changedOther && !progMoved && !detailIsNew && !isDoneT;
     const changed = changedOther || progMoved || editBump;
     // No title means no ticket — but if anything else was filled in (or this is an existing
     // ticket whose title was erased), that is work, so ask before throwing it away. The sheet
     // stays open meanwhile: `editing` stays set, which every caller reads as "not closed".
     // A new project starts under a placeholder title, so its title alone does not count.
+    if (isDoneT && !newText.trim()){ detailText.value=t.text; detailText.focus(); return; }   // a completed ticket keeps a title
     if (!newText.trim() && !blankDiscardOk){
       const input = !detailIsNew || changed || (t.imgs||[]).length>0 || dcFilled().length>0 || scFilled().length>0;
       if (input && !(isProject(t) && detailIsNew)){ confirmBlankDiscard(t); return; }
@@ -23189,13 +23194,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     t.special=[...draftSpecial]; syncDoneAt(t);
     t.waitingOn = draftSpecial.includes('waiting') ? draftWaitingOn.trim() : '';
     const toSD = draftTier==='SD', newTier = toSD ? null : draftTier;
-    if (newTier!==t.tier){ t.tier=newTier; t.order=orderForInsert(displayKeyFor(newTier),null); moveFamilyToTier(t, newTier); }
+    if (isDoneT){ if (!toSD) t.tier=newTier; }   // finished: record the tier, move nothing
+    else if (newTier!==t.tier){ t.tier=newTier; t.order=orderForInsert(displayKeyFor(newTier),null); moveFamilyToTier(t, newTier); }
     // Someday is a separate list: move the ticket across when its tier button says so
-    if (toSD && !inSomeday(t)){ tasks=tasks.filter(x=>x!==t); someday.push(t); }
+    if (isDoneT){}
+    else if (toSD && !inSomeday(t)){ tasks=tasks.filter(x=>x!==t); someday.push(t); }
     else if (!toSD && inSomeday(t)){ someday=someday.filter(x=>x!==t); tasks.push(t); } // logged by logPropChanges
     const catWas=t.category||null;
     t.category=draftCat||null;
-    if (t.category!==catWas) moveFamilyToCategory(t, t.category);   // only a change spreads
+    if (t.category!==catWas && !isDoneT) moveFamilyToCategory(t, t.category);   // only a change spreads
     t.timec=draftTime||null;
     t.action=draftAction||null;
     t.tags=[...draftTags];
