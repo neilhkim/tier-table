@@ -1443,8 +1443,8 @@
   .jr-log-in:focus{ border-color:var(--accent); }
   .tl-copy-wrap{ display:inline-flex; gap:4px; }
   /* Darkened (the opposite of a star): pushed back until turned off; full again under the mouse */
-  .card.dimmed{ opacity:.4; filter:saturate(.4) brightness(.8); transition:opacity .15s, filter .15s; }
-  .card.dimmed:hover, .card.dimmed.sel{ opacity:.85; filter:none; }
+  .dimmed{ opacity:.4; filter:saturate(.4) brightness(.8); transition:opacity .15s, filter .15s; }
+  .dimmed:hover, .dimmed.sel, .dimmed.active{ opacity:.85; filter:none; }
   /* a picture standing in for an entry's title: about 3 lines tall */
   img.pic-title{ height:4.2em; max-width:14em; object-fit:cover; vertical-align:top; margin:1px 4px 1px 0;
     border-radius:5px; border:1px solid var(--line); cursor:zoom-in; }
@@ -6485,6 +6485,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
   // Touching a ticket that was about to be forgotten rescues it, which counts as a streak action
   // (streakKeepAt, see streakInfo) just as a completion does.
+  // Darkened and "not important" are one mark: a ticket marked not important (in the Matrix,
+  // the ticket sheet or a menu) is drawn dark, and darkening one marks it not important.
+  const isDim = t => !!t && t.emImportance==='low';
   const touch = t => {
     if (!t.forgetExempt && !isNote(t) && !isProject(t) && daysLeft(t)<=WARN_DAYS) streakKeepAt=now();
     t.lastTouched = now();
@@ -6528,7 +6531,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (vMode && selCursor!=null && String(selCursor)===String(t.id)) el.classList.add('vcursor');
     el.style.setProperty('--tier',tierVar(t.tier));
     if (t.highlight===1) el.classList.add('hl1'); else if (t.highlight>=2) el.classList.add('hl2');
-    if (t.dim) el.classList.add('dimmed');
+    if (isDim(t)) el.classList.add('dimmed');
     if (t.cf && t.cf!==1) el.style.setProperty('--cf',t.cf);
     if (isNote(t)){ el.classList.add('notecard');
       // a coloured note wears its colour: spine and a tint under the hatch
@@ -6925,6 +6928,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   // see memoIdx(): the ticket lookups are indexed for the length of one redraw
   let renderMemo=null;
+  // Darkened tickets in every list: rows and cards that carry data-id are marked after each
+  // redraw. The Matrix is left alone — its quadrant already says "not important".
+  function markDimmed(){
+    const dim=new Set();
+    for (const arr of [tasks, someday]) for (const t of arr) if (isDim(t)) dim.add(String(t.id));
+    for (const el of document.querySelectorAll('[data-id]')){
+      const on=dim.has(el.dataset.id) && !el.closest('#em, #ctx, #ctx-sub, .ctxcust-row');
+      if (el.classList.contains('dimmed')!==on) el.classList.toggle('dimmed', on);
+    }
+  }
+  let markDimmedQ=false;
+  new MutationObserver(()=>{ if (markDimmedQ) return; markDimmedQ=true; requestAnimationFrame(()=>{ markDimmedQ=false; markDimmed(); }); })
+    .observe(document.body, { childList:true, subtree:true });
   function render(){
     // a render nested inside another (a blur handler fired by the teardown) may follow a data
     // change, so each starts on fresh indexes and hands the outer one fresh ones back
@@ -17642,7 +17658,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     items.push(
       { label:'Open note', fn:()=>openDetail(t) },
-      { label:'★',  active:!!t.highlight, fn:()=>{ t.highlight=(t.highlight?0:1); touch(t); render(); } },
+      { label:'★',  active:!!t.highlight, fn:()=>{ t.highlight=(t.highlight?0:1); if (t.highlight) t.emImportance='high'; touch(t); render(); } },
       { label:'Turn into a Temp note', fn:()=>setTicketKind(t,'note') },
       { label:'Delete note', danger:true, fn:async ()=>{
           const ok=await askConfirm('Delete note "'+short(t.text)+'"?',
@@ -19333,9 +19349,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const items=[
       ...(SEL_VIEWS.includes(view) && !inSomeday(t) ? [{ mid:'select', ...openTicketMenuSelItem(t) }] : []),
       ...(SHRINK_VIEWS.includes(view) ? shrinkMenuItems(t, after) : []),
-      { mid:'star1', label:'Starred', active:!!t.highlight, fn:after(()=>{ t.highlight=(t.highlight?0:1); if (t.highlight) delete t.dim; render(); }) },
-      // the opposite of a star: the card is drawn dark until this is turned off (it does not wear off)
-      { mid:'dim', label:'Darkened', active:!!t.dim, fn:after(()=>{ if (t.dim) delete t.dim; else { t.dim=1; t.highlight=0; } render(); }) },
+      { mid:'star1', label:'Starred', active:!!t.highlight, fn:after(()=>{ t.highlight=(t.highlight?0:1); if (t.highlight) t.emImportance='high'; render(); }) },
+      // the opposite of a star: drawn dark until turned off (it does not wear off); the same mark as "not important"
+      { mid:'dim', label:'Darkened (not important)', active:isDim(t), fn:after(()=>{ if (isDim(t)) t.emImportance=null; else { t.emImportance='low'; t.highlight=0; } render(); }) },
     ];
     if (!isProject(t)) items.push({ mid:'tier', label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', fn:()=>openTierMenu(t,null,null,onAfter) });
     if (isNote(t)){   // every kind of note can be coloured
@@ -19443,7 +19459,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // and hidden ahead of time. A row's id, not its label, is what is remembered: labels change
   // with the ticket ("Set tier: S ▸").
   const CTX_CATALOG = [
-    ['select','Select (pick several)'], ['shrink','Shrink for an hour'], ['shrinkrest','Shrink all but this'], ['star1','Starred'], ['dim','Darkened'],
+    ['select','Select (pick several)'], ['shrink','Shrink for an hour'], ['shrinkrest','Shrink all but this'], ['star1','Starred'], ['dim','Darkened (not important)'],
     ['tier','Set tier'], ['colour','Colour (notes)'], ['flag','Set work status'],
     ['category','Category'], ['effort','Effort'], ['willing','Willingness'],
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
@@ -23925,7 +23941,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const on=(draftEmImportance||'')===val;
       const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label;
       if (on) b.style.background='var(--tier-S)';
-      b.title = on ? 'Click again to leave it unpicked' : ''; b.onclick=()=>{ draftEmImportance = (draftEmImportance===val ? null : val); renderEmImportanceRow(); }; w.append(b);
+      b.title = on ? 'Click again to leave it unpicked' : ''; b.onclick=()=>{ draftEmImportance = (draftEmImportance===val ? null : val); renderEmImportanceRow(); if (draftEmImportance==='low' && draftHl){ draftHl=0; renderHlRow(); } }; w.append(b);
     };
     mk('high','Important'); mk('low','Not important');
   }
@@ -26782,7 +26798,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const on=(draftHl||0)===val;
       const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label;
       if (on) b.style.background = val===0?'var(--ink-soft)' : 'var(--highlight-strong)';
-      b.onclick=()=>{ draftHl=val; renderHlRow(); }; w.append(b);
+      b.onclick=()=>{ draftHl=val; renderHlRow(); if (val===1 && draftEmImportance!=='high'){ draftEmImportance='high'; renderEmImportanceRow(); } }; w.append(b);
     };
     mk(0,'None'); mk(1,'Starred');
   }
@@ -31404,7 +31420,8 @@ const SPRITES = {
       if (t.kind==='perm') initPerm(t);
       migrateStatus(t);
       if (t.category===undefined) t.category=null; if (t.timec===undefined) t.timec=null; if (t.parentId===undefined) t.parentId=null; if (typeof t.lastTouched!=='number') t.lastTouched=now(); if (typeof t.createdAt!=='number') t.createdAt=t.lastTouched;
-      if (!t.emImportance) t.emImportance=null; if (!t.emUrgency) t.emUrgency=null; }
+      if (!t.emImportance) t.emImportance=null; if (!t.emUrgency) t.emUrgency=null;
+      if (t.dim){ t.emImportance='low'; delete t.dim; } }
     for (const arr of [tasks, forgotten, completed, someday]) for (const t of arr) if (t) migrateEffort(t);
     migrateProjectOrder();
     reconcileProjectTickets();   // a project from an older save has no ticket yet; build it now
@@ -33591,14 +33608,12 @@ const SPRITES = {
     ]));
     b('Priority ▾','Important / urgent (the Matrix), and ★', x=>selMenu(x, [
       { label:'Important'+mark(t=>t.emImportance==='high'), fn:()=>setField('Important','emImportance','high') },
-      { label:'Not important'+mark(t=>t.emImportance==='low'), fn:()=>setField('Not important','emImportance','low') },
+      { label:'Not important (darkened)'+mark(t=>t.emImportance==='low'), fn:()=>setField('Not important','emImportance','low') },
       { label:'Urgent'+mark(t=>t.emUrgency==='high'), fn:()=>setField('Urgent','emUrgency','high') },
       { label:'Not urgent'+mark(t=>t.emUrgency==='low'), fn:()=>setField('Not urgent','emUrgency','low') },
       { label:'Matrix: unset both', fn:()=>bulk('Matrix cleared', t=>{ t.emImportance=null; t.emUrgency=null; }) },
-      { label:'★ Star'+mark(t=>!!t.highlight), fn:()=>setField('★','highlight',1) },
+      { label:'★ Star (and important)'+mark(t=>!!t.highlight), fn:()=>bulk('★', t=>{ t.highlight=1; t.emImportance='high'; }) },
       { label:'No star', fn:()=>setField('Star cleared','highlight',0) },
-      { label:'Darkened'+mark(t=>!!t.dim), fn:()=>bulk('Darkened', t=>{ t.dim=1; t.highlight=0; }) },
-      { label:'Not darkened', fn:()=>bulk('Darkened cleared', t=>{ if (!t.dim) return false; delete t.dim; }) },
     ]));
     b('When ▾','Business hours or weekend', x=>selMenu(x, [
       { label:'Business hours'+mark(t=>t.timec==='business'), fn:()=>setField('Business hours','timec','business') },
