@@ -1442,6 +1442,9 @@
     background:var(--surface-2); color:var(--ink); font:13px/1.4 ui-sans-serif,system-ui,sans-serif; outline:none; }
   .jr-log-in:focus{ border-color:var(--accent); }
   .tl-copy-wrap{ display:inline-flex; gap:4px; }
+  /* Darkened (the opposite of a star): pushed back until turned off; full again under the mouse */
+  .card.dimmed{ opacity:.4; filter:saturate(.4) brightness(.8); transition:opacity .15s, filter .15s; }
+  .card.dimmed:hover, .card.dimmed.sel{ opacity:.85; filter:none; }
   /* a picture standing in for an entry's title: about 3 lines tall */
   img.pic-title{ height:4.2em; max-width:14em; object-fit:cover; vertical-align:top; margin:1px 4px 1px 0;
     border-radius:5px; border:1px solid var(--line); cursor:zoom-in; }
@@ -6525,6 +6528,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (vMode && selCursor!=null && String(selCursor)===String(t.id)) el.classList.add('vcursor');
     el.style.setProperty('--tier',tierVar(t.tier));
     if (t.highlight===1) el.classList.add('hl1'); else if (t.highlight>=2) el.classList.add('hl2');
+    if (t.dim) el.classList.add('dimmed');
     if (t.cf && t.cf!==1) el.style.setProperty('--cf',t.cf);
     if (isNote(t)){ el.classList.add('notecard');
       // a coloured note wears its colour: spine and a tint under the hatch
@@ -19329,7 +19333,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const items=[
       ...(SEL_VIEWS.includes(view) && !inSomeday(t) ? [{ mid:'select', ...openTicketMenuSelItem(t) }] : []),
       ...(SHRINK_VIEWS.includes(view) ? shrinkMenuItems(t, after) : []),
-      { mid:'star1', label:'Starred', active:!!t.highlight, fn:after(()=>{ t.highlight=(t.highlight?0:1); render(); }) },
+      { mid:'star1', label:'Starred', active:!!t.highlight, fn:after(()=>{ t.highlight=(t.highlight?0:1); if (t.highlight) delete t.dim; render(); }) },
+      // the opposite of a star: the card is drawn dark until this is turned off (it does not wear off)
+      { mid:'dim', label:'Darkened', active:!!t.dim, fn:after(()=>{ if (t.dim) delete t.dim; else { t.dim=1; t.highlight=0; } render(); }) },
     ];
     if (!isProject(t)) items.push({ mid:'tier', label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', fn:()=>openTierMenu(t,null,null,onAfter) });
     if (isNote(t)){   // every kind of note can be coloured
@@ -19437,7 +19443,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // and hidden ahead of time. A row's id, not its label, is what is remembered: labels change
   // with the ticket ("Set tier: S ▸").
   const CTX_CATALOG = [
-    ['select','Select (pick several)'], ['shrink','Shrink for an hour'], ['shrinkrest','Shrink all but this'], ['star1','Starred'],
+    ['select','Select (pick several)'], ['shrink','Shrink for an hour'], ['shrinkrest','Shrink all but this'], ['star1','Starred'], ['dim','Darkened'],
     ['tier','Set tier'], ['colour','Colour (notes)'], ['flag','Set work status'],
     ['category','Category'], ['effort','Effort'], ['willing','Willingness'],
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
@@ -33591,6 +33597,8 @@ const SPRITES = {
       { label:'Matrix: unset both', fn:()=>bulk('Matrix cleared', t=>{ t.emImportance=null; t.emUrgency=null; }) },
       { label:'★ Star'+mark(t=>!!t.highlight), fn:()=>setField('★','highlight',1) },
       { label:'No star', fn:()=>setField('Star cleared','highlight',0) },
+      { label:'Darkened'+mark(t=>!!t.dim), fn:()=>bulk('Darkened', t=>{ t.dim=1; t.highlight=0; }) },
+      { label:'Not darkened', fn:()=>bulk('Darkened cleared', t=>{ if (!t.dim) return false; delete t.dim; }) },
     ]));
     b('When ▾','Business hours or weekend', x=>selMenu(x, [
       { label:'Business hours'+mark(t=>t.timec==='business'), fn:()=>setField('Business hours','timec','business') },
