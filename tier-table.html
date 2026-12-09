@@ -8345,6 +8345,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (note===null || !findTask(t.id)) return;
         completeTicket(t, note, false, 'notdone');
       } },
+      { label:yesterdayLabel(), icon:'↶', iconColor:'#79b874', key:'y', fn:()=>completeYesterday(t) },
       { label:'Complete on a date…', key:'d',
         icon:'<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 6.6h12" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 1.6v2.6M10.8 1.6v2.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><rect x="4.4" y="8.6" width="2.2" height="2.2" rx=".4" fill="currentColor"/></svg>',
         fn:()=>openDatePop({ text:title, completedAt:now() }, x, y, dk=>{
@@ -19370,7 +19371,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const p=projectOf(t);
       if (p) completeProject(p.name); else completeTicket(t);
     } });
-    else if (!isNote(t)) items.push({ mid:'complete', label:'Complete', fn:after(()=>completeTicket(t)) });
+    else if (!isNote(t)){
+      items.push({ mid:'complete', label:'Complete', fn:after(()=>completeTicket(t)) });
+      items.push({ mid:'compyday', label:yesterdayLabel(), fn:after(()=>completeYesterday(t)) });
+    }
     if (isProject(t)) items.push({ mid:'forget', label:'Forget project', fn:after(()=>{
       // forgetTicket() refuses a project outright, so this menu entry used to do nothing at
       // all. forgetProject() is the real move; it leaves saving to its caller, because the
@@ -19438,7 +19442,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ['category','Category'], ['effort','Effort'], ['willing','Willingness'],
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
     ['tags','Tags'], ['never','Never forget'], ['tonote','Turn into note'],
-    ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['complete','Complete'],
+    ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['complete','Complete'], ['compyday','Complete yesterday'],
     ['forget','Forget'], ['someday','Send to Someday'], ['shortlist','Short list'], ['doon','Do on (date)'], ['due','Due (date)'], ['tojournal','Copy to Journal (notes)'], ['project','Assign project'], ['track','Track'],
     ['next','Next action (in a project)'], ['family','Family'], ['duplicate','Duplicate'], ['delete','Delete'],
   ];
@@ -21547,6 +21551,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Moving a completed ticket to another day is the whole point of the drag: the completion
   // time keeps its clock time and changes only its date, so "finished at 21:40" survives being
   // filed one day back.
+  // yesterday's day key, by the calendar (not now minus 24h, which a clock change can shift)
+  const yesterdayKey = () => { const d=new Date(now()); d.setDate(d.getDate()-1); return dayKeyOf(d.getTime()); };
+  // Complete a ticket and date it yesterday, at the current clock time; its daughters go with it.
+  // For work finished yesterday and ticked off today. Undoable from the toolbar's ↶ Undo.
+  function completeYesterday(t){
+    if (!findTask(t.id)) return;
+    const dk=yesterdayKey(), kids=descendantIds(t.id);
+    withUndo('Complete “'+((t.text||'').trim().split('\n')[0]||'(untitled ticket)')+'” yesterday', ()=>{
+      completeTicket(t); for (const id of [t.id, ...kids]) moveCompletedToDay(id, dk); });
+  }
+  const yesterdayLabel = () => 'Complete yesterday ('+shortDay(yesterdayKey())+')';
   function moveCompletedToDay(id, key){
     const rec=completed.find(x=>String(x.id)===String(id)); if(!rec) return false;
     const from=dayKeyOf(rec.completedAt||now());
@@ -28475,6 +28490,12 @@ const SPRITES = {
           { placeholder:'Why — failed, not achievable, no longer possible…', ok:'Close it' });
         if (note===null || editing!==t) return;
         completeFromDetail(note, 'notdone');
+      } },
+      { label:yesterdayLabel(), icon:'↶', iconColor:'#79b874', key:'y', fn:()=>{
+        const t=editing; if(!t || draftKind!=='task') return;
+        const kids=descendantIds(t.id), dk=yesterdayKey();
+        completeFromDetail();
+        for (const id of [t.id, ...kids]) moveCompletedToDay(id, dk);
       } },
       { label:'Complete on a date…', icon:'<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 6.6h12" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 1.6v2.6M10.8 1.6v2.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><rect x="4.4" y="8.6" width="2.2" height="2.2" rx=".4" fill="currentColor"/></svg>', iconColor:'#79b874', key:'d', fn:()=>completeOnDateAt(r.left+r.width/2, r.bottom) },
     ]);
