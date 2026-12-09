@@ -10012,7 +10012,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const openAll=document.createElement('button'); openAll.className='rl-btn'; openAll.textContent='▾ Expand all';
       openAll.title='Open every field of every day';
       openAll.onclick=()=>{ jrFoldAll=false; jrFoldOv.clear(); jrDayMode.clear(); renderJournalHoldingDay(); };
-      nav.append(prev,next,today,foldAll,openAll);
+      const foldEmpty=document.createElement('button'); foldEmpty.className='rl-btn'; foldEmpty.textContent='▸ Fold empty';
+      foldEmpty.title='On every day: fold the empty fields, keep the written ones open';
+      foldEmpty.onclick=()=>{ jrFoldAll='empty'; jrFoldOv.clear(); jrDayMode.clear(); renderJournalHoldingDay(); };
+      const filledOnly=document.createElement('button'); filledOnly.className='rl-btn'; filledOnly.textContent='● Filled only';
+      filledOnly.title='On every day: show only the fields that have something in them';
+      filledOnly.onclick=()=>{ jrFoldAll='filled'; jrFoldOv.clear(); jrDayMode.clear(); renderJournalHoldingDay(); };
+      // the one in force is lit
+      for (const [b,v] of [[foldAll,true],[openAll,false],[foldEmpty,'empty'],[filledOnly,'filled']]) b.classList.toggle('on', jrFoldAll===v);
+      nav.append(prev,next,today,foldAll,openAll,foldEmpty,filledOnly);
       head.append(nav);
     } else {
       // prev/next across periods, and a way back to the current one
@@ -11674,7 +11682,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     fillJournalDone(list, key);
     // under Filled only, a day with no completed tickets drops the empty list too
     list._jrFold=()=>list.classList.toggle('jr-gone',
-      jrDayMode.get(key)==='filled' && !completedOn(key).length && !projectsCompletedOn(key).length);
+      jrModeOf(key)==='filled' && !completedOn(key).length && !projectsCompletedOn(key).length);
     // HTML5 drag is the mouse gesture; the pointer fallback below covers touch.
     list.addEventListener('dragover', e=>{
       if (![...(e.dataTransfer.types||[])].includes('text/journal-move')) return;
@@ -11984,7 +11992,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const open=!!journalOpen[key];
     const wrap=document.createElement('div'); wrap.className='jr-sec jr-fold';
     // the board as it stands, not something written on this day: out of a Filled only day
-    wrap._jrFold=()=>wrap.classList.toggle('jr-gone', jrDayMode.get(key)==='filled');
+    wrap._jrFold=()=>wrap.classList.toggle('jr-gone', jrModeOf(key)==='filled');
     const list=inProgressTasks();
     const lbl=document.createElement('div'); lbl.className='jr-lbl jr-foldlbl'+(open?'':' closed');
     const fold=document.createElement('span'); fold.className='fold'; fold.textContent='▼';
@@ -12496,7 +12504,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Each field of a day folds to its heading. Fold all / Expand all set the default for every
   // field of every day and forget the one-off clicks; a click on a heading overrides it for that
   // one field of that one day. View state only, this session.
-  let jrFoldAll='empty';   // true = fold all, false = expand all, 'empty' = fold empty (the default)
+  let jrFoldAll='empty';   // true = fold all, false = expand all, 'empty' = fold empty (the default), 'filled' = filled only
   const jrFoldOv=new Map();   // 'day|field' -> folded?
   // One day's own fold mode, set from the buttons in its header; it beats Fold all / Expand
   // all for that day, and a heading click still beats it for that one field.
@@ -12504,9 +12512,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   //   empty  — empty fields folded, filled ones open
   //   filled — empty fields not shown at all, filled ones open
   const jrDayMode=new Map();  // day -> 'fold' | 'open' | 'empty' | 'filled'
+  // a day's mode: its own, else the one set for every day from the top bar
+  const jrModeOf = day => jrDayMode.get(day) ?? (jrFoldAll==='empty' || jrFoldAll==='filled' ? jrFoldAll : null);
   function jrIsFolded(day, f){
     if (jrFoldOv.has(day+'|'+f)) return jrFoldOv.get(day+'|'+f);
-    const m=jrDayMode.get(day) ?? (jrFoldAll==='empty' ? 'empty' : null);
+    const m=jrModeOf(day);
     if (m==='fold') return true;
     if (m==='open' || m==='filled') return false;
     if (m==='empty') return f==='fieldlogs' ? false : !jrFieldFilled(day, f);   // Time logs stay open to type in
@@ -12514,7 +12524,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   // Judged when the mode is applied, not on each keystroke: a field emptied while it is being
   // worked in must not vanish from under the caret.
-  const jrHiddenEmpty = (day, f) => jrDayMode.get(day)==='filled' && !jrFieldFilled(day, f);
+  const jrHiddenEmpty = (day, f) => jrModeOf(day)==='filled' && !jrFieldFilled(day, f);
   const JR_DAY_MODES=[
     { m:'fold',   label:'Fold all',    title:'Fold every field of this day down to its heading' },
     { m:'open',   label:'Expand all',  title:'Open every field of this day' },
