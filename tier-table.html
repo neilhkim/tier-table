@@ -1515,6 +1515,15 @@
   .jr-nlink-title{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:700 12.5px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--ink); }
   .jr-nlink-x{ flex:0 0 auto; border:0; background:none; color:var(--muted); cursor:pointer; font-size:14px; line-height:1; padding:0 2px; opacity:0; }
   .jr-nlink:hover .jr-nlink-x{ opacity:1; }
+  .jr-ncopy{ display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--muted); padding:2px 4px; }
+  .jr-ncopy.gone{ opacity:.6; }
+  .jr-ncopy:hover .jr-nlink-x{ opacity:1; }
+  .jr-ngo{ border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:6px; padding:0 6px; cursor:pointer; font-weight:700; }
+  .jr-ngo:hover{ background:#6f97f0; border-color:#6f97f0; color:#1b1b1f; }
+  .note-act.jr-go{ background:color-mix(in srgb, #6f97f0 22%, var(--surface)); border-color:#6f97f0; color:var(--ink); }
+  #back-pill{ position:fixed; left:16px; bottom:16px; z-index:330; padding:7px 14px; border-radius:999px; border:0; cursor:pointer;
+    background:#6f97f0; color:#1b1b1f; font-weight:800; box-shadow:0 4px 16px rgba(0,0,0,.3); max-width:60vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #back-pill[hidden]{ display:none; }
   .jr-nlink-pv{ margin-top:4px; font-size:12px; line-height:1.45; color:var(--ink-soft); white-space:pre-wrap; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
   .jr-nlink-meta{ margin-top:3px; font:600 10.5px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
   .jr-done-list, .jr-prog-list{ display:flex; flex-direction:column; gap:4px;
@@ -12704,12 +12713,48 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const block=s.text.trim()+'\n— from “'+s.title+'” ('+s.kind+(s.at ? ', '+shortDay(dayKeyOf(s.at)) : '')+')';
       const cur=(en[field]||'').replace(/\s+$/,'');
       en[field] = cur ? cur+'\n\n'+block : block;
+      (en.nlinks ||= []).push({ id:newId(), field, tid:ref.tid, nid:ref.nid??null, title:s.title, kind:s.kind, at:now(), copy:true });
       selToast('Copied into '+flabel+' · '+shortDay(day));
     } else {
       (en.nlinks ||= []).push({ id:newId(), field, tid:ref.tid, nid:ref.nid??null, title:s.title, kind:s.kind, at:now() });
       selToast('Over '+NOTE_LINK_WORDS+' words — linked in '+flabel+' · '+shortDay(day));
     }
     save(); render();
+  }
+  // the journal days and fields a note was copied or linked into: [{ day, field }]
+  function noteJournalRefs(tid, nid){
+    const out=[];
+    for (const [day,e] of Object.entries(journal||{})) for (const l of (e&&e.nlinks)||[])
+      if (String(l.tid)===String(tid) && String(l.nid??'')===String(nid??'')) out.push({ day, field:l.field });
+    return out.sort((a,b)=>a.day<b.day?-1:1);
+  }
+  // ↩ Back: one pill at the bottom left that returns to where a jump started; gone once used
+  function showBackPill(label, fn){
+    let b=$('#back-pill');
+    if (!b){ b=document.createElement('button'); b.id='back-pill'; b.type='button'; document.body.append(b); }
+    b.textContent='↩ '+label; b.hidden=false;
+    b.onclick=()=>{ b.hidden=true; fn(); };
+  }
+  // note → its journal day (the field opened and flashed)
+  function goNoteToJournal(t, n, ref){
+    const back=()=>{ const tt=findTask(t.id)||findDone(t.id); if (!tt) return;
+      openDetail(tt, forgotten.includes(tt) ? { readonly:true } : undefined); if (n) revealNoteInDetail(n.id); };
+    if (editing) commitDetail();
+    jrFoldOv.set(ref.day+'|'+ref.field, false);
+    goToJournalDay(ref.day);
+    showBackPill('Back to “'+String(t.text||'').split('\n')[0].slice(0,30)+'”', back);
+  }
+  // journal day → the note it came from
+  function goJournalToNote(src, day){
+    openDetail(src.t, src.list==='forgotten' ? { readonly:true } : undefined);
+    if (src.n) revealNoteInDetail(src.n.id);
+    showBackPill('Back to Journal · '+shortDay(day), ()=>{ if (editing) commitDetail(); goToJournalDay(day); });
+  }
+  function revealNoteInDetail(nid){
+    const n=(editing?.notes||[]).find(x=>String(x.id)===String(nid)); if (!n) return;
+    n.expanded=true; renderNotes();
+    requestAnimationFrame(()=>{ const el=notesGrid.querySelector('.note[data-nid="'+cssEscape(String(nid))+'"]');
+      if (el){ el.scrollIntoView({ block:'center', behavior:'smooth' }); el.classList.add('spot'); } });
   }
   // the menu rows: Copy to Journal ▸ (today, or a day picked) — "Link in" when the note is long
   function noteJournalItems(ref, x, y){
@@ -12730,9 +12775,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const box=document.createElement('div'); box.className='jr-nlinks';
     for (const l of links){
       const s=noteSrcOf(l);
+      if (l.copy){
+        const row=document.createElement('div'); row.className='jr-ncopy'+(s?'':' gone');
+        row.textContent='⧉ Copied from '+(s?s.kind:l.kind||'note')+' “'+(s?s.title:l.title||'(untitled)')+'”';
+        if (s){ const go=document.createElement('button'); go.type='button'; go.className='jr-ngo'; go.textContent='↗'; go.title='Go to the note (↩ Back returns here)';
+          go.onclick=e=>{ e.stopPropagation(); goJournalToNote(s, key); }; row.append(go); }
+        const rm=document.createElement('button'); rm.type='button'; rm.className='jr-nlink-x'; rm.textContent='×'; rm.title='Remove this mark (the copied text stays)';
+        rm.onclick=e=>{ e.stopPropagation(); const en=journalEntry(key,true); en.nlinks=(en.nlinks||[]).filter(x=>x!==l); pruneJournal(); save(); renderJournal(); };
+        row.append(rm); box.append(row); continue;
+      }
       const card=document.createElement('div'); card.className='jr-nlink'+(s?'':' gone');
       const top=document.createElement('div'); top.className='jr-nlink-top';
       const ic=document.createElement('span'); ic.className='jr-nlink-ic'; ic.textContent='🔗';
+      if (s) ic.textContent='↗';
       const kd=document.createElement('span'); kd.className='jr-nlink-kind'; kd.textContent=s ? s.kind : l.kind||'Note';
       const tt=document.createElement('span'); tt.className='jr-nlink-title'; tt.textContent=s ? s.title : (l.title||'(untitled)');
       const rm=document.createElement('button'); rm.type='button'; rm.className='jr-nlink-x'; rm.textContent='×'; rm.title='Remove this link (the note stays where it is)';
@@ -12746,7 +12801,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           wordCount(s.text)+' words', s.list==='done' ? 'ticket completed' : s.list==='forgotten' ? 'ticket forgotten' : s.list==='someday' ? 'in Someday' : ''].filter(Boolean).join(' · ');
         card.append(pv, meta);
         card.title='Open “'+s.title+'”';
-        card.onclick=()=>openDetail(s.t, (s.list==='done'||s.list==='forgotten') ? { readonly:true } : undefined);
+        card.onclick=()=>goJournalToNote(s, key);
       } else {
         const g=document.createElement('div'); g.className='jr-nlink-meta'; g.textContent='The note is gone — deleted, or its ticket was.'; card.append(g);
       }
@@ -23004,6 +23059,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (detailContinuous) meta+='   ·   Continuous entry: Done/Ctrl+Enter saves this and opens the next one';
     const metaEl=$('#detail-meta');
     metaEl.textContent=meta;
+    for (const r of noteJournalRefs(t.id, null)){
+      const b=document.createElement('button'); b.type='button'; b.className='note-act jr-go'; b.textContent='📓 '+shortDay(r.day);
+      b.title='Go to where this is in the Journal (↩ Back returns here)';
+      b.onclick=()=>goNoteToJournal(t, null, r); metaEl.append(' ', b);
+    }
     // a completed ticket's finish date is the headline fact about it, so it is not buried in
     // the run-on meta line with everything else
     if (t.completedAt){
@@ -25155,8 +25215,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         fs.onclick=ev=>{ ev.stopPropagation(); enterNoteEdit(task,grid,n,{ full:true }); };
         const cp=document.createElement('button'); cp.type='button'; cp.className='note-act'; cp.textContent='⧉'; cp.title='Copy its text';
         cp.onclick=ev=>{ ev.stopPropagation(); copyNoteText(cp, n.text||''); };
-        for (const b of [ed,fs,cp]) b.addEventListener('pointerdown', ev=>ev.stopPropagation());
-        acts.append(ed,fs,cp);
+        const jb=[];
+        for (const r of noteJournalRefs(task.id, n.id)){
+          const b=document.createElement('button'); b.type='button'; b.className='note-act jr-go'; b.textContent='📓 '+shortDay(r.day);
+          b.title='Go to where this note is in the Journal (↩ Back returns here)';
+          b.onclick=ev=>{ ev.stopPropagation(); goNoteToJournal(task, n, r); }; jb.push(b);
+        }
+        for (const b of [ed,fs,cp,...jb]) b.addEventListener('pointerdown', ev=>ev.stopPropagation());
+        acts.append(ed,fs,cp,...jb);
         el.append(acts);
       }
       // the reorder handle works whatever state the note is in (see attachNotesDrag)
@@ -30564,7 +30630,7 @@ const SPRITES = {
             nlinks: Array.isArray(e.nlinks)
               ? e.nlinks.filter(l=>l&&typeof l==='object'&&l.id!=null&&l.tid!=null&&(l.field==='work'||l.field==='elsewhere'))
                         .map(l=>({ id:String(l.id), field:l.field, tid:l.tid, nid:l.nid??null,
-                                   title:typeof l.title==='string'?l.title:'', kind:typeof l.kind==='string'?l.kind:'', at:+l.at||0 }))
+                                   title:typeof l.title==='string'?l.title:'', kind:typeof l.kind==='string'?l.kind:'', at:+l.at||0, ...(l.copy?{copy:true}:{}) }))
               : [],
             // several unsent letters per day; the original single pair is folded in below
             letters: Array.isArray(e.letters)
