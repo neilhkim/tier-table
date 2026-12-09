@@ -23669,6 +23669,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function openDetail(t, opts){
     if (ttsMode){ window.speechSynthesis?.cancel(); speakText(t.text); return; }
     if (!quick.hidden) closeQuick();
+    ticketPtlOpenFor=null;   // a task ticket's timeline starts shut
     // a sheet opened fresh has the default size; one resized by hand keeps its size only while it stays open (‹ ›)
     if (detail.hidden){ const sh=$('#detail .sheet'); sh.style.width=''; sh.style.height=''; sh.style.translate=''; }
     Object.keys(shuffleOrders).forEach(k=>delete shuffleOrders[k]); // revert shuffle on ticket open
@@ -24028,16 +24029,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // The project sheet's timeline: the same one the project's panel shows, folded out under the
   // sheet's header by its ⏱ button. Open or shut is remembered while the page is up.
   let detailPtlOpen=false;
+  // a task ticket's timeline starts shut: open only for the ticket whose ⏱ was pressed, until the sheet moves on
+  let ticketPtlOpenFor=null;
   function renderDetailPtl(){
     const box=$('#detail-ptl-box'), btn=$('#detail-ptl'); if (!box || !btn) return;
     const p = draftKind==='project' ? projectOf(editing) : null;
     const tk = !p && draftKind==='task' && editing && !detailIsNew ? editing : null;   // a task ticket: its own timeline
-    btn.classList.toggle('on', !!((p||tk) && detailPtlOpen));
+    const open = p ? detailPtlOpen : !!tk && ticketPtlOpenFor===tk.id;
+    btn.classList.toggle('on', open);
     btn.disabled = !(p||tk); btn.style.opacity = (p||tk) ? '' : '.35';
     btn.textContent='⏱';
     btn.title = tk ? 'Timeline — this ticket\'s log and changes, day by day' : 'Timeline — what this project completed and noted, day by day';
     if (p) markTlBtn(btn, projTlCount(p.name)); else if (tk) markTlBtn(btn, ticketTlCount(tk));
-    box.innerHTML=''; box.hidden = !((p||tk) && detailPtlOpen);
+    box.innerHTML=''; box.hidden = !open;
     if (box.hidden) return;
     box.append(p ? buildProjTimeline(p.name, { rerender: renderDetailPtl }) : buildTicketTimeline(tk, renderDetailPtl));
   }
@@ -26388,7 +26392,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let logNewFirst=false;
   try{ logNewFirst = localStorage.getItem('tier-table-log-new-first')==='1'; }catch(_){ }
   function renderLog(){
-    if (detailPtlOpen && draftKind==='task') renderDetailPtl();
+    if (ticketPtlOpenFor!=null && draftKind==='task') renderDetailPtl();
     const list=$('#log-list'), t=editing; if (!list || !t) return;
     $('#log-sort').textContent = (logNewFirst ? 'Newest first' : 'Oldest first')+' ⇅';
     $('#log-sort').parentElement.classList.toggle('hide', (t.log||[]).length<2);   // order only matters with two or more
@@ -27115,7 +27119,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // History shows the latest change; the earlier ones fold under a button (per ticket opened)
   let histOpenFor=null, histExpanded=false;
   function renderHistory(){
-    if (detailPtlOpen && draftKind==='task') renderDetailPtl();
+    if (ticketPtlOpenFor!=null && draftKind==='task') renderDetailPtl();
     const w=$('#hist'); w.innerHTML='';
     const H=editing.history;
     if (histOpenFor!==editing.id){ histOpenFor=editing.id; histExpanded=false; }
@@ -28756,7 +28760,11 @@ const SPRITES = {
     const p=live ? projectOf(live) : null;
     if (p) projectToTicket(p.name);
   }
-  $('#detail-ptl').onclick=()=>{ detailPtlOpen=!detailPtlOpen; renderDetailPtl(); };
+  $('#detail-ptl').onclick=()=>{
+    if (draftKind==='project') detailPtlOpen=!detailPtlOpen;
+    else ticketPtlOpenFor = ticketPtlOpenFor===editing?.id ? null : (editing?.id ?? null);
+    renderDetailPtl();
+  };
   $('#brain-input').addEventListener('input', renderBrainPreview);
   // Ticket title and Brainstorm both paste into the ticket's own image bag — they are two
   // fields describing one ticket, and splitting the pictures between them would only make
