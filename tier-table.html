@@ -14053,18 +14053,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // keeps them apart from the muted tiers: each sits at least ΔE 29 (CIE76, in Lab) from every
   // tier colour and at least ΔE 27 from every other project colour.
   const PROJECT_COLORS = [
-    { key:'red',       label:'Red',       css:'#ff0000' },
-    { key:'orange',    label:'Orange',    css:'#ff8700' },
-    { key:'yellow',    label:'Yellow',    css:'#ffd300' },
-    { key:'lime',      label:'Lime',      css:'#a1ff0a' },
-    { key:'spring',    label:'Spring',    css:'#0aff99' },
-    { key:'cyan',      label:'Cyan',      css:'#0aefff' },
-    { key:'blue',      label:'Blue',      css:'#147df5' },
-    { key:'indigo',    label:'Indigo',    css:'#580aff' },
-    { key:'violet',    label:'Violet',    css:'#be0aff' },
-    { key:'pink',      label:'Pink',      css:'#f050ae' },
-    { key:'plum',      label:'Plum',      css:'#990099' },
-    { key:'green',     label:'Green',     css:'#009900' },
+    // the Dates palette and its companions: bright, mid-strength (projects store the key, so changing a css here recolours them all)
+    { key:'red',       label:'Red',       css:'#e8636a' },
+    { key:'orange',    label:'Orange',    css:'#e8a04a' },
+    { key:'yellow',    label:'Yellow',    css:'#f0b429' },
+    { key:'lime',      label:'Lime',      css:'#b4c24f' },
+    { key:'spring',    label:'Spring',    css:'#5fbf9f' },
+    { key:'cyan',      label:'Cyan',      css:'#3fb6c6' },
+    { key:'blue',      label:'Blue',      css:'#6f97f0' },
+    { key:'indigo',    label:'Indigo',    css:'#8a7cf0' },
+    { key:'violet',    label:'Violet',    css:'#a07ae6' },
+    { key:'pink',      label:'Pink',      css:'#e477b8' },
+    { key:'plum',      label:'Plum',      css:'#d98ad8' },
+    { key:'green',     label:'Green',     css:'#6cc36f' },
   ];
   // Keys from older palettes. A project that wore one keeps a colour rather than losing it:
   // it moves to the nearest colour above. e.g. an old 'maroon' project becomes Red.
@@ -14077,7 +14078,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (/^#[0-9a-f]{6}$/i.test(key)) return key.toLowerCase();
     return RETIRED_PROJECT_COLORS[key] || null;
   }
-  const projectColorCss = key => (PROJECT_COLORS.find(c=>c.key===key)||null)?.css || (/^#[0-9a-f]{6}$/i.test(key||'') ? key : null);
+  const projectColorCss = key => (PROJECT_COLORS.find(c=>c.key===key)||null)?.css || (/^#[0-9a-f]{6}$/i.test(key||'') ? nearestOf(PROJECT_COLORS.map(c=>c.css), key) : null);
 
   // by name, because that is what a ticket stores — cards never hold a project reference
   function projectColorOf(name){
@@ -19511,6 +19512,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // the earlier palette, slot for slot: a track still on one of these moves to the new colour in that slot
   const TRACK_COLORS_OLD = ['#5b9fd0','#79b874','#e0904a','#9782d6','#e0605f','#4fb3a9','#dcbf51','#d07aa8','#8a8f98','#c2632a'];
   const trackColorNow = c => { const i=TRACK_COLORS_OLD.indexOf(String(c||'').toLowerCase()); return i<0 ? c : TRACK_COLORS[i]; };
+  // the palette colour closest to a hex colour (plain RGB distance), e.g. '#c2632a' → '#e8a04a'
+  function nearestOf(pal, c){
+    const rgb=h=>{ const m=/^#?([0-9a-f]{6})$/i.exec(h||''); if (!m) return null; const n=parseInt(m[1],16); return [n>>16, (n>>8)&255, n&255]; };
+    const a=rgb(c); if (!a) return null;
+    let best=null, bd=Infinity;
+    for (const p of pal){ const b=rgb(p); const d=(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2; if (d<bd){ bd=d; best=p; } }
+    return best;
+  }
   const TRACK_STARTERS = ['Personal finance','Hospital visits','Administrative work','Taxes','Family events',
                           'Learning','Car maintenance','House maintenance'];
   const trackBrainShut = new Set();   // track ids whose brainstorm is folded — view state only
@@ -19527,7 +19536,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const trackById = id => tracks.find(t=>!t.deletedAt && String(t.id)===String(id)) || null;
   function newTrack(name){
     const n=now(), live=liveTracks();
-    return { id:newId(), name:(name||'').trim(), color:TRACK_COLORS[tracks.length % TRACK_COLORS.length],
+    return { id:newId(), name:(name||'').trim(), cv:2, color:TRACK_COLORS[tracks.length % TRACK_COLORS.length],
              brain:'', brainAt:0, order: live.length ? Math.max(...live.map(t=>t.order||0))+1 : 0,
              createdAt:n, editedAt:n, deletedAt:null, links:[], notes:[] };
   }
@@ -20529,7 +20538,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (!had || c.ed>=had.ed) links.set(k, c);
     }
     return {
-      id:t.id, name:str(t.name), color:trackColorNow(str(t.color))||TRACK_COLORS[(i||0)%TRACK_COLORS.length],
+      // a colour set before this palette is moved to the nearest palette colour, once (cv:2 marks it done,
+      // so a custom colour picked later is left alone)
+      id:t.id, name:str(t.name), cv:2,
+      color:(t.cv===2 ? str(t.color) : (nearestOf(TRACK_COLORS, trackColorNow(str(t.color))) || trackColorNow(str(t.color))))||TRACK_COLORS[(i||0)%TRACK_COLORS.length],
       brain:str(t.brain), brainAt:num(t.brainAt), order:num(t.order), hidden:!!t.hidden,
       createdAt:num(t.createdAt)||now(), editedAt:num(t.editedAt), deletedAt:num(t.deletedAt)||null,
       links:[...links.values()],
