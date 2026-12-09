@@ -1846,6 +1846,8 @@
   .tl-tick{ cursor:pointer; }
   .fgraph text{ font:600 9px ui-monospace,monospace; fill:var(--muted); }
   .fgraph .grid{ stroke:var(--line); stroke-width:1; }
+  .fgraph .fg-band{ fill:var(--ink); opacity:.05; pointer-events:none; }
+  .fgraph text.fg-mon{ font:700 8.5px ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; opacity:.75; pointer-events:none; }
   .scope-bar{ display:flex; align-items:center; gap:8px; margin:0 0 8px; font-weight:800; font-size:12px; color:var(--ink); }
   .scope-bar .n{ font:700 10px/1 ui-monospace,monospace; color:var(--muted); }
   .scope-bar button{ margin-left:auto; cursor:pointer; font:700 10px/1 ui-sans-serif,system-ui,sans-serif; border:1px solid var(--line);
@@ -3272,6 +3274,7 @@
   /* a day far along the strip skips layout and paint until scrolled near — Created and
      Completed can run to hundreds of days and thousands of cards */
   .tl-day{ content-visibility:auto; contain-intrinsic-size:auto 150px auto 160px; }
+  .tl-day.mo-odd{ background:color-mix(in srgb, var(--ink) 5%, transparent); }
   .tl-day{ flex:0 0 auto; width:150px; display:flex; flex-direction:column; justify-content:flex-end; gap:4px; }
   .tl-gap{ flex:0 0 auto; align-self:stretch; width:14px; display:flex; align-items:flex-end; justify-content:center;
     color:var(--muted); font-size:11px; padding-bottom:20px; }
@@ -4419,7 +4422,7 @@
   .pg-svg{ width:100%; height:auto; display:block; }
   .pg-svg text{ font:11px ui-sans-serif,system-ui,sans-serif; fill:var(--muted); }
   .pg-grid{ stroke:var(--line); stroke-width:1; }
-  .pg-band{ fill:var(--ink); opacity:.035; }
+  .pg-band{ fill:var(--ink); opacity:.05; }
   .pg-svg text.pg-mon{ font-size:9.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; fill:var(--muted); opacity:.75; }
   .pg-wrap{ position:relative; }
   .pg-svg{ cursor:grab; touch-action:none; user-select:none; } .pg-svg.dragging{ cursor:grabbing; }
@@ -9715,6 +9718,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       }
       const cw=pw/bs.length, gap=Math.min(2, cw*.2);
       const labEvery=Math.max(1, Math.ceil(bs.length/8));
+      // months, as in the progress graph: every other month gets a faint band behind its bars,
+      // and (by day or week) its short name at the top. A week goes with the month it starts in.
+      for (let i=0; i<bs.length;){
+        const d=new Date(bs[i].from), mk=d.getFullYear()*12+d.getMonth();
+        let j=i+1; while (j<bs.length){ const e=new Date(bs[j].from); if (e.getFullYear()*12+e.getMonth()!==mk) break; j++; }
+        const x=L+i*cw, w=(j-i)*cw;
+        if (d.getMonth()%2) nsvg.append(el('rect',{x, y:T, width:w, height:ph, class:'fg-band'}));
+        if (opts.unit!=='month' && w>24) nsvg.append(el('text',{x:x+3, y:T+8, class:'fg-mon'}, MONTH_NAMES[d.getMonth()]));
+        i=j;
+      }
       bs.forEach((b,i)=>{
         const x=L+i*cw;
         const g=el('g',{class:'col'+(b.key===opts.selKey?' on':'')+(b.key===opts.focusKey?' focus':''), 'data-key':b.key});
@@ -28193,6 +28206,7 @@ const SPRITES = {
         col.append(c);
       }
       const d=new Date(t0), mon=d.toLocaleString(undefined,{month:'short', year:'numeric'});
+      if (d.getMonth()%2) col.classList.add('mo-odd');   // every other month shaded, as in the graphs
       const tick=document.createElement('div'); tick.className='tl-tick'+(k===today?' today':'');
       tick.textContent=d.toLocaleString(undefined,{weekday:'short', day:'numeric'})+(list.length>1?' · '+list.length:'');
       const m=document.createElement('span'); m.className='m'; m.textContent= mon!==prevMonth ? mon : '\u00a0'; prevMonth=mon;
