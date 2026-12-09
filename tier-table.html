@@ -30735,7 +30735,9 @@ const SPRITES = {
       // start syncing now rather than at the next reload — the point of entering it is to sync
       startPoll();
       setPushReminder(pushPending);
-      cloudLoad({ silent:true });
+      // Work saved here but never pushed (say, while the old token was dead) is merged with the
+      // cloud and then pushed, as at start-up. A plain load would replace it with the cloud copy.
+      if (pushPending) syncPull('token'); else cloudLoad({ silent:true });
     };
     $('#gh-test').onclick=async ()=>{
       const typed=ghTokenEl.value.trim();
@@ -31857,7 +31859,8 @@ const SPRITES = {
       clearPushPending();
       setCloudStatus('ok','Synced','Pulled '+shortWhen(now()));
     }catch(err){
-      setCloudStatus('failed','Pull failed','Pull failed: '+err.message);
+      setCloudStatus('failed','Pull failed','Pull failed: '+err.message+(/^HTTP 40[13]/.test(err.message)
+        ? '\n\nThe token on this device no longer works. Paste a new one in Settings ▸ Cloud sync — your edits here are kept and merged.' : ''));
       if (!silent) askNotice('Cloud pull failed: '+err.message);
       else console.warn('Cloud pull failed:', err.message);
       return false;
