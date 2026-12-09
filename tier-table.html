@@ -1874,7 +1874,21 @@
   .jr-only-row .jr-only-swatch{ display:inline-block; width:9px; height:9px; border-radius:3px;
     margin-right:6px; vertical-align:baseline; }
   .jr-only-row.cur{ box-shadow:inset 2px 0 0 var(--ink-soft); }
-  @media (max-width:900px){ .jr-only-wrap{ flex-direction:column; } .jr-only-rail{ position:static; width:auto; } }
+  .jr-only-pages{ display:flex; flex-direction:column; gap:8px; min-width:0; }
+  .jr-only-pane{ display:flex; flex-direction:column; gap:8px; min-width:0; }
+  .jr-only-fold{ align-self:flex-end; cursor:pointer; padding:3px 9px; border-radius:6px; border:1px solid var(--line);
+    background:var(--surface-2); color:var(--ink-soft); font:700 11px/1 ui-sans-serif,system-ui,sans-serif; }
+  .jr-only-fold:hover{ color:var(--accent); border-color:var(--accent); }
+  .jr-only-rail.shut{ width:auto; }
+  .jr-only-rail.shut .jr-only-fold{ align-self:stretch; padding:7px 10px; }
+  @media (max-width:900px){ .jr-only-wrap{ flex-direction:column; } .jr-only-rail{ position:static; width:auto; align-self:stretch; } }
+  /* a phone: the calendar and the chart are two pages side by side, swiped like the Projects
+     columns, so the rail takes one screen-width card's height instead of both stacked */
+  @media (max-width:700px), (hover:none) and (pointer:coarse){
+    .jr-only-pages{ flex-direction:row; overflow-x:auto; scroll-snap-type:x mandatory; gap:10px;
+      padding-bottom:6px; scrollbar-color:var(--line) transparent; }
+    .jr-only-pages > *{ flex:0 0 min(340px, 86vw); scroll-snap-align:start; }
+  }
   /* timeline look for JList (Settings toggle): a vertical line on the left, each day as a circle
      on it (month, day, year inside), and a stem from the circle to a card holding the day's text.
      The .tl class is added in JS only while the toggle is on (see tlDress). */
@@ -3119,7 +3133,9 @@
   .dt-main{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:14px; }
   /* fixed width: a long ticket title in the hover panel is cut with …, and never widens the grid */
   .dt-cal{ flex:0 0 280px; width:280px; min-width:0; box-sizing:border-box; position:sticky; top:0; padding:10px; border-radius:12px; background:var(--surface); border:1px solid var(--line); }
-  @media (max-width:760px){ .dt-cols{ flex-direction:column-reverse; } .dt-cal{ position:static; align-self:center; } }
+  /* stacked, the list must stretch to the screen: aligned flex-start it took the width of its
+     longest title, and the rows ran off the right edge instead of ending in … */
+  @media (max-width:760px){ .dt-cols{ flex-direction:column-reverse; align-items:stretch; } .dt-cal{ position:static; align-self:center; } }
   .dt-cal-h{ display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px; font:800 13px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink); }
   .dt-cal-h button{ cursor:pointer; font:700 13px/1 ui-sans-serif,system-ui,sans-serif; padding:3px 9px; border-radius:6px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); }
   .dt-cal-g{ display:grid; grid-template-columns:repeat(7,1fr); gap:3px; }
@@ -10685,11 +10701,31 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
 
   // The rail: one standing month, every day that has an entry painted in that entry's colour.
+  // Folded, the rail is one button; kept on this device.
+  let jlRailShut=false;
+  try{ jlRailShut=localStorage.getItem('tier-table-jl-rail-shut')==='1'; }catch(_){ }
   function journalOnlyRail(field, keys, colors){
     const rail=document.createElement('div'); rail.className='jr-only-rail';
+    const setShut=on=>{
+      jlRailShut=on; try{ localStorage.setItem('tier-table-jl-rail-shut', on?'1':'0'); }catch(_){ }
+      rail.replaceWith(journalOnlyRail(field, keys, colors));
+    };
+    const fold=document.createElement('button'); fold.type='button'; fold.className='jr-only-fold';
+    if (jlRailShut){
+      rail.classList.add('shut');
+      fold.textContent='\u25BE Show calendar & chart'; fold.title='Unfold the calendar and the per-day chart';
+      fold.onclick=()=>setShut(false);
+      rail.append(fold);
+      return rail;
+    }
+    fold.textContent='\u25B4 Fold calendar'; fold.title='Fold the calendar and the per-day chart away';
+    fold.onclick=()=>setShut(true);
+    const pages=document.createElement('div'); pages.className='jr-only-pages';
+    const pane=document.createElement('div'); pane.className='jr-only-pane';
+    rail.append(fold, pages);
     const has=new Set(keys);
     const month=journalOnlyMonth || monthKeyOf(dayKeyToMs(keys[keys.length-1]||todayKey()));
-    rail.append(miniCal(month, {
+    pages.append(miniCal(month, {
       cellColor: journalCellColor(),
       highlight: () => null,   // marked only while an entry is hovered (jlMarkDay)
       onPick: dk => {
@@ -10706,8 +10742,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const legend=document.createElement('div'); legend.className='jr-only-legend';
     legend.textContent = 'Dimmed days have nothing in '+(field===ONLY_ALL?'any field':onlyLabel(field).toLowerCase())+'.';
     // no standing "selected day" here: JList marks a bar only while its entry is pointed at
-    rail.append(journalCalSwitch(), journalGraph(month, { noSel:true }));
-    rail.append(legend);
+    pane.append(journalCalSwitch(), journalGraph(month, { noSel:true }), legend);
+    pages.append(pane);
     return rail;
   }
 
