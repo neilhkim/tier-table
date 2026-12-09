@@ -1442,6 +1442,9 @@
     background:var(--surface-2); color:var(--ink); font:13px/1.4 ui-sans-serif,system-ui,sans-serif; outline:none; }
   .jr-log-in:focus{ border-color:var(--accent); }
   .tl-copy-wrap{ display:inline-flex; gap:4px; }
+  /* a picture standing in for an entry's title: about 3 lines tall */
+  img.pic-title{ height:4.2em; max-width:14em; object-fit:cover; vertical-align:top; margin:1px 4px 1px 0;
+    border-radius:5px; border:1px solid var(--line); cursor:zoom-in; }
   .jr-log-inrow{ display:flex; gap:6px; align-items:center; margin-top:2px; }
   .jr-log-inrow .jr-log-in{ flex:1; min-width:0; margin-top:0; }
   /* 🖼: attach a picture from a file */
@@ -11624,7 +11627,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         for (const it of day.querySelectorAll('.ptl-card > .ptl-item')){
           const line=it.querySelector('.ptl-line'); if (!line) continue;
           const tx=line.querySelector('.ptl-tx'), sup=tx?.querySelector('.tk-super');
-          const text = sup ? clean(sup.textContent)+' — '+clean(tx.querySelector('.tk-under')?.textContent) : clean(tx?.textContent);
+          const text = sup ? clean(sup.textContent)+' — '+clean(tx.querySelector('.tk-under')?.textContent)
+            : clean(tx?.textContent) || (tx?.querySelector('img.pic-title') ? '(picture)' : '');
           const timeEl=line.querySelector('.ptl-time');
           const parts = k ? [clean(timeEl?.textContent).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+/,''), clean(line.querySelector('.ptl-ic')?.textContent), text]
                           : [dotTime, clean(line.querySelector('.ptl-ic')?.textContent), text, timeEl ? '— '+clean(timeEl.textContent) : ''];
@@ -16700,7 +16704,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         // ▸ / ▾ when there is more to see; an empty slot otherwise, so the rows line up
         const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
         const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmmDay(e.at);
-        const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=e.head||linkTitle(e.x)||((e.x.imgs||[]).length ? '(picture)' : '(untitled)');
+        const tx=document.createElement('span'); tx.className='ptl-tx';
+        const picOnly=e.kind==='line' && !e.head && picTitle(tx, e.x);
+        if (!picOnly) tx.textContent=e.head||linkTitle(e.x)||'(untitled)';
         const line=document.createElement('div'); line.className='ptl-line'+(e.more?' more':''); line.append(fold,tm);
         if (e.kind==='done'){ const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent='✓'; line.append(ic, doneStarBtn(e.x, rerender)); if (e.x.doneStar) it.classList.add('starred'); }
         line.append(tx);
@@ -16709,7 +16715,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           line.onclick=ev2=>{ ev2.stopPropagation(); if (open) projTlOpen.delete(key); else projTlOpen.add(key); rerender(); };
           if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=e.more; it.append(m); }
         }
-        if (e.kind==='line'){ renderImageStrip(it, e.x, false, ()=>{}); renderLinkedImgs(it, e.x); }
+        if (e.kind==='line' && !picOnly){ renderImageStrip(it, e.x, false, ()=>{}); renderLinkedImgs(it, e.x); }
         if (e.kind==='done'){
           it.style.borderLeftColor=tierVar(e.x.tier);
           it.title=(e.x.text||'(untitled)')+'\n\nCompleted '+shortWhen(e.at)+' ('+agoWords(e.at)+'). Right-click to delete it for good.';
@@ -20617,7 +20623,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ic.hidden=true;   // no mark before a note's title: ✎ read as "edit", which a click here is not
       it.style.borderLeftColor=tr.color;
       const all=String(n.text||'').trim(), title=firstLine(all), rest=all.slice(title.length).trim();
-      appendLinkedText(tx, title||linkTitle(n)||((n.imgs&&n.imgs.length) ? '(picture)' : '(empty)'));
+      if (title || !picTitle(tx, n)) appendLinkedText(tx, title||linkTitle(n)||'(empty)');
       if (n.imgs && n.imgs.length) mark('🖼 '+n.imgs.length, n.imgs.length+' picture'+(n.imgs.length===1?'':'s'));
       const nLinked=linkedImgs(n).length;
       if (nLinked) mark('🔗🖼 '+nLinked, 'Linked from '+imgLinkSrc(n.imgLink).from);
@@ -20811,10 +20817,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         renderImageStrip(row, s, true, ()=>{ s.ed=now(); trackSave(); renderTrackView(); });
       } else {
         const tx=document.createElement('span'); tx.className='tk-sub-tx';
-        appendLinkedText(tx, s.text||linkTitle(s));
+        const picOnly=!(s.text||'').trim() && picTitle(tx, s);
+        if (!picOnly) appendLinkedText(tx, s.text||linkTitle(s));
         row.append(tm, tx);
-        renderImageStrip(row, s, false, ()=>{});
-        renderLinkedImgs(row, s);
+        if (!picOnly){ renderImageStrip(row, s, false, ()=>{}); renderLinkedImgs(row, s); }
         row.title='Click to edit · right-click for more';
         row.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; ev.stopPropagation(); trackEditNote=s.id; trackEditDraft=null; renderTrackView(); };
         row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
@@ -20900,6 +20906,21 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // the title of an entry that is only a linked picture
   const linkTitle = o => { if (!o || !o.imgLink) return ''; const l=imgLinkSrc(o.imgLink);
     return l ? '(picture from “'+l.from+'”)' : '(picture — the original was deleted)'; };
+  // An entry with no text shows its pictures as its title: small previews, about 3 lines tall.
+  // A click opens one full size. Returns false when there is no picture to show.
+  function picTitle(el, o){
+    const imgs=[...((o && o.imgs)||[]), ...linkedImgs(o)].filter(isCleanImg);
+    if (!imgs.length) return false;
+    const from=o.imgLink ? imgLinkSrc(o.imgLink)?.from : '';
+    for (const im of imgs.slice(0, 4)){
+      const i=document.createElement('img'); i.className='pic-title'; i.src=im.src; i.alt='picture';
+      i.title=(from ? 'Picture from “'+from+'”' : 'Picture')+' — click to open it full size';
+      i.addEventListener('pointerdown', ev=>ev.stopPropagation());
+      i.onclick=ev=>{ ev.stopPropagation(); openLightbox(im.src); };
+      el.append(i);
+    }
+    return true;
+  }
   // the linked pictures, read only: they are changed where they live
   function renderLinkedImgs(host, o){
     const imgs=linkedImgs(o); if (!imgs.length) return;
@@ -26157,7 +26178,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         inp.onblur=()=>fin(true);
         inp.onkeydown=ev=>{ if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); fin(false); } else if (ev.key==='Enter'){ ev.preventDefault(); fin(true); } };
       };
-      const tx=document.createElement('div'); tx.className='log-tx'; tx.textContent=e.text || linkTitle(e); tx.title='Click to edit';
+      const tx=document.createElement('div'); tx.className='log-tx'; tx.title='Click to edit';
+      const picOnly=!(e.text||'').trim() && picTitle(tx, e);
+      if (!picOnly) tx.textContent=e.text || linkTitle(e);
       tx.onclick=()=>{
         const ta=document.createElement('textarea'); ta.className='brain-input'; ta.value=e.text; tx.replaceWith(ta); ta.focus();
         // a picture pasted while editing joins this entry (the text is saved first, as on blur)
@@ -26166,8 +26189,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         ta.onkeydown=ev=>{ if (ev.key==='Escape' || (ev.key==='Enter' && ev.ctrlKey)){ ev.preventDefault(); ev.stopPropagation(); ta.blur(); } };
       };
       const body=document.createElement('div'); body.className='log-body'; body.append(tx);
-      renderImageStrip(body, e, !detailReadonly, ()=>{ if (!e.imgs.length) delete e.imgs; touch(t); save(); renderLog(); });
-      renderLinkedImgs(body, e);
+      if (!picOnly){
+        renderImageStrip(body, e, !detailReadonly, ()=>{ if (!e.imgs.length) delete e.imgs; touch(t); save(); renderLog(); });
+        renderLinkedImgs(body, e);
+      }
       const del=document.createElement('button'); del.className='log-del'; del.textContent='✕'; del.title='Delete this entry';
       del.onclick=()=>{ t.log=t.log.filter(x=>x!==e); touch(t); save(); renderLog(); };
       row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation();
