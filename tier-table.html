@@ -16781,6 +16781,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // completed each get a row (logs, notes and progress with the sheet's own section icons);
   // the other changes in a row are folded into one faint line. A click on a log entry, a note or
   // the brainstorm opens that part of the ticket sheet.
+  // oldest first unless switched (per device)
+  let ticketTlNewFirst=false;
+  try{ ticketTlNewFirst = localStorage.getItem('tier-table-ttl-new-first')==='1'; }catch(_){ }
   const ticketTlCount = t => (t.log||[]).length + (t.history||[]).length;
   const tlIcon = (el, ic) => { if (String(ic).startsWith('<svg')) el.innerHTML=ic; else el.textContent=ic; };
   function ticketTlJump(t, what, id){
@@ -16828,6 +16831,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // the bottom, and otherwise the later one first
     const MIN=60000, RANK={ done:0, made:2 };
     ev.sort((a,b)=>Math.floor(b.at/MIN)-Math.floor(a.at/MIN) || (RANK[a.kind]??1)-(RANK[b.kind]??1) || b.at-a.at || b.seq-a.seq);
+    if (!ticketTlNewFirst) ev.reverse();
     const keyOf = e => 'tk:'+t.id+':'+e.key;
     const top=document.createElement('div'); top.className='pj-tl-top';
     const foldKeys=ev.filter(e=>e.more).map(keyOf);
@@ -16838,6 +16842,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       fb.onclick=()=>{ for (const k of foldKeys){ if (anyOpen) projTlOpen.delete(k); else projTlOpen.add(k); } rerender(); };
       top.append(fb);
     }
+    const ob=document.createElement('button'); ob.className='rl-btn'; ob.textContent=(ticketTlNewFirst ? 'Newest first' : 'Oldest first')+' ⇅';
+    ob.title='Order of the timeline — click to switch';
+    ob.onclick=()=>{ ticketTlNewFirst=!ticketTlNewFirst; try{ localStorage.setItem('tier-table-ttl-new-first', ticketTlNewFirst?'1':'0'); }catch(_){ } rerender(); };
+    top.append(ob);
     top.append(tlCopyBtn(()=>wrap, ()=>'⏱ '+(String(t.text||'').split('\n')[0]||'(untitled)')));
     wrap.append(top);
     if (!ev.length){
