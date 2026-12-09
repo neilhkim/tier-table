@@ -1499,6 +1499,19 @@
   .jr-doing-r:hover{ background:var(--surface-2); color:var(--ink); }
   .jr-doing-t{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .jr-doing-w{ flex:0 0 auto; font-size:10px; color:var(--muted); white-space:nowrap; }
+  /* a link to a long note, under Remember from work / elsewhere: the note as it is now */
+  .jr-nlinks{ display:flex; flex-direction:column; gap:5px; margin-top:5px; }
+  .jr-nlink{ cursor:pointer; padding:6px 9px; border-radius:8px; border:1px solid var(--line); border-left:3px solid var(--jc, var(--accent)); background:var(--surface); }
+  .jr-nlink:hover{ border-color:var(--accent); }
+  .jr-nlink.gone{ cursor:default; opacity:.6; }
+  .jr-nlink-top{ display:flex; align-items:center; gap:6px; min-width:0; }
+  .jr-nlink-ic{ flex:0 0 auto; font-size:11px; }
+  .jr-nlink-kind{ flex:0 0 auto; font:800 9px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; padding:3px 5px; border-radius:4px; background:#a07ae6; color:#1b1b1f; }
+  .jr-nlink-title{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:700 12.5px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--ink); }
+  .jr-nlink-x{ flex:0 0 auto; border:0; background:none; color:var(--muted); cursor:pointer; font-size:14px; line-height:1; padding:0 2px; opacity:0; }
+  .jr-nlink:hover .jr-nlink-x{ opacity:1; }
+  .jr-nlink-pv{ margin-top:4px; font-size:12px; line-height:1.45; color:var(--ink-soft); white-space:pre-wrap; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .jr-nlink-meta{ margin-top:3px; font:600 10.5px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
   .jr-done-list, .jr-prog-list{ display:flex; flex-direction:column; gap:4px;
     border:1px solid transparent; border-radius:9px; padding:2px; min-height:34px; }
   .jr-done-list.dragover{ border-color:var(--accent);
@@ -12623,6 +12636,90 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!items.length) items.push({ label:'No projects or tracks yet', fn:()=>{} });
     openCtxMenu(x, y, items);
   }
+  // ── notes into the journal's Remember fields ──
+  // Any note — a ticket's note, a project note, a Temp note, a Reference note — can be sent to
+  // "Remember from work" or "Remember from elsewhere" on a day. Up to 350 words it is copied
+  // into the field as text, with a line saying where it came from. A longer note is not copied:
+  // the day gets a link instead, which always shows the note as it is now, with its context.
+  // A link is { id, field, tid, nid, title, kind, at }: nid is the note's id inside ticket tid,
+  // or null when the note is the ticket itself (a Temp / Reference / Project note ticket).
+  const JR_NOTE_FIELDS=[['work','Remember from work'],['elsewhere','Remember from elsewhere']];
+  const NOTE_LINK_WORDS=350;
+  const wordCount = s => (String(s||'').trim().match(/\S+/g)||[]).length;
+  // the live note behind a link: its text and context, or null if it is gone
+  function noteSrcOf(ref){
+    let t=null, list=null;
+    for (const [l,arr] of [['live',tasks],['someday',someday],['forgotten',forgotten],['done',completed]]){
+      t=arr.find(x=>String(x.id)===String(ref.tid)); if (t){ list=l; break; }
+    }
+    if (!t) return null;
+    const title=String(t.text||'').split('\n')[0].trim() || '(untitled)';
+    if (ref.nid!=null){
+      const n=(t.notes||[]).find(x=>String(x.id)===String(ref.nid)); if (!n) return null;
+      const ed=(n.history||[]).reduce((m,h)=>Math.max(m, h?.t||h?.at||0), 0) || n.at || null;
+      return { t, n, list, title, text:n.text||'', kind:isProject(t) ? 'Project note' : 'Ticket note', at:n.at||null, ed };
+    }
+    const kind = t.kind==='perm' ? 'Reference note' : t.kind==='pjnote' ? 'Project note' : t.kind==='note' ? 'Temp note' : 'Ticket';
+    return { t, n:null, list, title, text:[t.text, t.brain].filter(x=>(x||'').trim()).join('\n\n'), kind, at:t.createdAt||null, ed:t.lastTouched||null };
+  }
+  function noteToJournal(ref, field, day){
+    const s=noteSrcOf(ref); if (!s) return;
+    const flabel=(JR_NOTE_FIELDS.find(f=>f[0]===field)||[])[1]||field;
+    const en=journalEntry(day,true);
+    if (wordCount(s.text)<=NOTE_LINK_WORDS){
+      const block=s.text.trim()+'\n— from “'+s.title+'” ('+s.kind+(s.at ? ', '+shortDay(dayKeyOf(s.at)) : '')+')';
+      const cur=(en[field]||'').replace(/\s+$/,'');
+      en[field] = cur ? cur+'\n\n'+block : block;
+      selToast('Copied into '+flabel+' · '+shortDay(day));
+    } else {
+      (en.nlinks ||= []).push({ id:newId(), field, tid:ref.tid, nid:ref.nid??null, title:s.title, kind:s.kind, at:now() });
+      selToast('Over '+NOTE_LINK_WORDS+' words — linked in '+flabel+' · '+shortDay(day));
+    }
+    save(); render();
+  }
+  // the menu rows: Copy to Journal ▸ (today, or a day picked) — "Link in" when the note is long
+  function noteJournalItems(ref, x, y){
+    const s=noteSrcOf(ref); if (!s) return [];
+    const long=wordCount(s.text)>NOTE_LINK_WORDS;
+    const verb = long ? 'Link in' : 'Copy to';
+    return [{ mid:'tojournal', label:verb+' Journal ▸', icon:'📓',
+      title: long ? 'Over '+NOTE_LINK_WORDS+' words: the day gets a link to it, not a copy' : 'Copied as text, with where it came from',
+      fn:()=>openCtxMenu(x, y, [
+        ...JR_NOTE_FIELDS.map(([f,l])=>({ label:l+' — today', fn:()=>noteToJournal(ref, f, todayKey()) })),
+        ...JR_NOTE_FIELDS.map(([f,l])=>({ label:l+' — pick a day…', fn:()=>trackPickDay(x, y, todayKey(), d=>{ if (d) noteToJournal(ref, f, d); }) })),
+      ]) }];
+  }
+  // a day's links in one field: each shows the note as it is now, and opens it
+  function journalNoteLinks(key, field){
+    const links=(journalEntry(key,false).nlinks||[]).filter(l=>l.field===field);
+    if (!links.length) return null;
+    const box=document.createElement('div'); box.className='jr-nlinks';
+    for (const l of links){
+      const s=noteSrcOf(l);
+      const card=document.createElement('div'); card.className='jr-nlink'+(s?'':' gone');
+      const top=document.createElement('div'); top.className='jr-nlink-top';
+      const ic=document.createElement('span'); ic.className='jr-nlink-ic'; ic.textContent='🔗';
+      const kd=document.createElement('span'); kd.className='jr-nlink-kind'; kd.textContent=s ? s.kind : l.kind||'Note';
+      const tt=document.createElement('span'); tt.className='jr-nlink-title'; tt.textContent=s ? s.title : (l.title||'(untitled)');
+      const rm=document.createElement('button'); rm.type='button'; rm.className='jr-nlink-x'; rm.textContent='×'; rm.title='Remove this link (the note stays where it is)';
+      rm.onclick=e=>{ e.stopPropagation(); const en=journalEntry(key,true); en.nlinks=(en.nlinks||[]).filter(x=>x!==l); pruneJournal(); save(); renderJournal(); };
+      top.append(ic, kd, tt, rm);
+      card.append(top);
+      if (s){
+        const pv=document.createElement('div'); pv.className='jr-nlink-pv'; pv.textContent=s.text.trim().slice(0, 240)+(s.text.trim().length>240?'…':'');
+        const meta=document.createElement('div'); meta.className='jr-nlink-meta';
+        meta.textContent=[s.at ? 'written '+shortDay(dayKeyOf(s.at)) : '', s.ed && s.ed!==s.at ? 'edited '+shortDay(dayKeyOf(s.ed)) : '',
+          wordCount(s.text)+' words', s.list==='done' ? 'ticket completed' : s.list==='forgotten' ? 'ticket forgotten' : s.list==='someday' ? 'in Someday' : ''].filter(Boolean).join(' · ');
+        card.append(pv, meta);
+        card.title='Open “'+s.title+'”';
+        card.onclick=()=>openDetail(s.t, (s.list==='done'||s.list==='forgotten') ? { readonly:true } : undefined);
+      } else {
+        const g=document.createElement('div'); g.className='jr-nlink-meta'; g.textContent='The note is gone — deleted, or its ticket was.'; card.append(g);
+      }
+      box.append(card);
+    }
+    return box;
+  }
   function journalSection(key, spec){
     const wrap=document.createElement('div'); wrap.className='jr-sec';
     const lbl=document.createElement('div'); lbl.className='jr-lbl'; lbl.textContent=spec.label; jrTint(lbl, spec.key);
@@ -12643,6 +12740,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // demand for a page, and the field grows to fit what is actually written anyway.
       wrap.append(journalTextarea(key, spec.key, JR_PLACEHOLDER[spec.key] || 'Anything else worth writing down…', 2));
       renderImageStrip(wrap, journalFieldImgsRO(key, spec.key), true, ()=>{ pruneJournal(); save(); renderJournal(); });
+      const nl=journalNoteLinks(key, spec.key); if (nl) wrap.append(nl);
     }
     return wrap;
   }
@@ -18851,6 +18949,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!isNote(t)) items.push({ mid:'doon', label: t.doOn ? 'Do on: '+(dueDaysAway(t.doOn)===0?'TODAY':dueWords(t.doOn))+doAtSfx(t)+'…' : 'Do on…',
       active: !!t.doOn && dueDaysAway(t.doOn)===0,
       fn:()=>trackPickDay(x, y, t.doOn||ymdToday(), v=>{ if (setDoOn(t, v)){ save(); render(); } if (onAfter) onAfter(); }) });
+    if (isNote(t)) items.push(...noteJournalItems({ tid:t.id, nid:null }, x, y));
     if (!isNote(t) && !isProject(t)) items.push({ mid:'due', label: t.due ? 'Due: '+(dueDaysAway(t.due)===0?'TODAY':dueWords(t.due))+'…' : 'Due…',
       active: !!t.due && dueDaysAway(t.due)<=0,
       fn:()=>trackPickDay(x, y, t.due||ymdToday(), v=>{ if (setDue(t, v)){ save(); render(); } if (onAfter) onAfter(); }) });
@@ -18897,7 +18996,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
     ['tags','Tags'], ['never','Never forget'], ['tonote','Turn into note'],
     ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['complete','Complete'],
-    ['forget','Forget'], ['someday','Send to Someday'], ['shortlist','Short list'], ['doon','Do on (date)'], ['project','Assign project'], ['track','Track'],
+    ['forget','Forget'], ['someday','Send to Someday'], ['shortlist','Short list'], ['doon','Do on (date)'], ['due','Due (date)'], ['tojournal','Copy to Journal (notes)'], ['project','Assign project'], ['track','Track'],
     ['next','Next action (in a project)'], ['family','Family'], ['duplicate','Duplicate'], ['delete','Delete'],
   ];
   const CTX_LAYOUT_KEY='tt.ctxMenuLayout';
@@ -20848,7 +20947,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     && !(e.mantras||[]).some(m=>(m?.text||'').trim())
     && !(e.remember||[]).some(refItemHasContent) && !(e.lookout||[]).some(refItemHasContent)
     && !(e.people||[]).some(p=>(p?.name||'').trim() || (p?.text||'').trim())
-    && !(e.books||[]).some(n=>(n?.text||'').trim()));
+    && !(e.books||[]).some(n=>(n?.text||'').trim())
+    && !(e.nlinks||[]).length);
   // The mantras actually written on a day, blanks dropped — an empty row is a box that was
   // offered and never filled, not a mantra.
   // Two views of the same list. The editor shows every row it holds, including one just added
@@ -25632,6 +25732,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'Edit', fn:()=>enterNoteEdit(task,grid,n) },
       { label:'History', fn:()=>openNoteHistory(task,grid,n) },
       { label:'Color…', fn:()=>openNoteColorMenu(task,grid,n,x,y) },
+      ...noteJournalItems({ tid:task.id, nid:n.id }, x, y),
       { label:'Duplicate', fn:()=>{ const i=task.notes.indexOf(n); const c={id:noteSeq++, text:n.text, hl:n.hl||0, color:n.color||null, expanded:false, history:[], imgs:(n.imgs||[]).map(im=>({...im, id:noteSeq++}))}; task.notes.splice(i<0?task.notes.length:i+1,0,c); renderNotesInto(grid,task); save(); } },
       // A note pinned to a ticket sometimes turns out to be a thought of its own. These lift
       // it out into a standalone note ticket rather than making the user retype it.
@@ -30403,6 +30504,12 @@ const SPRITES = {
             imgs:  cleanImgBags(e.imgs),
             work:  typeof e.work==='string'?e.work:'',
             elsewhere: typeof e.elsewhere==='string'?e.elsewhere:'',
+            // links to long notes, shown under Remember from work / elsewhere
+            nlinks: Array.isArray(e.nlinks)
+              ? e.nlinks.filter(l=>l&&typeof l==='object'&&l.id!=null&&l.tid!=null&&(l.field==='work'||l.field==='elsewhere'))
+                        .map(l=>({ id:String(l.id), field:l.field, tid:l.tid, nid:l.nid??null,
+                                   title:typeof l.title==='string'?l.title:'', kind:typeof l.kind==='string'?l.kind:'', at:+l.at||0 }))
+              : [],
             // several unsent letters per day; the original single pair is folded in below
             letters: Array.isArray(e.letters)
               ? e.letters.filter(l=>l&&typeof l==='object')
@@ -30948,7 +31055,7 @@ const SPRITES = {
         if (!lEntry || entryIsEmpty(lEntry)){
           const fresh={...rEntry};
           if (lEntry){
-            for (const f of ['remember','lookout','people','books','letters','mantras']){
+            for (const f of ['remember','lookout','people','books','letters','mantras','nlinks']){
               const kept=(lEntry[f]||[]).filter(it=>it && typeof it==='object' && idKeyOf(it)
                 && !(fresh[f]||[]).some(r=>String(r[idKeyOf(it)])===String(it[idKeyOf(it)])));
               if (kept.length) fresh[f]=[...(fresh[f]||[]), ...kept];
@@ -30971,7 +31078,7 @@ const SPRITES = {
         }
         // camouflage set on either device stays set
         for (const f of Object.keys(rEntry.camo||{})) if (!(out.camo||{})[f]){ out.camo={...out.camo, [f]:true}; changed=true; }
-        for (const f of ['remember','lookout','people','books','letters','mantras']){
+        for (const f of ['remember','lookout','people','books','letters','mantras','nlinks']){
           // mergeList fills empty fields on our own row objects in place, so by the time it
           // returns, `lEntry[f]` already reads as the merged value and comparing against it
           // would report no change — and the merge would never be persisted. Snapshot first,
