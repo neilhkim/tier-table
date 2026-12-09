@@ -1437,6 +1437,16 @@
   .jr-log-in{ width:100%; box-sizing:border-box; margin-top:2px; padding:6px 8px; border:1px solid var(--line); border-radius:8px;
     background:var(--surface-2); color:var(--ink); font:13px/1.4 ui-sans-serif,system-ui,sans-serif; outline:none; }
   .jr-log-in:focus{ border-color:var(--accent); }
+  .jr-log-inrow{ display:flex; gap:6px; align-items:center; margin-top:2px; }
+  .jr-log-inrow .jr-log-in{ flex:1; min-width:0; margin-top:0; }
+  /* 🖼: attach a picture from a file */
+  .img-pick{ flex:none; cursor:pointer; font-size:13px; line-height:1; padding:4px 6px; background:var(--surface-2);
+    border:1px solid var(--line); border-radius:6px; opacity:.6; }
+  .img-pick:hover{ opacity:1; border-color:var(--accent); }
+  .img-pick.in-box{ position:absolute; right:16px; bottom:6px; z-index:6; padding:2px 4px; font-size:11px; opacity:0; }
+  .camo-wrap:hover > .img-pick.in-box, .camo-wrap:focus-within > .img-pick.in-box{ opacity:.6; }
+  .camo-wrap > .img-pick.in-box:hover{ opacity:1; }
+  @media (hover:none){ .img-pick.in-box{ opacity:.5; } }
   .jr-only-n{ margin-left:5px; font:700 10px/1 ui-monospace,monospace; opacity:.65; }
   .jdt-show{ margin-left:8px; font-size:12px; padding:2px 4px; border-radius:6px; }
   /* a field folded to its heading; the chevron turns, the heading stays */
@@ -4374,6 +4384,10 @@
   .log-time-edit{ flex:none; font:inherit; font-size:11px; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:6px; }
   .log-tx{ flex:1; min-width:0; white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.4; cursor:text; }
   .log-tx textarea{ width:100%; }
+  .log-body{ flex:1; min-width:0; }
+  .log-body .nimgs{ margin-top:4px; }
+  .log-draft-imgs .nimgs{ margin:0 0 6px; }
+  .log-add .img-pick{ align-self:stretch; }
   .log-del{ flex:none; border:0; background:none; color:var(--muted); cursor:pointer; opacity:0; }
   .log-row:hover .log-del, .log-del:focus-visible{ opacity:1; }
   .log-del:hover{ color:var(--ink); }
@@ -5072,6 +5086,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         <textarea id="log-input" class="brain-input" rows="1" placeholder="What happened? — time-stamped when added (Ctrl+Enter)" title="Each entry is time-stamped when you add it. Ctrl+Enter adds"></textarea>
         <button class="rel-add" id="log-add">Add</button>
       </div>
+      <div class="log-draft-imgs task-only note-keep" id="log-draft-imgs"></div>
       <div class="log-tools task-only note-keep"><button class="rel-add" id="log-sort" title="Order of the log — click to switch">Oldest first</button></div>
       <div class="log-list task-only note-keep" id="log-list"></div>
       <div class="field-label">Time</div>
@@ -12288,7 +12303,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // Pasted pictures are kept per field — a photo that belongs to 育兒 is not a photo that
     // belongs to Essay — under `imgs.<field>` on the day's entry.
     bindImagePaste(ta, ()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); });
-    return camouflage(ta, c=>journalEntry(key,c), field, ()=>journalEntry(key,false)[field]);
+    const w=camouflage(ta, c=>journalEntry(key,c), field, ()=>journalEntry(key,false)[field]);
+    w.append(imgPickBtn(()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); }, 'in-box'));
+    return w;
   }
   // Camouflage: a faint button in the box's top-right corner swaps the real text for a decoy,
   // so a sensitive line is not on screen for anyone glancing over. The real text stays saved;
@@ -12363,7 +12380,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ta.addEventListener('pointerdown', e=>e.stopPropagation());
       queueGrow(ta);
       bindImagePaste(ta, ()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); });
-      return camouflage(ta, c=>journalEntry(key,c), field, ()=>journalEntry(key,false)[field]);
+      const w=camouflage(ta, c=>journalEntry(key,c), field, ()=>journalEntry(key,false)[field]);
+      w.append(imgPickBtn(()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); }, 'in-box'));
+      return w;
     };
     box.append(mk('okFeeling', 'What happened, and how did it feel? e.g. “Demo slipped again — tense, then relieved when Sam took it”'));
     renderImageStrip(box, journalFieldImgsRO(key, 'okFeeling'), true, ()=>{ pruneJournal(); save(); renderJournal(); });
@@ -12767,7 +12786,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       setLines([...jrLogLines(key), clockOf(now())+' '+t]);
       requestAnimationFrame(()=>document.querySelector('#journal input.jr-log-in[data-jr-key="'+key+'"]')?.focus());
     };
-    box.append(inp);
+    // pictures go in the day's Time logs bag, shown under the lines
+    const redraw=()=>{ pruneJournal(); save(); renderJournal(); };
+    bindImagePaste(inp, ()=>journalFieldImgs(key, 'fieldlogs'), redraw);
+    const inRow=document.createElement('div'); inRow.className='jr-log-inrow';
+    inRow.append(inp, imgPickBtn(()=>journalFieldImgs(key, 'fieldlogs'), redraw));
+    box.append(inRow);
+    renderImageStrip(box, journalFieldImgsRO(key, 'fieldlogs'), true, redraw);
     return box;
   }
   // Copy one log line, at its time, into a project's timeline or a track's timeline.
@@ -22444,7 +22469,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // the title or brainstorm) and Notes (pictures pasted into notes)
   function dsecImgBadges(){
     const t=editing; if (!t) return;
-    const groups={ brainstorm: t.imgs||[], notes: (t.notes||[]).flatMap(n=>n.imgs||[]) };
+    const groups={ brainstorm: t.imgs||[], notes: (t.notes||[]).flatMap(n=>n.imgs||[]), log: (t.log||[]).flatMap(l=>l.imgs||[]) };
     for (const [k, list] of Object.entries(groups)){
       const sec=dsecs.get(k); if (!sec) continue;
       const head=sec.querySelector(':scope > .dsec-head'); if (!head) continue;
@@ -25673,6 +25698,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const t of arr){
         addOwner(t, t.text||'(untitled)');
         for (const n of (t.notes||[])) addOwner(n, (t.text||'(untitled)')+' · note');
+        for (const l of (t.log||[])) addOwner(l, (t.text||'(untitled)')+' · log');
       }
     }
     for (const k of Object.keys(journal)){
@@ -25736,6 +25762,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const t of arr){
         for (const im of (t.imgs||[])) push(im, t, kind, { task:t });
         for (const n of (t.notes||[])) for (const im of (n.imgs||[])) push(im, n, kind, { task:t, note:n });
+        for (const l of (t.log||[])) for (const im of (l.imgs||[])) push(im, l, kind, { task:t, note:l, isLog:true });
       }
     }
     for (const k of Object.keys(journal)){
@@ -25768,7 +25795,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       return;
     }
     const label = r => r.journalKey ? (dayLabel(r.journalKey)+' · '+r.journalField)
-                 : ((r.task && r.task.text) || '(untitled)') + (r.note ? ' · note' : '');
+                 : ((r.task && r.task.text) || '(untitled)') + (r.isLog ? ' · log' : r.note ? ' · note' : '');
     if (imgmgrSort==='size')      rows.sort((a,b)=>b.bytes-a.bytes);
     else if (imgmgrSort==='size-asc') rows.sort((a,b)=>a.bytes-b.bytes);
     else rows.sort((a,b)=>label(a).localeCompare(label(b)));
@@ -25871,25 +25898,29 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       });
     }
   }
+  // The 1MB limit applies after shrinking, so a 4MB phone photo that shrinks to 300KB fits.
+  // Files over IMG_RAW_MAX are not even read.
+  const IMG_RAW_MAX = 30*1024*1024;
   function attachImagesTo(owner, files, done){
-    const tooBig=files.filter(f=>f.size>NOTE_IMG_MAX);
-    if (tooBig.length){
-      askNotice('Image too large to paste ('+prettyBytes(tooBig[0].size)+'). The limit is 1MB — '
-        +'these are stored inside the table itself, so anything bigger would bloat the file.');
-    }
-    const ok=files.filter(f=>f.size<=NOTE_IMG_MAX);
-    if (!ok.length) return;
+    const tooBig=files.filter(f=>f.size>IMG_RAW_MAX).map(f=>f.size);
+    const tellTooBig=()=>{ if (tooBig.length) askNotice('Image too large ('+prettyBytes(tooBig[0])+' after shrinking). The limit is 1MB — '
+        +'these are stored inside the table itself, so anything bigger would bloat the file.'); };
+    const ok=files.filter(f=>f.size<=IMG_RAW_MAX);
+    if (!ok.length){ tellTooBig(); return; }
     let pending=ok.length;
     for (const f of ok){
       const fr=new FileReader();
       fr.onload=async ()=>{
         const shrunk=await shrinkDataUrl(fr.result, f.type);
-        owner.imgs=owner.imgs||[];
-        const nid=noteSeq++; markImgFresh(nid);
-        owner.imgs.push({ id:nid, src:shrunk.src, type:shrunk.type, size:shrunk.size });
-        if (!--pending) done();
+        if (shrunk.size>NOTE_IMG_MAX) tooBig.push(shrunk.size);
+        else {
+          owner.imgs=owner.imgs||[];
+          const nid=noteSeq++; markImgFresh(nid);
+          owner.imgs.push({ id:nid, src:shrunk.src, type:shrunk.type, size:shrunk.size });
+        }
+        if (!--pending){ tellTooBig(); done(); }
       };
-      fr.onerror=()=>{ if (!--pending) done(); };
+      fr.onerror=()=>{ if (!--pending){ tellTooBig(); done(); } };
       fr.readAsDataURL(f);
     }
   }
@@ -25903,12 +25934,26 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       attachImagesTo(getOwner(), files, done);
     });
   }
+  // A 🖼 button that opens the file picker: for a phone, or a photo saved on disk, where there
+  // is nothing to paste. It fills the same bag that Ctrl+V does.
+  function imgPickBtn(getOwner, done, cls){
+    const b=document.createElement('button'); b.type='button'; b.className='img-pick'+(cls?' '+cls:''); b.textContent='🖼';
+    b.title='Attach a picture (you can also paste one with Ctrl+V)';
+    b.addEventListener('pointerdown', e=>e.stopPropagation());
+    b.onclick=e=>{
+      e.preventDefault(); e.stopPropagation();
+      const inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; inp.multiple=true;
+      inp.onchange=()=>{ const files=[...inp.files].filter(f=>/^image\//.test(f.type)); if (files.length) attachImagesTo(getOwner(), files, done); };
+      inp.click();
+    };
+    return b;
+  }
   // The thumbnail strip. Same markup as the note strip, so it inherits .nimgs/.nimg styling
   // and the click-to-expand behaviour without a second set of rules.
   function renderImageStrip(host, owner, editable, done){
     if (!owner || !owner.imgs || !owner.imgs.length) return;
     const w=document.createElement('div'); w.className='nimgs';
-    for (const im of owner.imgs){
+    for (const im of owner.imgs.filter(isCleanImg)){
       const cell=document.createElement('div'); cell.className='nimg';
       const img=document.createElement('img'); img.src=im.src; img.alt='pasted image';
       img.title='Pasted image — click to expand'+(editable?' ('+prettyBytes(im.size||0)+')':'');
@@ -25996,22 +26041,41 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const tx=document.createElement('div'); tx.className='log-tx'; tx.textContent=e.text; tx.title='Click to edit';
       tx.onclick=()=>{
         const ta=document.createElement('textarea'); ta.className='brain-input'; ta.value=e.text; tx.replaceWith(ta); ta.focus();
-        ta.onblur=()=>{ const v=ta.value.trim(); if (!v) t.log=t.log.filter(x=>x!==e); else e.text=v; touch(t); save(); renderLog(); };
+        // a picture pasted while editing joins this entry (the text is saved first, as on blur)
+        bindImagePaste(ta, ()=>{ const v=ta.value.trim(); if (v) e.text=v; return e; }, ()=>{ touch(t); save(); renderLog(); });
+        ta.onblur=()=>{ const v=ta.value.trim(); if (!v && !(e.imgs||[]).length) t.log=t.log.filter(x=>x!==e); else e.text=v; touch(t); save(); renderLog(); };
         ta.onkeydown=ev=>{ if (ev.key==='Escape' || (ev.key==='Enter' && ev.ctrlKey)){ ev.preventDefault(); ev.stopPropagation(); ta.blur(); } };
       };
+      const body=document.createElement('div'); body.className='log-body'; body.append(tx);
+      renderImageStrip(body, e, !detailReadonly, ()=>{ if (!e.imgs.length) delete e.imgs; touch(t); save(); renderLog(); });
       const del=document.createElement('button'); del.className='log-del'; del.textContent='✕'; del.title='Delete this entry';
       del.onclick=()=>{ t.log=t.log.filter(x=>x!==e); touch(t); save(); renderLog(); };
       row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation();
         openCtxMenu(ev.clientX, ev.clientY, [
           ...entryTransferItems({ text:e.text, at:e.at, subs:[], ticket:t, remove:()=>{ t.log=t.log.filter(x=>x!==e); touch(t); } }, ev.clientX, ev.clientY),
           { label:'Delete this entry', danger:true, fn:()=>{ t.log=t.log.filter(x=>x!==e); touch(t); save(); renderLog(); } }]); });
-      row.append(tm,tx,del); list.append(row);
+      row.append(tm,body,del); list.append(row);
     }
+    renderLogDraft();
     dsecMarkSoon();
   }
+  // Pictures pasted or picked for the next log entry wait here until Add. Kept per ticket, so
+  // opening another ticket does not carry them over.
+  let logDraft={ tid:null, imgs:[] };
+  const logDraftFor = () => { if (logDraft.tid!==editing?.id) logDraft={ tid:editing?.id, imgs:[] }; return logDraft; };
+  function renderLogDraft(){
+    const host=$('#log-draft-imgs'); if (!host) return;
+    host.innerHTML='';
+    if (editing) renderImageStrip(host, logDraftFor(), true, renderLogDraft);
+  }
+  bindImagePaste($('#log-input'), logDraftFor, renderLogDraft);
+  $('#log-add').before(imgPickBtn(logDraftFor, renderLogDraft));
   function addLogEntry(){
-    const ta=$('#log-input'), v=ta.value.trim(); if (!v || !editing) return;
-    (editing.log ||= []).push({ id:newId(), at:now(), text:v });
+    const ta=$('#log-input'), v=ta.value.trim(); if (!editing) return;
+    const imgs=logDraftFor().imgs;
+    if (!v && !imgs.length) return;
+    (editing.log ||= []).push(Object.assign({ id:newId(), at:now(), text:v }, imgs.length ? { imgs } : {}));
+    logDraft={ tid:editing.id, imgs:[] };
     // the sheet's draft is what Done writes, so the log's 1% goes there
     if (!isNote(editing) && !isProject(editing)){ draftProgress=selfStep(draftProgress); draftProgByLog=true; renderProgressInput(); }
     ta.value=''; logGrow(); touch(editing); save(); renderLog();
