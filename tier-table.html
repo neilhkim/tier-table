@@ -4739,8 +4739,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 #pcard-pop .pcard-acts{ flex:0 0 auto; }
 #pcard-pop .pcard-acts{ display:flex; gap:6px; margin-left:auto; align-items:center; }
 #pcard-pop .pcard-body{ flex:1 1 auto; min-height:0; display:flex; }
-#ptl-pop .sheet, #ttl-pop .sheet{ width:min(760px, calc(100% - 16px)); max-height:calc(100vh - 40px); display:flex; flex-direction:column; }
-#ptl-pop .ptl-pop-body, #ttl-pop .ptl-pop-body{ overflow:auto; min-height:0; flex:1 1 auto; padding:4px 2px 10px; }
+#ptl-pop .sheet, #ttl-pop .sheet, #ctl-pop .sheet{ width:min(760px, calc(100% - 16px)); max-height:calc(100vh - 40px); display:flex; flex-direction:column; }
+  #ctl-pop .ctl-tk{ font-weight:800; margin-right:6px; color:var(--ink); }
+  #ctl-pop .ctl-tk::after{ content:' ·'; color:var(--muted); font-weight:600; }
+#ptl-pop .ptl-pop-body, #ttl-pop .ptl-pop-body, #ctl-pop .ptl-pop-body{ overflow:auto; min-height:0; flex:1 1 auto; padding:4px 2px 10px; }
 /* track: a roomier timeline — entries fold to a readable top row */
 .tk-preview{ margin:4px 0 2px 20px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.55; color:var(--ink-soft);
   display:-webkit-box; -webkit-line-clamp:var(--tk-lines,4); -webkit-box-orient:vertical; overflow:hidden; cursor:pointer; }
@@ -9481,7 +9483,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       refCatFilter = (v && !notesUnfiled) ? v : null;
       renderCatFilterButtons(); persist(); renderNotesView();
     };
-    tools.append(catSel, markBtn, starBtn, sortSel, addBtn, memBtn);
+    const tlBtn=document.createElement('button'); tlBtn.className='nv-toggle'; tlBtn.textContent='⏱ Timeline';
+    tlBtn.title='The timeline of the Reference notes in this category: made, notes, log entries and edits, by day';
+    tlBtn.onclick=()=>openCatTimelinePop(refCatFilter!=null ? refCatFilter : notesUnfiled ? null : undefined, true);
+    tools.append(catSel, tlBtn, markBtn, starBtn, sortSel, addBtn, memBtn);
     head.append(h,cnt);
     main.append(head);
     if (notesMemorize){
@@ -16981,6 +16986,129 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ov.querySelector('.ptl-pop-t').textContent='⏱ '+(String(t.text||'').split('\n')[0]||'(untitled)');
       const body=ov.querySelector('.ptl-pop-body'), keep=body.scrollTop;
       body.innerHTML=''; body.append(buildTicketTimeline(t, draw)); body.scrollTop=keep;
+    };
+    ov.hidden=false; draw(); ov.focus();
+  }
+  // ── a category's timeline ──
+  // What happened to the tickets of one category, by day: made, completed, log entries, notes
+  // added and progress (for Reference notes also brainstorm and title edits). Each row says
+  // which ticket it is about; a click opens that ticket there.
+  // key: a category key, null = Unfiled, undefined = every one. refs: Reference notes, or task tickets.
+  function catTlTickets(key, refs){
+    const fit = t => (refs ? isPerm(t) : !isPerm(t) && !isNote(t)) && (key===undefined || (t.category||null)===key);
+    return [...tasks.filter(fit), ...completed.filter(fit)];
+  }
+  function buildCatTimeline(key, refs, rerender, close){
+    const wrap=document.createElement('div'); wrap.className='ptl pj-tl';
+    const ev=[]; let seq=0;
+    for (const t of catTlTickets(key, refs)){
+      const live=!completed.includes(t), name=String(t.text||'').split('\n')[0]||'(untitled)';
+      const add = e => ev.push(Object.assign({ more:'', seq:seq++, t, live, name }, e));
+      if (t.createdAt) add({ at:t.createdAt, kind:'made', ic:'＋', head:'Created', key:'c' });
+      (t.history||[]).forEach((h,i)=>{
+        if (!h.t) return;
+        const from=String(h.from||'').trim(), to=String(h.to||'').trim(), key='h'+i;
+        if (h.type==='note'){
+          if (from) return;
+          const n=(t.notes||[]).find(x=>String(x.text||'').trim()===to);
+          add({ at:h.t, kind:'note', ic:DSEC_ICONS.notes, head:'Note: '+(to.split('\n')[0]||'(note)'), key, jump:['note', n?.id] });
+        }
+        else if (refs && h.type==='brain' && to) add({ at:h.t, kind:'note', ic:DSEC_ICONS.brainstorm, head:'Brainstorm '+(from?'edited':'added'), key, jump:['brain'] });
+        else if (refs && h.type==='text') add({ at:h.t, kind:'prog', ic:'✎', head:'Title changed', key });
+        else if (h.type==='tag'){
+          const d=document.createElement('div'); d.innerHTML=h.label||''; const label=d.textContent||'';
+          if (/^Progress\b/.test(label)) add({ at:h.t, kind:'prog', ic:DSEC_ICONS.progress, head:label, key });
+        }
+      });
+      for (const l of (t.log||[])){
+        const all=String(l.text||'').trim(), nl=all.indexOf('\n');
+        add({ at:l.at, kind:'line', ic:DSEC_ICONS.log, x:l, key:'l'+l.id, head:nl<0?all:all.slice(0,nl), more:nl<0?'':all.slice(nl+1).trim(), jump:['log', l.id] });
+      }
+      if (t.completedAt) add({ at:t.completedAt, kind:'done', ic:t.notDone?'✗':'✓', head:t.notDone?'Closed':'Completed', key:'d' });
+    }
+    const MIN=60000, RANK={ done:0, made:2 };
+    ev.sort((a,b)=>Math.floor(b.at/MIN)-Math.floor(a.at/MIN) || (RANK[a.kind]??1)-(RANK[b.kind]??1) || b.at-a.at || b.seq-a.seq);
+    if (!ticketTlNewFirst) ev.reverse();
+    const keyOf = e => 'ct:'+e.t.id+':'+e.key;
+    const title = key===undefined ? (refs?'All Reference notes':'All categories') : key===null ? 'Unfiled' : catLabel(key);
+    const top=document.createElement('div'); top.className='pj-tl-top tt-top';
+    const foldKeys=ev.filter(e=>e.more).map(keyOf);
+    if (foldKeys.length){
+      const anyOpen=foldKeys.some(k=>projTlOpen.has(k));
+      const fb=document.createElement('button'); fb.className='rl-btn pj-tl-fold'; fb.textContent=anyOpen ? '▴ Fold all' : '▾ Unfold all';
+      fb.onclick=()=>{ for (const k of foldKeys){ if (anyOpen) projTlOpen.delete(k); else projTlOpen.add(k); } rerender(); };
+      top.append(fb);
+    }
+    const ob=document.createElement('button'); ob.className='rl-btn'; ob.textContent=(ticketTlNewFirst ? 'Newest first' : 'Oldest first')+' ⇅';
+    ob.title='Order of the timeline — click to switch';
+    ob.onclick=()=>{ ticketTlNewFirst=!ticketTlNewFirst; try{ localStorage.setItem('tier-table-ttl-new-first', ticketTlNewFirst?'1':'0'); }catch(_){ } rerender(); };
+    top.append(ob, tlCopyBtn(()=>wrap, ()=>'⏱ '+title));
+    wrap.append(top);
+    if (!ev.length){
+      const e=document.createElement('div'); e.className='proj-empty';
+      e.textContent='Nothing yet — tickets made and completed, log entries and notes in this category appear here, by day.';
+      wrap.append(e); return wrap;
+    }
+    const days=[];
+    for (const e of ev){ const k=dayStamp(e.at); if (!days.length || days[days.length-1].k!==k) days.push({k, at:e.at, items:[]}); days[days.length-1].items.push(e); }
+    const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    days.forEach((d,i)=>{
+      const day=document.createElement('div'); day.className='ptl-day'+(i===0?' first':'')+(i===days.length-1?' last':'');
+      const dt=new Date(d.at), dk=dayKeyOf(d.at);
+      const dot=document.createElement('button'); dot.type='button'; dot.className='ptl-dot pj-jump'+(journalHasDay(dk)?' has-j':'');
+      dot.onclick=e=>{ e.stopPropagation(); close(); goToJournalDay(dk); };
+      dot.innerHTML='<span class="m">'+MON[dt.getMonth()]+'</span><span class="d">'+dt.getDate()+'<small>('+WDAY3[dt.getDay()].slice(0,2)+')</small></span><span class="y">'+dt.getFullYear()+'</span>';
+      dot.title=d.k+' · '+agoWords(d.at)+'\n\nOpen this day in the Journal';
+      const card=document.createElement('div'); card.className='ptl-card';
+      for (const e of d.items){
+        const key=keyOf(e), open=!!e.more && projTlOpen.has(key);
+        const it=document.createElement('div'); it.className='ptl-item tt-jump tt-'+(e.kind==='made'||e.kind==='done'?'prog':e.kind)+(open?' open':'');
+        it.style.borderLeftColor = isPerm(e.t) ? '' : tierVar(e.t.tier);
+        const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
+        const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmmDay(e.at);
+        const ic=document.createElement('span'); ic.className='ptl-ic'; tlIcon(ic, e.ic);
+        const tx=document.createElement('span'); tx.className='ptl-tx';
+        const tk=document.createElement('b'); tk.className='ctl-tk'; tk.textContent=e.name;
+        const picOnly=e.kind==='line' && !e.head && picTitle(tx, e.x);
+        if (!picOnly) tx.textContent=e.head||(e.x && linkTitle(e.x))||'(empty)';
+        tx.prepend(tk);
+        const line=document.createElement('div'); line.className='ptl-line'; line.append(fold, tm, ic, tx);
+        it.append(line);
+        it.title=e.name+(e.live ? '' : ' (completed)')+' — click to open it there';
+        line.onclick=ev2=>{ ev2.stopPropagation(); close();
+          if (!e.live) openDetail(e.t, { readonly:true });
+          else if (e.jump) ticketTlJump(e.t, ...e.jump);
+          else openDetail(e.t);
+        };
+        if (e.more){
+          fold.style.cursor='pointer'; fold.title=open?'Fold':'Show the rest';
+          fold.onclick=ev2=>{ ev2.stopPropagation(); if (open) projTlOpen.delete(key); else projTlOpen.add(key); rerender(); };
+          if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=e.more; it.append(m); }
+        }
+        if (e.kind==='line' && !picOnly){ renderImageStrip(it, e.x, false, ()=>{}); renderLinkedImgs(it, e.x); }
+        card.append(it);
+      }
+      day.append(dot,card); wrap.append(day);
+    });
+    return wrap;
+  }
+  function openCatTimelinePop(key, refs){
+    let ov=document.getElementById('ctl-pop');
+    if (!ov){
+      ov=document.createElement('div'); ov.id='ctl-pop'; ov.className='overlay';
+      ov.innerHTML='<div class="sheet"><h3><span class="ptl-pop-t"></span><span class="x" title="Close (Esc)">×</span></h3><div class="ptl-pop-body"></div></div>';
+      document.body.append(ov);
+      ov._close=()=>{ ov.hidden=true; };
+      ov.addEventListener('pointerdown', e=>{ if (e.target===ov) ov._close(); });
+      ov.querySelector('.x').onclick=()=>ov._close();
+      ov.addEventListener('keydown', e=>{ if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); ov._close(); } });
+      ov.tabIndex=-1;
+    }
+    const c=key ? catByKey(key) : null;
+    const draw=()=>{
+      ov.querySelector('.ptl-pop-t').textContent='⏱ '+(key===undefined ? (refs?'All Reference notes':'All categories') : key===null ? 'Unfiled' : ((c&&c.glyph?c.glyph+' ':'')+catLabel(key)))+(refs && key!==undefined ? ' · Reference notes' : '');
+      const body=ov.querySelector('.ptl-pop-body'), keep=body.scrollTop;
+      body.innerHTML=''; body.append(buildCatTimeline(key, refs, draw, ov._close)); body.scrollTop=keep;
     };
     ov.hidden=false; draw(); ov.focus();
   }
@@ -30462,9 +30590,12 @@ const SPRITES = {
       const b=document.createElement('button');
       b.dataset.c=c.key;
       b.textContent=c.glyph || c.label;
-      b.title=c.label+' only'+(catBarHidden.includes(c.key)?' (normally in the ▾ list)':'')+'\nRight-click to edit categories';
+      b.title=c.label+' only'+(catBarHidden.includes(c.key)?' (normally in the ▾ list)':'')+'\nRight-click for its timeline, or to edit categories';
       b.onclick=()=>{ setBarCat(c.key); afterFilterChange(); };
-      b.addEventListener('contextmenu', e=>{ e.preventDefault(); openCatManager(c.key); });
+      b.addEventListener('contextmenu', e=>{ e.preventDefault();
+        openCtxMenu(e.clientX, e.clientY, [
+          { label:'⏱ Timeline of '+c.label, fn:()=>openCatTimelinePop(c.key, refs) },
+          { label:'Edit categories…', icon:'✎', iconColor:'#9782d6', fn:()=>openCatManager(c.key) } ]); });
       box.append(b);
     }
     if (hiddenCats.length){
