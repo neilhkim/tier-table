@@ -616,6 +616,12 @@
   .proj-rows{ display:flex; align-items:center; gap:4px; font:800 10px/1 ui-sans-serif,system-ui,sans-serif;
     letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
   .proj-rows .vf button{ padding:3px 8px; }
+  /* the Columns choice reads like the Reminders one: separate small keys, the chosen one filled */
+  .proj-rows .vf.pcols-seg{ display:inline-flex; gap:2px; background:transparent; border:0; padding:0; }
+  .proj-rows .vf.pcols-seg button{ border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft);
+    border-radius:6px; font:700 11px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:0; text-transform:none; padding:4px 8px; }
+  .proj-rows .vf.pcols-seg button:hover{ color:var(--ink); }
+  .proj-rows .vf.pcols-seg button.on{ background:var(--v-proj); border-color:transparent; color:#1b1b1b; }
   /* right rail: search every live ticket and drag one into any panel */
   .proj-side{ flex:0 0 auto; width:var(--side-w, min(280px,26vw)); display:flex; flex-direction:column; gap:8px; position:sticky; top:0; max-height:calc(100vh - 90px); }
   /* drag the left edge to change the column's width (touch: press and hold, then drag) */
@@ -651,6 +657,7 @@
   .proj-topbar .proj-newbtn{ padding:2px 10px; font-size:12px; line-height:1.5; font-weight:800; border-radius:7px;
     background:var(--accent); color:var(--on-accent); border-color:var(--accent); opacity:1; }
   .proj-topbar .proj-newbtn:hover{ background:var(--accent); color:var(--on-accent); filter:brightness(1.1); }
+  .proj-topbar .proj-count{ background:var(--v-proj); color:#1b1b1b; padding:3px 7px; }
   .proj-topbar h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
 
   /* one project = one column, sized like a transposed-board tier column */
@@ -875,6 +882,11 @@
   /* a coloured project stains its own chrome: the header stripe, the rank chip and the left
      edge of every card in the column. --pcol is set on the panel by renderProjects(). */
   .proj-panel.tinted{ border-color:color-mix(in srgb, var(--pcol) 45%, transparent); }
+  /* the Reminders card look: rounder, a stripe down the left in the project's colour, and a
+     faint wash of that colour over the whole panel */
+  .proj-cols > .proj-panel{ border-radius:10px; border-left:3px solid var(--line); }
+  .proj-cols > .proj-panel.tinted{ border-left-color:var(--pcol);
+    background:color-mix(in srgb, var(--pcol) 7%, var(--row-bg)); }
   .proj-panel.tinted .proj-head{ border-bottom-color:color-mix(in srgb, var(--pcol) 55%, transparent);
     box-shadow:inset 0 3px 0 var(--pcol); background:color-mix(in srgb, var(--pcol) 9%, transparent); }
   .proj-panel.tinted .proj-head .prank{ background:var(--pcol); color:#fff; opacity:1; }
@@ -14447,7 +14459,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let projCollapsed = {};       // name → true when the panel is folded to its header
   let projTl = {};              // name → true while that project's panel shows its timeline
   let projSort = { key:'manual', dir:'desc' };   // display order of the Projects view; 'manual' is the rank
-  let projCols = 3;             // the Projects view's Columns setting: panels laid out in 1–4 columns
+  let projCols = 3;             // the Projects view's Columns setting: panels laid out in 1–4 columns; 0 = Auto (as many as fit)
+  // Auto: as many columns as panels of the shared size (or ~300px) fit across the strip
+  const projAutoCols = width => Math.max(1, Math.floor(((width||900)+8) / (((projPanelSize && projPanelSize.w) || 300)+8)));
+  // the number of columns in use: the setting, or Auto's count for this width; never more than there are panels
+  const projColsFor = (width, n) => Math.max(1, Math.min(projCols || projAutoCols(width), Math.max(1, n||1)));
   let projSideW = null;         // px width of the Projects view's right-hand column; null = default
   let projPanelSize = null;     // {w,h} in px once a panel is resized — shared by every panel; null = default
   let projLayout = 'grid';      // 'grid' = the Columns grid, ranked; 'free' = panels dropped anywhere (proj.fx/fy)
@@ -16103,7 +16119,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!todo.length) return false;
     let y = placedEls.length ? Math.max(...placedEls.map(el=>el.offsetTop+el.offsetHeight))+GAP : 0;
     let x=0, rowH=0, inRow=0;
-    const W=Math.max(cols.clientWidth, 400), per=Math.max(1, projCols);
+    const W=Math.max(cols.clientWidth, 400), per=Math.max(1, parseInt(cols.style.getPropertyValue('--pcols'),10) || projColsFor(W, todo.length));
     for (const [p,el] of todo){
       const w=el.offsetWidth;
       if (inRow && (inRow>=per || x+w>W)){ x=0; y+=rowH+GAP; rowH=0; inRow=0; }
@@ -16258,9 +16274,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // Columns: how many columns the panels are laid out in (ranks fill the top row first)
     const rowsBox=document.createElement('div'); rowsBox.className='proj-rows';
     rowsBox.title='How many columns of projects to show — further projects wrap onto new rows and the strip scrolls down';
-    const rowsSeg=document.createElement('div'); rowsSeg.className='vf';
-    for (const n of [1,2,3,4]){
-      const b=document.createElement('button'); b.textContent=n; b.classList.toggle('on', projCols===n);
+    const rowsSeg=document.createElement('div'); rowsSeg.className='vf pcols-seg';
+    for (const n of [0,1,2,3,4]){
+      const b=document.createElement('button'); b.textContent=n||'Auto'; b.classList.toggle('on', projCols===n);
+      b.title = n ? n+(n===1?' column':' columns') : 'As many columns as fit the width';
       b.onclick=e=>{ e.stopPropagation(); projCols=n; persist(); renderProjects(); };
       rowsSeg.append(b);
     }
@@ -16316,7 +16333,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     sortDir.onclick=e=>{ e.stopPropagation(); projSort={ key:projSort.key, dir:projSort.dir==='asc'?'desc':'asc' }; persist(); renderProjects(); };
     sortBox.append('Sort', sortSel, sortDir);
-    top.append(h,add,layBox);
+    const pcnt=document.createElement('span'); pcnt.className='nv-count proj-count'; pcnt.textContent=projects.length;
+    pcnt.title=projects.length+(projects.length===1?' project':' projects');
+    top.append(h,pcnt,add,layBox);
     if (projLayout==='free') top.append(arrange);
     top.append(rowsBox,sortBox,foldAll,hdrOnly);
     if (!only) wrap.append(top);
@@ -16354,7 +16373,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // the panels' default size shares the strip's width between the columns and its height between the rows
       let wrote=false;
       if (ch!==stripH){ stripH=ch; cols.style.setProperty('--strip-h', ch+'px'); wrote=true; }
-      if (cw!==stripW){ stripW=cw; cols.style.setProperty('--strip-w', cw+'px'); wrote=true; }
+      if (cw!==stripW){ stripW=cw; cols.style.setProperty('--strip-w', cw+'px'); wrote=true;
+        if (!projCols && cols._n){
+          const n=projColsFor(cw, cols._n);
+          if (String(n)!==cols.style.getPropertyValue('--pcols')){ cols.style.setProperty('--pcols', n); cols.style.setProperty('--prows', Math.ceil(cols._n/n)); }
+        }
+      }
       // the new sizes can change how far the strip scrolls: measure that again, only then
       if (wrote){ sw=cols.scrollWidth; sl=cols.scrollLeft; }
       const over = sw - cw > 2;
@@ -16382,7 +16406,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
 
     if (!only) shown=sortProjectsForView(shown);
-    const nCols=Math.max(1, Math.min(projCols, shown.length));
+    cols._n=shown.length;
+    const nCols=projColsFor(cols.clientWidth || (root.clientWidth ? root.clientWidth-300 : 900), shown.length);
     cols.style.setProperty('--pcols', nCols);
     cols.style.setProperty('--prows', Math.ceil(shown.length/nCols));
     cols.style.setProperty('--strip-h', (cols.clientHeight||600)+'px');
@@ -32207,7 +32232,7 @@ const SPRITES = {
       completedProjects=completedProjects.filter(p=>takenP.has(p.name)?false:(takenP.add(p.name),true));
       projCollapsed = (s.projCollapsed && typeof s.projCollapsed==='object') ? {...s.projCollapsed} : {};
       projTl = (s.projTl && typeof s.projTl==='object') ? {...s.projTl} : {};
-      if ((Number.isInteger(s.projCols) && s.projCols>=1 && s.projCols<=4)) projCols=s.projCols;
+      if ((Number.isInteger(s.projCols) && s.projCols>=0 && s.projCols<=4)) projCols=s.projCols;
       projSort = (s.projSort && PROJ_SORTS.some(o=>o.key===s.projSort.key)) ? { key:s.projSort.key, dir:s.projSort.dir==='asc'?'asc':'desc' } : { key:'manual', dir:'desc' };
       projSideW = (Number.isFinite(s.projSideW) && s.projSideW>=180 && s.projSideW<=900) ? Math.round(s.projSideW) : null;
       const ps=s.projPanelSize;
