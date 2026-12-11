@@ -9516,7 +9516,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
       const text=document.createElement('textarea'); text.className='rm-text'; text.rows=1;
       text.value=m.text; text.placeholder='What to keep in mind?';
-      text.oninput=()=>{ m.text=text.value; touch(m); fit(text); persist();
+      text.oninput=()=>{ m.text=text.value; touch(m); fit(text); save();
         // Make ticket wakes up as soon as there is a name, not on the next redraw
         const mkb=card.querySelector('.rm-mk'); if (mkb){ const has=!!text.value.trim(); mkb.disabled=!has;
           mkb.title = has ? 'Its moment has come: make a Backlog ticket from it and open it' : 'Write the reminder first'; } };
@@ -31986,6 +31986,9 @@ const SPRITES = {
   // dataVer: bumped by every save, so the undo knows when it has gone stale
   function save(){
     dataVer++;
+    // A change made in the Reminders view (a card, a note, a log entry, its timeline window)
+    // goes to the cloud within seconds, like a new ticket, not after the usual quiet spell
+    if (view==='remind'){ try{ urgentPush=true; }catch(_){ /* still starting up */ } }
     if (tasks.some(isPJ) && foldPjNotes()) queueMicrotask(()=>render());
     persistNow(); markPushPending(); syncUndoBtn();
   }
