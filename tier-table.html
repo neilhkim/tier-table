@@ -14661,6 +14661,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // and then found not to be is an ordinary mistake, not a rewritten history.
   let completedProjects = [];   // same shape + completedAt + ticket
   let projCollapsed = {};       // name → true when the panel is folded to its header
+  // After Fold all, one panel open at a time: opening one folds the rest. Unfold all ends it.
+  // Kept per device.
+  let projOneOpen=false;
+  try{ projOneOpen=localStorage.getItem('tier-table-proj-one-open')==='1'; }catch(_){ }
+  const setProjOneOpen = v => { projOneOpen=!!v; try{ localStorage.setItem('tier-table-proj-one-open', v?'1':'0'); }catch(_){ } };
+  function unfoldProj(name){
+    if (projOneOpen) for (const p of projects) if (p.name!==name) projCollapsed[p.name]=true;
+    delete projCollapsed[name];
+  }
   let projTl = {};              // name → true while that project's panel shows its timeline
   let projSort = { key:'manual', dir:'desc' };   // display order of the Projects view; 'manual' is the rank
   let projCols = 3;             // the Projects view's Columns setting: panels laid out in 1–4 columns; 0 = Auto (as many as fit)
@@ -16499,7 +16508,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // the screen's edge is what this is for avoiding). Done after the redraw has settled, since
   // the redraw restores the old scroll positions first.
   function openProjDod(name){
-    delete projCollapsed[name]; projPropsOpen[name]=true; projDodOpen[name]=true;
+    unfoldProj(name); projPropsOpen[name]=true; projDodOpen[name]=true;
     persist(); renderProjects();
     const go=()=>{
       const ta=[...document.querySelectorAll('#proj textarea.proj-dod-input')].find(x=>x.dataset.dodFor===name);
@@ -16546,12 +16555,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       b.onclick=e=>{ e.stopPropagation(); projCols=n; persist(); renderProjects(); };
       rowsSeg.append(b);
     }
-    const foldAll=document.createElement('button'); foldAll.className='rl-btn';
+    const foldAll=document.createElement('button'); foldAll.className='rl-btn'+(projOneOpen?' on':'');
     const anyOpen=projects.some(p=>!projCollapsed[p.name]);
     foldAll.textContent = anyOpen ? '▸ Fold all' : '▾ Unfold all';
-    foldAll.title = anyOpen ? 'Fold every project to its header' : 'Unfold every project';
+    foldAll.title = (anyOpen ? 'Fold every project to its header. After that, opening one project folds the others'
+      : 'Unfold every project (and stop folding the others when one opens)')
+      + (projOneOpen ? '\n\nNow: one project open at a time' : '');
     foldAll.onclick=e=>{ e.stopPropagation();
       projCollapsed={}; if (anyOpen) for (const p of projects) projCollapsed[p.name]=true;
+      setProjOneOpen(anyOpen);
       persist(); renderProjects(); };
     // Headers only: every project folded to its header row, with no summary lines under it —
     // the shortest list of projects there is. Lit while that is what is showing; clicking it
@@ -16715,7 +16727,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       foldBtn.title = (folded ? 'Unfold this project' : 'Fold this project to its header')+' — or click anywhere on the header but the name';
       foldBtn.addEventListener('pointerdown', e=>e.stopPropagation());
       foldBtn.onclick=e=>{ e.stopPropagation();
-        if (folded) delete projCollapsed[name]; else projCollapsed[name]=true;
+        if (folded) unfoldProj(name); else projCollapsed[name]=true;
         persist(); renderProjects(); };
       head.append(foldBtn);
       // resize grip: drag any panel's corner and every panel takes the new size together, so
@@ -16806,7 +16818,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         +(folded ? ' · click to unfold' : '');
       count.addEventListener('pointerdown', e=>e.stopPropagation());
       count.onclick=e=>{ e.stopPropagation();
-        if (projCollapsed[name] || projFocus[name]){ delete projCollapsed[name]; delete projFocus[name]; persist(); renderProjects(); } };
+        if (projCollapsed[name] || projFocus[name]){ unfoldProj(name); delete projFocus[name]; persist(); renderProjects(); } };
       head.append(rk,pname,infoBtn);
       // narrow panel: the chips after this wrap onto a 2nd line, so the name keeps the 1st (see .pbreak)
       const brk=document.createElement('i'); brk.className='pbreak'; head.append(brk);
@@ -16874,7 +16886,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         c.onclick=e=>{ e.stopPropagation(); fn(); };
         head.append(c);
       };
-      if (!projectNextAction(proj)) hflag('No NA', 'No next action — click to open this project and set one', ()=>{ delete projCollapsed[name]; persist(); renderProjects(); });
+      if (!projectNextAction(proj)) hflag('No NA', 'No next action — click to open this project and set one', ()=>{ unfoldProj(name); persist(); renderProjects(); });
       if (!(proj.dod||'').trim()) hflag('No DoD', 'No definition of done — click to write one', ()=>openProjDod(name));
       head.append(count);
       // REMNANT: a ↥ mark here said the project was promoted from a ticket; the header menu still offers turning it back
@@ -17323,7 +17335,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       };
       const nTl=projTlCount(name), nDoneAll=doneList.filter(counts).length;
       // open the panel onto that one section, everything else folded out of its way
-      const unfoldTo = (flag, which) => { delete projCollapsed[name]; flag[name]=true; projFocus[name]=which; persist(); renderProjects(); };
+      const unfoldTo = (flag, which) => { unfoldProj(name); flag[name]=true; projFocus[name]=which; persist(); renderProjects(); };
       for (const b of [
         mkInfo('⏱', nTl, nTl ? 'Timeline — '+nTl+' entr'+(nTl===1?'y':'ies')+' · click to open' : 'Timeline — nothing yet', ()=>openProjTimelinePop(name), true),
         mkInfo('🗒', pjCount, pjCount+' project note'+(pjCount===1?'':'s')+' · click to show them (the tickets step aside)', ()=>unfoldTo(projPjOpen, 'notes')),
