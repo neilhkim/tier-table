@@ -634,6 +634,10 @@
   .proj-side-h{ text-transform:none !important; letter-spacing:0 !important; font-size:14px !important; color:var(--ink) !important; }
   .proj-side-none{ color:var(--ink-soft); font-size:12px; }
   .proj-panel.side-on{ box-shadow:0 0 0 2px var(--accent); }
+  .side-fold-h{ cursor:pointer; user-select:none; }
+  .side-fold-h:hover{ opacity:.85; }
+  .side-car{ display:inline-block; width:1.1em; opacity:.7; }
+  .proj-side h4.proj-side-sub{ margin:8px 0 4px; font-size:10px; }
   .proj-side h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
   #proj-search{ width:100%; padding:9px 11px; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; color:var(--ink); font-size:13px; line-height:1; outline:none; }
   #proj-search:focus{ border-color:var(--accent); }
@@ -16122,6 +16126,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // the side column can be folded all the way in (kept per device)
   let projSideShut=false;
   try{ projSideShut=localStorage.getItem('tier-table-proj-side-shut')==='1'; }catch(_){ }
+  // Projects side column: each part folds on a click of its heading (▾ open, ▸ folded).
+  // The folded ones are kept per device, e.g. {"tickets","progress"}.
+  let projSideFolds=new Set();
+  try{ const v=JSON.parse(localStorage.getItem('tier-table-proj-side-folds')); if (Array.isArray(v)) projSideFolds=new Set(v); }catch(_){ }
+  // head: the heading to click; parts: what folds under it
+  function sideFold(head, key, parts){
+    const car=document.createElement('span'); car.className='side-car';
+    head.prepend(car); head.classList.add('side-fold-h');
+    const sync=()=>{ const f=projSideFolds.has(key); car.textContent=f?'▸ ':'▾ '; head.classList.toggle('folded', f); for (const x of parts) x.style.display=f?'none':''; };
+    head.addEventListener('click', e=>{
+      if (e.target.closest('button,input,a')) return;
+      if (projSideFolds.has(key)) projSideFolds.delete(key); else projSideFolds.add(key);
+      try{ localStorage.setItem('tier-table-proj-side-folds', JSON.stringify([...projSideFolds])); }catch(_){ }
+      sync();
+    });
+    sync();
+  }
   function buildProjSide(){
     const side=document.createElement('div'); side.className='proj-side';
     const shut=document.createElement('button'); shut.type='button'; shut.className='proj-side-shut'; shut.textContent='» Fold';
@@ -16175,7 +16196,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
     });
     side.append(grip);
-    side.append(h, search, results, tl, buildShortlistRail({ cls:'sl-rail-side', rerender:()=>renderProjects() }));
+    sideFold(h, 'tickets', [search, results]);
+    const sl=buildShortlistRail({ cls:'sl-rail-side', rerender:()=>renderProjects() });
+    const slHead=sl.querySelector('.sl-rail-head'), slBody=sl.querySelector('.sl-rail-body');
+    if (slHead && slBody) sideFold(slHead, 'shortlist', [slBody]);
+    side.append(h, search, results, tl, sl);
     renderProjResults(results);   // fill now — it need not be in the document yet
     return side;
   }
@@ -16217,10 +16242,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const pg=document.createElement('div'); pg.className='proj-side-pg';
     pgView=null;
     pg.append(progSvg(series, { w:340, h:190 }));
-    box.append(h, pg);
-    box.append(buildTicketsTimeline(list, { rerender:drawProjSide, close:()=>{}, title:name, extra,
+    const pgH=document.createElement('h4'); pgH.className='proj-side-sub'; pgH.append('Progress');
+    sideFold(pgH, 'progress', [pg]);
+    const tlH=document.createElement('h4'); tlH.className='proj-side-sub'; tlH.append('Timeline');
+    box.append(h, pgH, pg, tlH);
+    const tlBody=buildTicketsTimeline(list, { rerender:drawProjSide, close:()=>{}, title:name, extra,
       head:projTlTop(name, drawProjSide, [], true),
-      empty:'Nothing yet — lines you add here, and this project’s tickets made, completed, logged or noted, appear here by day.' }));
+      empty:'Nothing yet — lines you add here, and this project’s tickets made, completed, logged or noted, appear here by day.' });
+    sideFold(tlH, 'timeline', [tlBody]);
+    box.append(tlBody);
     box.scrollTop=keep;
   }
   function renderProjResults(box){
