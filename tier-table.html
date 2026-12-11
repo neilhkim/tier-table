@@ -4315,6 +4315,9 @@
   #fam-stage svg{ position:absolute; inset:0; pointer-events:none; overflow:visible; }
   #fam-stage path{ fill:none; stroke:var(--ink-soft); stroke-opacity:.45; stroke-width:1.5; }
   #fam-stage path.ph{ stroke-dasharray:4 4; }
+  #fam-stage path.hit{ stroke:transparent; stroke-width:12; pointer-events:stroke; cursor:pointer; }
+  @media (hover:none) and (pointer:coarse){ #fam-stage path.hit{ stroke-width:28; } }   /* finger-sized */
+  #fam-stage path.hot{ stroke:#c0392b; stroke-opacity:1; stroke-width:2.5; }
   .fam-node{ position:absolute; box-sizing:border-box; width:150px; min-height:44px; max-height:64px; overflow:hidden; padding:7px 9px; cursor:pointer;
     background:var(--surface-2); border:1px solid var(--line); border-left:4px solid var(--tier-BL); border-radius:9px;
     color:var(--ink); font-weight:600; font-size:12px; line-height:1.25; overflow-wrap:anywhere;
@@ -20809,7 +20812,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function clearParentFor(t){
     if (t.parentId==null) return;
+    const was=findTask(t.parentId)||findDone(t.parentId);
     t.parentId=null;
+    t.history.push({ type:'tag', t:now(), label:'Parent removed'+(was?' ("'+(was.text||'untitled').split('\n')[0].slice(0,60)+'")':'') });
     touch(t);
     if (editing && editing.id===t.id) renderRelations();
     render();
@@ -20822,7 +20827,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'Select daughter…', key:'s', fn:()=>{ pickChildFor(t); if(onAfter) onAfter(); } },
       { label:'New daughter…', key:'b', fn:()=>{ createChildFor(t); if(onAfter) onAfter(); } },
     ];
-    if (t.parentId!=null && findTask(t.parentId)) items.splice(2,0,{ label:'Unassign parent', key:'u', danger:true, fn:()=>{ clearParentFor(t); if(onAfter) onAfter(); } });
+    // a completed mother stays linked too, so she can be unassigned here as well
+    if (t.parentId!=null && (findTask(t.parentId)||findDone(t.parentId)))
+      items.splice(2,0,{ label: findTask(t.parentId) ? 'Unassign parent' : 'Unassign completed parent', key:'u', danger:true, fn:()=>{ clearParentFor(t); if(onAfter) onAfter(); } });
+    const kids=childrenOf(t.id);
+    if (kids.length) items.push({ label:'Unlink '+(kids.length>1?'all '+kids.length+' daughters':'its daughter'), key:'k', danger:true, fn:()=>{
+      for (const k of kids) clearParentFor(k);
+      if (t.nextChildId!=null){ t.nextChildId=null; touch(t); }
+      if(onAfter) onAfter();
+    } });
     openCtxMenu(x,y,items);
   }
   // Project submenu: file the ticket under any existing project, spin up a new one, or cut it
@@ -25405,6 +25418,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       while (stack.length){
         const [x,pk]=stack.pop(); if (nodes.has(x.id)) continue;
         nodes.set(x.id, { key:x.id, t:x, text:x.text, link:null, parent: pk, other });
+        // a completed mother is not drawn, but stays linked unless you detach her here
+        if (pk==null && x.parentId!=null && !findTask(x.parentId) && findDone(x.parentId)) nodes.get(x.id).doneParent=x.parentId;
         if (editing===x && !detail.hidden && detailText.value.trim()) nodes.get(x.id).text=detailText.value.trim();
         for (const c of famKidsOf(x).sort((a,b)=>(b.order||0)-(a.order||0))) stack.push([c, x.id]);
       }
@@ -25622,6 +25637,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       fam.nodes.delete(n.key); renderFamily();
     } });
     else if (n.parent!=null) items.push({ label:'Detach from parent', key:'x', danger:true, fn:()=>{ n.parent=null; renderFamily(); } });
+    else if (n.doneParent!=null) items.push({ label:'Detach from completed parent “'+((findDone(n.doneParent)?.text)||'untitled').split('\n')[0].slice(0,40)+'”', key:'x', danger:true, fn:()=>{
+      n.doneParent=null; const msg=$('#fam-msg'); msg.textContent='Done will detach it from its completed parent.'; msg.classList.add('note'); } });
+    // cut every daughter loose at once; each becomes a top ticket of its own
+    const kidsN=famKids(n.key);
+    if (kidsN.length) items.push({ label:'Unlink '+(kidsN.length>1?'all '+kidsN.length+' daughters':'its daughter'), key:'u', danger:true, fn:()=>{
+      for (const k of kidsN) k.parent=null; fam.next.delete(n.key); renderFamily(); } });
     // the top ticket can grow into a project that holds the whole family
     if (!famIsPh(n) && n.parent==null && !isNote(n.t) && !isProject(n.t))
       items.push({ label:'Turn into a project…', key:'j', fn:()=>famToProject(n.t.id) });
@@ -25812,6 +25833,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       path.setAttribute('d',`M${x1},${y1} V${my} H${x2} V${y2}`);
       if (famIsPh(n) || (pk!==PK && famIsPh(fam.nodes.get(pk)))) path.classList.add('ph');
       svg.append(path);
+      // a wide, invisible copy of the line: click it to break this mother→daughter link
+      if (pk!==PK){
+        const hit=document.createElementNS(NS,'path'); hit.setAttribute('d',path.getAttribute('d')); hit.classList.add('hit');
+        const tt=document.createElementNS(NS,'title'); tt.textContent='Click to break this link'; hit.append(tt);
+        hit.onmouseenter=()=>path.classList.add('hot'); hit.onmouseleave=()=>path.classList.remove('hot');
+        const nm=x=>'“'+(x.text||'new ticket').split('\n')[0].slice(0,30)+'”';
+        // a touch screen has no hover: the line stays red while its menu is open
+        hit.onclick=e=>{ e.stopPropagation(); path.classList.add('hot');
+          const off=()=>setTimeout(()=>{ if (ctx.hidden){ path.classList.remove('hot'); document.removeEventListener('pointerup', off, true); } }, 0);
+          document.addEventListener('pointerup', off, true);
+          openCtxMenu(e.clientX, e.clientY, [{ label:'✂ Break link: '+nm(fam.nodes.get(pk))+' → '+nm(n), key:'x', danger:true, fn:()=>{
+          n.parent=null; fam.next.delete(pk);
+          const msg=$('#fam-msg'); msg.textContent=nm(n)+' is no longer a daughter of '+nm(fam.nodes.get(pk))+'. Done saves it.'; msg.classList.add('note');
+          renderFamily(); } }]); };
+        svg.append(hit);
+      }
     }
     famStage.append(svg);
     // the project's next action: that ticket's box is framed; the project box says when there is none
@@ -25908,6 +25945,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // a top ticket filed in a project is shown under it, but needs no parent link to stay there
       const pt=pid!=null ? findTask(pid) : null;
       if (pt && isProject(pt) && t.parentId==null && t.project && t.project===projectOf(pt)?.name) continue;
+      // a completed mother stays linked unless the menu detached her
+      if (pid==null && n.doneParent!=null && t.parentId===n.doneParent) continue;
       if ((t.parentId??null)!==pid) changes.push({ t, pid, was:t.parentId??null });
     }
     for (const c of changes) c.t.parentId=null;
