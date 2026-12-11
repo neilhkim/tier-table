@@ -628,6 +628,11 @@
   .proj-side-grip{ position:absolute; left:-7px; top:0; bottom:0; width:12px; cursor:col-resize; z-index:3; touch-action:pan-y; }
   .proj-side-grip::after{ content:''; position:absolute; left:5px; top:30%; bottom:30%; width:2px; border-radius:2px; background:var(--line); opacity:0; transition:opacity .15s; }
   .proj-side-grip:hover::after, .proj-side-grip.on::after{ opacity:1; background:var(--accent); }
+  .proj-side .proj-results{ flex:0 1 auto; max-height:40%; }
+  .proj-side-tl{ flex:1 1 auto; min-height:120px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; }
+  .proj-side-h{ text-transform:none !important; letter-spacing:0 !important; font-size:14px !important; color:var(--ink) !important; }
+  .proj-side-none{ color:var(--ink-soft); font-size:12px; }
+  .proj-panel.side-on{ box-shadow:0 0 0 2px var(--accent); }
   .proj-side h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
   #proj-search{ width:100%; padding:9px 11px; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; color:var(--ink); font-size:13px; line-height:1; outline:none; }
   #proj-search:focus{ border-color:var(--accent); }
@@ -16004,9 +16009,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   window.addEventListener('pointerdown', e=>{ if(!padd.hidden && !padd.contains(e.target)) closeProjAdd(); }, true);
 
   let projQuery='';
-  // Right rail: search across every live ticket and drag one straight into a panel. Mirrors
-  // the Short List's "Existing Tickets" column — the only way to file a ticket without
-  // hunting it down on the board first.
+  // Right rail: on top, search across every live ticket and drag one straight into a panel
+  // (or drag a project's ticket out onto it); below, the timeline of the project you are
+  // looking at (drawProjSide); then the Short List.
   // the side column can be folded all the way in (kept per device)
   let projSideShut=false;
   try{ projSideShut=localStorage.getItem('tier-table-proj-side-shut')==='1'; }catch(_){ }
@@ -16033,19 +16038,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       t.project=null; t.projectOrder=null;
       touch(t); render();
     });
-    // One standing calendar for the whole view: hovering any project's completion date swings
-    // it, so a single glance answers "when did that get finished" without a popup per column.
-    const cal=document.createElement('div'); cal.className='calp'; cal.id='proj-cal';
-    // rests on the newest completion in any project, or — if nothing is finished yet — the
-    // newest ticket filed into one, so the panel is never blank on a young board
-    let newest=completed.reduce((m,x)=>(x.completedAt && x.project ? Math.max(m,x.completedAt) : m), 0);
-    let restLabel='Latest completion';
-    if (!newest){
-      newest=tasks.reduce((m,t)=>(t.project ? Math.max(m, t.createdAt||0) : m), 0);
-      restLabel='Latest created';
-    }
-    // the sequence, above the search: in this view the question "what next" is usually asked
-    // of the columns, and the answer is not in them
+    // the timeline of the project you are looking at: the panel you last clicked or tapped
+    const tl=document.createElement('div'); tl.className='proj-side-tl';
+    projSideBody=tl;
+    queueMicrotask(drawProjSide);   // the panels are built after this column; it needs them
     if (projSideW) side.style.setProperty('--side-w', projSideW+'px');
     const grip=document.createElement('div'); grip.className='proj-side-grip';
     grip.title='Drag to change the width — double-click to reset (touch: press and hold, then drag)';
@@ -16072,10 +16068,31 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
     });
     side.append(grip);
-    side.append(cal, buildShortlistRail({ cls:'sl-rail-side', rerender:()=>renderProjects(), cal }), h, search, results);
-    calPanelInit(cal, newest||null, restLabel);
+    side.append(h, search, results, tl, buildShortlistRail({ cls:'sl-rail-side', rerender:()=>renderProjects() }));
     renderProjResults(results);   // fill now — it need not be in the document yet
     return side;
+  }
+  // which project the side column follows (kept per device)
+  let projSideName=null, projSideBody=null;
+  try{ projSideName=localStorage.getItem('tier-table-proj-side-name')||null; }catch(_){ }
+  function projSideSet(name){
+    if (name===projSideName && projSideBody?.isConnected) return;
+    projSideName=name;
+    try{ localStorage.setItem('tier-table-proj-side-name', name); }catch(_){ }
+    drawProjSide();
+  }
+  function drawProjSide(){
+    const box=projSideBody; if (!box || !box.isConnected) return;
+    const panels=[...document.querySelectorAll('#proj .proj-cols > .proj-panel')];
+    if (!panels.some(el=>el.dataset.project===projSideName)) projSideName=panels[0]?.dataset.project || null;
+    for (const el of panels) el.classList.toggle('side-on', el.dataset.project===projSideName);
+    const keep=box.scrollTop;
+    box.innerHTML='';
+    const h=document.createElement('h4'); h.className='proj-side-h';
+    if (!projSideName){ h.textContent='⏱ Timeline'; const e=document.createElement('div'); e.className='proj-side-none'; e.textContent='No project to show.'; box.append(h, e); return; }
+    h.textContent='⏱ '+projSideName; h.title='The timeline of this project. Click or tap another project to see its timeline here.';
+    box.append(h, buildProjTimeline(projSideName, { rerender: drawProjSide }));
+    box.scrollTop=keep;
   }
   function renderProjResults(box){
     box = box || $('#proj-results'); if(!box) return;
@@ -16488,7 +16505,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     else if (projSideShut){
       // the side column folded all the way in: only a thin strip to bring it back
       const tab=document.createElement('button'); tab.type='button'; tab.className='proj-side-tab'; tab.textContent='«';
-      tab.title='Show the side column (latest completion, Short List, existing tickets)';
+      tab.title='Show the side column (existing tickets, the timeline of the project you clicked last, Short List)';
       tab.onclick=()=>{ projSideShut=false; try{ localStorage.setItem('tier-table-proj-side-shut','0'); }catch(_){ } renderProjects(); };
       root.append(wrap, tab);
     } else root.append(wrap, buildProjSide());
@@ -16651,6 +16668,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const panel=document.createElement('div');
       panel.className='proj-panel';
       panel.dataset.project=name;
+      // the side column follows the project you click or tap
+      if (!only){ panel.addEventListener('pointerdown', ()=>projSideSet(name), true); panel.addEventListener('focusin', ()=>projSideSet(name)); }
       // one custom property drives the whole panel's tint: header stripe, rank chip and the
       // left edge of every card inside it
       const pcol=projectColorCss(proj.color);
