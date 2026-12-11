@@ -20954,6 +20954,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // a completed mother stays linked too, so she can be unassigned here as well
     if (t.parentId!=null && (findTask(t.parentId)||findDone(t.parentId)))
       items.splice(2,0,{ label: findTask(t.parentId) ? 'Unassign parent' : 'Unassign completed parent', key:'u', danger:true, fn:()=>{ clearParentFor(t); if(onAfter) onAfter(); } });
+    if (t.project && !isProject(t)) items.push({ label:'Unassign project “'+t.project+'”', key:'j', danger:true, fn:()=>{ setTicketProject(t, null); if(onAfter) onAfter(); } });
     const kids=childrenOf(t.id);
     if (kids.length) items.push({ label:'Unlink '+(kids.length>1?'all '+kids.length+' daughters':'its daughter'), key:'k', danger:true, fn:()=>{
       for (const k of kids) clearParentFor(k);
@@ -25693,7 +25694,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   famEl.addEventListener('click', e=>{ if (famDragJust){ e.preventDefault(); e.stopPropagation(); } }, true);
   function famDrop(kid, mom){
     if (mom===FAM_PK){
-      kid.parent=null;
+      kid.parent=null; kid.leaveProj=false;
       for (const [mk,ck] of [...fam.next]) if (fam.nodes.get(ck)?.parent!==mk) fam.next.delete(mk);
       const msg=$('#fam-msg'); msg.textContent='“'+(kid.text||'new ticket').split('\n')[0].slice(0,40)+'” now hangs from the project.'; msg.classList.add('note');
       renderFamily(); return;
@@ -25716,6 +25717,21 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return key;
   }
   const famKids = key => [...fam.nodes.values()].filter(n=>n.parent===key);
+  // The project a box hangs from: its parent's, when that box is a project; else the drawn
+  // project box above the top tickets (pn null). null when it hangs from no project.
+  function famProjName(pn){
+    const pt=pn && (pn.t || pn.link);
+    if (pn) return pt && isProject(pt) ? (projectOf(pt)?.name || null) : null;
+    return fam.project || null;
+  }
+  // Take a box (and all below it) out of its project; Done saves it. Under a project's own
+  // box this cuts the link to it, which Done already reads as leaving the project.
+  function famLeaveProject(n, pn){
+    const name=famProjName(pn);
+    if (pn) n.parent=null; else n.leaveProj=true;
+    const msg=$('#fam-msg'); msg.textContent='“'+(n.text||'new ticket').split('\n')[0].slice(0,40)+'” and its daughters leave project “'+name+'”. Done saves it.'; msg.classList.add('note');
+    renderFamily();
+  }
   function famMenu(n, ev, box){
     const items=[];
     // a project sits at the top: it only takes daughters
@@ -25760,7 +25776,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const k of famKids(n.key)) k.parent=n.parent;   // its daughters move up a level
       fam.nodes.delete(n.key); renderFamily();
     } });
+    else if (n.parent!=null && famProjName(pn)) items.push({ label:'Take out of project “'+famProjName(pn)+'”', key:'x', danger:true, fn:()=>famLeaveProject(n, pn) });
     else if (n.parent!=null) items.push({ label:'Detach from parent', key:'x', danger:true, fn:()=>{ n.parent=null; renderFamily(); } });
+    else if (fam.project && !n.leaveProj && !(n.t && isProject(n.t))) items.push({ label:'Take out of project “'+fam.project+'”', key:'x', danger:true, fn:()=>famLeaveProject(n, null) });
+    else if (n.leaveProj) items.push({ label:'Put back in project “'+fam.project+'”', key:'x', fn:()=>{ n.leaveProj=false; renderFamily(); } });
     else if (n.doneParent!=null) items.push({ label:'Detach from completed parent “'+((findDone(n.doneParent)?.text)||'untitled').split('\n')[0].slice(0,40)+'”', key:'x', danger:true, fn:()=>{
       n.doneParent=null; const msg=$('#fam-msg'); msg.textContent='Done will detach it from its completed parent.'; msg.classList.add('note'); } });
     // cut every daughter loose at once; each becomes a top ticket of its own
@@ -25927,12 +25946,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // a project already in the tree (its own box, or one picked as a parent) replaces the drawn one
     const hasProj=all.some(n=>(n.t && isProject(n.t)) || (n.link && isProject(n.link)));
     const projBox = fam.project && !hasProj ? { key:PK } : null;
-    const kidsOf = k => k===PK ? roots : famKids(k);
-    const parentKey = n => roots.includes(n) ? (projBox ? PK : null) : n.parent;
+    // a top ticket taken out of the project (n.leaveProj) stands beside it, not under it
+    const inProj=roots.filter(n=>!n.leaveProj);
+    const kidsOf = k => k===PK ? inProj : famKids(k);
+    const parentKey = n => roots.includes(n) ? (projBox && !n.leaveProj ? PK : null) : n.parent;
     const width=new Map();
     const span=ks=>ks.reduce((a,k)=>a+width.get(k.key),0)+GX*Math.max(0,ks.length-1);
     const measure=n=>{ const ks=kidsOf(n.key); ks.forEach(measure); const w=Math.max(W, span(ks)); width.set(n.key,w); return w; };
-    const tops = projBox ? [projBox] : roots;
+    const tops = projBox ? [projBox, ...roots.filter(n=>n.leaveProj)] : roots;
     tops.forEach(measure);
     const pos=new Map(); let maxDepth=0;
     const place=(n,x,d)=>{
@@ -25958,18 +25979,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (famIsPh(n) || (pk!==PK && famIsPh(fam.nodes.get(pk)))) path.classList.add('ph');
       svg.append(path);
       // a wide, invisible copy of the line: click it to break this mother→daughter link
-      if (pk!==PK){
+      // (from the project's box: take the ticket out of the project)
+      {
         const hit=document.createElementNS(NS,'path'); hit.setAttribute('d',path.getAttribute('d')); hit.classList.add('hit');
         const tt=document.createElementNS(NS,'title'); tt.textContent='Click to break this link'; hit.append(tt);
         hit.onmouseenter=()=>path.classList.add('hot'); hit.onmouseleave=()=>path.classList.remove('hot');
         const nm=x=>'“'+(x.text||'new ticket').split('\n')[0].slice(0,30)+'”';
         // a touch screen has no hover: the line stays red while its menu is open
+        const pn=pk===PK ? null : fam.nodes.get(pk), pjName=famProjName(pn);
         hit.onclick=e=>{ e.stopPropagation(); path.classList.add('hot');
           const off=()=>setTimeout(()=>{ if (ctx.hidden){ path.classList.remove('hot'); document.removeEventListener('pointerup', off, true); } }, 0);
           document.addEventListener('pointerup', off, true);
-          openCtxMenu(e.clientX, e.clientY, [{ label:'✂ Break link: '+nm(fam.nodes.get(pk))+' → '+nm(n), key:'x', danger:true, fn:()=>{
+          openCtxMenu(e.clientX, e.clientY, [pjName
+            ? { label:'✂ Take '+nm(n)+' out of project “'+pjName+'”', key:'x', danger:true, fn:()=>famLeaveProject(n, pn) }
+            : { label:'✂ Break link: '+nm(pn)+' → '+nm(n), key:'x', danger:true, fn:()=>{
           n.parent=null; fam.next.delete(pk);
-          const msg=$('#fam-msg'); msg.textContent=nm(n)+' is no longer a daughter of '+nm(fam.nodes.get(pk))+'. Done saves it.'; msg.classList.add('note');
+          const msg=$('#fam-msg'); msg.textContent=nm(n)+' is no longer a daughter of '+nm(pn)+'. Done saves it.'; msg.classList.add('note');
           renderFamily(); } }]); };
         svg.append(hit);
       }
@@ -26111,6 +26136,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (top && isProject(top)) continue;
       m.history.push({ type:'tag', t:now(), label:'Left project "'+m.project+'" (in the family editor)' });
       m.project=null; m.projectOrder=null; touch(m);
+    }
+    // a top ticket taken out of the drawn project leaves it, with every ticket below it
+    for (const n of fam.nodes.values()){
+      if (!n.leaveProj) continue;
+      const stack=[n];
+      while (stack.length){
+        const q=stack.pop(), m=findTask(idOf.get(q.key));
+        if (m && !isProject(m) && m.project) setTicketProject(m, null);
+        stack.push(...famKids(q.key));
+      }
     }
     // a project has no tier, so its first ticket carries the family's tier instead
     const anchor = focus && isProject(focus) ? familyOf(focus.id).find(m=>!isProject(m)) : focus;
