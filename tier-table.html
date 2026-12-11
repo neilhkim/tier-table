@@ -1380,6 +1380,7 @@
   .rm-card > *{ flex-shrink:0; }
   .rm-card.sized{ overflow:hidden; }
   .rm-card.sized > .rm-tl{ flex:1 1 0; min-height:0; overflow-y:auto; }
+  .rm-grid.fixed-w{ justify-content:start; }
   .rm-card.resizing{ outline:2px dashed var(--v-remind); outline-offset:2px; user-select:none; }
   /* the corner grip: drag sideways to span more columns, down to make it taller */
   .rm-resize{ position:absolute; right:1px; bottom:1px; width:16px; height:16px; cursor:nwse-resize; touch-action:none;
@@ -9261,8 +9262,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       createdAt:(typeof m.createdAt==='number')?m.createdAt:now(),
       updatedAt:(typeof m.updatedAt==='number')?m.updatedAt:0,
       deleted:!!m.deleted,
-      span:Math.max(1, Math.min(4, parseInt(m.span,10)||1)),
-      h:(typeof m.h==='number' && m.h>=90) ? Math.round(m.h) : null,
       log:(Array.isArray(m.log)?m.log:[]).filter(l=>l && l.id!=null && /^\d{4}-\d{2}-\d{2}$/.test(l.day||'')).map(l=>({
         id:l.id, day:l.day, text:String(l.text||''), t:(typeof l.t==='number')?l.t:0, deleted:!!l.deleted })),
       made:(Array.isArray(m.made)?m.made:[]).filter(x=>x && typeof x.at==='number').map(x=>({ at:x.at, id:x.id??null })),
@@ -9370,46 +9369,53 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Columns in the Reminders grid: 0 = as many as fit. Kept per device, like other layout choices.
   let remindCols=0;
   try{ const v=+localStorage.getItem('tier-table-remind-cols'); if ([1,2,3,4].includes(v)) remindCols=v; }catch(_){ }
-  // How many columns the grid has right now (Auto decides by width)
-  const remindGridCols = grid => Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length);
-  // A card spans m.span columns, never more than the grid has
+  // One size for every card, as in Projects: drag any card's corner and they all follow.
+  // w: the cards' width in px (null = whatever the Columns setting gives); h: their height
+  // (null = as tall as their content). Kept per device, like Columns.
+  let remindSize={ w:null, h:null };
+  try{ const v=JSON.parse(localStorage.getItem('tier-table-remind-size')||'null');
+    if (v && typeof v==='object') remindSize={ w:(v.w>=200)?Math.round(v.w):null, h:(v.h>=90)?Math.round(v.h):null }; }catch(_){ }
+  const remindSizeSave = () => { try{ localStorage.setItem('tier-table-remind-size', JSON.stringify(remindSize)); }catch(_){ } };
+  // Lay the grid out for the current size: a set width makes as many columns of it as fit
+  // (never wider than the row); otherwise the Columns setting decides. A set height goes on every card.
   function remindApplySpans(){
     const grid=document.querySelector('#remind-view .rm-grid'); if (!grid) return;
-    const cols=remindGridCols(grid);
+    const w=remindSize.w, h=remindSize.h;
+    grid.style.gridTemplateColumns = w ? 'repeat(auto-fill, minmax(min(100%, '+w+'px), '+w+'px))'
+      : remindCols ? 'repeat('+remindCols+', minmax(0, 1fr))' : '';
+    grid.classList.toggle('fixed-w', !!w);
     for (const card of grid.children){
-      const m=reminders.find(x=>String(x.id)===card.dataset.id); if (!m) continue;
-      const span=Math.min(cols, m.span||1);
-      card.style.gridColumn = span>1 ? 'span '+span : '';
+      card.style.gridColumn='';
+      card.style.height = h ? h+'px' : '';
+      card.classList.toggle('sized', !!h);
     }
   }
-  // Drag the corner grip: sideways snaps to whole columns, down sets a height. Double-click resets.
-  function remindResizeGrip(card, m){
+  // Drag the corner grip of any card: sideways sets every card's width, down every card's
+  // height. Double-click: back to the Columns layout and the natural height.
+  function remindResizeGrip(card){
     const grip=document.createElement('div'); grip.className='rm-resize';
-    grip.title='Drag to resize — sideways spans more columns, down makes it taller. Double-click: back to the normal size';
-    grip.addEventListener('dblclick', e=>{ e.preventDefault(); m.span=1; m.h=null; m.updatedAt=now(); save(); renderRemindView(); });
+    grip.title='Drag to resize every card — sideways for width, down for height. Double-click: back to the normal size';
+    grip.addEventListener('dblclick', e=>{ e.preventDefault(); remindSize={ w:null, h:null }; remindSizeSave(); renderRemindView(); });
     grip.addEventListener('pointerdown', e=>{
       if (e.button!==0) return;
       e.preventDefault(); e.stopPropagation();
       const grid=card.parentElement, r=card.getBoundingClientRect();
-      const cols=remindGridCols(grid), gap=parseFloat(getComputedStyle(grid).columnGap)||0;
-      const colW=(grid.clientWidth - gap*(cols-1))/cols;
-      const x0=e.clientX, y0=e.clientY, w0=r.width, h0=r.height;
-      let span=Math.min(cols, m.span||1), h=m.h;
+      const x0=e.clientX, y0=e.clientY, w0=r.width, h0=r.height, maxW=grid.clientWidth;
+      const start={ ...remindSize };
       grip.setPointerCapture(e.pointerId); card.classList.add('resizing');
       const move=ev=>{
-        const w=w0+(ev.clientX-x0);
-        span=Math.max(1, Math.min(cols, Math.round((w+gap)/(colW+gap))));
-        card.style.gridColumn = span>1 ? 'span '+span : '';
-        if (Math.abs(ev.clientY-y0)>4 || m.h!=null){
-          h=Math.max(90, Math.round(h0+(ev.clientY-y0)));
-          card.style.height=h+'px'; card.classList.add('sized');
-        }
+        const dx=ev.clientX-x0, dy=ev.clientY-y0;
+        if (Math.abs(dx)>3 || start.w!=null) remindSize.w=Math.max(200, Math.min(maxW, Math.round(w0+dx)));
+        if (Math.abs(dy)>3 || start.h!=null) remindSize.h=Math.max(90, Math.round(h0+dy));
+        remindApplySpans();
       };
       const up=()=>{
         grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
         card.classList.remove('resizing');
-        if (span!==(m.span||1) || h!==m.h){ m.span=span; m.h=h; m.updatedAt=now(); save(); }
-        for (const ta of card.querySelectorAll('.rm-text, .rm-note, .rm-logtext')) remindFit(ta);
+        if (remindSize.w!==start.w || remindSize.h!==start.h) remindSizeSave();
+        // a dragged width now decides the layout, so no Columns key is the chosen one
+        if (remindSize.w!=null) for (const b of document.querySelectorAll('#remind-view .rm-cols button.on')) b.classList.remove('on');
+        for (const ta of grid.querySelectorAll('.rm-text, .rm-note, .rm-logtext')) remindFit(ta);
       };
       grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
     });
@@ -9445,9 +9451,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const colsBox=document.createElement('span'); colsBox.className='rm-cols'; colsBox.title='How many columns of cards (kept on this device)';
     const cl=document.createElement('span'); cl.className='lbl'; cl.textContent='Columns'; colsBox.append(cl);
     for (const [v,lab] of [[0,'Auto'],[1,'1'],[2,'2'],[3,'3'],[4,'4']]){
-      const b=document.createElement('button'); b.textContent=lab; if (remindCols===v) b.className='on';
+      const b=document.createElement('button'); b.textContent=lab; if (remindCols===v && remindSize.w==null) b.className='on';
       b.title = v ? v+(v===1?' column':' columns') : 'As many columns as fit the width';
-      b.onclick=()=>{ remindCols=v; try{ localStorage.setItem('tier-table-remind-cols', String(v)); }catch(_){ } renderRemindView(); };
+      b.onclick=()=>{ remindCols=v; try{ localStorage.setItem('tier-table-remind-cols', String(v)); }catch(_){ }
+        if (remindSize.w!=null){ remindSize.w=null; remindSizeSave(); }   // a dragged width gives way to the Columns choice
+        renderRemindView(); };
       colsBox.append(b);
     }
     head.append(colsBox);
@@ -9471,10 +9479,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // pinned first, then the newest
     const order=[...live].sort((a,b)=>(b.pinned-a.pinned) || ((b.createdAt||0)-(a.createdAt||0)));
     grid=document.createElement('div'); grid.className='rm-grid'; main.append(grid);
-    if (remindCols) grid.style.gridTemplateColumns='repeat('+remindCols+', minmax(0, 1fr))';
     for (const m of order){
       const card=document.createElement('div'); card.className='rm-card'+(m.pinned?' pinned':''); card.dataset.id=m.id;
-      if (m.h!=null){ card.style.height=m.h+'px'; card.classList.add('sized'); }
       // the card's colour, from the same palette as notes: a tint, its border and the stripe
       const cHex = m.color ? noteColorHex(m.color) : null;
       if (cHex){ card.classList.add('rm-colored'); card.style.setProperty('--rmc', cHex); }
@@ -9485,7 +9491,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
       const text=document.createElement('textarea'); text.className='rm-text'; text.rows=1;
       text.value=m.text; text.placeholder='What to keep in mind?';
-      text.oninput=()=>{ m.text=text.value; touch(m); fit(text); persist(); };
+      text.oninput=()=>{ m.text=text.value; touch(m); fit(text); persist();
+        // Make ticket wakes up as soon as there is a name, not on the next redraw
+        const mkb=card.querySelector('.rm-mk'); if (mkb){ const has=!!text.value.trim(); mkb.disabled=!has;
+          mkb.title = has ? 'Its moment has come: make a Backlog ticket from it and open it' : 'Write the reminder first'; } };
       text.onchange=()=>save();
       card.append(text);
 
@@ -9561,7 +9570,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       tlb.title=(remindTlIsOpen(m.id)?'Fold the timeline away':'Timeline — its log, and the tickets made from it, by day');
       tlb.onclick=()=>{ if (remindTlShut.has(m.id)) remindTlShut.delete(m.id); else remindTlShut.add(m.id); renderRemindView(); };
       btns.append(tlb);
-      const mk=document.createElement('button'); mk.className='rc-mini'; mk.textContent='Make ticket';
+      const mk=document.createElement('button'); mk.className='rc-mini rm-mk'; mk.textContent='Make ticket';
       if (!(m.text||'').trim()){ mk.disabled=true; mk.title='Write the reminder first'; }
       else mk.title='Its moment has come: make a Backlog ticket from it and open it';
       mk.onclick=()=>{
@@ -9600,7 +9609,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       bar.append(btns);
       card.append(bar);
       if (remindTlIsOpen(m.id)){ card.classList.add('tl-open'); card.append(buildReminderTimeline(m, renderRemindView)); }
-      card.append(remindResizeGrip(card, m));
+      card.append(remindResizeGrip(card));
       grid.append(card);
     }
     // textareas only know their height once they are on the page
