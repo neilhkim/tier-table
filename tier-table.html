@@ -156,6 +156,9 @@
   #float-view .fl-card .tr{ display:block; font-size:10px; letter-spacing:.08em; text-transform:uppercase; opacity:.6; margin-bottom:2px; }
   #float-view .fl-card:hover{ filter:brightness(1.18); box-shadow:0 8px 26px rgba(0,0,0,.35); }
   #float-view .fl-card{ touch-action:none; }
+  /* Projects on a phone: a swipe from a card scrolls natively (the list, then the page),
+     as from anywhere else; a hold locks scrolling so hold-then-drag still moves the card */
+  @media (pointer:coarse){ #proj .card{ touch-action:pan-x pan-y; } }
   #float-view .fl-card.dragging{ cursor:grabbing; filter:brightness(1.25); box-shadow:0 14px 34px rgba(0,0,0,.4); z-index:50 !important; }
   /* drop targets, shown only while a ticket is being dragged */
   #float-view .fl-drops{ position:absolute; left:0; right:0; bottom:22px; display:flex; justify-content:center; gap:18px; z-index:60;
@@ -23399,10 +23402,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
                  holdTimer:setTimeout(()=>{
                    if (tState && tState.mode==='pending' && gripStart){
                      // held on the edge: from here the drag resizes, measured from where the finger is now
-                     const {lastX,lastY}=tState; tState=null;
+                     const {lastX,lastY}=tState; tState=null; if (view==='proj') holdLock=true;
                      gripStart(lastX,lastY,e.pointerId); navigator.vibrate?.(12); return;
                    }
-                   if(tState&&tState.mode==='pending'){ openTicketMenu(tState.task, tState.lastX, tState.lastY); tState.mode='menu'; navigator.vibrate?.(12); } }, CARD_HOLD_MS) };
+                   if(tState&&tState.mode==='pending'){ if (view==='proj') holdLock=true; openTicketMenu(tState.task, tState.lastX, tState.lastY); tState.mode='menu'; navigator.vibrate?.(12); } }, CARD_HOLD_MS) };
       }
     } else {
       // Which elements a drag on bare space should scroll. Every view keeps its scrolling
@@ -23541,6 +23544,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let lastDragEnd = 0;
   const justDragged = () => (now() - lastDragEnd) < 400;
   function endInteraction(cancelled){
+    if (view==='proj') holdLock=false;   // a card hold in Projects locks scrolling until the finger lifts
     if (drag && drag.moved) lastDragEnd = now();
     // a pan across bare space also ends in a click; the click-to-add areas must ignore it
     if (press && press.moved) lastDragEnd = now();
