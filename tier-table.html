@@ -3282,14 +3282,10 @@
   .doon-state.late{ color:#fff; background:var(--tier-S); }
   .doon-state.today{ color:#1b1b1f; background:#ffcc33; letter-spacing:.12em; animation:day-ring 1.6s ease-in-out infinite; }
   .due-line{ flex-basis:100%; display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:2px; }
-  .due-lbl{ font:800 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); padding:4px 6px; border-radius:5px; background:color-mix(in srgb, var(--accent) 22%, transparent); }
+  .due-lbl{ font:800 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); padding:4px 6px; border-radius:5px; background:transparent; border:1px solid var(--line); }
   .due-warn{ font:600 11px/1 ui-sans-serif,system-ui,sans-serif; color:#ef7a5a; }
   .doon-due{ flex-basis:100%; font:600 11px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
   .doon-due.today{ color:#c98a00; font-weight:800; }
-  #detail .dsec.doon-today{ background:linear-gradient(90deg, rgba(255,204,51,.30), rgba(255,204,51,.06)); border-left:4px solid #ffcc33; border-radius:8px;
-    box-shadow:inset 0 0 0 1px rgba(255,204,51,.55); padding-top:4px; }   /* a ring inside the box: nothing spills onto the rows around it */
-  #detail .dsec.doon-today > .dsec-head{ color:#c98a00; }
-  #detail .dsec.doon-late{ background:color-mix(in srgb, var(--tier-S) 10%, transparent); border-left-color:var(--tier-S); border-radius:8px; }
   /* the chip's pulse: a ring a few pixels wide, no blur */
   @keyframes day-ring{ 0%,100%{ box-shadow:0 0 0 0 rgba(255,204,51,0); } 50%{ box-shadow:0 0 0 3px rgba(255,204,51,.45); } }
   @keyframes day-glow{ 0%,100%{ box-shadow:0 0 0 0 rgba(255,204,51,.0), 0 0 10px rgba(255,190,40,.45); } 50%{ box-shadow:0 0 0 3px rgba(255,204,51,.35), 0 0 22px rgba(255,190,40,.8); } }
@@ -3393,6 +3389,16 @@
   #detail .dsec.has-val > .dsec-head{ background:color-mix(in srgb, var(--sc) 16%, transparent); border-radius:6px; padding:3px 6px; margin-left:-6px; }
   #detail .dsec.folded.has-val > .dsec-head{ opacity:1; margin:5px 2px 5px -6px; }
   #detail .dsec.has-val .dsec-mark{ font-size:9px; opacity:1; color:var(--sc); }
+  /* (after the has-val rules, so these win) */
+  /* On the day (or past it) the section is one quiet panel: a light wash of the state's colour
+     and a clean stripe down its left. The pulsing ★ TODAY chip (or the red overdue one) is what
+     cannot be missed; the panel only frames it. Padding all round, so the Due row never sits on
+     the panel's edge. */
+  #detail .dsec.doon-today, #detail .dsec.doon-late{ --dc:#ffcc33; background:color-mix(in srgb, var(--dc) 8%, transparent);
+    border-left:3px solid var(--dc); border-radius:0 8px 8px 0; padding:2px 9px 9px 9px; margin:4px 0; }
+  #detail .dsec.doon-late{ --dc:var(--tier-S); }
+  #detail .dsec.doon-today > .dsec-head, #detail .dsec.doon-late > .dsec-head{ background:transparent; margin-left:0; padding-left:0; }
+  #detail .dsec.doon-today .doon-row, #detail .dsec.doon-late .doon-row{ margin-bottom:0; }
   #detail .dsec.dragging{ opacity:.55; outline:2px dashed var(--accent); outline-offset:3px; border-radius:6px; }
   #detail .dsec-bar{ display:flex; justify-content:flex-end; align-items:center; gap:4px; margin:6px 2px 0; font-size:11px; font-weight:600; color:var(--muted); }
   #detail .dsec-bar button{ cursor:pointer; font:inherit; border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); border-radius:999px; padding:2px 9px; }
@@ -5821,6 +5827,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ta.dispatchEvent(new Event('input', { bubbles:true }));
     });
     cm.on('keydown', (_cm, e)=>rtForwardKey(st, e));
+    // Hangul that the IME types while Vim is not inserting (or that a command key composed)
+    // is not text: it is refused, and the line redrawn over it
+    cm.on('beforeChange', (_cm, ch)=>{
+      if (!st.vim || (ch.origin!=='+input' && ch.origin!=='*compose')) return;
+      const vs=cm.state.vim; if (!vs) return;
+      if (vs.insertMode && !st.koDrop) return;
+      if (!RT_HANGUL.test(ch.text.join(''))) return;
+      ch.cancel(); st.koDirty=true;
+      if (!st.koDrop) setTimeout(()=>{ if (st.koDirty){ st.koDirty=false; cm.refresh(); } }, 0);
+    });
     // a click in the editor is a click in the field: nothing underneath starts a drag or a pan
     wrap.addEventListener('pointerdown', e=>e.stopPropagation());
     // an image pasted into the editor goes where one pasted into the field always went
@@ -5852,10 +5868,68 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     } });
     h.call(ta, fwd);
   }
+  // ── Vim with a Korean keyboard ──
+  // In normal and visual mode every key is a command, so a key the Korean IME takes (it comes
+  // as "Process", keyCode 229, and would compose ㅓ instead of moving down) is read by where it
+  // is on the keyboard — e.code KeyJ is j, with Shift J — and handed to Vim as that letter. The
+  // jamo the IME composes for it is thrown away and its composition ended at once, so it can
+  // neither land in the text nor merge with the next key. Insert mode is left to the IME, so
+  // Korean is typed there as usual: i (ㅑ), a (ㅁ), o (ㅐ)… go straight into Korean typing.
+  const RT_HANGUL=/[\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uAC00-\uD7AF\uD7B0-\uD7FF]/;
+  const RT_HANGUL_G=new RegExp(RT_HANGUL.source, 'g');
+  // 두벌식 (2-set): the jamo each key types, for a keyboard that gives no e.code (some phones)
+  const RT_JAMO_KEY={ 'ㅂ':'q','ㅈ':'w','ㄷ':'e','ㄱ':'r','ㅅ':'t','ㅛ':'y','ㅕ':'u','ㅑ':'i','ㅐ':'o','ㅔ':'p',
+    'ㅁ':'a','ㄴ':'s','ㅇ':'d','ㄹ':'f','ㅎ':'g','ㅗ':'h','ㅓ':'j','ㅏ':'k','ㅣ':'l',
+    'ㅋ':'z','ㅌ':'x','ㅊ':'c','ㅍ':'v','ㅠ':'b','ㅜ':'n','ㅡ':'m',
+    'ㅃ':'Q','ㅉ':'W','ㄸ':'E','ㄲ':'R','ㅆ':'T','ㅒ':'O','ㅖ':'P' };
+  // The English letter a key stands for when the Korean IME has it, or null for any other key
+  function rtImeLetter(e){
+    if (e.ctrlKey || e.metaKey || e.altKey) return null;
+    const jamo = typeof e.key==='string' && e.key.length===1 && RT_HANGUL.test(e.key);
+    if (!(e.keyCode===229 || e.key==='Process' || jamo)) return null;
+    const m=/^Key([A-Z])$/.exec(e.code||'');
+    if (m) return e.shiftKey ? m[1] : m[1].toLowerCase();
+    return jamo ? (RT_JAMO_KEY[e.key] || null) : null;
+  }
+  function rtKoKey(e){
+    const st=rtCur, cm=st.cm, vs=cm.state.vim;
+    if (!vs || vs.insertMode) return false;
+    const ch=rtImeLetter(e); if (!ch) return false;
+    e.preventDefault(); e.stopImmediatePropagation();
+    st.koDrop=true;   // the composition this key starts is not text
+    CodeMirror.Vim.handleKey(cm, ch, 'user');
+    setTimeout(()=>{
+      const inp=cm.display && cm.display.input;
+      try{ if (inp && inp.composing) inp.forceCompositionEnd(); }catch(_){ }
+      st.koDrop=false;
+      if (st.koDirty){ st.koDirty=false; cm.refresh(); }   // redraw over the jamo the DOM still shows
+      if (rtCur===st && !cm.hasFocus()) cm.focus();
+    }, 0);
+    return true;
+  }
+  // The : prompt takes Ex commands, which are English: a key the IME has is typed as its
+  // letter, and any Hangul that still gets in is taken out. The / and ? prompts keep Korean,
+  // for searching Korean text.
+  const rtExDialog = t => { const d=t && t.closest && t.closest('.rt-cm .CodeMirror-dialog'); return d && /^\s*:/.test(d.textContent) ? d : null; };
+  function rtKoExKey(e, t){
+    if (t.tagName!=='INPUT' || !rtExDialog(t)) return;
+    const ch=rtImeLetter(e); if (!ch) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    t.setRangeText(ch, t.selectionStart, t.selectionEnd, 'end');
+  }
+  for (const type of ['input','compositionend']) document.addEventListener(type, e=>{
+    const t=e.target;
+    if (!t || t.tagName!=='INPUT' || !rtExDialog(t) || !RT_HANGUL.test(t.value)) return;
+    const c=t.selectionStart, head=t.value.slice(0,c).replace(RT_HANGUL_G,'');
+    t.value=head+t.value.slice(c).replace(RT_HANGUL_G,'');
+    t.setSelectionRange(head.length, head.length);
+  }, true);
   function rtKeyCapture(e){
     if (!rtCur || !rtCur.vim || !e.isTrusted) return;
     const t=e.target;
-    if (!t || !t.closest || !rtCur.wrap.contains(t) || t.closest('.CodeMirror-dialog')) return;
+    if (!t || !t.closest || !rtCur.wrap.contains(t)) return;
+    if (t.closest('.CodeMirror-dialog')){ rtKoExKey(e, t); return; }
+    if (rtKoKey(e)) return;
     // Ctrl+C (⌘C) copies what is selected — in insert mode, visual mode, anywhere — instead of
     // being Vim's other Esc. With nothing selected it stays Vim's.
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key==='c' || e.key==='C') && rtCur.cm.somethingSelected()){
@@ -5878,8 +5952,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       rtSetVim(rtCur, false);
       return;
     }
-    if (!(e.key==='Escape' || (e.key==='[' && e.ctrlKey))) return;
+    const imeEsc = e.code==='Escape' && (e.keyCode===229 || e.key==='Process');
+    if (!(e.key==='Escape' || imeEsc || (e.key==='[' && e.ctrlKey))) return;
     const vs=rtCur.cm.state.vim, is=vs && vs.inputState;
+    if (vs && vs.insertMode){ const inp=rtCur.cm.display && rtCur.cm.display.input; try{ if (inp && inp.composing) inp.forceCompositionEnd(); }catch(_){ } }
     const busy = vs && (vs.insertMode || vs.visualMode
       || (is && (is.operator || is.motion || (is.keyBuffer && is.keyBuffer.length) || (is.prefixRepeat && is.prefixRepeat.length))));
     if (!busy) return;
