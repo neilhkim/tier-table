@@ -1388,6 +1388,19 @@
   .rm-note{ font:500 12.5px/1.45 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); }
   .rm-text:hover, .rm-note:hover{ border-color:var(--line); }
   .rm-text:focus, .rm-note:focus{ outline:none; border-color:var(--accent); background:var(--surface); }
+  .rm-card.rm-colored{ background:color-mix(in srgb, var(--rmc) 13%, var(--surface-2));
+    border-color:color-mix(in srgb, var(--rmc) 45%, var(--line)); border-left-color:var(--rmc); }
+  .rm-card.rm-colored.pinned{ border-color:var(--rmc); box-shadow:0 0 0 1px var(--rmc) inset; }
+  .rm-colbtn{ display:inline-flex; align-items:center; justify-content:center; }
+  .rm-sw{ width:12px; height:12px; border-radius:50%; display:inline-block; box-shadow:0 0 0 1px rgba(0,0,0,.35) inset; }
+  .rm-sw.none{ background:conic-gradient(#e06a63,#e0c04a,#79b874,#5b9fd0,#b07ad8,#e06a63); opacity:.7; }
+  .rm-notes{ display:flex; flex-direction:column; gap:5px; }
+  .rm-nhead{ display:flex; align-items:center; gap:6px; }
+  .rm-nlbl{ font:700 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .rm-nhead .rc-mini{ margin-left:auto; padding:4px 8px; }
+  .rm-ngrid{ gap:6px; }
+  .rm-ngrid .notes-empty{ display:none; }   /* no notes: the header's + Note says enough */
+  .rm-ngrid .note{ font-size:12.5px; }
   .rm-bar{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
   .rm-meta{ flex:1 1 auto; min-width:0; font:600 10.5px/1.3 ui-monospace,monospace; color:var(--muted); }
   .rm-meta button{ all:unset; cursor:pointer; color:var(--accent); text-decoration:underline; }
@@ -1401,6 +1414,11 @@
   .rm-logdate{ flex:0 0 auto; font-family:ui-monospace,monospace; font-weight:700; color:var(--v-remind); }
   .rm-logtext{ flex:1 1 100%; order:3; box-sizing:border-box; width:100%; resize:none; overflow:hidden;
     font-weight:500; font-size:13px; line-height:1.4; padding:7px 9px; }
+  /* the app may wrap a textarea in a .ta-wrap (its corner buttons): then the wrap is what takes the line */
+  .rm-logrow > .ta-wrap{ flex:1 1 100%; order:3; min-width:0; }
+  /* a wrapped box in the card is as tall as its text: in a card made taller by hand, the wrap
+     would otherwise take a share of the spare height and float its text in empty space */
+  .rm-card > .ta-wrap{ flex:0 0 auto; align-self:stretch; }
   .rm-tl .ptl-tx{ white-space:pre-wrap; }
   .rm-logdate:focus, .rm-logtext:focus{ outline:none; border-color:var(--accent); }
   .rm-last{ flex:0 0 auto; font:800 10.5px/1 ui-monospace,monospace; color:#1b1b1b; background:var(--v-remind);
@@ -9209,9 +9227,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
   // Every field re-read defensively, as for recurring rules: a save from another device or an
   // older version must not leave a half-formed card.
+  // A reminder's notes have a ticket note's shape ({ id, text, hl, color, expanded, history,
+  // imgs, at }), so the ticket's own note grid draws them: colour, star, drag to reorder, edit
+  // history and pictures all come with it.
+  function cleanReminderNotes(m){
+    let notes = Array.isArray(m.notes) ? m.notes.filter(n=>n && n.id!=null).map(n=>Object.assign({}, n, {
+      text:String(n.text||''), hl:n.hl?1:0, color:n.color||null,
+      history:Array.isArray(n.history)?n.history:[], imgs:Array.isArray(n.imgs)?n.imgs:[] })) : [];
+    // before notes there was one "Details" text: it becomes the first note
+    const old=String(m.note||'').trim();
+    if (old && !notes.length) notes=[{ id:noteSeq++, text:old, hl:0, color:null, expanded:true, history:[], imgs:[], at:(+m.createdAt||now()) }];
+    return notes;
+  }
   function cleanReminder(m){
     return {
-      id:m.id, text:String(m.text||''), note:String(m.note||''), pinned:!!m.pinned,
+      id:m.id, text:String(m.text||''), note:'', notes:cleanReminderNotes(m), pinned:!!m.pinned,
+      color:(typeof m.color==='string' && m.color) ? m.color : null,
       count:Math.max(0, parseInt(m.count,10)||0),
       lastTicketAt:(typeof m.lastTicketAt==='number')?m.lastTicketAt:null,
       liveId:(m.liveId!=null)?m.liveId:null,
@@ -9432,6 +9463,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const m of order){
       const card=document.createElement('div'); card.className='rm-card'+(m.pinned?' pinned':''); card.dataset.id=m.id;
       if (m.h!=null){ card.style.height=m.h+'px'; card.classList.add('sized'); }
+      // the card's colour, from the same palette as notes: a tint, its border and the stripe
+      const cHex = m.color ? noteColorHex(m.color) : null;
+      if (cHex){ card.classList.add('rm-colored'); card.style.setProperty('--rmc', cHex); }
+      const pickColor=(x,y)=>openCtxMenu(x,y,[
+        { label:'No color', active:!cHex, fn:()=>{ m.color=null; touch(m); save(); renderRemindView(); } },
+        ...NOTE_COLORS.map(c=>({ label:c.label, active:m.color===c.key, swatch:c.hex, fn:()=>{ m.color=c.key; touch(m); save(); renderRemindView(); } })),
+      ]);
 
       const text=document.createElement('textarea'); text.className='rm-text'; text.rows=1;
       text.value=m.text; text.placeholder='What to keep in mind?';
@@ -9439,11 +9477,26 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       text.onchange=()=>save();
       card.append(text);
 
-      const note=document.createElement('textarea'); note.className='rm-note'; note.rows=1;
-      note.value=m.note; note.placeholder='Details (optional)';
-      note.oninput=()=>{ m.note=note.value; touch(m); fit(note); persist(); };
-      note.onchange=()=>save();
-      card.append(note);
+      // ── notes: the ticket's note cards — right-click (or hold) for colour, ⠿ to reorder ──
+      if (!Array.isArray(m.notes)) m.notes=[];
+      const nwrap=document.createElement('div'); nwrap.className='rm-notes';
+      const nhead=document.createElement('div'); nhead.className='rm-nhead';
+      const nlbl=document.createElement('span'); nlbl.className='rm-nlbl'; nlbl.textContent='Notes'+(m.notes.length?' \u00b7 '+m.notes.length:'');
+      const nadd=document.createElement('button'); nadd.className='rc-mini'; nadd.textContent='+ Note';
+      nadd.title='Add a note to this reminder. Right-click (or hold) a note for its colour; drag ⠿ to move it';
+      const ngrid=document.createElement('div'); ngrid.className='notes-grid rm-ngrid';
+      nadd.onclick=()=>{
+        closeOtherNoteEdits(m, null);
+        m.notes.unshift({ id:noteSeq++, text:'', hl:0, color:null, expanded:true, edit:true, _new:true, _orig:'', _focus:true, history:[], imgs:[], at:now() });
+        renderNotesInto(ngrid, m); save();
+      };
+      nhead.append(nlbl, nadd);
+      nwrap.append(nhead, ngrid);
+      attachNotesDrag(ngrid);
+      renderNotesInto(ngrid, m);
+      // from here on, every redraw of this grid is a change to the reminder
+      ngrid._onNotesChange=()=>{ touch(m); nlbl.textContent='Notes'+(m.notes.length?' \u00b7 '+m.notes.length:''); };
+      card.append(nwrap);
 
       // ── log: the date first, since when it happened is what a reminder's log is for ──
       const lastDay=remLastDay(m);
@@ -9501,7 +9554,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       else mk.title='Its moment has come: make a Backlog ticket from it and open it';
       mk.onclick=()=>{
         if (mk.disabled) return;
-        const t=newTask(m.text.trim(), null, m.note.trim() ? { brain:m.note.trim() } : {});
+        const t=newTask(m.text.trim(), null, {
+          notes:(m.notes||[]).filter(n=>(n.text||'').trim() || (n.imgs||[]).length).map(n=>({
+            id:noteSeq++, text:n.text, hl:n.hl||0, color:n.color||null, expanded:false, history:[], at:now(),
+            imgs:(n.imgs||[]).map(im=>({ ...im, id:noteSeq++ })) })) });
         t.history.push({ type:'tag', t:now(), label:'Made from the reminder "'+m.text.trim().slice(0,80)+'"' });
         tasks.push(t);
         m.count=(+m.count||0)+1; m.lastTicketAt=now(); m.liveId=t.id; touch(m);
@@ -9516,14 +9572,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const del=document.createElement('button'); del.className='rc-mini danger'; del.textContent='Delete';
       del.title='Remove the reminder. Tickets made from it stay where they are.';
       del.onclick=async ()=>{
-        if ((m.text||'').trim() || (m.note||'').trim()){
+        if ((m.text||'').trim() || (m.notes||[]).length){
           const ok=await askConfirm('Delete the reminder "'+((m.text||'(untitled)').slice(0,52))+'"?', 'Tickets made from it stay where they are.');
           if (!ok) return;
         }
-        Object.assign(m, { deleted:true, text:'', note:'', pinned:false, liveId:null }); touch(m);
+        Object.assign(m, { deleted:true, text:'', note:'', notes:[], log:[], pinned:false, liveId:null }); touch(m);
         save(); renderRemindView();
       };
-      btns.append(mk, pin, del);
+      const colB=document.createElement('button'); colB.className='rc-mini rm-colbtn'; colB.title='Colour of this card (also: right-click its title)';
+      const sw=document.createElement('span'); sw.className='rm-sw'; if (cHex) sw.style.background=cHex; else sw.classList.add('none');
+      colB.append(sw);
+      colB.onclick=e=>{ const r=colB.getBoundingClientRect(); pickColor(r.left, r.bottom+4); e.stopPropagation(); };
+      text.addEventListener('contextmenu', e=>{ e.preventDefault(); pickColor(e.clientX, e.clientY); });
+      btns.append(colB, mk, pin, del);
       bar.append(btns);
       card.append(bar);
       if (remindTlIsOpen(m.id)){ card.classList.add('tl-open'); card.append(buildReminderTimeline(m, renderRemindView)); }
@@ -9538,7 +9599,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const q=remindQuery.trim().toLowerCase();
       for (const card of grid.children){
         const m=reminders.find(x=>String(x.id)===card.dataset.id);
-        card.hidden = !!q && !((m.text+' '+m.note+' '+remLog(m).map(l=>l.text).join(' ')).toLowerCase().includes(q));
+        card.hidden = !!q && !((m.text+' '+(m.notes||[]).map(n=>n.text).join(' ')+' '+remLog(m).map(l=>l.text).join(' ')).toLowerCase().includes(q));
       }
     }
   }
@@ -26413,6 +26474,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function notesTaskOf(grid){ return grid===notesGrid ? editing : (grid&&grid._notesTask); }
   function renderColBtns(){ document.querySelectorAll('.note-cols button').forEach(b=>b.classList.toggle('on', +b.dataset.c===noteCols)); }
   function renderNotesInto(grid, task){
+    if (grid._onNotesChange) grid._onNotesChange();
     grid._notesTask=task;
     grid.innerHTML='';
     const notes=task.notes;
@@ -32180,6 +32242,10 @@ const SPRITES = {
                  : (typeof r.anchor==='number')?r.anchor : now(),
       })) : [];
       reminders = Array.isArray(s.reminders) ? s.reminders.filter(m=>m && m.id!=null).map(cleanReminder) : [];
+      for (const m of reminders) for (const n of m.notes){
+        noteSeq=Math.max(noteSeq, (+n.id||0)+1);
+        if (n.edit){ n.edit=false; delete n._orig; delete n._new; delete n._focus; }
+      }
       // a ticket may name a project the saved list has lost — keep the panel rather than the orphan
       for (const t of tasks) if (t.project && !seenP.has(t.project)){ projects.push({...newProject(t.project), emptySince:null}); seenP.add(t.project); }
       syncProjectEmptiness();
