@@ -1374,13 +1374,29 @@
   .rm-meta{ flex:1 1 auto; min-width:0; font:600 10.5px/1.3 ui-monospace,monospace; color:var(--muted); }
   .rm-meta button{ all:unset; cursor:pointer; color:var(--accent); text-decoration:underline; }
   .rm-btns{ display:flex; gap:5px; flex-wrap:wrap; margin-left:auto; }
-  .rm-pin.on{ background:var(--v-remind); border-color:transparent; color:#1b1b1b; }
+  .rm-pin.on, .rm-tlbtn.on{ background:var(--v-remind); border-color:transparent; color:#1b1b1b; }
+  .rm-logrow{ display:flex; gap:5px; flex-wrap:wrap; align-items:center; }
+  .rm-logdate, .rm-logtext{ font:600 12px/1.2 ui-sans-serif,system-ui,sans-serif; color:var(--ink); background:var(--surface);
+    border:1px solid var(--line); border-radius:7px; padding:6px 7px; min-width:0; }
+  .rm-logdate{ flex:0 0 auto; font-family:ui-monospace,monospace; font-weight:700; color:var(--v-remind); }
+  .rm-logtext{ flex:1 1 60px; }
+  .rm-logdate:focus, .rm-logtext:focus{ outline:none; border-color:var(--accent); }
+  .rm-last{ flex:0 0 auto; font:800 10.5px/1 ui-monospace,monospace; color:#1b1b1b; background:var(--v-remind);
+    border-radius:20px; padding:4px 8px; white-space:nowrap; }
+  /* a card with its timeline open spans the whole row, so the timeline has room to read */
+  .rm-card.tl-open{ grid-column:1 / -1; }
+  .rm-tl{ overflow:visible; padding:6px 2px 2px 0; border-top:1px solid var(--line); }
+  .rm-tl-btn{ flex:0 0 auto; cursor:pointer; border:0; background:transparent; color:var(--muted); font-size:12px; padding:0 3px; opacity:.6; }
+  .rm-tl-btn:hover{ opacity:1; color:var(--ink); }
   .rm-search{ flex:1 1 140px; min-width:0; max-width:240px; padding:6px 9px; font:inherit; font-size:12px;
     border:1px solid var(--line); border-radius:7px; background:transparent; color:inherit; }
   @media (max-width:640px){
     #remind-view .nv-head{ flex-wrap:wrap; }
     .rm-search{ order:5; max-width:none; flex-basis:100%; }
-    .rm-btns .rc-mini{ padding:9px 11px; }   /* a finger, not a cursor */
+    .rm-btns .rc-mini, .rm-logrow .rc-mini{ padding:9px 11px; }   /* a finger, not a cursor */
+    .rm-logtext{ flex-basis:100%; order:3; }   /* date and Log on one line, the text under them */
+    .rm-logrow .rc-mini{ margin-left:auto; }
+    .rm-tl-btn{ opacity:1; font-size:14px; padding:2px 6px; }
   }
 
   /* ── journal view: one section per day, oldest first ──
@@ -5958,7 +5974,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Things to keep in mind that have no schedule: "sell a stock whenever it runs up, to keep
   // the portfolio simple". A reminder is not a ticket and never makes one by itself; it waits
   // as a card in the Reminders view, and Make ticket turns it into one when its moment comes.
-  // Shape: { id, text, note, pinned, count, lastTicketAt, liveId, createdAt, updatedAt, deleted }
+  // Shape: { id, text, note, pinned, count, lastTicketAt, liveId, createdAt, updatedAt, deleted,
+  //          log[], made[] }
+  // log: { id, day:'yyyy-mm-dd', text, t, deleted } — the DAY is what matters ("sold some on
+  //   Dec 3"), so it is chosen, not stamped; t is when it was written, and orders a day's entries.
+  //   A deleted entry stays as a tombstone, for the same reason a deleted reminder does.
+  // made: { at, id } — each ticket made from it, for its timeline.
   // A deleted reminder stays as a tombstone (deleted:true, no text) so that a sync with another
   // device does not bring it back; updatedAt decides which copy of a reminder wins a merge.
   let reminders = [];
@@ -9166,7 +9187,106 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       createdAt:(typeof m.createdAt==='number')?m.createdAt:now(),
       updatedAt:(typeof m.updatedAt==='number')?m.updatedAt:0,
       deleted:!!m.deleted,
+      log:(Array.isArray(m.log)?m.log:[]).filter(l=>l && l.id!=null && /^\d{4}-\d{2}-\d{2}$/.test(l.day||'')).map(l=>({
+        id:l.id, day:l.day, text:String(l.text||''), t:(typeof l.t==='number')?l.t:0, deleted:!!l.deleted })),
+      made:(Array.isArray(m.made)?m.made:[]).filter(x=>x && typeof x.at==='number').map(x=>({ at:x.at, id:x.id??null })),
     };
+  }
+  const remLog = m => (m.log||[]).filter(l=>!l.deleted);
+  // the newest day something was logged, or null
+  const remLastDay = m => remLog(m).reduce((a,l)=>(!a || l.day>a) ? l.day : a, null);
+  // Two copies of one reminder: the newer one wins, but the log is the union of both, so an
+  // entry written on each device keeps both. For one entry, the later write (an edit or a
+  // delete) wins.
+  function mergeReminder(local, remote){
+    const win = (+remote.updatedAt||0) > (+local.updatedAt||0) ? remote : local;
+    const out = cleanReminder(win);
+    const byId = new Map();
+    for (const l of [...(local.log||[]), ...(remote.log||[])]){
+      const k=String(l.id), cur=byId.get(k);
+      if (!cur || (+l.t||0) > (+cur.t||0)) byId.set(k, l);
+    }
+    out.log = cleanReminder({ log:[...byId.values()] }).log;
+    const made = new Map();
+    for (const x of [...(local.made||[]), ...(remote.made||[])]) made.set(x.at+'|'+x.id, x);
+    out.made = [...made.values()].sort((a,b)=>a.at-b.at);
+    return out;
+  }
+  // which reminders have their timeline folded out (this session only)
+  const remindTlOpen = new Set();
+  // A reminder's timeline, in the look of a ticket's: one circle per day, its entries beside it.
+  function buildReminderTimeline(m, rerender){
+    const wrap=document.createElement('div'); wrap.className='ptl rm-tl';
+    const ev=[];
+    if (m.createdAt) ev.push({ day:dayStamp(m.createdAt), t:m.createdAt, kind:'made', ic:'＋', head:'Reminder created' });
+    for (const x of (m.made||[])){
+      const tk = x.id!=null ? (findTask(x.id) || completed.find(c=>c.id===x.id)) : null;
+      ev.push({ day:dayStamp(x.at), t:x.at, kind:'prog', ic:'→', head:'Made a ticket'+(tk && completed.includes(tk) ? ' (completed)' : tk ? '' : ' (gone)'), open:tk||null });
+    }
+    for (const l of remLog(m)) ev.push({ day:l.day, t:l.t, kind:'line', ic:DSEC_ICONS.log, head:l.text||'(empty)', l });
+    // by day, then within a day by when it was written
+    ev.sort((a,b)=> a.day<b.day ? -1 : a.day>b.day ? 1 : (a.t-b.t));
+    if (ticketTlNewFirst) ev.reverse();
+    const top=document.createElement('div'); top.className='pj-tl-top tt-top';
+    const ob=document.createElement('button'); ob.className='rl-btn'; ob.textContent=(ticketTlNewFirst ? 'Newest first' : 'Oldest first')+' ⇅';
+    ob.title='Order of the timeline — click to switch';
+    ob.onclick=()=>{ ticketTlNewFirst=!ticketTlNewFirst; try{ localStorage.setItem('tier-table-ttl-new-first', ticketTlNewFirst?'1':'0'); }catch(_){ } rerender(); };
+    top.append(ob);
+    wrap.append(top);
+    const days=[];
+    for (const e of ev){ if (!days.length || days[days.length-1].k!==e.day) days.push({ k:e.day, items:[] }); days[days.length-1].items.push(e); }
+    const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    days.forEach((d,i)=>{
+      const day=document.createElement('div'); day.className='ptl-day'+(i===0?' first':'')+(i===days.length-1?' last':'');
+      day.style.setProperty('--pcol','var(--v-remind)');
+      const dt=new Date(recurDayToMs(d.k));
+      const dot=document.createElement('button'); dot.type='button'; dot.className='ptl-dot pj-jump'+(journalHasDay(d.k)?' has-j':'');
+      dot.onclick=e=>{ e.stopPropagation(); goToJournalDay(d.k); };
+      dot.innerHTML='<span class="m">'+MON[dt.getMonth()]+'</span><span class="d">'+dt.getDate()+'<small>('+WDAY3[dt.getDay()].slice(0,2)+')</small></span><span class="y">'+dt.getFullYear()+'</span>';
+      dot.title=d.k+' · '+agoWords(dt.getTime())+'\n\nOpen this day in the Journal';
+      const card=document.createElement('div'); card.className='ptl-card';
+      for (const e of d.items){
+        const it=document.createElement('div'); it.className='ptl-item tt-'+e.kind;
+        const line=document.createElement('div'); line.className='ptl-line';
+        // the time it was written shows only when it was written on that same day
+        const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent = (e.t && dayStamp(e.t)===e.day) ? hhmm(e.t) : '';
+        const ic=document.createElement('span'); ic.className='ptl-ic'; tlIcon(ic, e.ic);
+        const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=e.head;
+        line.append(tm, ic, tx);
+        if (e.open){ it.classList.add('tt-jump'); line.title='Open the ticket'; line.onclick=()=>openDetail(e.open); }
+        if (e.l){
+          const l=e.l;
+          const ed=document.createElement('button'); ed.className='rm-tl-btn'; ed.textContent='\u270e'; ed.title='Edit this entry (its date too)';
+          ed.onclick=()=>{
+            const box=document.createElement('div'); box.className='rm-logrow';
+            const di=document.createElement('input'); di.type='date'; di.className='rm-logdate'; di.value=l.day;
+            const ti=document.createElement('input'); ti.type='text'; ti.className='rm-logtext'; ti.value=l.text;
+            const ok=document.createElement('button'); ok.className='rc-mini'; ok.textContent='Save';
+            const no=document.createElement('button'); no.className='rc-mini'; no.textContent='Cancel';
+            const commit=()=>{
+              const dv=recurDayToMs(di.value);
+              if (dv==null){ di.focus(); return; }
+              l.day=dayStamp(dv); l.text=ti.value.trim(); l.t=now(); m.updatedAt=now(); save(); rerender();
+            };
+            ok.onclick=commit; no.onclick=rerender;
+            ti.onkeydown=ev=>{ if (ev.key==='Enter' && !ev.isComposing){ ev.preventDefault(); commit(); } else if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); rerender(); } };
+            box.append(di, ti, ok, no);
+            it.replaceChildren(box); ti.focus();
+          };
+          const del=document.createElement('button'); del.className='rm-tl-btn'; del.textContent='\u00d7'; del.title='Delete this entry';
+          del.onclick=async ()=>{
+            if (!await askConfirm('Delete this log entry?', l.day+' — '+(l.text||'(empty)').slice(0,80))) return;
+            l.deleted=true; l.text=''; l.t=now(); m.updatedAt=now(); save(); rerender();
+          };
+          line.append(ed, del);
+        }
+        it.append(line);
+        card.append(it);
+      }
+      day.append(dot, card);
+      wrap.append(day);
+    });
+    return wrap;
   }
   let remindQuery='';
   // a card's boxes grow with their text; their height depends on the width, so a resize or a
@@ -9199,7 +9319,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     add.title='A card for something to keep in mind, with no schedule';
     add.onclick=()=>{
       const t=now();
-      const m={ id:newId(), text:'', note:'', pinned:false, count:0, lastTicketAt:null, liveId:null, createdAt:t, updatedAt:t, deleted:false };
+      const m={ id:newId(), text:'', note:'', pinned:false, count:0, lastTicketAt:null, liveId:null, createdAt:t, updatedAt:t, deleted:false, log:[], made:[] };
       reminders.unshift(m); remindQuery=''; save(); renderRemindView();
       requestAnimationFrame(()=>{ const el=root.querySelector('.rm-card[data-id="'+m.id+'"] .rm-text'); if(el) el.focus(); });
     };
@@ -9230,6 +9350,28 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       note.onchange=()=>save();
       card.append(note);
 
+      // ── log: the date first, since when it happened is what a reminder's log is for ──
+      const lastDay=remLastDay(m);
+      const logRow=document.createElement('div'); logRow.className='rm-logrow';
+      const ld=document.createElement('input'); ld.type='date'; ld.className='rm-logdate'; ld.value=dayStamp(now());
+      ld.title='The day it happened (today unless you change it)';
+      const lt=document.createElement('input'); lt.type='text'; lt.className='rm-logtext'; lt.placeholder='Log what happened…';
+      const lb=document.createElement('button'); lb.className='rc-mini'; lb.textContent='Log';
+      lb.title='Add this to the reminder\u2019s log, on the day chosen';
+      const addLog=()=>{
+        const txt=lt.value.trim(), dv=recurDayToMs(ld.value);
+        if (!txt){ lt.focus(); return; }
+        if (dv==null){ ld.focus(); return; }
+        if (!Array.isArray(m.log)) m.log=[];
+        m.log.push({ id:newId(), day:dayStamp(dv), text:txt, t:now(), deleted:false });
+        m.updatedAt=now(); save(); renderRemindView();
+        requestAnimationFrame(()=>$('#remind-view .rm-card[data-id="'+m.id+'"] .rm-logtext')?.focus());
+      };
+      lb.onclick=addLog;
+      lt.onkeydown=e=>{ if (e.key==='Enter' && !e.isComposing){ e.preventDefault(); addLog(); } };
+      logRow.append(ld, lt, lb);
+      card.append(logRow);
+
       const bar=document.createElement('div'); bar.className='rm-bar';
       const meta=document.createElement('span'); meta.className='rm-meta';
       const liveT = m.liveId!=null ? tasks.find(t=>t.id===m.liveId) : null;
@@ -9241,9 +9383,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       } else if (m.count){
         meta.textContent=m.count+(m.count===1?' ticket':' tickets')+' made · last '+shortWhen(m.lastTicketAt);
       }
+      if (lastDay){
+        const ago=Math.round((recurDayToMs(dayStamp(now()))-recurDayToMs(lastDay))/DAY);
+        const chip=document.createElement('span'); chip.className='rm-last';
+        chip.textContent='Last: '+lastDay.slice(5).replace('-','/')+' \u00b7 '+(ago<=0?'today':ago===1?'yesterday':ago+'d ago');
+        chip.title='The latest day in this reminder\u2019s log: '+lastDay;
+        bar.prepend(chip);
+      }
       bar.append(meta);
 
       const btns=document.createElement('div'); btns.className='rm-btns';
+      const nLog=remLog(m).length;
+      const tlb=document.createElement('button'); tlb.className='rc-mini rm-tlbtn'+(remindTlOpen.has(m.id)?' on':'');
+      tlb.textContent='\u23f1'+(nLog?' '+nLog:'');
+      tlb.title=(remindTlOpen.has(m.id)?'Fold the timeline away':'Timeline — its log, and the tickets made from it, by day');
+      tlb.onclick=()=>{ if (remindTlOpen.has(m.id)) remindTlOpen.delete(m.id); else remindTlOpen.add(m.id); renderRemindView(); };
+      btns.append(tlb);
       const mk=document.createElement('button'); mk.className='rc-mini'; mk.textContent='Make ticket';
       if (!(m.text||'').trim()){ mk.disabled=true; mk.title='Write the reminder first'; }
       else mk.title='Its moment has come: make a Backlog ticket from it and open it';
@@ -9253,6 +9408,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         t.history.push({ type:'tag', t:now(), label:'Made from the reminder "'+m.text.trim().slice(0,80)+'"' });
         tasks.push(t);
         m.count=(+m.count||0)+1; m.lastTicketAt=now(); m.liveId=t.id; touch(m);
+        if (!Array.isArray(m.made)) m.made=[];
+        m.made.push({ at:m.lastTicketAt, id:t.id });
         save(); render(); openDetail(t);
       };
       const pin=document.createElement('button'); pin.className='rc-mini rm-pin'+(m.pinned?' on':'');
@@ -9272,6 +9429,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       btns.append(mk, pin, del);
       bar.append(btns);
       card.append(bar);
+      if (remindTlOpen.has(m.id)){ card.classList.add('tl-open'); card.append(buildReminderTimeline(m, renderRemindView)); }
       grid.append(card);
     }
     // textareas only know their height once they are on the page
@@ -9282,7 +9440,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const q=remindQuery.trim().toLowerCase();
       for (const card of grid.children){
         const m=reminders.find(x=>String(x.id)===card.dataset.id);
-        card.hidden = !!q && !((m.text+' '+m.note).toLowerCase().includes(q));
+        card.hidden = !!q && !((m.text+' '+m.note+' '+remLog(m).map(l=>l.text).join(' ')).toLowerCase().includes(q));
       }
     }
   }
@@ -32360,7 +32518,11 @@ const SPRITES = {
         if (!rm || rm.id==null) continue;
         const i=reminders.findIndex(x=>String(x.id)===String(rm.id));
         if (i<0){ reminders.push(cleanReminder(rm)); remMerged++; }
-        else if ((+rm.updatedAt||0) > (+reminders[i].updatedAt||0)){ reminders[i]=cleanReminder(rm); remMerged++; }
+        else {
+          const before=JSON.stringify(reminders[i]);
+          reminders[i]=mergeReminder(reminders[i], cleanReminder(rm));
+          if (JSON.stringify(reminders[i])!==before) remMerged++;
+        }
       }
       if (remMerged) console.info('Merged from remote: '+remMerged+' reminder(s).');
     }
