@@ -1984,6 +1984,13 @@
      same height in every cell, so a range reads as one line across the weeks */
   .mc-bands{ position:absolute; left:-2px; right:-2px; bottom:1px; display:flex; flex-direction:column; pointer-events:none; }
   .mc-bands i{ display:block; }
+  .mc-bands i[data-run]{ pointer-events:auto; cursor:help; position:relative; }
+  /* a bigger hover target than the thin line itself */
+  .mc-bands i[data-run]::after{ content:''; position:absolute; left:0; right:0; top:-3px; bottom:-3px; }
+  .run-hot .mc-bands i[data-run]{ opacity:.3; }
+  .run-hot .mc-bands i.hot{ opacity:1; box-shadow:0 0 0 1px var(--ink); }
+  .mc-day.mc-ro{ cursor:default; }
+  .mc-day.mc-ro:hover{ border-color:transparent; }
   .mc-bands i.s{ margin-left:calc(50% - 3px); border-radius:3px 0 0 3px; }
   .mc-bands i.e{ margin-right:calc(50% - 3px); border-radius:0 3px 3px 0; }
   .mc-bands i.s.e{ border-radius:3px; }
@@ -3601,6 +3608,13 @@
   #drawer .sheet.has-cal{ width:min(880px, calc(100% - 16px)); }
   /* fixed height: a short or long list no longer resizes the centered sheet and shifts the calendar */
   #drawer .sheet.has-cal{ height:88vh; }
+  /* Completed projects: a bigger calendar, so the runs' lines are easy to see and point at */
+  #drawer .sheet.has-cal.big-cal{ width:min(1180px, calc(100% - 16px)); }
+  #drawer .sheet.big-cal .drawer-side{ width:min(480px,44vw); }
+  #drawer .sheet.big-cal .mc-day{ height:44px; font-size:13px; }
+  #drawer .sheet.big-cal .mc-grid{ gap:3px; }
+  #drawer .sheet.big-cal .mc-bands{ bottom:3px; gap:1px !important; }
+  #drawer .sheet.big-cal .mc-bands i{ min-height:4px; }
   @media (max-width:720px){
     /* no room for a rail: the calendar goes back above the list, full width */
     #drawer-body{ flex-direction:column-reverse; }
@@ -10489,7 +10503,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           const bx=document.createElement('span'); bx.className='mc-bands'; bx.style.gap=gap+'px';
           for (const b of bands){
             const i=document.createElement('i'); i.style.height=h+'px';
-            if (b){ i.style.background=b.color; if (b.s) i.classList.add('s'); if (b.e) i.classList.add('e'); }
+            if (b){
+              i.style.background=b.color; if (b.s) i.classList.add('s'); if (b.e) i.classList.add('e');
+              i.dataset.run=b.name; i.title=b.name+(b.s?' — started '+dayLabel(dk):b.e?' — completed '+dayLabel(dk):'');
+            }
             bx.append(i);
           }
           cell.append(bx);
@@ -10498,7 +10515,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           if (on.length) cell.title=dayLabel(dk)+'\n'+on.map(b=>b.name+(b.s?' — started':b.e?' — completed':'')).join('\n');
         }
         if (opts.onPick) cell.onclick=e=>{ e.stopPropagation(); opts.onPick(dk); };
-        else if (!opts.onHover) cell.disabled=true;
+        // a disabled button takes no hover, and the run lines need it for their names
+        else if (!opts.onHover && !(bands && bands.some(Boolean))) cell.disabled=true;
+        else if (!opts.onHover) cell.classList.add('mc-ro');
         if (opts.onHover){
           cell.addEventListener('pointerenter', e=>{ if (e.pointerType!=='touch') opts.onHover(dk); });
         }
@@ -10507,6 +10526,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       }
     }
     wrap.append(grid);
+    // pointing at a run's line lights up that whole run, every day of it
+    grid.addEventListener('pointerover', e=>{
+      const r=e.target.closest?.('.mc-bands i[data-run]')?.dataset.run;
+      for (const i of grid.querySelectorAll('.mc-bands i[data-run]')) i.classList.toggle('hot', r!=null && i.dataset.run===r);
+      grid.classList.toggle('run-hot', r!=null);
+    });
+    grid.addEventListener('pointerleave', ()=>{ grid.classList.remove('run-hot'); for (const i of grid.querySelectorAll('.mc-bands i.hot')) i.classList.remove('hot'); });
     // cleared only on leaving the whole calendar, so the gaps between days keep the last day
     if (opts.onHover) wrap.addEventListener('pointerleave', e=>{ if (e.pointerType!=='touch') opts.onHover(null); });
     return wrap;
@@ -16241,7 +16267,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       .forEach((x,i)=>series.push({ pts:progPoints(x).pts, color:PG_COLORS[i%PG_COLORS.length], name:String(x.text||'').split(String.fromCharCode(10))[0]||'(untitled)' }));
     const pg=document.createElement('div'); pg.className='proj-side-pg';
     pgView=null;
+    // drawn at the column's own width, so widening the column makes the chart wider, not taller
+    let pgW=0;
+    const drawPg=()=>{ const w=Math.round(pg.clientWidth); if (!w || Math.abs(w-pgW)<4) return; pgW=w; pg.replaceChildren(progSvg(series, { w:Math.max(240, w), h:190 })); };
     pg.append(progSvg(series, { w:340, h:190 }));
+    requestAnimationFrame(drawPg);
+    new ResizeObserver(()=>{ if (pg.isConnected) drawPg(); }).observe(pg);
     const pgH=document.createElement('h4'); pgH.className='proj-side-sub'; pgH.append('Progress');
     sideFold(pgH, 'progress', [pg]);
     const tlH=document.createElement('h4'); tlH.className='proj-side-sub'; tlH.append('Timeline');
@@ -30632,6 +30663,9 @@ const SPRITES = {
     }
     // REMNANT: Forgotten used to offer "Backup all" and "Import…" here.
     else if (drawerMode==='completed-projects'){
+      // tick or clear every record's box, i.e. draw every run on the calendar, or none
+      mk('Select all',null,()=>{ cpPickPut(completedProjects.map(p=>p.name)); cpFocusMs=null; renderList(); },'Show every completed project on the calendar');
+      mk('Deselect all',null,()=>{ cpPickPut([]); cpFocusMs=null; renderList(); },'Clear the calendar');
       // a record, like Completed — the only destructive act is removing a single entry
       mk('Remove all','danger',async ()=>{
         if (!completedProjects.length){ askNotice('No completed projects.'); return; }
@@ -30798,6 +30832,7 @@ const SPRITES = {
     // the calendar rail pins just under the sticky header instead of sliding beneath it
     side.style.top = Math.max(0, $('#drawer-top').offsetHeight - parseFloat(getComputedStyle($('#drawer .sheet')).paddingTop)) + 'px';
     $('#drawer .sheet').classList.toggle('has-cal', hasCal);
+    $('#drawer .sheet').classList.toggle('big-cal', drawerMode==='completed-projects');
     if (!hasCal){ doneCal.innerHTML=''; calPanels.delete(doneCal); }
     if (drawerMode==='backlog' || drawerMode==='tier'){
       const _sorted = (drawerMode==='tier'
