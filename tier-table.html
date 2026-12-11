@@ -29629,7 +29629,7 @@ const SPRITES = {
   // One column per day that has tickets; a "..." marks skipped empty days. Opens scrolled to the newest day.
   // The circle-line layout of a drawer list: one circle per day on a vertical line, that day's
   // tickets beside it. Newest day first, except the "about to forget" list, which runs soonest first.
-  function renderCircleTimeline(items, dateOf, onOpen, sub){
+  function renderCircleTimeline(items, dateOf, onOpen, sub, onMenu){
     const wrap=document.createElement('div'); wrap.className='ptl drawer-ptl';
     const days=new Map();
     for (const x of items){ const t=dateOf(x); if (!t) continue; const k=dayKeyOf(t); if (!days.has(k)) days.set(k,[]); days.get(k).push(x); }
@@ -29670,6 +29670,7 @@ const SPRITES = {
         if (x.notDone && (x.doneNote||'').trim()){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=x.doneNote.trim(); it.append(m); }
         it.title=(x.text||'')+' — '+shortWhen(dateOf(x))+(x.notDone?' — failed / no-go':'')+(x.minor?' — no big deal':'');
         it.onclick=()=>onOpen(x);
+        if (onMenu) attachRowMenu(it, (cx,cy)=>onMenu(x,cx,cy));
         if (isDone) it.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openCompletedMenu(x, e.clientX, e.clientY); });
         card.append(it);
       }
@@ -29677,8 +29678,8 @@ const SPRITES = {
     });
     return wrap;
   }
-  function renderTimeline(items, dateOf, onOpen, sub){
-    if (drawerTlStyle==='circles') return renderCircleTimeline(items, dateOf, onOpen, sub);
+  function renderTimeline(items, dateOf, onOpen, sub, onMenu){
+    if (drawerTlStyle==='circles') return renderCircleTimeline(items, dateOf, onOpen, sub, onMenu);
     // a picked bar (one day / week / month) gets wider cards
     const wrap=document.createElement('div'); wrap.className='tl'+((listSel || (drawerMode==='completed' && doneSel)) ? ' wide' : '');
     const days=new Map();
@@ -29705,6 +29706,7 @@ const SPRITES = {
         }
         if (x.completedAt && completed.includes(x)){ c.prepend(doneStarBtn(x, ()=>renderList())); if (x.doneStar) c.classList.add('starred'); }
         c.onclick=()=>onOpen(x);
+        if (onMenu) attachRowMenu(c, (cx,cy)=>onMenu(x,cx,cy));
         col.append(c);
       }
       const d=new Date(t0), mon=d.toLocaleString(undefined,{month:'short', year:'numeric'});
@@ -30685,7 +30687,7 @@ const SPRITES = {
     if (drawerMode==='forgotten') src=withListGraph(src, x=>x.forgottenAt, 'Forgotten');
     if (!src.length){ listEl.insertAdjacentHTML('beforeend', `<div class="list-empty">Nothing ${drawerMode} ${listSel?'here':'yet'}.</div>`); return; }
     if (drawerTimeline && drawerMode==='forgotten'){
-      listEl.append(renderTimeline(src, x=>x.forgottenAt, x=>openDetailFromDrawer(x,{readonly:true}), x=>x.tier?'Tier '+x.tier:'Backlog'));
+      listEl.append(renderTimeline(src, x=>x.forgottenAt, x=>openDetailFromDrawer(x,{readonly:true}), x=>x.tier?'Tier '+x.tier:'Backlog', forgottenMenu));
       return;
     }
     listEl.append(noneOnDay);
@@ -30701,6 +30703,7 @@ const SPRITES = {
       const restore=document.createElement('button'); restore.className='mini restore'; restore.textContent='Revive'; restore.title='Bring this ticket back to the board'; restore.onclick=(ev)=>chooseTierRestore(ev, x.id);
       const kill=document.createElement('button'); kill.className='mini kill'; kill.textContent='Delete'; kill.title='Delete this forgotten ticket for good';
       kill.onclick=()=>{ const i=L.findIndex(y=>y.id===x.id); if(i>=0){L.splice(i,1); tombstone(x.id,'gone');} renderList(); render(); };
+      if (drawerMode==='forgotten') attachRowMenu(item, (cx,cy)=>forgottenMenu(x,cx,cy));
       const btns=document.createElement('div'); btns.className='item-btns';
       if (drawerMode==='forgotten' && x.kind!=='note'){
         const cdt=document.createElement('button'); cdt.className='mini'; cdt.textContent='C+dt';
@@ -30897,6 +30900,49 @@ const SPRITES = {
       doRestore(forgotten, x, tier); save();
       const back=findTask(x.id); if (back) openDetail(back);
     });
+  // A row's menu on right-click, and on touch after holding still for a moment. A hold
+  // swallows the click that follows it, so the row does not open as well.
+  function attachRowMenu(el, open){
+    el.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); open(e.clientX, e.clientY); });
+    let timer=null, st=null;
+    el.addEventListener('pointerdown', e=>{
+      if (e.pointerType!=='touch') return;
+      el._held=false; st={ x:e.clientX, y:e.clientY };
+      timer=setTimeout(()=>{ el._held=true; navigator.vibrate?.(12); open(st.x, st.y); }, 550);
+    });
+    el.addEventListener('pointermove', e=>{ if (st && Math.hypot(e.clientX-st.x, e.clientY-st.y)>10) clearTimeout(timer); });
+    const end=()=>{ clearTimeout(timer); st=null; };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    el.addEventListener('click', e=>{ if (el._held){ el._held=false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  }
+  // Delete forgotten tickets for good: they were done some other way (made again and
+  // completed, or done in real life with no ticket), so there is nothing left to revive.
+  function deleteForgotten(ids){
+    const set=new Set(ids.map(String));
+    const gone=forgotten.filter(y=>set.has(String(y.id)));
+    if (!gone.length) return;
+    forgotten=forgotten.filter(y=>!set.has(String(y.id)));
+    for (const y of gone) tombstone(y.id, 'gone');
+    save(); renderList(); render();
+  }
+  // The menu on a forgotten ticket, in the list and in both timeline layouts
+  function forgottenMenu(x, cx, cy){
+    const dk=dayKeyOf(x.forgottenAt);
+    const sameDay=forgotten.filter(y=>dayKeyOf(y.forgottenAt)===dk);
+    const items=[
+      { label:'Open', fn:()=>openDetailFromDrawer(x,{readonly:true}) },
+      { label:'Revive ▸', submenu:true, fn:()=>chooseTierRestore({ clientX:cx, clientY:cy }, x.id) },
+    ];
+    if (x.kind!=='note') items.push({ label:'Complete on a date…', fn:()=>completeForgottenOn(x, cx, cy) });
+    items.push({ label:'Delete for good', danger:true, fn:()=>deleteForgotten([x.id]) });
+    const shortDk=new Date(x.forgottenAt).toLocaleDateString(undefined,{ month:'short', day:'numeric' });
+    if (sameDay.length>1) items.push({ label:'Delete all '+sameDay.length+' forgotten on '+shortDk+'…', danger:true, fn:async ()=>{
+      if (!(await askConfirm('Delete all '+sameDay.length+' tickets forgotten on '+dayLabel(dk)+' for good?',
+        sameDay.slice(0,6).map(y=>'• '+(firstLine(y.text)||'(empty)').slice(0,60)).join('\n')+(sameDay.length>6?'\n…and '+(sameDay.length-6)+' more':'')))) return;
+      deleteForgotten(sameDay.map(y=>y.id));
+    } });
+    openCtxMenu(cx, cy, items);
+  }
   function completeForgottenOn(x, px, py){
     openDatePop({ text:x.text, completedAt:now() }, px, py, dk=>{
       const i=forgotten.findIndex(y=>y.id===x.id); if (i<0) return;
