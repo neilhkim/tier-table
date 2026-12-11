@@ -23148,7 +23148,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       add(near('.track'), 'y');        // down a tier column
       add(rowsEl, 'x');                // across the tier strip
     } else if (view==='proj'){
-      add(near('.proj-body'), 'y');    // down a project column
+      add(near('.proj-body'), 'y');    // down a project's ticket list
+      add($('#proj-cols'), 'y');       // then down the strip of panels (on a phone, the page)
       add($('#proj-cols'), 'x');       // across the project strip
     } else if (view==='em'){
       add(near('.em-body'), 'y');      // down a quadrant
@@ -23159,13 +23160,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     return out;
   }
-  // Apply one gesture's travel to every scroller it collected. A scroller already at its end
-  // simply does not move, which is what lets the board scroll on behind a track that has run
-  // out of cards to slide.
+  // Apply one gesture's travel to the scrollers it collected, as the browser does: per axis
+  // the first one takes what it can, and what is left goes on to the next. e.g. a project's
+  // ticket list that has 50px left to scroll takes 50px of a 200px drag; its strip takes 150px.
   function scrollPanBy(pan, dx, dy){
+    let left={ x:dx, y:dy };
     for (const s of pan||[]){
-      if (s.axis==='x') s.el.scrollLeft = s.start - dx;
-      else              s.el.scrollTop  = s.start - dy;
+      const x=s.axis==='x', el=s.el;
+      const max = x ? el.scrollWidth-el.clientWidth : el.scrollHeight-el.clientHeight;
+      const want=s.start-left[s.axis], to=Math.max(0, Math.min(max, want));
+      if (x) el.scrollLeft=to; else el.scrollTop=to;
+      left[s.axis]=to-want;   // the part of the drag this one could not take
     }
   }
 
