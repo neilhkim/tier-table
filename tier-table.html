@@ -765,7 +765,7 @@
     background:linear-gradient(135deg, transparent 50%, var(--line) 50%, var(--line) 62%, transparent 62%, transparent 74%, var(--line) 74%, var(--line) 86%, transparent 86%); opacity:.7; }
   .proj-resize:hover{ opacity:1; }
   /* side strips: resize by mouse, or by touch after a hold (a quick drag moves the project) */
-  .proj-edge{ position:absolute; z-index:2; touch-action:none; background:transparent; }
+  .proj-edge{ position:absolute; z-index:2; background:transparent; }
   .proj-edge.l{ left:0; top:10px; bottom:12px; width:10px; cursor:ew-resize; }
   .proj-edge.r{ right:0; top:10px; bottom:12px; width:10px; cursor:ew-resize; }
   .proj-edge.b{ left:12px; right:14px; bottom:0; height:10px; cursor:ns-resize; }
@@ -784,8 +784,9 @@
   .proj-panel.peeking .proj-peek.pk-none{ display:flex; padding:0; }
   .proj-panel.folded .proj-edge.l, .proj-panel.folded .proj-edge.r{ top:4px; bottom:4px; }
   .proj-panel.resizing{ box-shadow:0 0 0 2px var(--accent); }
-  /* the header is the panel's handle: by touch, a drag on it moves the project, not the page */
-  .proj-head{ touch-action:none; }
+  /* by touch a plain drag scrolls; hold first, then drag (projPanelGesture). Held: the panel lifts */
+  .proj-panel.held{ box-shadow:0 0 0 2px var(--accent), 0 6px 18px rgba(0,0,0,.35); }
+  @media (hover:none) and (pointer:coarse){ .proj-resize{ width:28px; height:28px; } }   /* finger-sized corner */
   .proj-panel.dragover{ border-color:var(--accent); background:rgba(240,198,116,.06); }
   /* the column being dragged to a new position, and the gap it would land in */
   .proj-panel.colmoving{ opacity:.35; }
@@ -1385,10 +1386,16 @@
   .rm-grid.fixed-w{ justify-content:start; }
   .rm-card.resizing{ outline:2px dashed var(--v-remind); outline-offset:2px; user-select:none; }
   /* the corner grip: drag sideways to span more columns, down to make it taller */
-  .rm-resize{ position:absolute; right:1px; bottom:1px; width:16px; height:16px; cursor:nwse-resize; touch-action:none;
+  .rm-resize{ position:absolute; right:1px; bottom:1px; width:16px; height:16px; cursor:nwse-resize;
     opacity:.45; border-radius:0 0 9px 0;
     background:linear-gradient(135deg, transparent 0 45%, var(--muted) 45% 52%, transparent 52% 64%, var(--muted) 64% 71%, transparent 71%); }
   .rm-resize:hover, .rm-card.resizing .rm-resize{ opacity:1; }
+  @media (hover:none) and (pointer:coarse){ .rm-resize{ width:28px; height:28px; } }   /* finger-sized corner */
+  /* by touch: held (ready to move), being moved, and where it would land */
+  .rm-card.rm-held{ box-shadow:0 0 0 2px var(--v-remind), 0 6px 18px rgba(0,0,0,.35); }
+  .rm-card.rm-moving{ opacity:.4; }
+  .rm-card.rm-before{ box-shadow:inset 3px 0 0 var(--v-remind); }
+  .rm-card.rm-after{ box-shadow:inset -3px 0 0 var(--v-remind); }
   .rm-cols{ display:inline-flex; align-items:center; gap:2px; }
   .rm-cols .lbl{ font:700 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin-right:4px; }
   .rm-cols button{ cursor:pointer; font:700 11px/1 ui-sans-serif,system-ui,sans-serif; border:1px solid var(--line); background:var(--surface-2);
@@ -9346,6 +9353,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       log:(Array.isArray(m.log)?m.log:[]).filter(l=>l && l.id!=null && /^\d{4}-\d{2}-\d{2}$/.test(l.day||'')).map(l=>({
         id:l.id, day:l.day, text:String(l.text||''), t:(typeof l.t==='number')?l.t:0, deleted:!!l.deleted })),
       made:(Array.isArray(m.made)?m.made:[]).filter(x=>x && typeof x.at==='number').map(x=>({ at:x.at, id:x.id??null })),
+      rank:(typeof m.rank==='number')?m.rank:null,   // place in the grid once a card was moved by hand
     };
   }
   const remLog = m => (m.log||[]).filter(l=>!l.deleted);
@@ -9494,36 +9502,101 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       card.classList.toggle('sized', !!h);
     }
   }
-  // Drag the corner grip of any card: sideways sets every card's width, down every card's
-  // height. Double-click: back to the Columns layout and the natural height.
-  function remindResizeGrip(card){
-    const grip=document.createElement('div'); grip.className='rm-resize';
-    grip.title='Drag to resize every card — sideways for width, down for height. Double-click: back to the normal size';
-    grip.addEventListener('dblclick', e=>{ e.preventDefault(); remindSize={ w:null, h:null }; remindSizeSave(); renderRemindView(); });
-    grip.addEventListener('pointerdown', e=>{
-      if (e.button!==0) return;
-      e.preventDefault(); e.stopPropagation();
-      const grid=card.parentElement, r=card.getBoundingClientRect();
-      const x0=e.clientX, y0=e.clientY, w0=r.width, h0=r.height, maxW=grid.clientWidth;
-      const start={ ...remindSize };
-      grip.setPointerCapture(e.pointerId); card.classList.add('resizing');
-      const move=ev=>{
+  // Resize every card from this one, starting at the pointer (x0, y0): sideways sets every
+  // card's width, down every card's height. Returns move(ev) and end().
+  function remindResizeBegin(card, x0, y0){
+    const grid=card.parentElement, r=card.getBoundingClientRect();
+    const w0=r.width, h0=r.height, maxW=grid.clientWidth;
+    const start={ ...remindSize };
+    card.classList.add('resizing');
+    return {
+      move(ev){
         const dx=ev.clientX-x0, dy=ev.clientY-y0;
         if (Math.abs(dx)>3 || start.w!=null) remindSize.w=Math.max(200, Math.min(maxW, Math.round(w0+dx)));
         if (Math.abs(dy)>3 || start.h!=null) remindSize.h=Math.max(90, Math.round(h0+dy));
         remindApplySpans();
-      };
-      const up=()=>{
-        grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
+      },
+      end(){
         card.classList.remove('resizing');
         if (remindSize.w!==start.w || remindSize.h!==start.h) remindSizeSave();
         // a dragged width now decides the layout, so no Columns key is the chosen one
         if (remindSize.w!=null) for (const b of document.querySelectorAll('#remind-view .rm-cols button.on')) b.classList.remove('on');
         for (const ta of grid.querySelectorAll('.rm-text, .rm-note, .rm-logtext')) remindFit(ta);
+      },
+    };
+  }
+  // The corner grip of any card. Mouse: drag it at once. Touch: see remindTouchPress.
+  // Double-click: back to the Columns layout and the natural height.
+  function remindResizeGrip(card){
+    const grip=document.createElement('div'); grip.className='rm-resize';
+    grip.title='Drag to resize every card — sideways for width, down for height (on touch, hold first). Double-click: back to the normal size';
+    grip.addEventListener('dblclick', e=>{ e.preventDefault(); remindSize={ w:null, h:null }; remindSizeSave(); renderRemindView(); });
+    grip.addEventListener('pointerdown', e=>{
+      if (e.button!==0 || e.pointerType!=='mouse') return;
+      e.preventDefault(); e.stopPropagation();
+      const rs=remindResizeBegin(card, e.clientX, e.clientY);
+      grip.setPointerCapture(e.pointerId);
+      const up=()=>{
+        grip.removeEventListener('pointermove', rs.move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
+        rs.end();
       };
-      grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+      grip.addEventListener('pointermove', rs.move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
     });
     return grip;
+  }
+  // Touch on a reminder card. A plain drag scrolls the page. Hold still first, then drag:
+  // from the corner it resizes every card; from anywhere else (but buttons, notes and a box
+  // you are typing in) it moves this card among the others. The new order is kept (m.rank).
+  function remindTouchPress(e, card){
+    if (e.pointerType==='mouse' || e.button!==0) return;
+    const t=e.target, corner=t.closest('.rm-resize');
+    if (!corner){
+      if (t.closest('button, input, select, a, [contenteditable="true"], .rm-ngrid')) return;
+      if (t.tagName==='TEXTAREA' && t===document.activeElement) return;
+    }
+    const st={ x:e.clientX, y:e.clientY, mode:'pending', rs:null, over:null, after:false };
+    const timer=setTimeout(()=>{
+      if (st.mode!=='pending') return;
+      navigator.vibrate?.(12); holdLock=true;
+      if (corner){ st.mode='resize'; st.rs=remindResizeBegin(card, st.x, st.y); }
+      else { st.mode='held'; card.classList.add('rm-held'); }
+    }, CARD_HOLD_MS);
+    const clearMarks=()=>{ for (const el of document.querySelectorAll('#remind-view .rm-before, #remind-view .rm-after')) el.classList.remove('rm-before','rm-after'); };
+    // the element that scrolls the cards, so a card can be carried past the screen's edge
+    let sc=card.parentElement;
+    while (sc && !(sc.scrollHeight>sc.clientHeight+2 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc=sc.parentElement;
+    sc=sc||document.scrollingElement;
+    const move=ev=>{
+      if (st.mode==='pending'){ if (Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>8){ st.mode='none'; end(ev); } return; }
+      ev.preventDefault();
+      if (st.mode==='resize'){ st.rs.move(ev); return; }
+      if (st.mode==='held' && Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>4){ st.mode='move'; card.classList.remove('rm-held'); card.classList.add('rm-moving'); }
+      if (st.mode!=='move') return;
+      clearMarks(); st.over=null;
+      const over=document.elementFromPoint(ev.clientX, ev.clientY)?.closest('#remind-view .rm-card');
+      if (over && over!==card){
+        const b=over.getBoundingClientRect();
+        st.over=over; st.after = ev.clientX > b.left+b.width/2;
+        over.classList.add(st.after ? 'rm-after' : 'rm-before');
+      }
+      if (ev.clientY < 60) sc.scrollTop-=14; else if (ev.clientY > innerHeight-60) sc.scrollTop+=14;
+    };
+    function end(ev){
+      clearTimeout(timer); holdLock=false;
+      removeEventListener('pointermove', move, true); removeEventListener('pointerup', end, true); removeEventListener('pointercancel', end, true);
+      card.classList.remove('rm-held','rm-moving'); clearMarks();
+      if (st.mode==='none' || st.mode==='pending') return;
+      lastDragEnd=now();
+      if (st.mode==='resize'){ st.rs.end(); return; }
+      if (st.mode==='move' && st.over && ev.type==='pointerup'){
+        const ids=[...card.parentElement.children].map(c=>c.dataset.id).filter(id=>id!==card.dataset.id);
+        let i=ids.indexOf(st.over.dataset.id); if (st.after) i++;
+        ids.splice(i, 0, card.dataset.id);
+        ids.forEach((id,k)=>{ const x=reminders.find(r=>String(r.id)===id); if (x && x.rank!==k){ x.rank=k; x.updatedAt=now(); } });
+        save(); renderRemindView();
+      }
+    }
+    addEventListener('pointermove', move, true); addEventListener('pointerup', end, true); addEventListener('pointercancel', end, true);
   }
   // a card's boxes grow with their text; their height depends on the width, so a resize or a
   // phone turned sideways measures them again
@@ -9580,11 +9653,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       main.append(e); return;
     }
 
-    // pinned first, then the newest
-    const order=[...live].sort((a,b)=>(b.pinned-a.pinned) || ((b.createdAt||0)-(a.createdAt||0)));
+    // pinned first; then cards never moved by hand (newest first), then the moved ones in their order
+    const order=[...live].sort((a,b)=>(b.pinned-a.pinned) || ((a.rank!=null)-(b.rank!=null))
+      || (a.rank!=null ? a.rank-b.rank : (b.createdAt||0)-(a.createdAt||0)));
     grid=document.createElement('div'); grid.className='rm-grid'; main.append(grid);
     for (const m of order){
       const card=document.createElement('div'); card.className='rm-card'+(m.pinned?' pinned':''); card.dataset.id=m.id;
+      card.addEventListener('pointerdown', e=>remindTouchPress(e, card), true);
       // the card's colour, from the same palette as notes: a tint, its border and the stripe
       const cHex = m.color ? noteColorHex(m.color) : null;
       if (cHex){ card.classList.add('rm-colored'); card.style.setProperty('--rmc', cHex); }
@@ -16075,24 +16150,38 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Clearing the column-reorder hints is needed from several handlers, so it is its own thing.
   const clearColMarks = () => document.querySelectorAll('.proj-panel.colbefore,.proj-panel.colafter')
     .forEach(el=>el.classList.remove('colbefore','colafter'));
-  // One press on a panel's side strip or header (see renderProjects). `side` is 'l' | 'r' | 'b'
-  // for a side strip, null for the header. A mouse on a side resizes at once; by touch it waits
-  // for the hold, and a press that travels first moves the project instead.
-  function projPanelGesture(e, panel, proj, side, cols, head){
+  // ── touch: hold first, then drag ──
+  // In Projects and Reminders a plain drag by finger scrolls the page. Only a press held
+  // still for CARD_HOLD_MS grabs the card; from then on the page does not scroll, and the drag
+  // moves or resizes the card. e.g. hold a panel's middle, then drag: the panel moves.
+  let holdLock=false;
+  document.addEventListener('touchmove', e=>{ if (holdLock && e.cancelable) e.preventDefault(); }, { passive:false });
+  // a held finger must not also open the browser's own menu or select text
+  for (const ty of ['contextmenu','selectstart'])
+    document.addEventListener(ty, e=>{ if (holdLock && e.isTrusted){ e.preventDefault(); e.stopPropagation(); } }, true);
+  // One press on a project panel (see renderProjects). `side`: 'l' | 'r' | 'b' for a side strip,
+  // 'rb' for the corner, null for the header or the body (`zone` 'head' | 'body').
+  // Mouse: a side resizes at once. Touch: nothing happens until the hold; a press that travels
+  // first is a scroll. After the hold a side or the corner resizes, and the header or body moves
+  // the panel; the header held and let go without moving opens its menu.
+  function projPanelGesture(e, panel, proj, side, cols, head, zone){
     const r=panel.getBoundingClientRect();
     const st={ mode: (side && e.pointerType==='mouse') ? 'resize' : 'pending',
                x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY, w:r.width, h:r.height, timer:null };
-    const tgt=e.target; try{ tgt.setPointerCapture?.(e.pointerId); }catch(_){ }
+    const tgt=e.target; try{ if (e.pointerType==='mouse') tgt.setPointerCapture?.(e.pointerId); }catch(_){ }
     let w=Math.round(r.width), h=Math.round(r.height);
     const folded=panel.classList.contains('folded');
     const startResize=()=>{ st.mode='resize'; st.x=st.lx; st.y=st.ly; panel.classList.add('resizing'); };
     if (st.mode==='resize') startResize();
     else st.timer=setTimeout(()=>{
       if (st.mode!=='pending') return;
-      navigator.vibrate?.(12);
+      navigator.vibrate?.(12); holdLock=true;
+      // the folded panel's bottom strip sets its summary lines: that drag takes over from here
+      if (side==='b' && folded){ st.mode='peek'; off(); projPeekDrag(e, panel, proj);
+        const un=()=>{ holdLock=false; lastDragEnd=now(); removeEventListener('pointerup', un, true); removeEventListener('pointercancel', un, true); };
+        addEventListener('pointerup', un, true); addEventListener('pointercancel', un, true); return; }
       if (side) startResize();
-      else { st.mode='menu';   // held still on the header: its menu, as a right-click would open
-        head.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true, clientX:st.lx, clientY:st.ly })); }
+      else { st.mode='held'; st.x=st.lx; st.y=st.ly; panel.classList.add('held'); }
     }, CARD_HOLD_MS);
     const markTarget=(x,y)=>{
       clearColMarks();
@@ -16100,19 +16189,35 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (!over || over===panel) return;
       const b=over.getBoundingClientRect();
       over.classList.add(x < b.left+b.width/2 ? 'colbefore' : 'colafter');
-      // near the strip's edges, carry on scrolling it so far projects can be reached
+    };
+    // near the strip's edges, carry on scrolling it so far projects can be reached
+    const edgeScroll=(x,y)=>{
       const c=cols.getBoundingClientRect();
       if (x < c.left+30) cols.scrollLeft-=12; else if (x > c.right-30) cols.scrollLeft+=12;
       if (y < c.top+30) cols.scrollTop-=12; else if (y > c.bottom-30) cols.scrollTop+=12;
     };
     const move=ev=>{
       st.lx=ev.clientX; st.ly=ev.clientY;
-      if (st.mode==='pending' && Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>8){
-        // in the free layout a panel moves by its header only; a quick drag on a side does nothing
-        clearTimeout(st.timer);
-        if (projLayout==='free') st.mode='none'; else { st.mode='move'; panel.classList.add('colmoving'); }
+      if (st.mode==='pending'){
+        // travelled before the hold: a scroll, so this press does nothing more
+        if (Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>8){ clearTimeout(st.timer); st.mode='none'; end(ev); }
+        return;
       }
-      if (st.mode==='move'){ ev.preventDefault(); markTarget(ev.clientX, ev.clientY); }
+      if (st.mode==='held' && Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>4){
+        panel.classList.remove('held');
+        if (projLayout==='free'){
+          Object.assign(st, { mode:'fmove', fx:proj.fx||0, fy:proj.fy||0, sl:cols.scrollLeft, stp:cols.scrollTop, nx:proj.fx||0, ny:proj.fy||0 });
+          proj.fz=Math.max(0, ...projects.map(p=>p.fz||0))+1; panel.style.zIndex=String(proj.fz);
+          panel.classList.add('fdragging');
+        } else { st.mode='move'; panel.classList.add('colmoving'); }
+      }
+      if (st.mode==='move'){ ev.preventDefault(); markTarget(ev.clientX, ev.clientY); edgeScroll(ev.clientX, ev.clientY); }
+      else if (st.mode==='fmove'){
+        ev.preventDefault(); edgeScroll(ev.clientX, ev.clientY);
+        st.nx=Math.max(0, Math.round(st.fx + st.lx-st.x + cols.scrollLeft-st.sl));
+        st.ny=Math.max(0, Math.round(st.fy + st.ly-st.y + cols.scrollTop-st.stp));
+        panel.style.left=st.nx+'px'; panel.style.top=st.ny+'px';
+      }
       else if (st.mode==='resize'){
         ev.preventDefault();
         const dx=ev.clientX-st.x, dy=ev.clientY-st.y;
@@ -16125,11 +16230,18 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (side==='l' && projLayout==='free' && proj.fx!=null) panel.style.left=Math.max(0, proj.fx-(w-Math.round(st.w)))+'px';
       }
     };
-    const end=ev=>{
-      clearTimeout(st.timer);
-      tgt.removeEventListener('pointermove', move); tgt.removeEventListener('pointerup', end); tgt.removeEventListener('pointercancel', end);
-      panel.classList.remove('colmoving','resizing');
-      if (st.mode==='move'){
+    function off(){
+      removeEventListener('pointermove', move, true); removeEventListener('pointerup', end, true); removeEventListener('pointercancel', end, true);
+    }
+    function end(ev){
+      clearTimeout(st.timer); off(); holdLock=false;
+      panel.classList.remove('colmoving','resizing','held','fdragging');
+      if (st.mode==='held'){
+        lastDragEnd=now();   // the release must not also fold the panel
+        // held still on the header and let go: its menu, as a right-click would open
+        if (zone==='head' && ev.type==='pointerup')
+          head.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true, clientX:st.lx, clientY:st.ly }));
+      } else if (st.mode==='move'){
         const over=document.querySelector('.proj-panel.colbefore, .proj-panel.colafter');
         const after=!!over && over.classList.contains('colafter');   // read before the marks are cleared
         clearColMarks();
@@ -16139,13 +16251,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           if (beforeName!==proj.name) reorderProjectBefore(proj.name, beforeName);
         }
         lastDragEnd=now();   // the release must not also count as a click on what is under it
+      } else if (st.mode==='fmove'){
+        proj.fx=st.nx; proj.fy=st.ny; lastDragEnd=now(); updateFreeSpacer(cols); persist();
       } else if (st.mode==='resize'){
         if (side==='l' && projLayout==='free' && proj.fx!=null) proj.fx=parseInt(panel.style.left,10)||0;
         projPanelSize={ w, h: folded ? (projPanelSize ? projPanelSize.h : null) : h }; persist();
         if (projLayout==='free') updateFreeSpacer(cols);
+        lastDragEnd=now();
       }
-    };
-    tgt.addEventListener('pointermove', move); tgt.addEventListener('pointerup', end); tgt.addEventListener('pointercancel', end);
+    }
+    addEventListener('pointermove', move, true); addEventListener('pointerup', end, true); addEventListener('pointercancel', end, true);
   }
 
   // Ways to order the Projects view. Display only: the rank (#n, Race order) is not changed.
@@ -16568,7 +16683,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const grip=document.createElement('div'); grip.className='proj-resize';
       grip.title='Drag to resize every project panel — double-click to reset';
       grip.addEventListener('pointerdown', e=>{
-        if (e.pointerType!=='mouse') return;   // touch goes through the side strips below (hold, then drag)
+        if (e.pointerType!=='mouse') return;   // touch: the panel's own handler (hold, then drag)
         e.stopPropagation(); e.preventDefault();
         const r=panel.getBoundingClientRect(), x0=e.clientX, y0=e.clientY;
         grip.setPointerCapture(e.pointerId);
@@ -16588,16 +16703,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       grip.addEventListener('dblclick', e=>{ e.stopPropagation(); projPanelSize=null; persist(); renderProjects(); });
       grip.addEventListener('click', e=>e.stopPropagation());
       panel.append(grip);
-      // The sides and the header, by touch, the way cards work elsewhere:
-      //   side  — press and HOLD, then drag: resize (every panel together)
-      //           a quick press-and-drag instead: move the project
-      //   header — quick press-and-drag: move the project; hold still: the header's menu
+      // By touch a quick drag scrolls the page; press and HOLD first (see projPanelGesture):
+      //   corner or side — then drag: resize (every panel together)
+      //   header or body — then drag: move the project; header let go without moving: its menu
       // With a mouse a side strip resizes at once, and the header keeps its HTML5 drag.
       for (const side of ['l','r','b']){
         const s=document.createElement('div'); s.className='proj-edge '+side;
         s.title = (side==='b' && folded)
           ? 'Drag down for more summary lines, up for fewer — for every project. Double-click for 2 lines.'
-          : 'Drag to resize every project panel'+(side==='b'?'':' — on touch, hold first; a quick drag moves the project');
+          : 'Drag to resize every project panel'+(side==='b'?'':' — on touch, hold first, then drag');
         s.addEventListener('dblclick', e=>{ e.stopPropagation();
           if (side==='b' && folded){ projPeekLines=2; for (const p of projects) delete p.peek; persist(); renderProjects(); return; }
           projPanelSize=null; persist(); renderProjects(); });
@@ -16606,6 +16720,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       panel.addEventListener('pointerdown', e=>{
         if (e.button!==0) return;
         const edge=e.target.closest('.proj-edge');
+        // touch: a plain drag scrolls. Hold, then drag: the corner or a side resizes, anywhere
+        // else on the panel (but its buttons, fields and tickets) moves it.
+        if (e.pointerType!=='mouse'){
+          const corner=e.target.closest('.proj-resize');
+          if (!edge && !corner && e.target.closest('button, input, textarea, select, a, [contenteditable="true"], .card')) return;
+          e.stopPropagation();
+          projPanelGesture(e, panel, proj, corner ? 'rb' : edge ? edge.classList[1] : null, cols, head,
+            e.target.closest('.proj-head') ? 'head' : 'body');
+          return;
+        }
         // free layout: the name drags too — a press that does not travel is still a click on it
         if (free && !edge && e.target.closest('.proj-head') && !e.target.closest('button')){
           e.stopPropagation(); if (!e.target.closest('.pname')) e.preventDefault();
