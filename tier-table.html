@@ -2466,6 +2466,7 @@
     font-size:13.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   /* the star is the row's importance mark: it does not shrink, and it never scrolls away */
   .nv-title{ min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .nv-len{ flex:0 0 auto; font-size:10.5px; line-height:1; padding:2px 6px; border-radius:9px; border:1px solid var(--line-2); color:var(--ink-soft); white-space:nowrap; }
   .nv-star{ flex:0 0 auto; font-size:11px; line-height:1; letter-spacing:-.5px; color:var(--highlight-strong); text-shadow:0 0 8px var(--hl2-glow); }
   /* a starred row is lifted off the page the same way a starred card is — an inset edge for
      one star, and the glow as well for two, so importance reads at a glance down the list */
@@ -10234,6 +10235,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const newestSince=all.reduce((m,t)=>Math.max(m, t.permSince||0), 0);
     calPanelInit(notesCal, newestSince||null, 'Became a Reference note');
   }
+  // About how many lines a text takes when shown: each line counts once, and a long one
+  // counts once per 90 characters. e.g. two short lines and one of 200 characters: 2+3 = 5.
+  const NOTE_LONG_LINES=4;
+  const noteLineCount = txt => String(txt||'').trim().split('\n').reduce((n,l)=>n+Math.max(1, Math.ceil(l.length/90)), 0);
   // one row, shared by both listings
   function permRow(t, extras){
     const item=document.createElement('div'); item.className='nv-item'; item.dataset.id=t.id;
@@ -10247,6 +10252,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const t1=document.createElement('div'); t1.className='t1'; t1.title=t.text||'';
     const t1s=document.createElement('span'); t1s.className='nv-title'; t1s.textContent=t.text||'(untitled note)';
     t1.append(t1s);
+    // a long note says so, with about how many lines it runs to; a short one says nothing
+    const nLines=noteLineCount(t.text);
+    if (nLines>=NOTE_LONG_LINES){
+      const ln=document.createElement('span'); ln.className='nv-len';
+      ln.textContent='≈'+nLines+' lines'; ln.title='Long note — about '+nLines+' lines';
+      t1.append(ln);
+    }
     // importance, said out loud — the graph has shown the star for a while, but the listing
     // you actually read notes in had no sign of it at all
     if (hl){
