@@ -4872,8 +4872,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 #pcard-pop .pcard-acts{ display:flex; gap:6px; margin-left:auto; align-items:center; }
 #pcard-pop .pcard-body{ flex:1 1 auto; min-height:0; display:flex; }
 #ptl-pop .sheet, #ttl-pop .sheet, #ctl-pop .sheet, #rm-tl-pop .sheet{ width:min(760px, calc(100% - 16px)); max-height:calc(100vh - 40px); display:flex; flex-direction:column; }
-  #ctl-pop .ctl-tk{ font-weight:800; margin-right:6px; color:var(--ink); }
-  #ctl-pop .ctl-tk::after{ content:' ·'; color:var(--muted); font-weight:600; }
+  #ctl-pop .ctl-tk, .proj-side-tl .ctl-tk{ font-weight:800; margin-right:6px; color:var(--ink); }
+  #ctl-pop .ctl-tk::after, .proj-side-tl .ctl-tk::after{ content:' ·'; color:var(--muted); font-weight:600; }
 #ptl-pop .ptl-pop-body, #ttl-pop .ptl-pop-body, #ctl-pop .ptl-pop-body, #rm-tl-pop .ptl-pop-body{ overflow:auto; min-height:0; flex:1 1 auto; padding:4px 2px 10px; }
 /* track: a roomier timeline — entries fold to a readable top row */
 .tk-preview{ margin:4px 0 2px 20px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.55; color:var(--ink-soft);
@@ -16103,7 +16103,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const h=document.createElement('h4'); h.className='proj-side-h';
     if (!projSideName){ h.textContent='⏱ Timeline'; const e=document.createElement('div'); e.className='proj-side-none'; e.textContent='No project to show.'; box.append(h, e); return; }
     h.textContent='⏱ '+projSideName; h.title='The timeline of this project. Click or tap another project to see its timeline here.';
-    box.append(h, buildProjTimeline(projSideName, { rerender: drawProjSide }));
+    const name=projSideName, pt=projectTicketOf(findProject(name));
+    const list=[...tasks.filter(x=>x.project===name), ...projectCompleted(name)].filter(x=>!isProject(x));
+    // the lines typed into the project's own timeline; a click opens the project
+    const extra=pt ? projTlLines(name).map(l=>{
+      const all=String(l.text||'').trim(), nl=all.indexOf(String.fromCharCode(10));
+      return { t:pt, name, at:l.at, kind:'line', ic:DSEC_ICONS.log, x:l, key:'pl'+l.id, head:nl<0?all:all.slice(0,nl), more:nl<0?'':all.slice(nl+1).trim() };
+    }) : [];
+    box.append(h, buildTicketsTimeline(list, { rerender:drawProjSide, close:()=>{}, title:name, extra,
+      head:projTlTop(name, drawProjSide, [], true),
+      empty:'Nothing yet — lines you add here, and this project’s tickets made, completed, logged or noted, appear here by day.' }));
     box.scrollTop=keep;
   }
   function renderProjResults(box){
@@ -17477,7 +17486,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     btn.title += n ? ' · '+n+' entr'+(n===1?'y':'ies') : ' · nothing yet';
   };
   // The box on top: a dated line (past or future) for the timeline, and Fold all / Unfold all.
-  function projTlTop(name, rerender, keys){
+  function projTlTop(name, rerender, keys, noCopy){
     const top=document.createElement('div'); top.className='pj-tl-top';
     const row=document.createElement('div'); row.className='tk-add';
     const date=document.createElement('input'); date.type='date'; date.className='tk-date';
@@ -17512,7 +17521,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       fb.onclick=()=>{ for (const k of keys){ if (anyOpen) projTlOpen.delete(k); else projTlOpen.add(k); } rerender(); };
       top.append(fb);
     }
-    top.append(tlCopyBtn(()=>top.closest('.ptl'), ()=>'⏱ '+name));
+    if (!noCopy) top.append(tlCopyBtn(()=>top.closest('.ptl'), ()=>'⏱ '+name));
     trackQueueGrow(ta);
     return top;
   }
@@ -17781,9 +17790,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return [...tasks.filter(fit), ...completed.filter(fit)];
   }
   function buildCatTimeline(key, refs, rerender, close){
+    const title = key===undefined ? (refs?'All Reference notes':'All categories') : key===null ? 'Unfiled' : catLabel(key);
+    return buildTicketsTimeline(catTlTickets(key, refs), { refs, rerender, close, title,
+      empty:'Nothing yet — tickets made and completed, log entries and notes in this category appear here, by day.' });
+  }
+  // The same timeline for any set of tickets. o: { refs, rerender, close, title, empty,
+  // extra (more events, each with its own t and name), head (an element put on top) }.
+  // e.g. a project's tickets, with the lines typed into the project's own timeline as extra.
+  function buildTicketsTimeline(list, o){
+    const { refs, rerender, close }=o;
     const wrap=document.createElement('div'); wrap.className='ptl pj-tl';
+    if (o.head) wrap.append(o.head);
     const ev=[]; let seq=0;
-    for (const t of catTlTickets(key, refs)){
+    for (const e of (o.extra||[])) ev.push(Object.assign({ more:'', seq:seq++, live:true }, e));
+    for (const t of list){
       const live=!completed.includes(t), name=String(t.text||'').split('\n')[0]||'(untitled)';
       const add = e => ev.push(Object.assign({ more:'', seq:seq++, t, live, name }, e));
       if (t.createdAt) add({ at:t.createdAt, kind:'made', ic:'＋', head:'Created', key:'c' });
@@ -17812,7 +17832,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ev.sort((a,b)=>Math.floor(b.at/MIN)-Math.floor(a.at/MIN) || (RANK[a.kind]??1)-(RANK[b.kind]??1) || b.at-a.at || b.seq-a.seq);
     if (!ticketTlNewFirst) ev.reverse();
     const keyOf = e => 'ct:'+e.t.id+':'+e.key;
-    const title = key===undefined ? (refs?'All Reference notes':'All categories') : key===null ? 'Unfiled' : catLabel(key);
+    const title=o.title;
     const top=document.createElement('div'); top.className='pj-tl-top tt-top';
     const foldKeys=ev.filter(e=>e.more).map(keyOf);
     if (foldKeys.length){
@@ -17828,7 +17848,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     wrap.append(top);
     if (!ev.length){
       const e=document.createElement('div'); e.className='proj-empty';
-      e.textContent='Nothing yet — tickets made and completed, log entries and notes in this category appear here, by day.';
+      e.textContent=o.empty;
       wrap.append(e); return wrap;
     }
     const days=[];
