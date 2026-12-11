@@ -1379,7 +1379,9 @@
   /* a card given a height keeps it; its timeline takes what is left and scrolls inside */
   .rm-card > *{ flex-shrink:0; }
   .rm-card.sized{ overflow:hidden; }
-  .rm-card.sized > .rm-tl{ flex:1 1 0; min-height:0; overflow-y:auto; }
+  .rm-card.sized > .rm-notes{ flex:1 1 0; min-height:0; }
+  .rm-card.sized > .rm-notes > .rm-ngrid{ flex:1 1 0; min-height:0; overflow-y:auto; }
+  #rm-tl-pop .rm-tl{ border-top:0; padding-top:0; }
   .rm-grid.fixed-w{ justify-content:start; }
   .rm-card.resizing{ outline:2px dashed var(--v-remind); outline-offset:2px; user-select:none; }
   /* the corner grip: drag sideways to span more columns, down to make it taller */
@@ -4847,10 +4849,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 #pcard-pop .pcard-acts{ flex:0 0 auto; }
 #pcard-pop .pcard-acts{ display:flex; gap:6px; margin-left:auto; align-items:center; }
 #pcard-pop .pcard-body{ flex:1 1 auto; min-height:0; display:flex; }
-#ptl-pop .sheet, #ttl-pop .sheet, #ctl-pop .sheet{ width:min(760px, calc(100% - 16px)); max-height:calc(100vh - 40px); display:flex; flex-direction:column; }
+#ptl-pop .sheet, #ttl-pop .sheet, #ctl-pop .sheet, #rm-tl-pop .sheet{ width:min(760px, calc(100% - 16px)); max-height:calc(100vh - 40px); display:flex; flex-direction:column; }
   #ctl-pop .ctl-tk{ font-weight:800; margin-right:6px; color:var(--ink); }
   #ctl-pop .ctl-tk::after{ content:' ·'; color:var(--muted); font-weight:600; }
-#ptl-pop .ptl-pop-body, #ttl-pop .ptl-pop-body, #ctl-pop .ptl-pop-body{ overflow:auto; min-height:0; flex:1 1 auto; padding:4px 2px 10px; }
+#ptl-pop .ptl-pop-body, #ttl-pop .ptl-pop-body, #ctl-pop .ptl-pop-body, #rm-tl-pop .ptl-pop-body{ overflow:auto; min-height:0; flex:1 1 auto; padding:4px 2px 10px; }
 /* track: a roomier timeline — entries fold to a readable top row */
 .tk-preview{ margin:4px 0 2px 20px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.55; color:var(--ink-soft);
   display:-webkit-box; -webkit-line-clamp:var(--tk-lines,4); -webkit-box-orient:vertical; overflow:hidden; cursor:pointer; }
@@ -9287,11 +9289,34 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     out.made = [...made.values()].sort((a,b)=>a.at-b.at);
     return out;
   }
-  // A reminder's timeline is open unless folded away; this holds the folded ones (this session only)
-  const remindTlShut = new Set();
-  const remindTlIsOpen = id => !remindTlShut.has(id);
+  // A reminder's timeline in a window of its own, in the look of a ticket's timeline window.
+  // Anything changed in it (an entry edited or deleted, the order) redraws the window and the cards.
+  function openReminderTimelinePop(m){
+    let ov=document.getElementById('rm-tl-pop');
+    if (!ov){
+      ov=document.createElement('div'); ov.id='rm-tl-pop'; ov.className='overlay';
+      ov.innerHTML='<div class="sheet"><h3><span class="ptl-pop-t"></span><span class="x" title="Close (Esc)">×</span></h3><div class="ptl-pop-body"></div></div>';
+      document.body.append(ov);
+      ov._close=()=>{ ov.hidden=true; ov._m=null; };
+      ov.addEventListener('pointerdown', e=>{ if (e.target===ov) ov._close(); });
+      ov.querySelector('.x').onclick=()=>ov._close();
+      ov.addEventListener('keydown', e=>{ if (e.key==='Escape' && !e.target.closest('input, textarea')){ e.preventDefault(); e.stopPropagation(); ov._close(); } });
+      ov.tabIndex=-1;
+    }
+    ov._m=m;
+    const draw=()=>{
+      if (ov.hidden || ov._m!==m) return;
+      ov.querySelector('.ptl-pop-t').textContent='\u23f1 '+((m.text||'').split('\n')[0]||'(untitled reminder)');
+      const body=ov.querySelector('.ptl-pop-body'), keep=body.scrollTop;
+      body.replaceChildren(buildReminderTimeline(m, ()=>{ draw(); if (view==='remind') renderRemindView(); }, ov._close));
+      body.scrollTop=keep;
+      // after a confirm or an edit the keys must come back here, so Esc still closes the window
+      if (!ov.contains(document.activeElement)) ov.focus({ preventScroll:true });
+    };
+    ov.hidden=false; draw(); ov.focus();
+  }
   // A reminder's timeline, in the look of a ticket's: one circle per day, its entries beside it.
-  function buildReminderTimeline(m, rerender){
+  function buildReminderTimeline(m, rerender, close){
     const wrap=document.createElement('div'); wrap.className='ptl rm-tl';
     const ev=[];
     if (m.createdAt) ev.push({ day:dayStamp(m.createdAt), t:m.createdAt, kind:'made', ic:'＋', head:'Reminder created' });
@@ -9317,7 +9342,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       day.style.setProperty('--pcol','var(--v-remind)');
       const dt=new Date(recurDayToMs(d.k));
       const dot=document.createElement('button'); dot.type='button'; dot.className='ptl-dot pj-jump'+(journalHasDay(d.k)?' has-j':'');
-      dot.onclick=e=>{ e.stopPropagation(); goToJournalDay(d.k); };
+      dot.onclick=e=>{ e.stopPropagation(); if (close) close(); goToJournalDay(d.k); };
       dot.innerHTML='<span class="m">'+MON[dt.getMonth()]+'</span><span class="d">'+dt.getDate()+'<small>('+WDAY3[dt.getDay()].slice(0,2)+')</small></span><span class="y">'+dt.getFullYear()+'</span>';
       dot.title=d.k+' · '+agoWords(dt.getTime())+'\n\nOpen this day in the Journal';
       const card=document.createElement('div'); card.className='ptl-card';
@@ -9565,10 +9590,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
       const btns=document.createElement('div'); btns.className='rm-btns';
       const nLog=remLog(m).length;
-      const tlb=document.createElement('button'); tlb.className='rc-mini rm-tlbtn'+(remindTlIsOpen(m.id)?' on':'');
+      const tlb=document.createElement('button'); tlb.className='rc-mini rm-tlbtn on';
       tlb.textContent='\u23f1'+(nLog?' '+nLog:'');
-      tlb.title=(remindTlIsOpen(m.id)?'Fold the timeline away':'Timeline — its log, and the tickets made from it, by day');
-      tlb.onclick=()=>{ if (remindTlShut.has(m.id)) remindTlShut.delete(m.id); else remindTlShut.add(m.id); renderRemindView(); };
+      tlb.title='Timeline — its log, and the tickets made from it, by day (opens in a window)';
+      tlb.onclick=()=>openReminderTimelinePop(m);
       btns.append(tlb);
       const mk=document.createElement('button'); mk.className='rc-mini rm-mk'; mk.textContent='Make ticket';
       if (!(m.text||'').trim()){ mk.disabled=true; mk.title='Write the reminder first'; }
@@ -9607,8 +9632,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       text.addEventListener('contextmenu', e=>{ e.preventDefault(); pickColor(e.clientX, e.clientY); });
       btns.append(colB, mk, pin, del);
       bar.append(btns);
-      card.append(bar);
-      if (remindTlIsOpen(m.id)){ card.classList.add('tl-open'); card.append(buildReminderTimeline(m, renderRemindView)); }
+      card.prepend(bar);   // the buttons and the Last chip sit on top, above the reminder itself
       card.append(remindResizeGrip(card));
       grid.append(card);
     }
