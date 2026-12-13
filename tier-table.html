@@ -5637,9 +5637,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Markdown styling covers only the brainstorms and notes; Vim can go in any text box.
   const rtOnFor = ta => rtVimNext || (rtMd && rtWants(ta));
   // Esc in insert / visual mode belongs to Vim and to nothing else: registered first, so no
-  // sheet's or field's own Esc ever sees it. Esc in normal mode is left alone and does what it
-  // does in any field (leaves it; a second Esc closes the sheet).
+  // sheet's or field's own Esc ever sees it, whether the keyboard is in English or Korean. Esc in
+  // normal mode is left alone and does what it does in any field: leaves it, keeping what was
+  // typed (a box whose Esc would cancel saves instead, rtVimOver); a further Esc closes the sheet.
   window.addEventListener('keydown', e=>rtKeyCapture(e), true);
+  // rtEscDown: an Esc that Vim took is still held down (rtEscAt: when it went down)
+  let rtEscDown=false, rtEscAt=0;
+  window.addEventListener('keyup', e=>{ if (e.key==='Escape' || e.code==='Escape') rtEscDown=false; }, true);
   // Handing the caret to the editor blurs the textarea, and wrapping it refocuses it — neither
   // is the user arriving or leaving, so the field's own focus/blur handlers must not hear them.
   for (const type of ['focus','focusin','blur','focusout'])
@@ -6030,13 +6034,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       return;
     }
     const imeEsc = e.code==='Escape' && (e.keyCode===229 || e.key==='Process');
-    if (!(e.key==='Escape' || imeEsc || (e.key==='[' && e.ctrlKey))) return;
-    const vs=rtCur.cm.state.vim, is=vs && vs.inputState;
+    const escKey = e.key==='Escape' || imeEsc;
+    if (!(escKey || (e.key==='[' && e.ctrlKey))) return;
+    const vs=rtCur.cm.state.vim;
     if (vs && vs.insertMode){ const inp=rtCur.cm.display && rtCur.cm.display.input; try{ if (inp && inp.composing) inp.forceCompositionEnd(); }catch(_){ } }
-    const busy = vs && (vs.insertMode || vs.visualMode
-      || (is && (is.operator || is.motion || (is.keyBuffer && is.keyBuffer.length) || (is.prefixRepeat && is.prefixRepeat.length))));
-    if (!busy) return;
+    if (!rtVimBusy(rtCur)){
+      // One press of Esc is one step. The press that took Vim out of insert mode does not go on
+      // to leave the field: neither its auto-repeat nor the second keydown a Korean IME sends for
+      // it (229 "Process" while composing, then a plain Escape before the key is let go).
+      if (escKey && (e.repeat || (rtEscDown && performance.now()-rtEscAt<400))){ e.preventDefault(); e.stopImmediatePropagation(); }
+      return;   // Esc in normal mode: the field's own Esc (leave it, keeping what was typed)
+    }
     e.preventDefault(); e.stopImmediatePropagation();
+    if (escKey){ rtEscDown=true; rtEscAt=performance.now(); }
     const cm=rtCur.cm;
     CodeMirror.Vim.handleKey(cm, '<Esc>', 'user');
     // Leaving insert mode can drop the browser's focus from the editor (contenteditable input),
@@ -6044,6 +6054,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // Put the focus straight back, so Esc only changes the mode.
     if (!cm.hasFocus()) cm.focus();
   }
+  // Vim has something for Esc to end: insert or visual mode, or a command half typed
+  function rtVimBusy(st){
+    const vs=st && st.vim && st.cm.state.vim, is=vs && vs.inputState;
+    return !!(vs && (vs.insertMode || vs.visualMode
+      || (is && (is.operator || is.motion || (is.keyBuffer && is.keyBuffer.length) || (is.prefixRepeat && is.prefixRepeat.length)))));
+  }
+  // The field is typed in through Vim: its Esc (in normal mode) leaves it keeping the text,
+  // never as Cancel.
+  const rtVimOver = ta => !!(rtCur && rtCur.vim && rtCur.ta===ta);
   function rtMaybeEnd(st){
     if (rtCur!==st) return;
     const a=document.activeElement;
@@ -9525,7 +9544,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
               l.day=dayStamp(dv); l.text=ti.value.trim(); l.t=now(); m.updatedAt=now(); save(); rerender();
             };
             ok.onclick=commit; no.onclick=rerender;
-            ti.onkeydown=ev=>{ if (ev.key==='Enter' && !ev.shiftKey && !ev.isComposing){ ev.preventDefault(); commit(); } else if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); rerender(); } };
+            ti.onkeydown=ev=>{ if (ev.key==='Enter' && !ev.shiftKey && !ev.isComposing){ ev.preventDefault(); commit(); } else if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); if (rtVimOver(ti)) commit(); else rerender(); } };
             box.append(di, ti, ok, no);
             it.replaceChildren(box); ti.focus();
           };
@@ -20735,7 +20754,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   window.addEventListener('keydown', e=>{
     if (!asktResolve) return;
     e.stopPropagation();
-    if (e.key==='Escape'){ e.preventDefault(); asktClose(null); }
+    if (e.key==='Escape'){ e.preventDefault(); asktClose(rtVimOver($('#askt-input')) ? asktVal() : null); }
     else if (e.key==='Enter' && !e.shiftKey){ e.preventDefault(); asktClose(asktVal()); }
   }, true);
 
@@ -23322,7 +23341,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   qnoteText.onkeydown=e=>{
     if (e.isComposing) return;
     if (e.key==='Enter' && !e.shiftKey){ e.preventDefault(); commitQuickNote(); }
-    else if (e.key==='Escape'){ e.preventDefault(); closeQuickNote(); }
+    else if (e.key==='Escape'){ e.preventDefault(); if (rtVimOver(qnoteText)) commitQuickNote(); else closeQuickNote(); }
   };
   window.addEventListener('pointerdown', e=>{ if(!qnote.hidden && !qnote.contains(e.target)) closeQuickNote(); }, true);
   boardEl.addEventListener('contextmenu', e=>{
@@ -34818,6 +34837,8 @@ const SPRITES = {
       kbHints.typed=typed; kbHintsPaint();
       return;
     }
+    // Esc that ends Vim's insert / visual mode is Vim's alone (rtKeyCapture, next in line)
+    if (e.key==='Escape' && rtCur && rtCur.wrap.contains(e.target) && rtVimBusy(rtCur)) return;
     if (!kbHelp.hidden && e.key==='Escape'){ e.preventDefault(); e.stopImmediatePropagation(); closeKbHelp(); }
     // rank badges / a pending count: Esc drops just them, not whatever the app's Esc would close
     else if ((kbRanksOn || kbNum) && e.key==='Escape'){ e.preventDefault(); e.stopImmediatePropagation(); kbNumClear(); }
