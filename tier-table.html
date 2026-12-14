@@ -10207,6 +10207,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (sortsQuery) applyQuery();
   }
 
+  let notesCatAZ=false;   // the category pick lists A–Z (not saved)
   function renderNotesView(){
     showViewContainer('notes');
     const root=$('#notes-view'); root.innerHTML='';
@@ -10256,8 +10257,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     catSel.title='Category — only the Reference Notes view is filtered by this';
     const opt=(v,l)=>{ const o=document.createElement('option'); o.value=v; o.textContent=l; catSel.append(o); };
     opt('', 'All categories');
-    for (const c of catsFor(true)) opt(c.key, (c.glyph ? c.glyph+' ' : '')+c.label);
+    const refCats=[...catsFor(true)];
+    if (notesCatAZ) refCats.sort((a,b)=>a.label.toLowerCase().localeCompare(b.label.toLowerCase()));
+    for (const c of refCats) opt(c.key, (c.glyph ? c.glyph+' ' : '')+c.label);
     opt('__unfiled__', 'Unfiled (no category)');
+    // ⇅ lists the categories A–Z until the page reloads
+    const azBtn=document.createElement('button'); azBtn.className='nv-toggle'+(notesCatAZ?' on':''); azBtn.textContent='⇅ A–Z';
+    azBtn.title=notesCatAZ ? 'Categories are A–Z — click for the original order' : 'List the categories A–Z';
+    azBtn.onclick=()=>{ notesCatAZ=!notesCatAZ; renderNotesView(); };
     catSel.value = refCatFilter!=null ? refCatFilter : notesUnfiled ? '__unfiled__' : '';
     catSel.classList.toggle('on', refCatFilter!=null || notesUnfiled);
     catSel.onchange=()=>{
@@ -10269,7 +10276,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const tlBtn=document.createElement('button'); tlBtn.className='nv-toggle'; tlBtn.textContent='⏱ Timeline';
     tlBtn.title='The timeline of the Reference notes in this category: made, notes, log entries and edits, by day';
     tlBtn.onclick=()=>openCatTimelinePop(refCatFilter!=null ? refCatFilter : notesUnfiled ? null : undefined, true);
-    tools.append(catSel, tlBtn, markBtn, starBtn, sortSel, addBtn, memBtn);
+    tools.append(catSel, azBtn, tlBtn, markBtn, starBtn, sortSel, addBtn, memBtn);
     head.append(h,cnt);
     main.append(head);
     if (notesMemorize){
@@ -31977,7 +31984,7 @@ const SPRITES = {
       ov=document.createElement('div'); ov.id='catman'; ov.className='overlay';
       ov.innerHTML='<div class="sheet"><h3><span>Categories</span><span class="x" id="catman-x">×</span></h3>'
         +'<div class="catman-new"><input id="catman-name" placeholder="New category name…" autocomplete="off"><button class="btn primary" id="catman-add">Add</button></div>'
-        +'<div class="catman-tools"><button class="btn" id="catman-unfold">Unfold all</button><button class="btn" id="catman-fold">Fold all</button></div>'
+        +'<div class="catman-tools"><button class="btn" id="catman-unfold">Unfold all</button><button class="btn" id="catman-fold">Fold all</button><button class="btn" id="catman-az">⇅ A–Z</button></div>'
         +'<div id="catman-list"></div></div>';
       document.body.append(ov);
       ov.addEventListener('pointerdown', e=>{ if (e.target===ov) ov.hidden=true; });
@@ -31994,14 +32001,18 @@ const SPRITES = {
       name.addEventListener('keydown', e=>{ if (e.key==='Enter'){ e.preventDefault(); add(); } if (e.key==='Escape') ov.hidden=true; });
       ov.querySelector('#catman-unfold').onclick=()=>{ catGroupKeys().forEach(k=>catOpen.add(k)); renderCatManager(); };
       ov.querySelector('#catman-fold').onclick=()=>{ catOpen.clear(); renderCatManager(); };
+      ov.querySelector('#catman-az').onclick=()=>{ catmanAZ=!catmanAZ; renderCatManager(); };
     }
     catOpen.clear();   // every open starts with all groups folded
     if (focusKey){ catOpen.add(focusKey); }
+    catmanAZ=false;   // A–Z lasts only while the manager stays open
     renderCatManager();
     ov.hidden=false;
     if (focusKey) requestAnimationFrame(()=>ov.querySelector('.catman-group[data-k="'+cssEscape(focusKey)+'"]')?.scrollIntoView({ block:'nearest' }));
   }
   // every group the manager shows: the categories, then keys left behind by deleted ones, then Unfiled
+  let catmanAZ=false;
+  const catNameKey = k => (k==null ? '￿' : (catByKey(k)?.label || k)).toLowerCase();
   function catGroupKeys(){
     const known=new Set(allCats().map(c=>c.key));
     const orphans=[...new Set(tasks.map(t=>t.category).filter(k=>k && !known.has(k)))].sort();
@@ -32011,7 +32022,10 @@ const SPRITES = {
     const list=document.getElementById('catman-list'); if (!list) return;
     const keep=list.scrollTop;
     list.innerHTML='';
-    for (const key of catGroupKeys()){
+    const az=document.getElementById('catman-az'); if (az) az.textContent=catmanAZ ? '⇅ Original order' : '⇅ A–Z';
+    let gks=catGroupKeys();
+    if (catmanAZ) gks=[...gks].sort((a,b)=>catNameKey(a).localeCompare(catNameKey(b)));
+    for (const key of gks){
       const c=key==null ? null : catByKey(key);
       const orphan=key!=null && !c;
       const items=catTicketsOf(key);
