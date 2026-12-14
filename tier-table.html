@@ -557,6 +557,8 @@
       color-mix(in srgb, var(--ncol) 38%, var(--note-card-bg, #55555f));
     border-left-color:var(--ncol);
   }
+  /* a ticket given a Colour: its card is tinted with it (the tier keeps the left edge) */
+  .card.tcol{ background:color-mix(in srgb, var(--ncol) 32%, var(--card-bg)); }
   .card.notecard .txt{ color:var(--note-card-ink, #f2f0f6); font-weight:600; -webkit-mask-image:none; mask-image:none; }
   @media (prefers-color-scheme:light){
     :root:not([data-theme]){ --note-card-bg:#b9b9c2; --note-card-line:rgba(0,0,0,.2); --note-card-ink:#1c1c24; }
@@ -5330,8 +5332,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       -->
       <div class="field-label">Highlight</div>
       <div class="seg" id="hl-row"></div>
-      <div class="field-label note-only" id="notecolor-lbl">Colour</div>
-      <div class="seg note-only" id="notecolor-row"></div>
+      <div class="field-label" id="notecolor-lbl">Colour</div>
+      <div class="seg" id="notecolor-row"></div>
       <div class="field-label">Tags</div>
       <div class="tags-edit" id="tags-edit"><span id="tag-chips"></span><input id="tag-input" placeholder="#home  #errand  #deep-work" autocomplete="off" /></div>
       <div class="forget-note task-only" id="forget-note"></div>
@@ -6863,6 +6865,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (isNote(t)){ el.classList.add('notecard');
       // a coloured note wears its colour: spine and a tint under the hatch
       const nc=noteColorCss(t.noteColor); if (nc){ el.classList.add('ncol'); el.style.setProperty('--ncol', nc); } }
+    else { const tc=noteColorCss(t.noteColor); if (tc){ el.classList.add('tcol'); el.style.setProperty('--ncol', tc); } }
     const txt=document.createElement('div'); txt.className='txt'; txt.textContent=t.text; el.append(txt);
     const dl=daysLeft(t);
     if (!isNote(t) && !t.forgetExempt && dl<=WARN_DAYS){
@@ -20859,7 +20862,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { mid:'dim', label:'Darkened (not important)', active:isDim(t), fn:after(()=>{ if (isDim(t)) t.emImportance=null; else { t.emImportance='low'; t.highlight=0; } render(); }) },
     ];
     if (!isProject(t)) items.push({ mid:'tier', label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', fn:()=>openTierMenu(t,null,null,onAfter) });
-    if (isNote(t)){   // every kind of note can be coloured
+    {   // notes and tickets alike can be coloured
       items.push({ mid:'colour', label:t.noteColor ? ('Colour: '+noteColorLabel(t.noteColor)+' ▸') : 'Colour ▸',
                    fn:()=>openRENoteColorMenu(t,null,null,onAfter) });
     }
@@ -35330,12 +35333,10 @@ const SPRITES = {
       { label:'+ New track…', fn:async ()=>{ const tr=await askNewTrack(); if (!tr) return;
           bulk('Track '+(tr.name||'(untitled)'), t=>{ setTrackLink(tr, t.id, true, true); }); } },
     ]));
-    // Colour belongs to notes only (tickets are coloured by tier and project), so it shows when
-    // the selection holds a note, and leaves the tasks in it alone
-    if (selTickets().some(isNote)) b('Colour ▾','Colour the notes in the selection (tasks are left as they are)', x=>selMenu(x, [
-      ...NOTE_COLORS.map(c=>({ label:c.label+mark(t=>!isNote(t) || normNoteColor(t.noteColor)===c.key), swatch:c.hex,
-        fn:()=>bulk('Colour '+c.label, t=>{ if (!isNote(t) || normNoteColor(t.noteColor)===c.key) return false; t.noteColor=c.key; }) })),
-      { label:'No colour', fn:()=>bulk('Colour cleared', t=>{ if (!isNote(t) || !t.noteColor) return false; t.noteColor=null; }) },
+    b('Colour ▾','Colour the tickets and notes in the selection', x=>selMenu(x, [
+      ...NOTE_COLORS.map(c=>({ label:c.label+mark(t=>normNoteColor(t.noteColor)===c.key), swatch:c.hex,
+        fn:()=>bulk('Colour '+c.label, t=>{ if (normNoteColor(t.noteColor)===c.key) return false; t.noteColor=c.key; }) })),
+      { label:'No colour', fn:()=>bulk('Colour cleared', t=>{ if (!t.noteColor) return false; t.noteColor=null; }) },
     ]));
     // only the views that draw shrunk tickets offer it (the Short List shows every row as it is)
     if (SHRINK_VIEWS.includes(view)){
