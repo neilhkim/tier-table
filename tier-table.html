@@ -15799,6 +15799,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   // Colour is a project-wide fact, so every view that draws its tickets must redraw — not just
   // the Projects view, unlike category/progress which are drawn here and nowhere else.
+  // 🎲: a random colour that no other project uses; if all are taken, one of the least used.
+  // Never the colour it has now, so each click changes it.
+  function randomProjectColor(p){
+    const n={}; for (const c of PROJECT_COLORS) n[c.key]=0;
+    for (const q of projects) if (q!==p && q.color in n) n[q.color]++;
+    const keys=PROJECT_COLORS.map(c=>c.key).filter(k=>k!==p.color);
+    const min=Math.min(...keys.map(k=>n[k]));
+    const pool=keys.filter(k=>n[k]===min);
+    setProjectColor(p, pool[Math.floor(Math.random()*pool.length)]);
+  }
   function setProjectColor(p, key){
     const next = (p.color===key) ? null : (key||null);
     if (p.color===next) return;
@@ -17316,6 +17326,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         b.onclick=e=>{ e.stopPropagation(); setProjectColor(proj, c.key); };
         swatches.append(b);
       }
+      const dice=document.createElement('button');
+      dice.className='proj-swatch'; dice.textContent='🎲';
+      dice.style.cssText='font-size:10px;line-height:1;';
+      dice.title='Random colour that no other project uses (least used if all are taken)';
+      dice.addEventListener('pointerdown', e=>e.stopPropagation());
+      dice.onclick=e=>{ e.stopPropagation(); randomProjectColor(proj); };
+      swatches.append(dice);
       const cust=document.createElement('button');
       const isCust=/^#/.test(proj.color||'');
       cust.className='proj-swatch'+(isCust?' on':''); cust.textContent=isCust?'':'#';
@@ -21371,6 +21388,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       active:p.color===c.key,
       fn:()=>setProjectColor(p, c.key),
     }));
+    items.push({ label:'🎲 Random unused colour', fn:()=>randomProjectColor(p) });
     items.push({ label:'Custom hex…', fn:()=>openHexPopup(x, y, p.color, c=>setProjectColor(p, c)) });
     if (p.color) items.push({ label:'No colour', danger:true, fn:()=>setProjectColor(p, null) });
     openCtxMenu(x,y,items);
