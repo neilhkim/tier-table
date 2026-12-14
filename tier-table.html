@@ -30340,11 +30340,13 @@ const SPRITES = {
   // One column per day that has tickets; a "..." marks skipped empty days. Opens scrolled to the newest day.
   // The circle-line layout of a drawer list: one circle per day on a vertical line, that day's
   // tickets beside it. Newest day first, except the "about to forget" list, which runs soonest first.
+  // Forgotten's ⏱ Timeline: oldest first by default; the ↑/↓ button flips it (kept per device)
+  let forgottenTlAsc = (()=>{ try{ return localStorage.getItem('tier-table-forgotten-tl-asc')!=='0'; }catch(_){ return true; } })();
   function renderCircleTimeline(items, dateOf, onOpen, sub, onMenu){
     const wrap=document.createElement('div'); wrap.className='ptl drawer-ptl';
     const days=new Map();
     for (const x of items){ const t=dateOf(x); if (!t) continue; const k=dayKeyOf(t); if (!days.has(k)) days.set(k,[]); days.get(k).push(x); }
-    const asc = drawerMode==='fading';
+    const asc = drawerMode==='fading' || (drawerMode==='forgotten' && forgottenTlAsc);
     const keys=[...days.keys()].sort(); if (!asc) keys.reverse();
     if (!keys.length){ const e=document.createElement('div'); e.className='list-empty'; e.textContent='Nothing to show.'; return e; }
     const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -30801,6 +30803,12 @@ const SPRITES = {
       lay('☰ List', !drawerTimeline, false, null, 'A plain list');
       lay('⟷ Strip', drawerTimeline && drawerTlStyle==='strip', true, 'strip', 'Days left to right, each day\'s tickets stacked — scroll sideways');
       lay('⏱ Timeline', drawerTimeline && drawerTlStyle==='circles', true, 'circles', 'Days top to bottom on a line of day circles, like a project\'s timeline');
+      if (drawerTimeline && drawerTlStyle==='circles' && drawerMode==='forgotten')
+        mk(forgottenTlAsc ? '↑ Oldest first' : '↓ Newest first', null, ()=>{
+          forgottenTlAsc=!forgottenTlAsc;
+          try{ localStorage.setItem('tier-table-forgotten-tl-asc', forgottenTlAsc?'1':'0'); }catch(_){ }
+          renderDrawerActions(); renderList();
+        }, 'Flip the order: oldest first or newest first');
       if (drawerTimeline){
         const cb=mk('⧉ Copy text', null, ()=>copyNoteText(cb, timelineText($('#list'), '⏱ '+drawerMode.charAt(0).toUpperCase()+drawerMode.slice(1)) || '(empty)'),
           'Copy this timeline to the clipboard as plain text, as it is shown now (filters included)');
