@@ -5267,6 +5267,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <textarea id="detail-text" data-autogrow="full" placeholder="What’s the next physical action?"></textarea>
       <div class="title-ask task-only">What’s the next physical action?</div>
       <div id="detail-titlehist" class="titlehist" hidden></div>
+      <button class="rel-add" id="detail-fields-az" title="List the fields A–Z, until the sheet closes">⇅ Fields A–Z</button>
       <div class="field-label task-only" data-k="estimated-time">Effort / ETA</div>
       <div class="seg task-only est-row" id="est-row"></div>
       <div class="field-label task-only" data-k="do-on">Do on · Due</div>
@@ -20604,7 +20605,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // the top: 1-9, 0, then a-z, then A-Z. The key belongs to the position, so a row that is
   // hidden, added or moved takes the keys below it along. Rows past the 62nd get none.
   const CTX_KEY_SEQ='1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  function openCtxPanel(panel, x, y, items){
+  // a menu's label without its leading symbols and emoji, for the A–Z sort: '💪 Hard' → 'hard'
+  const ctxSortKey = it => String(it.label||'').replace(/^[^\p{L}\p{N}]+/u,'').toLowerCase();
+  // orig: set while the menu is shown A–Z, so the button can put it back
+  function openCtxPanel(panel, x, y, items, orig){
     panel.innerHTML='';
     const keys={};
     items.forEach((it,i)=>{ it.key=CTX_KEY_SEQ[i]; });
@@ -20637,6 +20641,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         it.fn();
       };
       panel.append(b);
+    }
+    // A–Z for this menu only, while it stays open
+    if (items.length>2){
+      const sb=document.createElement('button'); sb.className='ctx-sort';
+      sb.innerHTML='<span class="ctx-ic">⇅</span><span class="ctx-lab">'+(orig?'Original order':'Sort A–Z')+'</span>';
+      sb.onclick=e=>{ e.stopPropagation();
+        const k=openCtxPanel(panel, x, y, orig || [...items].sort((a,b)=>ctxSortKey(a).localeCompare(ctxSortKey(b))), orig?null:items);
+        if (panel===ctx) ctxMainKeys=k; else ctxSubKeys=k; };
+      panel.append(sb);
     }
     panel.hidden=false;
     panel.style.left='0px'; panel.style.top='0px';
@@ -25007,7 +25020,31 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }, true);
 
 
+  // ⇅ Fields A–Z: lists the sheet's fields by name until the sheet opens again. Each field is
+  // its label plus everything up to the next label, so it moves as one block.
+  let detailFieldsOrig=null;
+  function detailFieldsAZ(on){
+    const btn=$('#detail-fields-az'), stop=$('#detail .hist-label'); if (!btn || !stop) return;
+    const sheet=btn.parentNode;
+    if (!on){
+      if (detailFieldsOrig) for (const n of detailFieldsOrig) sheet.insertBefore(n, stop);
+      detailFieldsOrig=null;
+    } else if (!detailFieldsOrig){
+      const nodes=[]; for (let n=btn.nextSibling; n && n!==stop; n=n.nextSibling) nodes.push(n);
+      detailFieldsOrig=nodes;
+      const groups=[]; let g=null;
+      for (const n of nodes){
+        if (n.nodeType===1 && n.classList.contains('field-label')){ g={ key:n.textContent.replace(/^[^\p{L}\p{N}]+/u,'').trim().toLowerCase(), nodes:[] }; groups.push(g); }
+        if (g) g.nodes.push(n); else (groups[0] ||= { key:'', nodes:[] }).nodes.push(n);
+      }
+      groups.sort((a,b)=>a.key.localeCompare(b.key));
+      for (const gr of groups) for (const n of gr.nodes) sheet.insertBefore(n, stop);
+    }
+    btn.textContent = detailFieldsOrig ? '⇅ Original order' : '⇅ Fields A–Z';
+  }
+  $('#detail-fields-az').onclick=()=>detailFieldsAZ(!detailFieldsOrig);
   function openDetail(t, opts){
+    detailFieldsAZ(false);
     if (ttsMode){ window.speechSynthesis?.cancel(); speakText(t.text); return; }
     if (!quick.hidden) closeQuick();
     ticketPtlOpenFor=null;   // a task ticket's timeline starts shut
