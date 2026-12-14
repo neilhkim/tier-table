@@ -3853,6 +3853,7 @@
   .catman-tools .btn{ padding:3px 8px; font-size:11px; }
   #catman-list{ display:flex; flex-direction:column; gap:4px; max-height:64vh; overflow-y:auto; overscroll-behavior:contain; }
   .catman-group{ border:1px solid var(--line); border-radius:8px; background:var(--surface-2); }
+  .cat-dropover{ outline:2px dashed var(--accent); outline-offset:1px; }
   .catman-head{ display:flex; align-items:center; gap:7px; padding:4px 6px; min-height:28px; }
   .catman-fold{ border:0; background:transparent; color:var(--muted); cursor:pointer; width:16px; padding:0; font-size:11px; }
   .catman-sw{ position:relative; flex:0 0 14px; width:14px; height:14px; border-radius:4px; border:1px solid var(--line); cursor:pointer; overflow:hidden; }
@@ -31915,6 +31916,32 @@ const SPRITES = {
   // Built from the registry each time it changes, so a category added from a ticket menu or
   // from the Reference Notes filter shows up on the toolbar without a reload. A user category has no
   // glyph, so it wears its label; the two built-ins keep the emoji the toolbar has always used.
+  // Drag to reorder: your own categories move among themselves (Work and Life stay first).
+  // vertical: the drop point is compared by Y (category manager), else by X (the top bar).
+  function moveUserCat(from, to, after){
+    const fi=userCats.findIndex(c=>c.key===from); if (fi<0 || from===to) return;
+    const [c]=userCats.splice(fi,1);
+    let ti=userCats.findIndex(x=>x.key===to);
+    if (ti<0){ userCats.splice(fi,0,c); return; }
+    userCats.splice(ti+(after?1:0), 0, c);
+    afterCatChange();
+  }
+  function catDraggable(el, key, vertical){
+    if (!userCats.some(c=>c.key===key)) return;
+    el.draggable=true;
+    el.addEventListener('dragstart', e=>{ e.stopPropagation(); e.dataTransfer.setData('text/cat-key', key); e.dataTransfer.effectAllowed='move'; });
+    el.addEventListener('dragover', e=>{
+      if (![...(e.dataTransfer.types||[])].includes('text/cat-key')) return;
+      e.preventDefault(); e.dataTransfer.dropEffect='move'; el.classList.add('cat-dropover'); });
+    el.addEventListener('dragleave', ()=>el.classList.remove('cat-dropover'));
+    el.addEventListener('drop', e=>{
+      const from=e.dataTransfer.getData('text/cat-key'); el.classList.remove('cat-dropover');
+      if (!from) return;
+      e.preventDefault(); e.stopPropagation();
+      const r=el.getBoundingClientRect();
+      moveUserCat(from, key, vertical ? e.clientY>r.top+r.height/2 : e.clientX>r.left+r.width/2);
+    });
+  }
   function renderCatFilterButtons(){
     const box=$('#viewfilter'); if(!box) return;
     box.innerHTML='';
@@ -31934,6 +31961,7 @@ const SPRITES = {
       b.textContent=c.glyph || c.label;
       b.title=c.label+' only'+(catBarHidden.includes(c.key)?' (normally in the ▾ list)':'')+'\nRight-click for its timeline, or to edit categories';
       b.onclick=()=>{ setBarCat(c.key); afterFilterChange(); };
+      catDraggable(b, c.key, false);
       b.addEventListener('contextmenu', e=>{ e.preventDefault();
         openCtxMenu(e.clientX, e.clientY, [
           { label:'⏱ Timeline of '+c.label, fn:()=>openCatTimelinePop(c.key, refs) },
@@ -32031,6 +32059,7 @@ const SPRITES = {
       const items=catTicketsOf(key);
       const g=document.createElement('div'); g.className='catman-group'+(catOpen.has(key)?' open':''); g.dataset.k=key??'';
       const head=document.createElement('div'); head.className='catman-head';
+      if (!catmanAZ && key!=null) catDraggable(g, key, true);   // in A–Z order a drag would make no sense
       const fold=document.createElement('button'); fold.className='catman-fold'; fold.textContent=catOpen.has(key)?'▾':'▸';
       fold.title=catOpen.has(key)?'Fold':'Show its tickets';
       fold.onclick=()=>{ catOpen.has(key)?catOpen.delete(key):catOpen.add(key); renderCatManager(); };
