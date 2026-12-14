@@ -8665,11 +8665,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function openSLCompleteMenu(t, x, y){
     const title=(t.text||'').trim().split('\n')[0] || '(untitled ticket)';
     openCtxMenu(x, y, [
-      { label: t.hardWon ? '💪 Marked hard-won — click to unmark' : '💪 It was hard — mark it (×2 XP)', key:'h', active:!!t.hardWon, fn:()=>{
+      // marking it completes it at once (×2 XP); unmarking only clears the mark
+      { label: t.hardWon ? '💪 Marked hard-won — click to unmark' : '💪 It was hard — complete it (×2 XP)', key:'h', active:!!t.hardWon, fn:()=>{
         t.hardWon = !t.hardWon || undefined;
         (t.history ||= []).push({ type:'tag', t:now(), label: t.hardWon ? 'Marked hard-won' : 'Hard-won mark removed' });
-        save(); renderSL();
+        if (t.hardWon) completeTicket(t); else { save(); renderSL(); }
       } },
+      ...(t.hardWon ? [] : [{ label:'💪 It was hard — '+yesterdayLabel().replace('Complete','completed'), icon:'↶', iconColor:'#79b874', fn:()=>{
+        t.hardWon=true; (t.history ||= []).push({ type:'tag', t:now(), label:'Marked hard-won' });
+        completeYesterday(t);
+      } }]),
       { label:'Complete', key:'c', fn:()=>completeTicket(t) },
       completeOnTrackItem(t, ()=>{ if (findTask(t.id)) completeTicket(t); }),
       { label:'Complete — no big deal (1 XP, not counted; title noted in the journal)', key:'b',
@@ -15536,7 +15541,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const c=PROJECT_COLORS.find(c=>!used.has(c.key));
     return c?c.key:null;
   }
-  function newProject(name){ return { name, note:'', emptySince:now(), category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:freeProjectColor(), origin:null, ticketId:null, nextId:null, createdAt:now() }; }
+  function newProject(name){ return { name, note:'', emptySince:now(), category:catFilter||null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:freeProjectColor(), origin:null, ticketId:null, nextId:null, createdAt:now() }; }
   // ── next action (GTD) ──
   // Every live project should know the one physical thing to do next. With a single action
   // ticket there is nothing to choose, so that one IS the next action. With several, the
@@ -30069,13 +30074,21 @@ const SPRITES = {
     const r=at || $('#detail-comp-split').getBoundingClientRect(), x=r.left, y=r.bottom+4;
     const t=editing;
     openCtxMenu(x, y, [
-      // Marks only. You still complete it with one of the items below, and it earns double XP then.
-      { label: t&&t.hardWon ? '💪 Marked hard-won — click to unmark' : '💪 It was hard — mark it (×2 XP)', key:'h', active:!!(t&&t.hardWon), fn:()=>{
+      // Marking it completes it at once (×2 XP); unmarking only clears the mark.
+      { label: t&&t.hardWon ? '💪 Marked hard-won — click to unmark' : '💪 It was hard — complete it (×2 XP)', key:'h', active:!!(t&&t.hardWon), fn:()=>{
         if (!editing) return;
         editing.hardWon = !editing.hardWon || undefined;
         (editing.history ||= []).push({ type:'tag', t:now(), label: editing.hardWon ? 'Marked hard-won' : 'Hard-won mark removed' });
         syncCompLabel(); save();
+        if (editing.hardWon) completeFromDetail();
       } },
+      ...(t && !t.hardWon ? [{ label:'💪 It was hard — '+yesterdayLabel().replace('Complete','completed'), icon:'↶', iconColor:'#79b874', fn:()=>{
+        const t=editing; if(!t || draftKind!=='task') return;
+        t.hardWon=true; (t.history ||= []).push({ type:'tag', t:now(), label:'Marked hard-won' });
+        const kids=descendantIds(t.id), dk=yesterdayKey();
+        completeFromDetail();
+        for (const id of [t.id, ...kids]) moveCompletedToDay(id, dk);
+      } }] : []),
       { label:'Complete', key:'c', fn:()=>completeFromDetail() },
       ...(t && draftKind==='task' ? [completeOnTrackItem(t, ()=>{ if (editing===t) completeFromDetail(); })] : []),
       // it only kept a plan moving: 1 XP, no celebration, and the journal never shows it
