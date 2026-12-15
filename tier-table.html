@@ -27469,8 +27469,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           b.title='Go to where this note is in the Journal (↩ Back returns here)';
           b.onclick=ev=>{ ev.stopPropagation(); goNoteToJournal(task, n, r); }; jb.push(b);
         }
-        for (const b of [ed,fs,cp,...jb]) b.addEventListener('pointerdown', ev=>ev.stopPropagation());
-        acts.append(ed,fs,cp,...jb);
+        const dn=document.createElement('button'); dn.type='button'; dn.className='note-act'; dn.textContent='✓';
+        dn.title='Done: record this note as a completed subtask, and keep it in the log';
+        dn.onclick=ev=>{ ev.stopPropagation(); completeNoteAsTask(task,grid,n); };
+        for (const b of [ed,fs,cp,dn,...jb]) b.addEventListener('pointerdown', ev=>ev.stopPropagation());
+        if (isNote(task)) dn.hidden=true;
+        acts.append(ed,fs,cp,dn,...jb);
         el.append(acts);
       }
       // the reorder handle works whatever state the note is in (see attachNotesDrag)
@@ -28046,6 +28050,21 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   $('#log-add').onclick=addLogEntry;
   $('#log-input').onkeydown=ev=>{ if (ev.key==='Enter' && (ev.ctrlKey||ev.metaKey)){ ev.preventDefault(); ev.stopPropagation(); addLogEntry(); } };
   $('#log-sort').onclick=()=>{ logNewFirst=!logNewFirst; try{ localStorage.setItem('tier-table-log-new-first', logNewFirst?'1':'0'); }catch(_){ } renderLog(); };
+  // A note that was really a small task: it becomes a completed subtask of the ticket, and its
+  // text moves from Notes to the ticket's Log as "✓ text".
+  function completeNoteAsTask(task, grid, n){
+    const text=(n.text||'').trim(); if (!text) return;
+    withUndo('Complete note '+undoName({text}), ()=>{
+      const sub={ id:newId(), text, tier:task.tier, kind:'task', category:task.category||null, project:task.project||null,
+        parentId:task.id, tags:[], notes:[], log:[], imgs:n.imgs||[], history:[], createdAt:now() };
+      completed.unshift(snapOf(sub, { completedAt:now(), doneNote:null }));
+      (task.log ||= []).push(Object.assign({ id:newId(), at:now(), text:'✓ '+text }, (n.imgs||[]).length ? { imgs:n.imgs } : {}));
+      task.notes=task.notes.filter(x=>x!==n);
+      touch(task); save();
+      renderNotesInto(grid, task); if (editing===task) renderLog();
+      render(); flashXp(1);
+    });
+  }
   function okNote(task,grid,n){
     // an image with no caption is still a note worth keeping
     if (!n.text.trim() && !(n.imgs && n.imgs.length)){ task.notes=task.notes.filter(x=>x!==n); renderNotesInto(grid,task); save(); return; }
