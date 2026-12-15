@@ -1692,6 +1692,8 @@
   .jr-doing-r:hover{ background:var(--surface-2); color:var(--ink); }
   .jr-doing-t{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .jr-doing-w{ flex:0 0 auto; font-size:10px; color:var(--muted); white-space:nowrap; }
+  /* Track notes: the track's name leads the row, then the entry */
+  .jr-doing-w.jr-track-name{ font-size:11px; font-weight:700; color:var(--ink-soft); max-width:40%; overflow:hidden; text-overflow:ellipsis; }
   /* a link to a long note, under Remember from work / elsewhere: the note as it is now */
   .jr-nlinks{ display:flex; flex-direction:column; gap:5px; margin-top:5px; }
   .jr-nlink{ cursor:pointer; padding:6px 9px; border-radius:8px; border:1px solid var(--line); border-left:3px solid var(--jc, var(--accent)); background:var(--surface); }
@@ -10639,6 +10641,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // click target. opts: { title, width, unit, onUnit(unit), buckets:[{key,from,to,n}], selKey, onPick(bucket) }
   // Zoom state outlives a redraw: the first and last bucket key in view, per chart (title + unit).
   const FG_ZOOM = new Map(), FG_SHIFT = new Map();
+  // The highest bar seen so far in each chart, so the scale holds still while you scroll.
+  // Kept in memory only: a reload starts again from what is in view
+  const FG_MAX = new Map();
   // Buckets for [from, to) moved `off` units, each counting the times (ms) that fall in it
   function countedBuckets(unit, from, to, off, times){
     if (off){
@@ -10696,6 +10701,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const bL=zb('‹','Earlier (zoom in first; or drag the bars / Shift + scroll)',()=>panBy(-1));
     const bR=zb('›','Later (zoom in first; or drag the bars / Shift + scroll)',()=>panBy(1));
     zseg.prepend(bL); zseg.append(bR);
+    // ↕ fits the scale to the bars in view, forgetting the taller ones seen earlier
+    const bFit=opts.signed ? null : zb('↕','Fit the scale to the bars in view (the scale otherwise keeps the highest bar seen since the page loaded)',()=>{ FG_MAX.delete(zid); paint(); });
     // where the view sits in the whole range: shown only while zoomed in
     const rail=document.createElement('div'); rail.className='fg-rail';
     const thumb=document.createElement('div'); thumb.className='fg-thumb'; rail.append(thumb);
@@ -10714,7 +10721,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // drawn at the host's real width so text is never stretched (pass opts.width)
       const W=Math.max(260, Math.round(opts.width||600)), H=130, L=24, B=16, T=6, pw=W-L-4, ph=H-B-T;
       // signed: values run -2..+2 around a zero line (mood); otherwise counts from 0 up
-      const max = opts.signed ? 2 : Math.max(1, ...bs.map(b=>b.n||0));
+      const inView=Math.max(1, ...bs.map(b=>b.n||0));
+      const max = opts.signed ? 2 : Math.max(inView, FG_MAX.get(zid)||0);
+      if (!opts.signed){ FG_MAX.set(zid, max); bFit.disabled = max===inView; }
       const yOf = v => opts.signed ? T+ph/2-(ph/2)*v/2 : T+ph-ph*v/max;
       const nsvg=document.createElementNS(NS,'svg');
       nsvg.setAttribute('viewBox',`0 0 ${W} ${H}`);
@@ -12776,8 +12785,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const r=document.createElement('div'); r.className='jr-doing-r';
       if (tr.color) r.style.setProperty('--tier', tr.color);
       const tx=document.createElement('span'); tx.className='jr-doing-t'; tx.textContent=String(n.text).trim().split(String.fromCharCode(10))[0];
-      const w=document.createElement('span'); w.className='jr-doing-w'; w.textContent=tr.name||'(untitled)';
-      r.append(tx, w); r.title=String(n.text).trim();
+      const w=document.createElement('span'); w.className='jr-doing-w jr-track-name'; w.textContent=tr.name||'(untitled)';
+      r.append(w, tx); r.title=String(n.text).trim();
       r.onclick=e=>{ e.stopPropagation(); trackSel=tr.id; setView('track'); };
       box.append(r);
     }
