@@ -10638,7 +10638,18 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // A bar chart of counts per bucket. Each column (the full height, not just the bar) is a
   // click target. opts: { title, width, unit, onUnit(unit), buckets:[{key,from,to,n}], selKey, onPick(bucket) }
   // Zoom state outlives a redraw: the first and last bucket key in view, per chart (title + unit).
-  const FG_ZOOM = new Map();
+  const FG_ZOOM = new Map(), FG_SHIFT = new Map();
+  // Buckets for [from, to) moved `off` units, each counting the times (ms) that fall in it
+  function countedBuckets(unit, from, to, off, times){
+    if (off){
+      from=periodRange(unit, periodStep(unit, periodKeyOf(unit, from), off))[0];
+      to  =periodRange(unit, periodStep(unit, periodKeyOf(unit, to-1), off))[1];
+    }
+    const buckets=spanBuckets(unit, from, to);
+    const byKey=new Map(buckets.map(b=>(b.n=0, [b.key,b])));
+    for (const t of times){ const b=t && byKey.get(periodKeyOf(unit, t)); if (b) b.n++; }
+    return buckets;
+  }
   function freqGraph(opts){
     const box=document.createElement('div'); box.className='fgraph';
     const head=document.createElement('div'); head.className='fgraph-head';
@@ -10651,12 +10662,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const zseg=document.createElement('span'); zseg.className='seg fg-zoom';
     const zb=(txt,tip,fn)=>{ const b=document.createElement('button'); b.textContent=txt; b.title=tip; b.onclick=e=>{ e.stopPropagation(); fn(); }; zseg.append(b); return b; };
     head.append(ttl, zseg, seg); box.append(head);
-    const all=opts.buckets;
+    const zid=(opts.zoomId||opts.title)+'|'+opts.unit;
+    // opts.shift(off): the buckets moved `off` units later (negative = earlier). With it, a
+    // sideways scroll or a drag moves the whole range, not only a zoomed-in view
+    let shiftOff=FG_SHIFT.get(zid)||0;
+    let all = opts.shift && shiftOff ? opts.shift(shiftOff) : opts.buckets;
+    const shiftBy=n=>{ shiftOff+=n; FG_SHIFT.set(zid, shiftOff); all=opts.shift(shiftOff); i0=0; i1=all.length; paint(); };
     if (!all.length){
       const e=document.createElement('div'); e.className='calp-empty'; e.textContent='Nothing to chart.';
       box.append(e); return box;
     }
-    const zid=(opts.zoomId||opts.title)+'|'+opts.unit;
     let i0=0, i1=all.length;
     const saved=FG_ZOOM.get(zid);
     if (saved){ const a0=all.findIndex(b=>b.key===saved[0]), a1=all.findIndex(b=>b.key===saved[1]); if (a0>=0 && a1>=a0){ i0=a0; i1=a1+1; } }
@@ -10689,7 +10704,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const st=Math.max(0, Math.min(all.length-n, c)); setView(st, st+n); };
     const NS='http://www.w3.org/2000/svg';
     const el=(tag, at, txt)=>{ const e=document.createElementNS(NS,tag); for(const k in at) e.setAttribute(k,at[k]); if(txt!=null) e.textContent=txt; return e; };
-    let svg=null, dragged=false;
+    let svg=null, dragged=false, wAcc=0;
     function paint(){
       const bs=all.slice(i0,i1);
       bOut.disabled=bAll.disabled=bs.length>=all.length; bIn.disabled=bs.length<=Math.min(3,all.length);
@@ -10743,7 +10758,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (!(e.ctrlKey||e.metaKey)){
           // sideways scroll (trackpad swipe, or Shift + wheel) pans a zoomed chart
           const dx = Math.abs(e.deltaX)>Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
-          if (!dx || i1-i0>=all.length) return;
+          if (!dx) return;
+          if (i1-i0>=all.length){
+            if (!opts.shift) return;
+            // not zoomed: move the whole range, one bar per bar-width of scroll
+            e.preventDefault(); e.stopPropagation();
+            wAcc+=dx; const bw=nsvg.getBoundingClientRect().width*pw/W/all.length, n=Math.trunc(wAcc/bw);
+            if (n){ wAcc-=n*bw; shiftBy(n); }
+            return;
+          }
           e.preventDefault(); e.stopPropagation();
           const n=i1-i0, st=Math.max(0, Math.min(all.length-n, i0+Math.sign(dx)*Math.max(1,Math.round(n/8))));
           if (st!==i0) setView(st, st+n);
@@ -10753,9 +10776,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       }, {passive:false});
       nsvg.addEventListener('dblclick', ()=>{ if (i1-i0<all.length) setView(0,all.length); });
       if (!opts.noPan) nsvg.addEventListener('pointerdown', e=>{
-        if (e.button!==0 || i1-i0>=all.length) return;
+        if (e.button!==0) return;
         const x0=e.clientX, v0=i0, n=i1-i0, bw=nsvg.getBoundingClientRect().width*pw/W/n;
         dragged=false;
+        if (n>=all.length){
+          // not zoomed: dragging moves the whole range (needs opts.shift)
+          if (!opts.shift) return;
+          let done=0;
+          const mv=m=>{
+            if (Math.abs(m.clientX-x0)>4) dragged=true;
+            const d=Math.round((x0-m.clientX)/bw);
+            if (dragged && d!==done){ const step=d-done; done=d; shiftBy(step); }
+          };
+          const up=()=>{ removeEventListener('pointermove',mv); removeEventListener('pointerup',up); setTimeout(()=>dragged=false,0); };
+          addEventListener('pointermove',mv); addEventListener('pointerup',up);
+          return;
+        }
         const mv=m=>{
           const d=Math.round((x0-m.clientX)/bw);
           if (Math.abs(m.clientX-x0)>4) dragged=true;
@@ -30793,11 +30829,9 @@ const SPRITES = {
       if (graphFocus){ const h=Math.floor(n/2); from=periodRange(doneUnit, periodStep(doneUnit, cur, -h))[0]; to=periodRange(doneUnit, periodStep(doneUnit, cur, n-h))[1]; }
       else { from=periodRange(doneUnit, periodStep(doneUnit, cur, -n))[0]; to=periodRange(doneUnit, cur)[1]; }
     }
-    const buckets=spanBuckets(doneUnit, from, to);
-    const byKey=new Map(buckets.map(b=>(b.n=0, [b.key,b])));
-    for (const x of list){ const b=byKey.get(periodKeyOf(doneUnit, x.completedAt)); if (b) b.n++; }
-    return freqGraph({
-      title:'Completed per '+doneUnit, unit:doneUnit, buckets, width:listEl.clientWidth-20,
+    const shift=off=>countedBuckets(doneUnit, from, to, off, list.map(x=>x.completedAt));
+    return freqGraph({ shift, buckets:shift(0),
+      title:'Completed per '+doneUnit, unit:doneUnit, width:listEl.clientWidth-20,
       selKey: doneSel && doneSel.unit===doneUnit ? doneSel.gkey : null,
       focusKey: graphFocus ? periodKeyOf(doneUnit, graphFocus) : null,
       onUnit: u => { doneUnit=u; drawerShuffleOrder=null; renderList(); },
@@ -30831,11 +30865,9 @@ const SPRITES = {
       else if (future){ from=periodRange(listUnit, cur)[0]; to=periodRange(listUnit, periodStep(listUnit, cur, n))[1]; }
       else { from=periodRange(listUnit, periodStep(listUnit, cur, -n))[0]; to=periodRange(listUnit, cur)[1]; }
     }
-    const buckets=spanBuckets(listUnit, from, to);
-    const byKey=new Map(buckets.map(b=>(b.n=0, [b.key,b])));
-    for (const t of ts){ const b=byKey.get(periodKeyOf(listUnit, t)); if (b) b.n++; }
-    return freqGraph({
-      title:title+' per '+listUnit, unit:listUnit, buckets, width:listEl.clientWidth-20,
+    const shift=off=>countedBuckets(listUnit, from, to, off, ts);
+    return freqGraph({ shift, buckets:shift(0),
+      title:title+' per '+listUnit, unit:listUnit, width:listEl.clientWidth-20,
       selKey: listSel && listSel.unit===listUnit ? listSel.key : null,
       focusKey: graphFocus ? periodKeyOf(listUnit, graphFocus) : null,
       onUnit: u => { listUnit=u; listSel=null; drawerShuffleOrder=null; renderList(); },
