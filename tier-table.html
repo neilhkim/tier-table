@@ -12722,6 +12722,32 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     wrap.append(box);
     return wrap;
   }
+  // Track notes: the track entries dated this day, as a short read-only list under I've been
+  // doing. Click one to go to its track. Left out when there is none.
+  function journalTrackList(key){
+    const list=[];
+    for (const tr of liveTracks()) for (const n of tr.notes||[])
+      if (!n.off && (n.day||dayKeyOf(n.at))===key && String(n.text||'').trim()) list.push({ tr, n });
+    if (!list.length) return null;
+    const wrap=document.createElement('div'); wrap.className='jr-sec jr-doing';
+    const lbl=document.createElement('div'); lbl.className='jr-lbl'; lbl.textContent='Track notes';
+    const hint=document.createElement('span'); hint.className='jr-hint'; hint.textContent='Track entries for this day — click one to open its track';
+    const cnt=document.createElement('span'); cnt.className='jr-n'; cnt.textContent=list.length;
+    lbl.append(cnt, hint); lbl.title=hint.textContent;
+    wrap.append(lbl);
+    const box=document.createElement('div'); box.className='jr-doing-list';
+    for (const { tr, n } of list){
+      const r=document.createElement('div'); r.className='jr-doing-r';
+      if (tr.color) r.style.setProperty('--tier', tr.color);
+      const tx=document.createElement('span'); tx.className='jr-doing-t'; tx.textContent=String(n.text).trim().split(String.fromCharCode(10))[0];
+      const w=document.createElement('span'); w.className='jr-doing-w'; w.textContent=tr.name||'(untitled)';
+      r.append(tx, w); r.title=String(n.text).trim();
+      r.onclick=e=>{ e.stopPropagation(); trackSel=tr.id; setView('track'); };
+      box.append(r);
+    }
+    wrap.append(box);
+    return wrap;
+  }
   function journalDaySection(key){
     const isToday = key===todayKey();
     const sec=document.createElement('section'); sec.className='jr-day'+(isToday?' today':'')+(key===journalPickedDay?' picked':'');
@@ -12807,6 +12833,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const right=document.createElement('div'); right.className='jr-daycol';
     left.append(doneWrap);
     { const dg=journalDoingList(key); if (dg) left.append(dg); }
+    { const tg=journalTrackList(key); if (tg) left.append(tg); }
     for (const s of JOURNAL_LEFT_SECTIONS) left.append(journalSection(key, s));
     // in progress: folded, because it is context for the day rather than a record of it
     left.append(journalProgressFold(key));
