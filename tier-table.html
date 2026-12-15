@@ -13876,7 +13876,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const p of projects){
       const pt=projectTicketOf(p); if (!pt) continue;
       items.push({ label:'Project: '+p.name, fn:()=>{
-        (pt.tlLines ||= []).push({ id:newId(), text, at }); touch(pt); save(); selToast('Copied to the project “'+p.name+'”'); } });
+        pt.log=[...(pt.log||[]), { id:newId(), text, at }]; touch(pt); save(); selToast('Copied to the project “'+p.name+'”'); } });
     }
     for (const tr of liveTracks()) items.push({ label:'Track: '+(tr.name||'(untitled)'), fn:()=>{
       tr.notes.push({ id:newId(), day:key, text, at, ed:now(), off:null, jday:null, imgs:[] });
@@ -15117,6 +15117,49 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // and any notes it had) becomes one note there, and the ticket itself goes, with a tombstone so
   // a sync does not bring it back. One being edited in the info panel waits until it is closed.
   // Returns how many were folded.
+  // A completion written into a ticket's Log: { id, at, text:'✓ title', done:<completed id> }.
+  // The mother of a completed daughter gets one, and so does the project ticket of a completed
+  // member, so a ticket's or a project's timeline reads one list: its Log. `extra` can replace
+  // the text (e.g. the whole note a ✓ completed) or add pictures. The list is replaced, not
+  // pushed into, so Undo (which keeps the old list) takes the line back out.
+  function logDone(owner, rec, extra){
+    if (!owner || !rec || owner===rec) return false;
+    const log=owner.log||[];
+    if (log.some(l=>l.done!=null && String(l.done)===String(rec.id))) return false;
+    owner.log=[...log, Object.assign({ id:'d'+rec.id+'-'+owner.id, at:rec.completedAt||now(),
+      text:'✓ '+String(rec.text||'').trim().split('\n')[0], done:rec.id }, extra||{})];
+    owner.lastTouched=now();
+    return true;
+  }
+  // Where a completion is logged: the mother (live or completed) and the project ticket.
+  function logDoneAll(rec){
+    let n=0;
+    const mom = rec.parentId!=null ? (findTask(rec.parentId) || findDone(rec.parentId)) : null;
+    if (mom && logDone(mom, rec)) n++;
+    const pt = rec.project ? projectTicketOf(findProject(rec.project)) : null;
+    if (pt && logDone(pt, rec)) n++;
+    rec.logged=1;
+    return n;
+  }
+  // Once per record, for data from before the above: a project ticket's own timeline lines
+  // (t.tlLines) move into its Log, and each completion not yet logged is logged. A record
+  // carries `logged` after that, so a log line you delete later does not come back.
+  // Returns how many changes it made.
+  function unifyLogs(){
+    let n=0;
+    for (const t of [...tasks, ...completed]){
+      if (!t || !(t.tlLines||[]).length) continue;
+      const ids=new Set((t.log||[]).map(l=>String(l.id)));
+      t.log=[...(t.log||[]), ...t.tlLines.filter(l=>!ids.has(String(l.id)))];
+      delete t.tlLines; t.lastTouched=now(); n++;
+    }
+    for (const p of projects){
+      const pt=projectTicketOf(p); if (!pt) continue;
+      for (const x of archivedDone(p)) if (!x.logged && (x.kind||'task')==='task' && logDone(pt, x)) n++;
+    }
+    for (const c of completed) if (c && !c.logged){ n+=logDoneAll(c); n++; }
+    return n;
+  }
   function foldPjNotes(){
     let n=0;
     for (const t of tasks.slice()){
@@ -16555,7 +16598,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const name=projSideName, pt=projectTicketOf(findProject(name));
     const list=[...tasks.filter(x=>x.project===name), ...projectCompleted(name)].filter(x=>!isProject(x));
     // the lines typed into the project's own timeline; a click opens the project
-    const extra=pt ? projTlLines(name).map(l=>{
+    const extra=pt ? projTlLog(name).filter(l=>l.done==null).map(l=>{
       const all=String(l.text||'').trim(), nl=all.indexOf(String.fromCharCode(10));
       return { t:pt, name, at:l.at, kind:'line', ic:DSEC_ICONS.log, x:l, key:'pl'+l.id, head:nl<0?all:all.slice(0,nl), more:nl<0?'':all.slice(nl+1).trim() };
     }) : [];
@@ -17963,11 +18006,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let projTlDay=null;             // the day the next line goes under (null = today)
   const hhmm = ms => clockOf(ms);
   const hhmmDay = ms => WDAY3[new Date(ms).getDay()]+' '+hhmm(ms);
-  // lines typed into a project's timeline, kept on the project ticket: t.tlLines = [{id, text, at}]
-  const projTlLines = name => { const pt=projectTicketOf(findProject(name)); return pt ? (pt.tlLines||[]) : []; };
-  // completed task tickets only (no notes)
-  const projTlDone = name => projectCompleted(name).filter(x=>(x.kind||'task')==='task');
-  const projTlCount = name => projTlDone(name).length + projTlLines(name).length;
+  // A project's timeline is its project ticket's Log: lines typed in, and a ✓ line for each
+  // completed member (see logDone).
+  const projTlLog = name => { const pt=projectTicketOf(findProject(name)); return pt ? (pt.log||[]) : []; };
+  const projTlCount = name => projTlLog(name).length;
   // the ⏱ buttons say whether there is anything to see: a count when there is, faded when not
   const markTlBtn = (btn, n) => {
     btn.classList.toggle('ptl-empty', !n);
@@ -17994,7 +18036,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // the chosen day, at the current clock time
       const c=new Date(), d=/^\d{4}-\d{2}-\d{2}$/.test(date.value||'') ? new Date(dayKeyToMs(date.value)) : new Date(c);
       d.setHours(c.getHours(), c.getMinutes(), c.getSeconds(), 0);
-      (pt.tlLines ||= []).push({ id:newId(), text, at:d.getTime() });
+      pt.log=[...(pt.log||[]), { id:newId(), text, at:d.getTime() }];
       touch(pt);
       delete projTlDraft[name];
       save(); rerender();
@@ -18017,7 +18059,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function deleteProjTlLine(name, l){
     const pt=projectTicketOf(findProject(name)); if (!pt) return;
-    pt.tlLines=(pt.tlLines||[]).filter(x=>x!==l);
+    pt.log=(pt.log||[]).filter(x=>x!==l);
     touch(pt); save();
   }
   function buildProjTimeline(name, opt={}){
@@ -18025,8 +18067,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const wrap=document.createElement('div'); wrap.className='ptl pj-tl';
     wrap.addEventListener('pointerdown', e=>e.stopPropagation());
     const ev=[];
-    for (const x of projTlDone(name)) ev.push({ at:x.completedAt, kind:'done', x });
-    for (const l of projTlLines(name)) ev.push({ at:l.at, kind:'line', x:l });
+    for (const l of projTlLog(name)){
+      // a completion takes its time from the record, so a re-dated completion moves here too
+      const rec = l.done!=null ? findDone(l.done) : null;
+      if (rec) ev.push({ at:rec.completedAt||l.at, kind:'done', x:rec });
+      else ev.push({ at:l.at, kind:'line', x:l });
+    }
     // what a fold hides: the rest of a line, or a completed ticket's brainstorm and notes
     for (const e of ev){
       const all=String(e.x.text||'').trim(), nl=all.indexOf(String.fromCharCode(10));
@@ -18148,7 +18194,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     });
     for (const l of (t.log||[])){
       const all=String(l.text||'').trim(), nl=all.indexOf('\n');
-      add({ at:l.at, kind:'line', ic:DSEC_ICONS.log, x:l, key:'l'+l.id, head:nl<0?all:all.slice(0,nl), more:nl<0?'':all.slice(nl+1).trim(), jump:['log', l.id] });
+      add({ at:l.at, kind:'line', ic:l.done!=null ? '✓' : DSEC_ICONS.log, x:l, key:'l'+l.id, head:nl<0?all:all.slice(0,nl), more:nl<0?'':all.slice(nl+1).trim(), jump:['log', l.id] });
     }
     if (t.completedAt) add({ at:t.completedAt, kind:'done', ic:'✓', head:'Completed', key:'d' });
     // newest first; within one minute (the clock shows minutes), Completed on top and Created at
@@ -18314,7 +18360,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       });
       for (const l of (t.log||[])){
         const all=String(l.text||'').trim(), nl=all.indexOf('\n');
-        add({ at:l.at, kind:'line', ic:DSEC_ICONS.log, x:l, key:'l'+l.id, head:nl<0?all:all.slice(0,nl), more:nl<0?'':all.slice(nl+1).trim(), jump:['log', l.id] });
+        add({ at:l.at, kind:'line', ic:l.done!=null ? '✓' : DSEC_ICONS.log, x:l, key:'l'+l.id, head:nl<0?all:all.slice(0,nl), more:nl<0?'':all.slice(nl+1).trim(), jump:['log', l.id] });
       }
       if (t.completedAt) add({ at:t.completedAt, kind:'done', ic:t.notDone?'✗':'✓', head:t.notDone?'Closed':'Completed', key:'d' });
     }
@@ -22578,7 +22624,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function entryPutProject(name, p){
     ensureProjectTickets();
     const pt=projectTicketOf(findProject(name)); if (!pt) return;
-    (pt.tlLines ||= []).push(entryPics({ id:newId(), text:entryText(p), at:p.at }, p)); touch(pt);
+    pt.log=[...(pt.log||[]), entryPics({ id:newId(), text:entryText(p), at:p.at }, p)]; touch(pt);
   }
   function entryPutLog(tk, p){ (tk.log ||= []).push(entryPics({ id:newId(), at:p.at, text:entryText(p) }, p)); selfBump(tk); touch(tk); }
   // A link to another entry's pictures: { tid, lid } is log entry lid of ticket tid; { trk, nid }
@@ -22597,7 +22643,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       return n ? { imgs:n.imgs||[], from:'track '+(tr.name||'(untitled)') } : null;
     }
     const got=trackRecOf(link.tid!=null ? link.tid : link.pid); if (!got) return null;
-    const e=(link.tid!=null ? got.rec.log : got.rec.tlLines)?.find(x=>same(x.id, link.lid));
+    const e=[...(got.rec.log||[]), ...(got.rec.tlLines||[])].find(x=>same(x.id, link.lid));
     return e ? { imgs:e.imgs||[], from:firstLine(got.rec.text)||'(untitled)' } : null;
   }
   const linkedImgs = o => (o && o.imgLink && imgLinkSrc(o.imgLink)?.imgs) || [];
@@ -28057,11 +28103,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     withUndo('Complete note '+undoName({text}), ()=>{
       const sub={ id:newId(), text, tier:task.tier, kind:'task', category:task.category||null, project:task.project||null,
         parentId:task.id, tags:[], notes:[], log:[], imgs:n.imgs||[], history:[], createdAt:now() };
-      completed.unshift(snapOf(sub, { completedAt:now(), doneNote:null }));
-      (task.log ||= []).push(Object.assign({ id:newId(), at:now(), text:'✓ '+text }, (n.imgs||[]).length ? { imgs:n.imgs } : {}));
+      const rec=snapOf(sub, { completedAt:now(), doneNote:null });
+      completed.unshift(rec);
+      logDone(task, rec, Object.assign({ text:'✓ '+text }, (n.imgs||[]).length ? { imgs:n.imgs } : {}));
+      logDoneAll(rec);   // and the project's timeline, if the ticket is in one
       task.notes=task.notes.filter(x=>x!==n);
       touch(task); save();
-      renderNotesInto(grid, task); if (editing===task) renderLog();
+      renderNotesInto(grid, task); if (editing) renderLog();
       render(); flashXp(1);
     });
   }
@@ -28172,6 +28220,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'Duplicate', fn:()=>{ const i=task.notes.indexOf(n); const c={id:noteSeq++, text:n.text, hl:n.hl||0, color:n.color||null, expanded:false, history:[], imgs:(n.imgs||[]).map(im=>({...im, id:noteSeq++}))}; task.notes.splice(i<0?task.notes.length:i+1,0,c); renderNotesInto(grid,task); save(); } },
       // A note pinned to a ticket sometimes turns out to be a thought of its own. These lift
       // it out into a standalone note ticket rather than making the user retype it.
+      ...(!isNote(task) && (n.text||'').trim() ? [{ label:'✓ Complete as a subtask (keeps it in the Log)', fn:()=>completeNoteAsTask(task,grid,n) }] : []),
       { label:'Turn into a Temp note (TN)…', fn:()=>promoteNoteToTicket(task,grid,n,'note') },
       { label:'Turn into a Reference note (RN)…', fn:()=>promoteNoteToTicket(task,grid,n,'perm') },
       { label:'Delete', danger:true, fn:()=>{ task.notes=task.notes.filter(x=>x!==n); renderNotesInto(grid,task); save(); } },
@@ -28769,6 +28818,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // a button focused with the keyboard should still be pressed, not bypassed
     const el=e.target;
     if (el && el.tagName==='BUTTON') return;
+    // in a note being edited, Ctrl+Enter finishes only that note (as its OK does)
+    const nEl = el && el.closest && el.closest('#notes-grid .note.edit');
+    if (nEl){
+      const n=editing && (editing.notes||[]).find(x=>String(x.id)===nEl.dataset.nid);
+      e.preventDefault(); e.stopPropagation();
+      if (n) okNote(editing, notesGrid, n);
+      return;
+    }
     e.preventDefault();
     commitDetail();
   });
@@ -29067,6 +29124,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const day=dayKeyOf(now());
     return { tasks:tasks.slice(), completed:completed.slice(), someday:someday.slice(), shortlist:shortlist.slice(),
              graveyard:graveyard.slice(), parents:tasks.map(t=>[t, t.parentId??null]),
+             // Log and Notes lists by reference: a completion replaces them (logDone), so the old list is the old state
+             logs:[...tasks, ...completed].map(t=>[t, t.log, t.notes]),
              day, entry:journal[day] ? { ...journal[day] } : undefined };
   }
   function withUndo(label, fn){
@@ -29098,6 +29157,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     tasks=snap.tasks.slice(); completed=snap.completed.slice(); someday=snap.someday.slice();
     shortlist=snap.shortlist.slice(); graveyard=snap.graveyard.slice();
     for (const [t,pid] of snap.parents) t.parentId=pid;
+    // only the tickets whose Log or Notes this step changed, so later edits elsewhere stay
+    const other = snap===undoStep.before ? undoStep.after : undoStep.before;
+    const otherLogs=new Map((other.logs||[]).map(([t,l,n])=>[t,[l,n]]));
+    for (const [t,l,n] of (snap.logs||[])){ const o=otherLogs.get(t);
+      if (o && (o[0]!==l || o[1]!==n)){ t.log=l; t.notes=n; t.lastTouched=now(); } }
     if (snap.entry===undefined) delete journal[snap.day]; else journal[snap.day]={ ...snap.entry };
     const stamp=now();
     for (const [id,[n,it]] of goes) if (nowAt.get(id)!==n){ it.lastTouched=stamp; tombstone(it.id, n); }
@@ -29135,6 +29199,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const notDone = minor==='notdone';
     if (t.text.trim()) completed.unshift(snapOf(t,{completedAt:now(), doneNote:done||null,
       ...(notDone ? { notDone:true } : minor ? { minor:true, hardWon:undefined } : {})}));   // no ×2 earned, so no hard-won badge
+    if (t.text.trim()) logDoneAll(completed[0]);
     if (minor===true && t.text.trim()) logMinorToJournal(t);
     else detachChildrenOf(t.id);   // a completed mother stays linked, so her family still shows her
     tombstone(t.id, t.text.trim() ? 'completed' : 'gone');
@@ -31420,6 +31485,8 @@ const SPRITES = {
         const t2=document.createElement('div'); t2.className='t2';
         const bits=[];
         if (x.project) bits.push(x.project);
+        { const m = x.parentId!=null ? (findTask(x.parentId) || findDone(x.parentId)) : null;
+          if (m) bits.push('↳ '+(String(m.text||'').trim().split('\n')[0].slice(0,40) || '(untitled)')); }
         if (x.emImportance) bits.push(x.emImportance==='high'?'important':'low importance');
         if (effortFrom(x)) bits.push(EFFORT_LABELS[effortFrom(x)].toLowerCase()+' effort');
         if (x.highlight) bits.push('★');
@@ -33331,6 +33398,7 @@ const SPRITES = {
     // older project-note tickets become notes of their project tickets — a change of our own, so
     // it is written and pushed (after the caller, which may mark the load as already in sync)
     if (foldPjNotes()) setTimeout(()=>{ persistNow(); markPushPending(); }, 0);
+    if (unifyLogs()) setTimeout(()=>{ persistNow(); markPushPending(); }, 0);
     // categories saved before they had a use get one from what is filed under them (once; it syncs)
     { let set=0;
       for (const c of userCats) if (!c.use){ c.use = c.label==='부동산' ? 'both' : inferCatUse(c); set++; }
@@ -33736,7 +33804,7 @@ const SPRITES = {
     // A merge carries tickets but not projects, so a project ticket can land here without the
     // record that claims it, and a project can be left holding an id that never arrived.
     reconcileProjectTickets();
-    const pjFolded=foldPjNotes();
+    const pjFolded=foldPjNotes()+unifyLogs();
     if (pjFolded) markPushPending();
 
     if (typeof remote.nextId==='number') nextId=Math.max(nextId, remote.nextId);
