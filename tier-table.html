@@ -10562,6 +10562,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       next.onclick=e=>{ e.stopPropagation(); opts.onStep(1); };
       head.append(prev,next);
     }
+    if (opts.onFocus){
+      const f=document.createElement('button'); f.className='mc-nav'; f.textContent='◎';
+      f.title=opts.focusTitle||'Go to the selected day';
+      f.onclick=e=>{ e.stopPropagation(); opts.onFocus(); };
+      head.insertBefore(f, head.querySelector('.mc-nav'));
+    }
     wrap.append(head);
 
     const grid=document.createElement('div'); grid.className='mc-grid';
@@ -11865,6 +11871,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       onPick: openJournalDay,
       weekClick: wk => { journalScope='week'; journalAnchor=wk; persist(); renderJournal(); boardEl.scrollTop=0; },
       onStep: n => { journalCalMonth=periodStep('month', month, n); renderJournal(); },
+      // back to the day being read: its month in the calendar, its bar in view and marked
+      focusTitle: 'Go to the day you are reading',
+      onFocus: () => {
+        journalCalMonth=null; journalGraphOff=0; journalGraphBase='';
+        renderJournal();
+        document.querySelector('#journal .jr-rail .fgraph-pan')?._focus?.(journalReadingDay);
+      },
       cellColor: journalCellColor(),
     }));
     rail.append(journalCalSwitch(), journalGraph(month));
