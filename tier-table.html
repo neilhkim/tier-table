@@ -2754,6 +2754,16 @@
      list buttons away": the essentials (Muted, Find, the view switch, Settings) stay
      where they are, in the same order, and only the rest is hidden. */
   body.bar-collapsed #bar > *:not(.bar-keep){ display:none; }
+  /* ⛶ full screen for one part of a view */
+  .fs-btn{ position:absolute; top:2px; right:2px; z-index:6; width:26px; height:26px; padding:0; border-radius:6px;
+    border:1px solid var(--line, #555); background:var(--surface); color:var(--muted); cursor:pointer;
+    font:14px/1 ui-sans-serif,system-ui,sans-serif; opacity:.55; }
+  .fs-btn:hover{ opacity:1; color:var(--accent); }
+  .fs-part{ position:fixed !important; inset:0 !important; z-index:30; margin:0 !important; width:auto !important;
+    max-width:none !important; height:auto !important; max-height:none !important; overflow:auto !important;
+    background:var(--bg); padding-top:30px !important; flex:none !important; }
+  .fs-part > .fs-btn{ position:fixed; top:4px; right:8px; opacity:.9; z-index:31; }
+  body.fs-on #bar-wrap{ display:none; }
   /* collapsed, Settings / TTS / Find shrink to their icons */
   body.bar-collapsed #bar .bar-lbl{ display:none; }
   #bar-wrap{ position:fixed; top:0; left:0; right:0; z-index:20; pointer-events:none; background:var(--bg); box-shadow:0 1px 0 var(--line); }
@@ -32088,6 +32098,45 @@ const SPRITES = {
   };
   collapseBtn.addEventListener('pointerup', endChDrag);
   collapseBtn.addEventListener('pointercancel', endChDrag);
+  // ⛶ on each main part of a view: that part fills the screen and the top menu hides.
+  // Views made of one part get one button for the whole view. Esc or ⛶ again leaves.
+  {
+    const VIEWS=['#rows','#em','#sl','#race','#proj','#graph','#notes-view','#journal','#tags-view','#books-view',
+      '#sorts-view','#recur-view','#remind-view','#track-view','#dates-view','#float-view'];
+    const PARTS={ '#em':['em-grid','em-side','em-rail'], '#proj':['proj-main','proj-side'], '#race':['race-main','race-side'],
+      '#notes-view':['nv-main','nv-side'], '#track-view':['tk-rail','tk-main'] };
+    let fsKey=null;   // e.g. '#track-view|tk-main'; kept across re-renders of the view
+    const setFs=k=>{ fsKey=k; decorate(); };
+    function decorate(){
+      let on=false;
+      for (const id of VIEWS){
+        const box=document.querySelector(id);
+        if (!box || getComputedStyle(box).display==='none') continue;
+        const parts = PARTS[id] ? PARTS[id].map(c=>[box.querySelector(':scope > .'+c), id+'|'+c]) : [[box, id+'|']];
+        for (const [el, key] of parts){
+          if (!el) continue;
+          let b=el.querySelector(':scope > .fs-btn');
+          if (!b){
+            b=document.createElement('button'); b.type='button'; b.className='fs-btn';
+            b.onclick=e=>{ e.stopPropagation(); setFs(fsKey===key ? null : key); };
+            el.prepend(b);
+            if (getComputedStyle(el).position==='static') el.style.position='relative';
+          }
+          const me=fsKey===key; on=on||me;
+          el.classList.toggle('fs-part', me);
+          b.textContent=me?'✕':'⛶'; b.title=me?'Leave full screen (Esc)':'Full screen';
+        }
+      }
+      // leaving the view leaves full screen too
+      if (!on) fsKey=null;
+      document.body.classList.toggle('fs-on', on);
+    }
+    let queued=false;
+    new MutationObserver(()=>{ if (queued) return; queued=true; requestAnimationFrame(()=>{ queued=false; decorate(); }); })
+      .observe(document.getElementById('board'), { childList:true, subtree:true, attributes:true, attributeFilter:['style'] });
+    document.addEventListener('keydown', e=>{ if (e.key==='Escape' && fsKey && !document.querySelector('dialog[open]')){ setFs(null); } });
+    decorate();
+  }
   const BAR_KEY='tier-table-bar-collapsed';
   function setBarCollapsed(collapsed, remember){
     document.body.classList.toggle('bar-collapsed', collapsed);
