@@ -3319,7 +3319,6 @@
   #detail.kind-project #tier-lbl, #detail.kind-project #tier-row,
   #detail.kind-project #project-lbl, #detail.kind-project #project-row,
   #detail.kind-project #forget-lbl, #detail.kind-project #forget-row,
-  #detail.kind-project #detail-comp-split,
   #detail.kind-project #detail-prev,
   /* a project's sheet can fold its timeline out under the header */
   #detail.kind-note #detail-ptl, #detail.kind-note #detail-ptl-box{ display:none !important; }
@@ -17466,6 +17465,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         panel.classList.add('colmoving');
       });
       head.addEventListener('dragend', ()=>{ panel.classList.remove('colmoving'); clearColMarks(); });
+      // the head's menu also opens from a right-click on the panel's empty space, not just its head
+      panel.addEventListener('contextmenu', e=>{
+        if (e.defaultPrevented || e.target.closest('.proj-head, .card, input, textarea, select, a, [contenteditable]')) return;
+        head.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true, clientX:e.clientX, clientY:e.clientY }));
+        e.preventDefault();
+      });
       head.addEventListener('contextmenu', e=>{
         e.preventDefault(); e.stopPropagation();
         openCtxMenu(e.clientX, e.clientY, [
@@ -30351,6 +30356,13 @@ const SPRITES = {
   }
   // Complete and Complete… differ only in whether a closing comment is asked for first.
   function completeFromDetail(note, minor){
+    if (editing && isProject(editing) && draftKind==='project'){
+      // a project completes as a whole column (it asks first); save the sheet's edits before that
+      const id=editing.id; commitDetail();
+      const live=findTask(id), p=live ? projectOf(live) : null;
+      if (p) completeProject(p.name);
+      return;
+    }
     const t=editing; if(!t || draftKind!=='task') return;
     tfEl.hidden=true; if (!ffEl.hidden) closeFieldFocus();   // completing closes the sheet, so the full-screen views go with it
     if (inSomeday(t)){ someday=someday.filter(x=>x!==t); tasks.push(t); }   // finishing a Someday ticket brings it onto the books
@@ -30388,6 +30400,7 @@ const SPRITES = {
   function openCompleteMenu(at){
     const r=at || $('#detail-comp-split').getBoundingClientRect(), x=r.left, y=r.bottom+4;
     const t=editing;
+    if (t && isProject(t)){ openCtxMenu(x, y, [{ label:'Complete project…', key:'c', fn:()=>completeFromDetail() }]); return; }
     openCtxMenu(x, y, [
       // Marking it completes it at once (×2 XP); unmarking only clears the mark.
       { label: t&&t.hardWon ? '💪 Marked hard-won — click to unmark' : '💪 It was hard — complete it (×2 XP)', key:'h', active:!!(t&&t.hardWon), fn:()=>{
