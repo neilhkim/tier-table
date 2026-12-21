@@ -4205,6 +4205,19 @@
     font:700 11px/1.2 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; color:var(--muted); }
   .tk-hidfold:hover{ color:var(--accent); }
   .tk-row.tk-hid:not(.on){ opacity:.55; }
+  /* subtracks: chips to filter by, and their look on the timeline (dashed, rounded-square date
+     marker and a line in the subtrack's colour) */
+  .tk-subrow{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .tk-subchip{ cursor:pointer; padding:3px 10px; border-radius:999px; font:600 12px/1.4 ui-sans-serif,system-ui,sans-serif;
+    border:1.5px solid var(--scol, var(--line)); background:transparent; color:var(--ink); opacity:.6; }
+  .tk-subchip.sub{ border-style:dashed; }
+  .tk-subchip.on{ opacity:1; background:color-mix(in srgb, var(--scol, var(--accent)) 25%, transparent); }
+  .tk-subchip:hover{ opacity:1; }
+  .tk-subadd{ border-style:dotted; color:var(--muted); }
+  .tk-subpick[hidden]{ display:none; }
+  .tk-subday .ptl-dot{ border-style:dashed; border-radius:14px; }
+  .tk-subday::before{ background:color-mix(in srgb, var(--pcol) 60%, transparent); }
+  .tk-subtag{ color:var(--scol); border-color:var(--scol); }
   .tk-pick{ display:none; }
   /* on a phone, room to scroll past the last entry, so the entry box can be brought up to mid-screen
      instead of being typed into at the very bottom edge */
@@ -21757,6 +21770,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const trackDraft = {};              // track id → the note being written, so a re-render keeps it
   const trackDraftImgs = {};          // track id → { imgs } pasted into that draft, not yet added
   let trackDraftDay = null;           // the date the next note goes under (null = today)
+  const trackSubPick = {};            // track id → the subtrack id picked for new notes ('' = main)
   let trackEditNote = null;           // id of the track note being edited in place
   let trackEditDraft = null;          // its text as typed so far, so a re-render keeps it
   let trackEditFull = false;          // the next edit box opens straight into full screen
@@ -21770,6 +21784,62 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return { id:newId(), name:(name||'').trim(), cv:2, color:TRACK_COLORS[tracks.length % TRACK_COLORS.length],
              brain:'', brainAt:0, order: live.length ? Math.max(...live.map(t=>t.order||0))+1 : 0,
              createdAt:n, editedAt:n, deletedAt:null, links:[], notes:[] };
+  }
+  // ── subtracks: named, coloured parts of a track. A note or linked ticket keeps its subtrack's
+  // id in .sub (none = the main track). A deleted subtrack is marked .off, and its entries go
+  // back to the main track.
+  const trackSubs = tr => (tr.subs||[]).filter(s=>!s.off);
+  function trackSubOf(tr, e){
+    const id = e.kind==='note' ? e.n.sub : e.l.sub;
+    return id ? trackSubs(tr).find(s=>String(s.id)===String(id)) || null : null;
+  }
+  // which subtracks each track shows (view state, kept on this device): track id → ['main', subId…];
+  // none or empty = show everything
+  let trackSubShow = {};
+  try{ trackSubShow = JSON.parse(localStorage.getItem('tier-table-tk-subshow')||'{}') || {}; }catch(_){ }
+  const saveSubShow = () => { try{ localStorage.setItem('tier-table-tk-subshow', JSON.stringify(trackSubShow)); }catch(_){ } };
+  function trackSubShown(tr, e){
+    const sel=(trackSubShow[tr.id]||[]).filter(k=>k==='main' || trackSubs(tr).some(s=>String(s.id)===k));
+    if (!sel.length) return true;
+    const s=trackSubOf(tr, e);
+    return sel.includes(s ? String(s.id) : 'main');
+  }
+  function setEntrySub(e, sub){
+    const rec = e.kind==='note' ? e.n : e.l;
+    rec.sub = sub ? sub.id : null; rec.ed=now();
+    trackSave(); renderTrackView();
+  }
+  function trackSubMenuItem(e){
+    return { label:'Subtrack ▸', icon:'◐', fn:()=>{
+      const cur=trackSubOf(e.tr, e);
+      openCtxMenu(null, null, [
+        { label:'Main track', active:!cur, fn:()=>setEntrySub(e, null) },
+        ...trackSubs(e.tr).map(s=>({ label:s.name||'(untitled)', swatch:s.color, active:cur===s, fn:()=>setEntrySub(e, s) })),
+        { label:'+ New subtrack…', fn:async ()=>{ const s=await askNewSub(e.tr); if (s) setEntrySub(e, s); } },
+      ]);
+    } };
+  }
+  async function askNewSub(tr){
+    const nm=await askText('New subtrack of “'+(tr.name||'(untitled)')+'”', 'A part of this track, e.g. “Dentist” in Hospital visits',
+      { placeholder:'Subtrack name', ok:'Create' });
+    if (!nm || !nm.trim()) return null;
+    const used=new Set([tr.color, ...trackSubs(tr).map(s=>s.color)]);
+    const color=TRACK_COLORS.find(c=>!used.has(c)) || TRACK_COLORS[(tr.subs||[]).length % TRACK_COLORS.length];
+    const s={ id:newId(), name:nm.trim(), color, off:null, ed:now() };
+    (tr.subs ||= []).push(s); trackSave(); renderTrackView();
+    return s;
+  }
+  function openSubMenu(tr, s, x, y){
+    const set=c=>{ s.color=c; s.ed=now(); trackSave(); renderTrackView(); };
+    openCtxMenu(x, y, [
+      { label:'Rename…', fn:async ()=>{ const nm=await askText('Rename subtrack', '', { value:s.name, ok:'Rename' });
+        if (!nm || !nm.trim()) return; s.name=nm.trim(); s.ed=now(); trackSave(); renderTrackView(); } },
+      { label:'Colour ▸', fn:()=>openCtxMenu(x, y, [...TRACK_COLORS.map(c=>({ label:'■■■', swatch:c, active:s.color===c, fn:()=>set(c) })),
+        { label:'Custom hex…', fn:()=>openHexPopup(x, y, s.color, set) }]) },
+      { label:'Delete subtrack…', danger:true, fn:async ()=>{
+        if (!await askConfirm('Delete the subtrack “'+(s.name||'(untitled)')+'”?', 'Its entries stay on the track, on the main track.')) return;
+        s.off=now(); s.ed=s.off; trackSave(); renderTrackView(); } },
+    ]);
   }
   const trackLinkOf = (tr, tid) => tr.links.find(l=>String(l.tid)===String(tid)) || null;
   const trackHas = (tr, tid) => { const l=trackLinkOf(tr, tid); return !!(l && !l.off); };
@@ -22178,7 +22248,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
     const tr=trackById(trackSel);
     main.style.setProperty('--tcol', tr.color);
-    const evs=trackEvents(tr);
+    const evs=trackEvents(tr).filter(e=>trackSubShown(tr, e));
     // the head, the brainstorm, what is open and the new-note box stay pinned above the
     // timeline, which scrolls under them (each box folds, to give the timeline the room)
     const top=document.createElement('div'); top.className='tk-top';
@@ -22219,6 +22289,35 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     head.append(lines, linkBtn, trackSizeBox(), trackOrderBtn(), tlCopyBtn(()=>main, ()=>'⏱ '+(tr.name||'(untitled)')), more);
     top.append(head);
+    // ── subtracks: click a chip to show or hide its entries, right-click it to edit it ──
+    {
+      const subs=trackSubs(tr), row=document.createElement('div'); row.className='tk-subrow';
+      const sel=(trackSubShow[tr.id]||[]).filter(k=>k==='main' || subs.some(s=>String(s.id)===k));
+      const setSel=v=>{ if (v.length) trackSubShow[tr.id]=v; else delete trackSubShow[tr.id]; saveSubShow(); renderTrackView(); };
+      const chip=(label, color, key, title)=>{
+        const c=document.createElement('button'); c.type='button'; c.className='tk-subchip';
+        if (color) c.style.setProperty('--scol', color);
+        const on = key==null ? !sel.length : sel.includes(key);
+        c.classList.toggle('on', on); if (key!=='main' && key!=null) c.classList.add('sub');
+        c.textContent=label; c.title=title;
+        c.onclick=()=>{ if (key==null) return setSel([]);
+          setSel(sel.includes(key) ? sel.filter(k=>k!==key) : [...sel, key]); };
+        row.append(c); return c;
+      };
+      if (subs.length){
+        chip('All', null, null, 'Show every entry');
+        chip('Main', tr.color, 'main', 'Entries on the main track (no subtrack). Click to show or hide them');
+        for (const s of subs){
+          const c=chip(s.name||'(untitled)', s.color, String(s.id), 'Click to show or hide its entries. Right-click to rename, recolour or delete it');
+          c.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openSubMenu(tr, s, ev.clientX, ev.clientY); });
+        }
+      }
+      const add=document.createElement('button'); add.type='button'; add.className='tk-subchip tk-subadd'; add.textContent='+ Subtrack';
+      add.title='Add a subtrack: a named, coloured part of this track';
+      add.onclick=()=>askNewSub(tr);
+      row.append(add);
+      top.append(row);
+    }
     top.classList.toggle('shut', trackTopShut);
     if (trackTopShut){ main.append(buildTrackTimeline(evs, { color:tr.color })); return; }
     const nOpen=evs.filter(e=>e.kind==='tk' && e.state==='open').length;
@@ -22291,7 +22390,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const commit=()=>{
       const text=(ta.value||'').trim(); if (!text && !dImgs.imgs.length) { ta.focus(); return; }
       const day=/^\d{4}-\d{2}-\d{2}$/.test(date.value||'') ? date.value : todayKey(), n=now();
-      tr.notes.push({ id:newId(), day, text, at:n, ed:n, off:null, jday:null, imgs:dImgs.imgs });
+      // the track's (and subtrack's) name as hashtags on a line of their own, added once here,
+      // e.g. "Hospital visits" → #Hospital-visits. A name with no usable letters gets none.
+      const sub=trackSubs(tr).find(s=>String(s.id)===subPick.value)||null;
+      const tag=nm=>{ const t=String(nm||'').trim().replace(/[^\w-]+/g,'-').replace(/^-+|-+$/g,''); return /[a-z_]/i.test(t) ? '#'+t : ''; };
+      const tags=[tag(tr.name), sub && tag(sub.name)].filter(Boolean)
+        .filter((t,i,a)=>a.findIndex(x=>x.toLowerCase()===t.toLowerCase())===i)
+        .filter(t=>!tagsInText(text).some(x=>x.toLowerCase()===t.slice(1).toLowerCase()));
+      const full = tags.length ? (text ? text+'\n' : '')+tags.join(' ') : text;
+      tr.notes.push({ id:newId(), day, text:full, at:n, ed:n, off:null, jday:null, imgs:dImgs.imgs, sub:sub ? sub.id : null });
       delete trackDraft[tr.id]; delete trackDraftImgs[tr.id];
       trackScrollEnd=true;
       trackSave(); renderTrackView();
@@ -22299,7 +22406,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     };
     go.onclick=commit;
     ta.onkeydown=e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); commit(); } };
-    arow.append(date, ta, go);
+    // the subtrack a new note goes on: the one picked last, else the only one being shown
+    const subPick=document.createElement('select'); subPick.className='rl-btn tk-subpick';
+    subPick.title='The subtrack this note goes on';
+    { const subs=trackSubs(tr), sel=(trackSubShow[tr.id]||[]).filter(k=>subs.some(s=>String(s.id)===k));
+      const want = trackSubPick[tr.id]!==undefined ? trackSubPick[tr.id] : (sel.length===1 ? sel[0] : '');
+      const o=document.createElement('option'); o.value=''; o.textContent='Main track'; subPick.append(o);
+      for (const s of subs){ const x=document.createElement('option'); x.value=String(s.id); x.textContent='◐ '+(s.name||'(untitled)'); subPick.append(x); }
+      subPick.value = [...subPick.options].some(x=>x.value===String(want)) ? String(want) : '';
+      subPick.hidden=!subs.length; }
+    subPick.onchange=()=>{ trackSubPick[tr.id]=subPick.value; };
+    arow.append(date, subPick, ta, go);
     ab.append(al);
     if (!trackAddShut){ ab.append(arow); renderImageStrip(ab, dImgs, true, redraw); }
     top.append(ab);
@@ -22364,6 +22481,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (i===days.length-1) day.classList.add('last');
       if (d.k>today) day.classList.add('tk-future');
       day.style.setProperty('--pcol', opt.color || 'var(--accent)');
+      // a day whose entries are all on one subtrack: its date marker and line take that subtrack's look
+      const ds=new Set(d.items.map(e=>trackSubOf(e.tr, e)));
+      if (ds.size===1){ const s=[...ds][0]; if (s){ day.classList.add('tk-subday'); day.style.setProperty('--pcol', s.color); } }
       const dt=new Date(dayKeyToMs(d.k));
       const dot=document.createElement('button'); dot.className='ptl-dot'+(journalHasDay(d.k)?' has-j':'');
       dot.innerHTML='<span class="m">'+MONTH_NAMES[dt.getMonth()]+'</span><span class="d">'+dt.getDate()+'<small>('+WDAY3[dt.getDay()].slice(0,2)+')</small></span><span class="y">'+dt.getFullYear()+'</span>';
@@ -22410,6 +22530,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const act=(label, title, fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='rl-btn'; b.textContent=label; b.title=title;
       b.onclick=ev=>{ ev.stopPropagation(); fn(); }; acts.append(b); };
     let open=trackOpen.has(key);
+    const esub=trackSubOf(tr, e);
+    if (esub){
+      it.classList.add('tk-onsub'); it.style.setProperty('--scol', esub.color);
+      const b=document.createElement('span'); b.className='tk-badge tk-subtag'; b.textContent='◐ '+(esub.name||'(untitled)');
+      b.title='On the subtrack “'+(esub.name||'(untitled)')+'” — right-click the entry → Subtrack to move it'; marks.append(b);
+    }
     if (e.kind==='note'){
       const n=e.n;
       const subs=trackSubsOf(tr, n);
@@ -22417,7 +22543,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (editing) open=true;
       tm.textContent = dayKeyOf(n.at)===n.day ? hhmmDay(n.at) : '';
       ic.hidden=true;   // no mark before a note's title: ✎ read as "edit", which a click here is not
-      it.style.borderLeftColor=tr.color;
+      it.style.borderLeftColor=esub ? esub.color : tr.color;
       const all=String(n.text||'').trim(), title=firstLine(all), rest=all.slice(title.length).trim();
       if (title || !picTitle(tx, n)) appendLinkedText(tx, title||linkTitle(n)||'(empty)');
       if (n.imgs && n.imgs.length) mark('🖼 '+n.imgs.length, n.imgs.length+' picture'+(n.imgs.length===1?'':'s'));
@@ -22797,6 +22923,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'Add a note', fn:()=>{ trackOpen.add(trackEntryKey(e)); trackAddSub(e.tr, n); } },
       { label:'Change the date… ('+shortDay(n.day)+')', icon:'◷', iconColor:'#5b9fd0',
         fn:()=>trackPickDay(x, y, n.day, v=>{ n.day=v; n.ed=now(); trackSave(); render(); }) },
+      trackSubMenuItem(e),
       ...trackJournalItems(e, x, y),
       ...entryTransferItems(trackNoteSrc(e), x, y),
       { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(n.text||''); }catch(_){} } },
@@ -22815,6 +22942,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ...(e.state==='done' && completed.includes(r) ? completedRecItems(r, x, y) : []),
       { label:(e.l.title||'').trim() ? 'Title on this track: “'+e.l.title.trim().slice(0,40)+'” — change…' : 'Give it a title on this track…', fn:()=>askTrackTitle(e.tr, e.l) },
       { label:'Track ▸', fn:()=>openTrackLinkMenu(r) },
+      trackSubMenuItem(e),
       moveTrackItem(e),
       { label:'Remove from “'+(e.tr.name||'(untitled)')+'”', fn:()=>{ setTrackLink(e.tr, r.id, false); render(); } },
     ]);
@@ -22828,7 +22956,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const links=new Map();
     for (const l of (Array.isArray(t.links) ? t.links : [])){
       if (!l || typeof l!=='object' || l.tid==null) continue;
-      const c={ tid:l.tid, at:num(l.at), ed:num(l.ed), off:num(l.off)||null, jday:dk(l.jday), title:str(l.title) };
+      const c={ tid:l.tid, at:num(l.at), ed:num(l.ed), off:num(l.off)||null, jday:dk(l.jday), title:str(l.title), sub:l.sub!=null ? l.sub : null };
       const k=String(l.tid), had=links.get(k);
       if (!had || c.ed>=had.ed) links.set(k, c);
     }
@@ -22840,9 +22968,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       brain:str(t.brain), brainAt:num(t.brainAt), order:num(t.order), hidden:!!t.hidden,
       createdAt:num(t.createdAt)||now(), editedAt:num(t.editedAt), deletedAt:num(t.deletedAt)||null,
       links:[...links.values()],
+      subs:(Array.isArray(t.subs) ? t.subs : []).filter(s=>s && typeof s==='object' && s.id!=null)
+        .map(s=>({ id:s.id, name:str(s.name), color:str(s.color)||TRACK_COLORS[0], off:num(s.off)||null, ed:num(s.ed) })),
       notes:(Array.isArray(t.notes) ? t.notes : []).filter(n=>n && typeof n==='object' && n.id!=null && DK.test(n.day||''))
         .map(n=>({ id:n.id, day:n.day, text:str(n.text), at:num(n.at), ed:num(n.ed), off:num(n.off)||null, jday:dk(n.jday),
-                   parent: n.parent!=null ? n.parent : null,
+                   parent: n.parent!=null ? n.parent : null, sub: n.sub!=null ? n.sub : null,
                    imgs: Array.isArray(n.imgs) && n.imgs.length ? n.imgs.filter(isCleanImg).map(cleanImg) : [],
                    ...(cleanImgLink(n.imgLink) ? { imgLink:cleanImgLink(n.imgLink) } : {}) })),
     };
@@ -22866,6 +22996,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const rl of rt.links){
         const ll=lt.links.find(x=>String(x.tid)===String(rl.tid));
         if (!ll){ lt.links.push(rl); n++; } else if (rl.ed>ll.ed){ Object.assign(ll, rl); n++; }
+      }
+      for (const rs of rt.subs){
+        const ls=(lt.subs ||= []).find(x=>String(x.id)===String(rs.id));
+        if (!ls){ lt.subs.push(rs); n++; } else if (rs.ed>ls.ed){ Object.assign(ls, rs); n++; }
       }
       for (const rn of rt.notes){
         const ln=lt.notes.find(x=>String(x.id)===String(rn.id));
