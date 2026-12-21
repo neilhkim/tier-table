@@ -4297,6 +4297,21 @@
   .bk-look-s{ color:var(--muted); font-size:11px; }
   .bk-panel > .rl-btn{ align-self:flex-start; }
   .bk-tag{ display:inline-flex; align-items:center; gap:5px; }
+  /* a quote: the passage set off like a quotation, your comment under it */
+  .bk-qlist{ display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+  .bk-quote{ display:flex; flex-direction:column; gap:5px; border-left:3px solid var(--tcol, var(--accent));
+    background:color-mix(in srgb, var(--tcol, var(--accent)) 6%, var(--surface-2)); border-radius:0 8px 8px 0; padding:7px 10px; }
+  .bk-qtext{ font:italic 500 13.5px/1.55 ui-serif,Georgia,serif; color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; }
+  .bk-qtext::before{ content:'“'; } .bk-qtext::after{ content:'”'; }
+  .bk-qcom{ font-size:12.5px; line-height:1.5; color:var(--ink-soft); white-space:pre-wrap; overflow-wrap:anywhere; }
+  .bk-qcom::before{ content:'— '; color:var(--muted); }
+  .bk-qfoot{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .bk-qfoot .tk-corner{ margin-left:auto; }
+  .bk-qday{ border:0; background:none; padding:0; cursor:pointer; font:700 10.5px/1.4 ui-monospace,monospace; color:var(--muted); }
+  .bk-qday:hover{ color:var(--accent); }
+  .bk-qedit .rl-btn{ align-self:flex-start; }
+  /* entry and quote text can be selected, to mark a passage with ❝ or copy it */
+  .bk-text, .bk-qtext, .bk-qcom{ -webkit-user-select:text; user-select:text; }
   .bk-tag-cv{ width:12px; height:17px; object-fit:cover; border-radius:1px 2px 2px 1px; }
   .bk-span{ display:flex; flex-direction:column; gap:10px; }
   #books-view[hidden]{ display:none; }
@@ -8143,6 +8158,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     trackQueueGrow(bnote);
     ab.append(al, bnote);
     main.append(ab);
+    main.append(bkQuotesBox(b));
 
     // ── a new entry: the day, what was read, and what you made of it ──
     const eb=document.createElement('div'); eb.className='tk-box';
@@ -8174,7 +8190,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     };
     go.onclick=commit;
     for (const x of [ri, ta]) x.onkeydown=e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey || x===ri)){ e.preventDefault(); x===ri && !(e.ctrlKey||e.metaKey) ? ta.focus() : commit(); } };
-    arow.append(date, ri, ta, go);
+    const addQ=document.createElement('button'); addQ.className='rl-btn'; addQ.textContent='❝ Add a quote';
+    addQ.title='Mark a passage from the book, with your comment, on this day';
+    addQ.onclick=()=>bkNewQuote(b, /^\d{4}-\d{2}-\d{2}$/.test(date.value||'') ? date.value : todayKey(), '');
+    arow.append(date, ri, ta, go, addQ);
     eb.append(el, arow);
     main.append(eb);
     trackQueueGrow(ta);
@@ -8217,6 +8236,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function bkEntryEl(e, all, pickBook){
     const b=e.b;
     const it=document.createElement('div'); it.className='ptl-item tk-item tk-note bk-entry';
+    it.dataset.day=e.day; it.dataset.book=b.id;
     it.style.setProperty('--tcol', b.color); it.style.borderLeftColor=b.color;
     const line=document.createElement('div'); line.className='ptl-line bk-line';
     if (all){
@@ -8240,6 +8260,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       x.onclick=ev=>{ ev.stopPropagation(); fn(x); }; corner.append(x); };
     if (!e.camo){
       cbtn('✎', 'Edit this entry', ()=>{ booksSelected=b.id; bkEditDay=e.day; renderBooksView(); });
+      // ❝ marks a quote: the text selected in this entry, if any, else an empty one to type in.
+      // The selection is read on pointerdown, before the click can clear it.
+      let picked='';
+      cbtn('❝', 'Mark a quote — select a passage in the entry first, or type one in', ()=>bkNewQuote(b, e.day, picked));
+      corner.lastChild.addEventListener('pointerdown', ()=>{
+        const sel=getSelection(), t=String(sel||'').trim();
+        picked = t && sel.anchorNode && it.contains(sel.anchorNode) ? t : ''; });
       if (!rn) cbtn('❖', 'Make a Reference note from this entry', ()=>bkMakeRN(b, e.day));
       cbtn('⧉', 'Copy its text', x=>copyNoteText(x, e.text||''));
     }
@@ -8264,10 +8291,158 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     } else if ((e.text||'').trim()){
       const tx=document.createElement('div'); tx.className='tk-text bk-text';
       appendLinkedText(tx, e.text.trim()); linkifyHashtags(tx);
-      if (!e.camo && !all){ tx.title='Click to edit'; tx.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; bkEditDay=e.day; renderBooksView(); }; }
+      // a click edits; a drag that selects a passage (to mark it with ❝) does not
+      if (!e.camo && !all){ tx.title='Click to edit · select a passage and press ❝ to mark it as a quote';
+        tx.onclick=ev=>{ if (ev.target.closest('a,.hashtag') || String(getSelection()||'').trim()) return; bkEditDay=e.day; renderBooksView(); }; }
       it.append(tx);
     }
+    if (!e.camo && e.quotes.length){
+      const qs=document.createElement('div'); qs.className='bk-qlist';
+      for (const q of e.quotes) qs.append(bkQuoteEl(b, e.day, q, null));
+      it.append(qs);
+    }
     return it;
+  }
+  // ── quotes: a passage marked in a day's entry, with your comment on it ──
+  // Kept on the entry (row.quotes = [{ qid, text, comment, at, rn? }]), so the day it was read
+  // stays with it; the book's page gathers them all in its Quotes box.
+  let bkQuoteEdit = null;    // { book, day, qid } of the quote being edited
+  let bkQuotesShut = false;
+  try{ bkQuotesShut = localStorage.getItem('tier-table-bk-quotes-shut')==='1'; }catch(_){ }
+  // Every quote of this book, newest day first, each with the entry it came from.
+  function bookQuotes(id){
+    const out=[];
+    for (const n of bookNotes(id)) if (!n.camo) for (const q of n.quotes) out.push({ day:n.day, chapter:n.chapter, q });
+    return out.reverse();
+  }
+  function bkNewQuote(b, day, text){
+    const row=bookNoteFor(day, b.id, true);
+    if (!Array.isArray(row.quotes)) row.quotes=[];
+    const q={ qid:newId(), text:String(text||'').trim(), comment:'', at:now() };
+    row.quotes.push(q);
+    booksSelected=b.id; bkEditDay=null; bkQuoteEdit={ book:b.id, day, qid:q.qid };
+    save(); renderBooksView();
+    requestAnimationFrame(()=>{
+      const ed=$('#books-view .bk-qedit'); if (!ed) return;
+      ed.scrollIntoView({ block:'nearest' });
+      ed.querySelector(q.text ? '.bk-qc' : '.bk-qt')?.focus();
+    });
+  }
+  // Scroll the timeline to one day's entry of a book, and make it glow for a moment.
+  function bkShowEntry(bookId, day){
+    const el=$('#books-view .bk-entry[data-day="'+day+'"][data-book="'+bookId+'"]');
+    if (!el) return;
+    el.scrollIntoView({ block:'center', behavior:'smooth' });
+    el.classList.remove('list-flash'); void el.offsetWidth; el.classList.add('list-flash');
+    setTimeout(()=>el.classList.remove('list-flash'), 1300);
+  }
+  function bkQuoteRN(b, day, q){
+    const row=bookNoteFor(day, b.id, false);
+    const src='From “'+(b.title||'(untitled)')+'”'+(b.author?' by '+b.author:'')
+      +((row && (row.chapter||'').trim()) ? ', '+row.chapter.trim() : '')+' · read '+dayLabel(day);
+    const t=newTask('“'+q.text+'”'+((q.comment||'').trim() ? '\n\n'+q.comment.trim() : '')+'\n\n'+src, null, { kind:'perm' });
+    initPerm(t); tasks.push(t);
+    q.rn=t.id;
+    save(); renderBooksView();
+    openDetail(t);
+  }
+  function bkDelQuote(b, day, q){
+    const row=bookNoteFor(day, b.id, false);
+    if (row && Array.isArray(row.quotes)) row.quotes=row.quotes.filter(x=>x!==q);
+    if (bkQuoteEdit && bkQuoteEdit.qid===q.qid) bkQuoteEdit=null;
+    pruneJournal(); save(); renderBooksView();
+  }
+  // One quote: the passage, then your comment. `where` adds the day it came from, as a link
+  // back to that entry (used on the book's Quotes box).
+  function bkQuoteEl(b, day, q, where){
+    if (!where && bkQuoteEdit && bkQuoteEdit.qid===q.qid && bkQuoteEdit.day===day) return bkQuoteEditor(b, day, q);
+    const box=document.createElement('div'); box.className='bk-quote';
+    box.style.setProperty('--tcol', b.color);
+    const t=document.createElement('div'); t.className='bk-qtext';
+    t.textContent=q.text||'(no passage yet)';
+    box.append(t);
+    if ((q.comment||'').trim()){
+      const c=document.createElement('div'); c.className='bk-qcom';
+      appendLinkedText(c, q.comment.trim()); linkifyHashtags(c);
+      box.append(c);
+    }
+    const foot=document.createElement('div'); foot.className='bk-qfoot';
+    if (where){
+      const d=document.createElement('button'); d.className='bk-qday';
+      d.textContent=shortDay(day)+(where.chapter ? ' · '+where.chapter : '');
+      d.title='Go to the '+dayLabel(day)+' entry';
+      d.onclick=()=>bkShowEntry(b.id, day);
+      foot.append(d);
+    }
+    const rn = q.rn!=null ? findTask(q.rn) : null;
+    if (q.rn!=null){
+      const c=document.createElement('button'); c.className='bk-rn'+(rn?'':' gone');
+      c.textContent='❖ '+(rn ? (firstLine(rn.text)||'(untitled)') : 'Reference note deleted');
+      c.title=rn ? 'The Reference note made from this quote — click to open it' : 'The Reference note made from this quote was deleted';
+      if (rn) c.onclick=()=>openDetail(rn);
+      foot.append(c);
+    }
+    const acts=document.createElement('span'); acts.className='note-acts tk-corner';
+    const qb=(label, title, fn)=>{ const x=document.createElement('button'); x.type='button'; x.className='note-act'; x.textContent=label; x.title=title;
+      x.onclick=ev=>{ ev.stopPropagation(); fn(x); }; acts.append(x); };
+    qb('✎', 'Edit the quote and your comment', ()=>{
+      booksSelected=b.id; bkEditDay=null; bkQuoteEdit={ book:b.id, day, qid:q.qid }; renderBooksView();
+      requestAnimationFrame(()=>{ const ed=$('#books-view .bk-qedit'); if (ed){ ed.scrollIntoView({ block:'center' }); ed.querySelector('.bk-qc')?.focus(); } });
+    });
+    if (!rn) qb('❖', 'Make a Reference note from this quote', ()=>bkQuoteRN(b, day, q));
+    qb('⧉', 'Copy the quote', x=>copyNoteText(x, '“'+(q.text||'')+'” — '+bkRef(b)));
+    foot.append(acts);
+    box.append(foot);
+    box.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation();
+      openCtxMenu(ev.clientX, ev.clientY, [
+        { label:'Edit quote', fn:()=>{ booksSelected=b.id; bkQuoteEdit={ book:b.id, day, qid:q.qid }; renderBooksView(); } },
+        rn ? { label:'Open the Reference note', fn:()=>openDetail(rn) } : { label:'Make a Reference note (RN)', fn:()=>bkQuoteRN(b, day, q) },
+        ...(where ? [{ label:'Go to its entry', fn:()=>bkShowEntry(b.id, day) }] : []),
+        { label:'Delete quote…', danger:true, fn:async ()=>{
+          if (!await askConfirm('Delete this quote?', (q.text||'').slice(0,200))) return;
+          bkDelQuote(b, day, q); } },
+      ]); });
+    return box;
+  }
+  function bkQuoteEditor(b, day, q){
+    const box=document.createElement('div'); box.className='bk-quote bk-qedit';
+    box.style.setProperty('--tcol', b.color);
+    const t=document.createElement('textarea'); t.className='tk-ta bk-qt'; t.rows=2;
+    t.placeholder='The passage, word for word…'; t.value=q.text||'';
+    t.oninput=()=>{ q.text=t.value; persist(); trackGrow(t); };
+    const c=document.createElement('textarea'); c.className='tk-ta bk-qc'; c.rows=1;
+    c.placeholder='Your comment — why it struck you, what it made you think…'; c.value=q.comment||'';
+    c.oninput=()=>{ q.comment=c.value; persist(); trackGrow(c); };
+    const done=()=>{
+      bkQuoteEdit=null;
+      if (!(q.text||'').trim() && !(q.comment||'').trim()) return bkDelQuote(b, day, q);
+      q.text=(q.text||'').trim(); save(); renderBooksView();
+    };
+    for (const x of [t, c]) x.onkeydown=ev=>{ if (ev.key==='Escape' || (ev.key==='Enter' && (ev.ctrlKey||ev.metaKey))){ ev.preventDefault(); ev.stopPropagation(); done(); } };
+    const ok=document.createElement('button'); ok.className='rl-btn accent'; ok.textContent='Done'; ok.onclick=done;
+    const lt=document.createElement('div'); lt.className='tk-lbl tk-lbl-static'; lt.textContent='❝ Quote';
+    const lc=document.createElement('div'); lc.className='tk-lbl tk-lbl-static'; lc.textContent='Your comment';
+    box.append(lt, t, lc, c, ok);
+    trackQueueGrow(t); trackQueueGrow(c);
+    return box;
+  }
+  // The book page's Quotes box: every quote marked in its entries.
+  function bkQuotesBox(b){
+    const qs=bookQuotes(b.id);
+    const box=document.createElement('div'); box.className='tk-box bk-quotes';
+    const l=document.createElement('button'); l.className='tk-lbl';
+    l.textContent=(bkQuotesShut?'▸ ':'▾ ')+'❝ Quotes ('+qs.length+')';
+    l.title=bkQuotesShut ? 'Show the quotes' : 'Fold the quotes away';
+    l.onclick=()=>{ bkQuotesShut=!bkQuotesShut; try{ localStorage.setItem('tier-table-bk-quotes-shut', bkQuotesShut?'1':'0'); }catch(_){ } renderBooksView(); };
+    box.append(l);
+    if (bkQuotesShut) return box;
+    if (!qs.length){
+      const e=document.createElement('div'); e.className='tk-empty';
+      e.textContent='No quotes yet. Select a passage in an entry and press ❝, or use ❝ Add a quote above.';
+      box.append(e);
+    }
+    for (const x of qs) box.append(bkQuoteEl(b, x.day, x.q, { chapter:x.chapter }));
+    return box;
   }
   // An entry becomes a Reference note: its text, then where it came from. The entry keeps the
   // note's id (rn), and shows a link to it from then on.
@@ -8570,7 +8745,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const cp=document.createElement('button'); cp.className='rl-btn'; cp.textContent='⧉ Copy reference';
     cp.title='Copy “'+bkRef(b)+'”, to cite it in a note';
     cp.onclick=()=>copyNoteText(cp, bkRef(b));
-    acts.append(ed, cp);
+    const nq=bookQuotes(b.id).length;
+    if (nq){
+      const qc=document.createElement('button'); qc.className='rl-btn'; qc.textContent='❝ '+nq+' quote'+(nq===1?'':'s');
+      qc.title='Go to the quotes';
+      qc.onclick=()=>{ if (bkQuotesShut){ bkQuotesShut=false; try{ localStorage.setItem('tier-table-bk-quotes-shut','0'); }catch(_){ } renderBooksView(); }
+        requestAnimationFrame(()=>$('#books-view .bk-quotes')?.scrollIntoView({ block:'start', behavior:'smooth' })); };
+      acts.append(ed, cp, qc);
+    } else acts.append(ed, cp);
     body.append(acts);
     card.append(body);
     return card;
@@ -23459,9 +23641,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const out=[];
     for (const k of Object.keys(journal).sort()){
       for (const n of ((journal[k]||{}).books||[])){
-        if (String(n.id)===String(id) && ((n.text||'').trim() || (n.chapter||'').trim()))
+        if (String(n.id)===String(id) && ((n.text||'').trim() || (n.chapter||'').trim() || (n.quotes||[]).length))
           out.push({ day:k, text:camoText(journal[k],'book:'+n.id,n.text||'').trim(), chapter:n.chapter||'',
-                     rn:n.rn!=null ? n.rn : null, camo:isCamo(journal[k],'book:'+n.id) && !!(n.text||'').trim() });
+                     rn:n.rn!=null ? n.rn : null, quotes:Array.isArray(n.quotes) ? n.quotes : [], camo:isCamo(journal[k],'book:'+n.id) && !!(n.text||'').trim() });
       }
     }
     return out;
@@ -23804,7 +23986,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     && !(e.mantras||[]).some(m=>(m?.text||'').trim())
     && !(e.remember||[]).some(refItemHasContent) && !(e.lookout||[]).some(refItemHasContent)
     && !(e.people||[]).some(p=>(p?.name||'').trim() || (p?.text||'').trim())
-    && !(e.books||[]).some(n=>(n?.text||'').trim() || (n?.chapter||'').trim())
+    && !(e.books||[]).some(n=>(n?.text||'').trim() || (n?.chapter||'').trim() || (n?.quotes||[]).length)
     && !(e.nlinks||[]).length);
   // The mantras actually written on a day, blanks dropped — an empty row is a box that was
   // offered and never filled, not a mantra.
@@ -33854,7 +34036,12 @@ const SPRITES = {
               ? e.books.filter(n=>n&&typeof n==='object'&&n.id!=null)
                        .map(n=>({ id:n.id, text:typeof n.text==='string'?n.text:'',
                                   chapter:typeof n.chapter==='string'?n.chapter:'',
-                                  ...(n.rn!=null ? { rn:n.rn } : {}) }))
+                                  ...(n.rn!=null ? { rn:n.rn } : {}),
+                                  // quotes marked in the entry: the passage and your comment on it
+                                  ...(Array.isArray(n.quotes) && n.quotes.length ? { quotes:n.quotes
+                                    .filter(q=>q && typeof q==='object' && q.qid!=null)
+                                    .map(q=>({ qid:q.qid, text:typeof q.text==='string'?q.text:'', comment:typeof q.comment==='string'?q.comment:'',
+                                               at:typeof q.at==='number'?q.at:0, ...(q.rn!=null ? { rn:q.rn } : {}) })) } : {}) }))
               : [],
             people: Array.isArray(e.people)
               ? e.people.filter(p=>p&&typeof p==='object')
@@ -34348,6 +34535,12 @@ const SPRITES = {
           if (ID_KEYS.includes(f)) continue;
           const lv=lIt[f], rv=rIt[f];
           if (JSON.stringify(lv)===JSON.stringify(rv)) continue;
+          if (f==='quotes' && (Array.isArray(lv) || Array.isArray(rv))){
+            const m=new Map();
+            for (const q of [...(Array.isArray(lv)?lv:[]), ...(Array.isArray(rv)?rv:[])])
+              if (q && q.qid!=null && !m.has(String(q.qid))) m.set(String(q.qid), q);
+            lIt[f]=[...m.values()]; continue;
+          }
           const lBlank = (typeof lv==='string') ? !lv.trim() : (lv==null || lv===false);
           const rBlank = (typeof rv==='string') ? !rv.trim() : (rv==null || rv===false);
           if (rBlank) continue;                       // nothing offered for this field
