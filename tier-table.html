@@ -4269,6 +4269,35 @@
   .bk-editbox .rl-btn{ align-self:flex-start; }
   .bk-read-in{ flex:0 1 220px; min-width:120px; }
   .bk-rail-sep{ margin:10px 8px 2px; }
+  /* a book's card: cover on the left, what the book is on the right */
+  .bk-card{ flex-direction:row; align-items:flex-start; gap:14px; border-left:3px solid var(--tcol, var(--accent)); }
+  .bk-cv{ flex:0 0 auto; width:68px; height:100px; object-fit:cover; border-radius:3px 7px 7px 3px;
+    box-shadow:0 2px 8px rgba(0,0,0,.3); background:var(--surface-2); }
+  .bk-cv-ph{ display:grid; place-items:center; cursor:pointer; color:var(--on-accent);
+    background:color-mix(in srgb, var(--tcol, var(--accent)) 70%, var(--surface-2)); font:800 30px/1 ui-serif,Georgia,serif; }
+  .bk-card-body{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:8px; }
+  .bk-card-by{ font:600 13px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); overflow-wrap:anywhere; }
+  .bk-card-row{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .bk-card-row .rl-btn{ font-size:12px; padding:5px 10px; }
+  .bk-mark{ border:1px solid var(--line-2); background:transparent; border-radius:8px; padding:2px 8px; cursor:pointer;
+    font-size:13px; line-height:1.4; color:var(--muted); filter:grayscale(1); opacity:.6; }
+  .bk-mark:hover{ opacity:1; filter:none; }
+  .bk-mark.on{ opacity:1; filter:none; }
+  .bk-mark.on.fav{ color:#ff6f91; border-color:#ff6f91; background:color-mix(in srgb, #ff6f91 14%, transparent); }
+  .bk-mark.on.bad{ border-color:var(--ink-soft); background:var(--surface-2); }
+  .bk-site{ font:700 11.5px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); text-decoration:none;
+    border:1px solid var(--line-2); border-radius:8px; padding:3px 9px; }
+  .bk-site:hover{ color:var(--accent); border-color:var(--accent); }
+  .bk-look{ display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+  .bk-look:empty{ display:none; }
+  .bk-look-row{ display:flex; gap:10px; align-items:center; padding:5px; border-radius:8px; color:var(--ink); }
+  .bk-look-row:hover{ background:var(--surface-2); }
+  .bk-look-cv{ flex:0 0 auto; width:32px; height:48px; object-fit:cover; border-radius:2px 4px 4px 2px; background:var(--surface-2); }
+  .bk-look-t{ flex:1 1 auto; min-width:0; }
+  .bk-look-s{ color:var(--muted); font-size:11px; }
+  .bk-panel > .rl-btn{ align-self:flex-start; }
+  .bk-tag{ display:inline-flex; align-items:center; gap:5px; }
+  .bk-tag-cv{ width:12px; height:17px; object-fit:cover; border-radius:1px 2px 2px 1px; }
   .bk-span{ display:flex; flex-direction:column; gap:10px; }
   #books-view[hidden]{ display:none; }
   .bk-head{ display:flex; align-items:center; gap:10px; }
@@ -8018,7 +8047,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       b.append(dot, nm, c); b.onclick=onClick;
       rail.append(b); return b;
     };
-    if (books.length>1) railRow('All books', null, 0, booksSelected==null, ()=>pickBook(null));
+    if (books.length>1) railRow('All entries', null, 0, booksSelected==null, ()=>pickBook(null));
     const bookRow=b=>{
       const r=railRow(b.title||'(untitled)', b.color, bookNotes(b.id).length, String(booksSelected)===String(b.id),
         ()=>pickBook(b.id), bookIsOpen(b) ? '' : 'tk-hid');
@@ -8039,7 +8068,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // phones: the rail sits far above, so a picker at the top switches books
     const pick=document.createElement('select'); pick.className='rl-btn tk-pick';
     const opt=(v, t)=>{ const o=document.createElement('option'); o.value=v; o.textContent=t; o.selected=String(v)===String(booksSelected??''); pick.append(o); };
-    if (books.length>1) opt('', 'All books');
+    if (books.length>1) opt('', 'All entries');
     for (const b of [...open, ...shut]) opt(b.id, (bookIsOpen(b)?'':'(done) ')+(b.title||'(untitled)'));
     pick.onchange=()=>pickBook(pick.value ? bookById(pick.value)?.id ?? null : null);
 
@@ -8064,7 +8093,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
     if (booksSelected==null){
       const head=document.createElement('div'); head.className='tk-head';
-      const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='All books';
+      const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='All entries, by date';
       head.append(t, spanBtn(books));
       main.append(pick, head);
       const n=books.reduce((s,b)=>s+bookNotes(b.id).length, 0);
@@ -8088,21 +8117,18 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     name.oninput=()=>{ b.title=name.value; persist(); };
     name.onchange=()=>{ save(); renderBooksView(); };
     name.onkeydown=e=>{ if (e.key==='Enter'){ e.preventDefault(); name.blur(); } };
-    const info=document.createElement('button'); info.className='rl-btn'+(booksInfoOpen?' on':''); info.textContent='ⓘ Details';
-    info.title='Author, year, dates, how far in, finished or fell off';
-    info.onclick=()=>{ booksInfoOpen=!booksInfoOpen; renderBooksView(); };
     const more=document.createElement('button'); more.className='rl-btn'; more.textContent='⋯'; more.title='Finish, drop, recolour or delete this book';
     more.onclick=e=>openBookMenu(b, e.clientX, e.clientY);
-    head.append(sw, name, spanBtn([b]), info, more);
+    head.append(sw, name, spanBtn([b]), more);
     main.append(head);
     const ns=bookNotes(b.id), read=bookProgress(b);
     const st=document.createElement('div'); st.className='tk-stat';
-    st.textContent=[[b.author, b.year].filter(Boolean).join(' · '),
-      ns.length+' entr'+(ns.length===1?'y':'ies'),
+    st.textContent=[ns.length+' entr'+(ns.length===1?'y':'ies'),
       'started '+shortDay(b.started),
       b.finished ? 'finished '+shortDay(b.finished) : b.dropped ? 'fell off '+shortDay(bookEndKey(b)) : 'reading now'+(b.chapter?' · at '+b.chapter:''),
       read && read<100 ? read+'% read' : ''].filter(Boolean).join(' · ');
     main.append(st);
+    main.append(bkCard(b));
     if (booksInfoOpen) main.append(bkDetails(b));
     if (booksSpanOn) main.append(bkSpanChart([b]));
 
@@ -8194,8 +8220,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     it.style.setProperty('--tcol', b.color); it.style.borderLeftColor=b.color;
     const line=document.createElement('div'); line.className='ptl-line bk-line';
     if (all){
-      const t=document.createElement('button'); t.className='tk-tag'; t.textContent=b.title||'(untitled)';
-      t.title='Open this book'; t.onclick=()=>pickBook(b.id); line.append(t);
+      const t=document.createElement('button'); t.className='tk-tag bk-tag';
+      const cv=bkCoverEl(b, 'bk-tag-cv'); if (cv) t.append(cv);
+      t.append(b.title||'(untitled)');
+      t.title=(b.author?b.author+' · ':'')+'Open this book'; t.onclick=()=>pickBook(b.id); line.append(t);
     }
     const editing = !all && bkEditDay===e.day && !e.camo;
     if (e.chapter && !editing){ const r=document.createElement('span'); r.className='bk-read'; r.textContent='📖 '+e.chapter; r.title='What you read'; line.append(r); }
@@ -8486,6 +8514,108 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     return row;
   }
+  // ── a book's card: what the book is, apart from your reading of it ──
+  // Cover, author, year, ISBN, your mark (♥ favourite, 👎 bad), and its Goodreads and Amazon
+  // ratings with links. With no link saved, the link searches the site for the title.
+  const bkHttp = u => /^https?:\/\//i.test(String(u||'').trim()) ? String(u).trim() : '';
+  function bkCoverEl(b, cls){
+    const src=bkHttp(b.cover); if (!src) return null;
+    const i=document.createElement('img'); i.className=cls; i.src=src; i.alt=''; i.loading='lazy';
+    i.referrerPolicy='no-referrer';
+    i.onerror=()=>i.remove();
+    return i;
+  }
+  const bkRef = b => [(b.title||'(untitled)')+(b.author?' — '+b.author:'')+(b.year?' ('+b.year+')':''), b.isbn?'ISBN '+b.isbn:'']
+    .filter(Boolean).join('. ');
+  function bkCard(b){
+    const card=document.createElement('div'); card.className='tk-box bk-card';
+    card.style.setProperty('--tcol', b.color);
+    const cv=bkCoverEl(b, 'bk-cv');
+    if (cv) card.append(cv);
+    else {
+      const ph=document.createElement('div'); ph.className='bk-cv bk-cv-ph';
+      ph.textContent=[...String(b.title||'?').trim()][0]||'?';
+      ph.title='No cover — Edit card → Find cover & info, or paste an image URL';
+      ph.onclick=()=>{ booksInfoOpen=true; renderBooksView(); };
+      card.append(ph);
+    }
+    const body=document.createElement('div'); body.className='bk-card-body';
+    const by=document.createElement('div'); by.className='bk-card-by';
+    by.textContent=[b.author||'Author unknown', b.year, b.isbn ? 'ISBN '+b.isbn : ''].filter(Boolean).join(' · ');
+    body.append(by);
+    const row=document.createElement('div'); row.className='bk-card-row';
+    // your mark: click the one that is on again to clear it
+    for (const [k, glyph, word] of [['fav','♥','Favourite'],['bad','👎','Bad']]){
+      const m=document.createElement('button'); m.type='button'; m.className='bk-mark'+(b.mark===k?' on '+k:'');
+      m.textContent=glyph; m.title=b.mark===k ? word+' — click to clear' : 'Mark as '+word.toLowerCase();
+      m.onclick=()=>{ b.mark = b.mark===k ? '' : k; save(); renderBooksView(); };
+      row.append(m);
+    }
+    const q=encodeURIComponent([b.title, b.author].filter(Boolean).join(' '));
+    const site=(name, rating, url, search)=>{
+      const a=document.createElement('a'); a.className='bk-site'; a.target='_blank'; a.rel='noopener noreferrer';
+      a.href=bkHttp(url) || search+q;
+      a.textContent=name+(String(rating||'').trim() ? ' ★'+String(rating).trim() : '')+(bkHttp(url) ? ' ↗' : ' · Search ↗');
+      a.title=bkHttp(url) ? 'Open its '+name+' page' : 'Search '+name+' for this book (save the link under Edit card)';
+      row.append(a);
+    };
+    site('Goodreads', b.grRating, b.grUrl, 'https://www.goodreads.com/search?q=');
+    site('Amazon', b.amzRating, b.amzUrl, 'https://www.amazon.com/s?k=');
+    body.append(row);
+    const acts=document.createElement('div'); acts.className='bk-card-row';
+    const ed=document.createElement('button'); ed.className='rl-btn'+(booksInfoOpen?' on':'');
+    ed.textContent=booksInfoOpen ? '▴ Close card editing' : '✎ Edit card';
+    ed.title='Cover, ISBN, ratings and links — and author, year, dates, how far in';
+    ed.onclick=()=>{ booksInfoOpen=!booksInfoOpen; renderBooksView(); };
+    const cp=document.createElement('button'); cp.className='rl-btn'; cp.textContent='⧉ Copy reference';
+    cp.title='Copy “'+bkRef(b)+'”, to cite it in a note';
+    cp.onclick=()=>copyNoteText(cp, bkRef(b));
+    acts.append(ed, cp);
+    body.append(acts);
+    card.append(body);
+    return card;
+  }
+  // Look the book up in Google Books and Open Library by its title and author, and list the
+  // matches. "Use" fills the card's empty fields (and the cover) from the one picked.
+  async function bkLookup(b, box){
+    const q=[b.title, b.author].filter(Boolean).join(' ').trim();
+    box.replaceChildren();
+    if (!q){ box.textContent='Give the book a title first.'; return; }
+    box.textContent='Searching…';
+    const enc=encodeURIComponent(q), out=[];
+    const [gb, ol]=await Promise.allSettled([
+      fetch('https://www.googleapis.com/books/v1/volumes?maxResults=6&q='+enc).then(r=>r.json()),
+      fetch('https://openlibrary.org/search.json?limit=6&fields=title,subtitle,author_name,first_publish_year,cover_i,isbn&q='+enc).then(r=>r.json())]);
+    if (gb.status==='fulfilled') for (const it of gb.value.items||[]){
+      const v=it.volumeInfo||{}, ids=v.industryIdentifiers||[];
+      out.push({ src:'Google Books', title:(v.title||'')+(v.subtitle?': '+v.subtitle:''), author:(v.authors||[]).join(', '),
+        year:(v.publishedDate||'').slice(0,4), isbn:(ids.find(x=>x.type==='ISBN_13')||ids[0]||{}).identifier||'',
+        cover:String((v.imageLinks||{}).thumbnail||'').replace(/^http:/,'https:') });
+    }
+    if (ol.status==='fulfilled') for (const d of ol.value.docs||[])
+      out.push({ src:'Open Library (1st ed. year)', title:(d.title||'')+(d.subtitle?': '+d.subtitle:''), author:(d.author_name||[]).join(', '),
+        year:d.first_publish_year ? String(d.first_publish_year) : '', isbn:(d.isbn||[])[0]||'',
+        cover:d.cover_i ? 'https://covers.openlibrary.org/b/id/'+d.cover_i+'-M.jpg' : '' });
+    box.replaceChildren();
+    if (!out.length){ box.textContent='No match found (or you are offline).'; return; }
+    for (const r of out){
+      const row=document.createElement('div'); row.className='bk-look-row';
+      const cv=bkCoverEl(r, 'bk-look-cv') || Object.assign(document.createElement('div'), { className:'bk-look-cv' });
+      const t=document.createElement('div'); t.className='bk-look-t';
+      const tt=document.createElement('b'); tt.textContent=r.title||'(untitled)';
+      const sm=document.createElement('div'); sm.className='bk-look-s';
+      sm.textContent=[r.author, r.year, r.isbn?'ISBN '+r.isbn:'', r.src].filter(Boolean).join(' · ');
+      t.append(tt, sm);
+      const use=document.createElement('button'); use.className='rl-btn'; use.textContent='Use';
+      use.onclick=()=>{
+        for (const f of ['author','year','isbn']) if (!String(b[f]||'').trim() && r[f]) b[f]=r[f];
+        if (r.cover) b.cover=r.cover;
+        save(); renderBooksView();
+      };
+      row.append(cv, t, use);
+      box.append(row);
+    }
+  }
   // the book's details: who wrote it, its dates, how far in, and whether it is done
   function bkDetails(b){
     const p=document.createElement('div'); p.className='tk-box bk-panel';
@@ -8499,9 +8629,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       w.append(l,i); return w;
     };
     const day=set=>v=>{ if (/^\d{4}-\d{2}-\d{2}$/.test(v)) set(v); };
+    const look=document.createElement('div'); look.className='bk-look';
+    const lb=document.createElement('button'); lb.className='rl-btn'; lb.textContent='🔍 Find cover & info';
+    lb.title='Search Google Books and Open Library by title and author';
+    lb.onclick=()=>bkLookup(b, look);
+    p.append(lb, look);
     grid.append(
       field('Author',  b.author,  v=>b.author=v,  'who wrote it'),
       field('Year',    b.year,    v=>b.year=v,    'when'),
+      field('ISBN',    b.isbn,    v=>b.isbn=v.trim(), 'ISBN-10 or -13'),
+      field('Cover',   b.cover,   v=>b.cover=v.trim(), 'image URL'),
+      field('Goodreads ★', b.grRating, v=>b.grRating=v.trim(), 'e.g. 4.2'),
+      field('Goodreads link', b.grUrl, v=>b.grUrl=v.trim(), 'https://www.goodreads.com/…'),
+      field('Amazon ★', b.amzRating, v=>b.amzRating=v.trim(), 'e.g. 4.5'),
+      field('Amazon link', b.amzUrl, v=>b.amzUrl=v.trim(), 'https://www.amazon.com/…'),
       field('Chapter', b.chapter, v=>b.chapter=v, 'where you are'),
       field('Started', b.started, day(v=>b.started=v), 'yyyy-mm-dd')
     );
@@ -33737,6 +33878,9 @@ const SPRITES = {
         dropped: !!b.dropped,
         droppedOn: (b.dropped && DAYK.test(b.droppedOn||'')) ? b.droppedOn : null,
         note: typeof b.note==='string'?b.note:'',
+        // the book's card (cover, ISBN, mark, ratings and links), all plain strings
+        ...Object.fromEntries(['cover','isbn','mark','grUrl','amzUrl','grRating','amzRating']
+          .map(f=>[f, typeof b[f]==='string' ? b[f] : (typeof b[f]==='number' ? String(b[f]) : '')])),
         // absent in books saved before there was a percentage: a finished one reads as read
         // through, anything else starts at nothing
         progress: (typeof b.progress==='number'&&isFinite(b.progress)) ? snapPct(b.progress)
@@ -34313,7 +34457,7 @@ const SPRITES = {
         if (!lb){ books.push(rb); bookMerged++; continue; }
         if (!lb.finished && rb.finished){ lb.finished=rb.finished; bookMerged++; }
         if (!lb.dropped && rb.dropped){ lb.dropped=true; lb.droppedOn=rb.droppedOn||null; bookMerged++; }
-        for (const f of ['title','author','year','chapter','note'])
+        for (const f of ['title','author','year','chapter','note','cover','isbn','mark','grUrl','amzUrl','grRating','amzRating'])
           if (!(lb[f]||'').trim() && (rb[f]||'').trim()){ lb[f]=rb[f]; bookMerged++; }
       }
       if (bookMerged) console.info('Merged from remote: '+bookMerged+' book field(s).');
