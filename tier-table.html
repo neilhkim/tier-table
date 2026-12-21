@@ -4213,7 +4213,7 @@
   .tk-subchip.sub{ border-style:dashed; }
   .tk-subchip.on{ opacity:1; background:color-mix(in srgb, var(--scol, var(--accent)) 25%, transparent); }
   .tk-subchip:hover{ opacity:1; }
-  .tk-subadd{ border-style:dotted; color:var(--muted); }
+  .tk-subadd{ border-style:dashed; border-color:var(--accent); color:var(--accent); opacity:.9; }
   .tk-subpick[hidden]{ display:none; }
   .tk-subday .ptl-dot{ border-style:dashed; border-radius:14px; }
   .tk-subday::before{ background:color-mix(in srgb, var(--pcol) 60%, transparent); }
@@ -22413,9 +22413,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const want = trackSubPick[tr.id]!==undefined ? trackSubPick[tr.id] : (sel.length===1 ? sel[0] : '');
       const o=document.createElement('option'); o.value=''; o.textContent='Main track'; subPick.append(o);
       for (const s of subs){ const x=document.createElement('option'); x.value=String(s.id); x.textContent='◐ '+(s.name||'(untitled)'); subPick.append(x); }
-      subPick.value = [...subPick.options].some(x=>x.value===String(want)) ? String(want) : '';
-      subPick.hidden=!subs.length; }
-    subPick.onchange=()=>{ trackSubPick[tr.id]=subPick.value; };
+      const nw=document.createElement('option'); nw.value='*new*'; nw.textContent='+ New subtrack…'; subPick.append(nw);
+      subPick.value = [...subPick.options].some(x=>x.value===String(want)) ? String(want) : ''; }
+    subPick.onchange=async ()=>{
+      if (subPick.value!=='*new*'){ trackSubPick[tr.id]=subPick.value; return; }
+      subPick.value=trackSubPick[tr.id]||'';
+      const s=await askNewSub(tr);   // redraws the view; the new subtrack is then the pick
+      if (s){ trackSubPick[tr.id]=String(s.id); renderTrackView(); }
+    };
     arow.append(date, subPick, ta, go);
     ab.append(al);
     if (!trackAddShut){ ab.append(arow); renderImageStrip(ab, dImgs, true, redraw); }
