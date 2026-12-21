@@ -4309,6 +4309,43 @@
   .bk-field .bk-srcline .bk-revert{ margin-left:0; }
   .bk-field .bk-srcline span{ font:inherit; letter-spacing:0; text-transform:none; color:inherit; }
   .bk-tag{ display:inline-flex; align-items:center; gap:5px; }
+  /* up next: considered books are drawn hollow and dashed — never started */
+  .tk-row.bk-consider .tk-dot{ background:transparent; border:1.5px dashed var(--tcol, var(--accent)); box-sizing:border-box; }
+  .tk-row.bk-consider:not(.on) .tk-nm{ font-style:italic; color:var(--ink-soft); }
+  .tk-row.bk-consider.on{ background:color-mix(in srgb, var(--tcol, var(--accent)) 22%, transparent); color:var(--ink);
+    box-shadow:inset 0 0 0 1.5px var(--tcol, var(--accent)); }
+  .tk-row.bk-consider.on .tk-n{ color:var(--ink-soft); }
+  .tk-row.bk-rankrow{ margin-top:8px; font-size:11.5px; }
+  .tk-row.bk-rankrow .tk-dot{ background:#e8b45f; }
+  .bk-swatch-hollow{ background:transparent; border:2px dashed var(--tcol, var(--accent)); }
+  .bk-ban{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 12px; border-radius:12px;
+    border:1.5px dashed var(--tcol, var(--accent)); background:color-mix(in srgb, var(--tcol, var(--accent)) 8%, transparent); }
+  .bk-ban > div{ flex:1 1 240px; min-width:0; }
+  .bk-ban-t{ font:800 13px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--ink); }
+  .bk-ban-s{ font-size:12px; line-height:1.45; color:var(--ink-soft); }
+  .bk-scores{ flex-direction:row; flex-wrap:wrap; align-items:center; gap:10px 18px; }
+  .bk-scale{ display:inline-flex; align-items:center; gap:3px; }
+  .bk-scale-l{ font:700 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin-right:5px; }
+  .bk-pip{ width:13px; height:13px; padding:0; border-radius:50%; cursor:pointer; border:1.5px solid var(--line);
+    background:transparent; }
+  .bk-pip.on{ background:var(--accent); border-color:var(--accent); }
+  .bk-pip:hover{ border-color:var(--accent); }
+  .bk-score{ font:800 13px/1 ui-monospace,monospace; color:var(--ink); min-width:22px; text-align:right; }
+  .bk-scores .bk-score{ font-size:12px; color:var(--ink-soft); }
+  /* the ranking list: numbers, the top three in gold, silver and bronze */
+  .bk-rlist{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
+  .bk-ritem{ display:flex; align-items:center; gap:10px; padding:7px 8px; border-radius:10px; flex-wrap:wrap;
+    background:var(--row-bg); border:1px solid var(--line-2); border-left:3px dashed var(--tcol, var(--accent)); }
+  .bk-rk{ flex:0 0 26px; text-align:center; font:800 16px/1 ui-monospace,monospace; color:var(--muted); }
+  .bk-rk.top1{ color:#e8b45f; } .bk-rk.top2{ color:#aeb4c2; } .bk-rk.top3{ color:#c98a5a; }
+  .bk-rcv{ flex:0 0 auto; width:30px; height:44px; object-fit:cover; border-radius:2px 4px 4px 2px; font-size:16px; }
+  .bk-rt{ flex:1 1 180px; min-width:0; }
+  .bk-rtitle{ border:0; background:none; padding:0; cursor:pointer; text-align:left; color:var(--ink);
+    font:700 13px/1.3 ui-sans-serif,system-ui,sans-serif; }
+  .bk-rtitle:hover{ color:var(--accent); }
+  .bk-rsub{ font:600 10.5px/1.4 ui-monospace,monospace; color:var(--muted); }
+  .bk-rscales{ display:flex; flex-direction:column; gap:4px; }
+  .bk-rscales .bk-scale-l{ min-width:82px; }
   /* a quote: the passage set off like a quotation, your comment under it */
   .bk-qlist{ display:flex; flex-direction:column; gap:6px; margin-top:8px; }
   .bk-quote{ display:flex; flex-direction:column; gap:5px; border-left:3px solid var(--tcol, var(--accent));
@@ -8043,20 +8080,160 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let bkEditDay = null;      // the day of the entry being edited, in the picked book
   const bkDraft = {};        // book id -> { read, text } of the entry being written
   let bkDraftDay = null;     // the day a new entry goes on; null = today
+  // ── up next: books you are considering, never started ──
+  // A considered book has no start date (started is null), so it has no entries, no span
+  // bar and no place in the journal. It is ranked by two scores you give it, 1–5 each:
+  // how important it is, and how willing you are to read it now. Rank = importance × willing.
+  const BK_RANK = '*rank*';  // booksSelected for the ranking page
+  const bkScore2 = b => (b.imp||0)*(b.will||0);
+  // considered books, best first; one not scored on both goes to the bottom, by title
+  function bkUpNext(){
+    return books.filter(b=>b.considering).sort((a,b)=>{
+      const sa=bkScore2(a), sb=bkScore2(b);
+      if (!sa !== !sb) return sa ? -1 : 1;
+      return sb-sa || (b.imp||0)-(a.imp||0) || String(a.title).localeCompare(String(b.title));
+    });
+  }
+  const bkRankOf = b => { if (!bkScore2(b)) return null; const i=bkUpNext().indexOf(b); return i<0 ? null : i+1; };
+  function bkStartReading(b){
+    b.considering=false; b.started=todayKey(); booksSelected=b.id; bkEditDay=null;
+    save(); renderBooksView();
+  }
+  // Back to the list: only while nothing has been written about it, since entries need a start.
+  function bkBackToList(b){
+    if (bookNotes(b.id).length) return askNotice('“'+(b.title||'(untitled)')+'” already has entries, so it stays started.');
+    b.considering=true; b.started=null; b.finished=null; b.dropped=false; b.droppedOn=null;
+    if (!b.listed) b.listed=todayKey();
+    save(); renderBooksView();
+  }
+  // A 1–5 scale of dots; clicking the dot that is already the value clears it.
+  function bkScale(b, key, label, title){
+    const w=document.createElement('span'); w.className='bk-scale'; w.title=title;
+    const l=document.createElement('span'); l.className='bk-scale-l'; l.textContent=label;
+    w.append(l);
+    for (let i=1; i<=5; i++){
+      const d=document.createElement('button'); d.type='button'; d.className='bk-pip'+(i<=(b[key]||0)?' on':'');
+      d.title=label+' '+i+' of 5'+(b[key]===i?' — click to clear':'');
+      d.onclick=ev=>{ ev.stopPropagation(); b[key] = b[key]===i ? 0 : i; save(); renderBooksView(); };
+      w.append(d);
+    }
+    return w;
+  }
+  const BK_IMP_T='How important this book is to you (1–5)';
+  const BK_WILL_T='How willing you are to read it now (1–5) — this changes, so update it as it does';
+  // The banner that says, plainly, that this book has not been started.
+  function bkNotStarted(b){
+    const ban=document.createElement('div'); ban.className='bk-ban';
+    const t=document.createElement('div'); t.className='bk-ban-t';
+    const r=bkRankOf(b);
+    t.textContent='Not started — only being considered'+(r ? ' · #'+r+' on your list' : ' · not ranked yet');
+    const s=document.createElement('div'); s.className='bk-ban-s';
+    s.textContent='On your list since '+(b.listed ? shortDay(b.listed) : 'some time')+'. No start date, no entries, and it is not in the journal until you start it.';
+    const go=document.createElement('button'); go.className='rl-btn accent'; go.textContent='▶ Start reading today';
+    go.title='Start it: today becomes its start date, and it moves to Reading now';
+    go.onclick=()=>bkStartReading(b);
+    const txt=document.createElement('div'); txt.append(t, s);
+    ban.append(txt, go);
+    return ban;
+  }
+  // The page of one considered book: the banner, its scores, its card, and the note about it.
+  function bkConsiderPage(b, main, pick){
+    main.style.setProperty('--tcol', b.color);
+    main.append(pick);
+    const head=document.createElement('div'); head.className='tk-head';
+    const sw=document.createElement('button'); sw.className='tk-swatch bk-swatch-hollow'; sw.title='Colour of this book';
+    sw.onclick=e=>bkColorMenu(b, e.clientX, e.clientY);
+    const name=document.createElement('input'); name.className='tk-name'; name.type='text';
+    name.value=b.title||''; name.placeholder='Title';
+    name.oninput=()=>{ b.title=name.value; persist(); };
+    name.onchange=()=>{ save(); renderBooksView(); };
+    name.onkeydown=e=>{ if (e.key==='Enter'){ e.preventDefault(); name.blur(); } };
+    const more=document.createElement('button'); more.className='rl-btn'; more.textContent='⋯'; more.title='Start, recolour or delete this book';
+    more.onclick=e=>openBookMenu(b, e.clientX, e.clientY);
+    head.append(sw, name, more);
+    main.append(head, bkNotStarted(b));
+    const sc=document.createElement('div'); sc.className='tk-box bk-scores';
+    sc.append(bkScale(b, 'imp', 'Importance', BK_IMP_T), bkScale(b, 'will', 'Willing now', BK_WILL_T));
+    const sv=document.createElement('span'); sv.className='bk-score';
+    sv.textContent=bkScore2(b) ? '= '+bkScore2(b) : 'score both to rank it';
+    sv.title='Rank score: importance × willingness now (up to 25)';
+    sc.append(sv);
+    main.append(sc, bkCard(b));
+    const ab=document.createElement('div'); ab.className='tk-box';
+    const al=document.createElement('div'); al.className='tk-lbl tk-lbl-static'; al.textContent='Why it is on your list';
+    const bnote=document.createElement('textarea'); bnote.className='tk-ta'; bnote.rows=1;
+    bnote.placeholder='Who recommended it, what you hope to get from it, why now or why later…';
+    bnote.value=b.note||'';
+    bnote.oninput=()=>{ b.note=bnote.value; persist(); trackGrow(bnote); };
+    bnote.onblur=()=>save();
+    trackQueueGrow(bnote);
+    ab.append(al, bnote);
+    main.append(ab);
+  }
+  // The ranking: every considered book, numbered, best first (nbooks' rank list).
+  function bkRankPage(main, pick, addAs, pickBook){
+    main.append(pick);
+    const head=document.createElement('div'); head.className='tk-head';
+    const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='🏆 Up next';
+    const add=document.createElement('button'); add.className='rl-btn'; add.textContent='+ Consider a book';
+    add.title='Put a book on the list, without starting it'; add.onclick=()=>addAs(true);
+    head.append(t, add);
+    main.append(head);
+    const ups=bkUpNext();
+    const st=document.createElement('div'); st.className='tk-stat';
+    st.textContent=ups.length+' book'+(ups.length===1?'':'s')+' on your list, none of them started · ranked by importance × willing now';
+    main.append(st);
+    if (!ups.length){
+      const e=document.createElement('div'); e.className='tk-empty';
+      e.textContent='Nothing on the list. “+ Consider a book” adds one you have not started.';
+      main.append(e); return;
+    }
+    const ol=document.createElement('ol'); ol.className='bk-rlist';
+    let n=0;
+    for (const b of ups){
+      const li=document.createElement('li'); li.className='bk-ritem'; li.style.setProperty('--tcol', b.color);
+      const ranked=!!bkScore2(b);
+      const rk=document.createElement('span'); rk.className='bk-rk'+(ranked && n<3 ? ' top'+(n+1) : '');
+      rk.textContent=ranked ? String(++n) : '–';
+      rk.title=ranked ? '#'+n+' on your list' : 'Not ranked: give it both scores';
+      const cv=bkCoverEl(b, 'bk-rcv');
+      const ph=cv || Object.assign(document.createElement('div'), { className:'bk-rcv bk-cv-ph', textContent:[...String(b.title||'?').trim()][0]||'?' });
+      const tx=document.createElement('div'); tx.className='bk-rt';
+      const tt=document.createElement('button'); tt.className='bk-rtitle'; tt.textContent=b.title||'(untitled)';
+      tt.title='Open it'; tt.onclick=()=>pickBook(b.id);
+      const sm=document.createElement('div'); sm.className='bk-rsub';
+      sm.textContent=[b.author, b.year, 'not started', b.listed ? 'listed '+shortDay(b.listed) : ''].filter(Boolean).join(' · ');
+      tx.append(tt, sm);
+      const scs=document.createElement('div'); scs.className='bk-rscales';
+      scs.append(bkScale(b, 'imp', 'Importance', BK_IMP_T), bkScale(b, 'will', 'Willing now', BK_WILL_T));
+      const sv=document.createElement('span'); sv.className='bk-score'; sv.textContent=ranked ? String(bkScore2(b)) : '';
+      sv.title='Importance × willing now';
+      const go=document.createElement('button'); go.className='rl-btn'; go.textContent='▶ Start';
+      go.title='Start reading it today'; go.onclick=()=>bkStartReading(b);
+      li.append(rk, ph, tx, scs, sv, go);
+      li.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openBookMenu(b, e.clientX, e.clientY); });
+      ol.append(li);
+    }
+    main.append(ol);
+  }
   function renderBooksView(){
     showViewContainer('books');
     const root=$('#books-view'); root.innerHTML='';
     // the board's press-to-pan lives on an ancestor; text here is for selecting, not dragging
     root.onpointerdown=e=>e.stopPropagation();
-    if (booksSelected!=null && !bookById(booksSelected)) booksSelected=null;
+    if (booksSelected!=null && booksSelected!==BK_RANK && !bookById(booksSelected)) booksSelected=null;
     if (booksSelected==null && books.length===1) booksSelected=books[0].id;
-    const open=booksReading();
-    const shut=books.filter(b=>!bookIsOpen(b)).sort((a,b)=>bookEndKey(b).localeCompare(bookEndKey(a)));
-    const addBook=()=>openBookAdd((title,author,year)=>{
+    const open=booksReading(), ups=bkUpNext();
+    const shut=books.filter(b=>!b.considering && !bookIsOpen(b)).sort((a,b)=>bookEndKey(b).localeCompare(bookEndKey(a)));
+    const begun=books.filter(b=>!b.considering);
+    // consider=true: on the list only, never started
+    const addAs=consider=>openBookAdd((title,author,year)=>{
       const b=newBook(title,author,year);
+      if (consider){ b.considering=true; b.started=null; b.listed=todayKey(); }
       books.push(b); booksSelected=b.id; bkEditDay=null;
       save(); renderBooksView();
     });
+    const addBook=()=>addAs(false);
     const pickBook=id=>{ booksSelected=id; bkEditDay=null; renderBooksView(); };
 
     // ── the rail: every book, reading now first, then the finished and dropped ones ──
@@ -8065,7 +8242,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const h=document.createElement('h4'); h.textContent='Books';
     const cnt=document.createElement('span'); cnt.className='nv-count'; cnt.textContent=books.length;
     const add=document.createElement('button'); add.className='rl-btn'; add.textContent='+ New';
-    add.title='Start a book you are reading'; add.onclick=addBook;
+    add.title='Add a book: one you are starting, or one you are only considering';
+    add.onclick=e=>openCtxMenu(e.clientX, e.clientY, [
+      { label:'Start reading it (today)', fn:()=>addAs(false) },
+      { label:'Consider it (not started, up next)', fn:()=>addAs(true) },
+    ]);
     rh.append(h, cnt, add); rail.append(rh);
     const railRow=(label, color, n, on, onClick, cls)=>{
       const b=document.createElement('button'); b.className='tk-row'+(on?' on':'')+(cls?' '+cls:'');
@@ -8078,12 +8259,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     };
     if (books.length>1) railRow('All entries', null, 0, booksSelected==null, ()=>pickBook(null));
     const bookRow=b=>{
-      const r=railRow(b.title||'(untitled)', b.color, bookNotes(b.id).length, String(booksSelected)===String(b.id),
-        ()=>pickBook(b.id), bookIsOpen(b) ? '' : 'tk-hid');
-      r.title=(b.author?b.author+' · ':'')+(b.finished?'Finished '+b.finished:b.dropped?'Fell off':'Reading now')+'\n\nRight-click for more';
+      // a considered book: a hollow marker and its rank in place of an entry count
+      const r=railRow(b.title||'(untitled)', b.color, b.considering ? '' : bookNotes(b.id).length, String(booksSelected)===String(b.id),
+        ()=>pickBook(b.id), b.considering ? 'bk-consider' : bookIsOpen(b) ? '' : 'tk-hid');
+      if (b.considering){ const rk=bkRankOf(b); r.querySelector('.tk-n').textContent = rk ? '#'+rk : '–'; }
+      r.title=(b.author?b.author+' · ':'')+(b.considering?'Not started — only being considered':b.finished?'Finished '+b.finished:b.dropped?'Fell off':'Reading now')+'\n\nRight-click for more';
       r.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openBookMenu(b, e.clientX, e.clientY); });
     };
     for (const b of open) bookRow(b);
+    // the list of books not started yet, with its ranking page
+    railRow('🏆 Up next · not started', null, ups.length, booksSelected===BK_RANK, ()=>pickBook(BK_RANK), 'bk-rankrow');
+    for (const b of ups) bookRow(b);
     if (shut.length){
       const l=document.createElement('div'); l.className='tk-lbl tk-lbl-static bk-rail-sep'; l.textContent='Finished · fell off';
       rail.append(l);
@@ -8098,8 +8284,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const pick=document.createElement('select'); pick.className='rl-btn tk-pick';
     const opt=(v, t)=>{ const o=document.createElement('option'); o.value=v; o.textContent=t; o.selected=String(v)===String(booksSelected??''); pick.append(o); };
     if (books.length>1) opt('', 'All entries');
-    for (const b of [...open, ...shut]) opt(b.id, (bookIsOpen(b)?'':'(done) ')+(b.title||'(untitled)'));
-    pick.onchange=()=>pickBook(pick.value ? bookById(pick.value)?.id ?? null : null);
+    for (const b of open) opt(b.id, b.title||'(untitled)');
+    opt(BK_RANK, '🏆 Up next (not started)');
+    for (const b of ups) opt(b.id, '(not started) '+(b.title||'(untitled)'));
+    for (const b of shut) opt(b.id, '(done) '+(b.title||'(untitled)'));
+    pick.onchange=()=>pickBook(pick.value===BK_RANK ? BK_RANK : pick.value ? bookById(pick.value)?.id ?? null : null);
 
     if (!books.length){
       const box=document.createElement('div'); box.className='tk-box tk-welcome';
@@ -8120,21 +8309,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       return s;
     };
 
+    if (booksSelected===BK_RANK) return bkRankPage(main, pick, addAs, pickBook);
     if (booksSelected==null){
       const head=document.createElement('div'); head.className='tk-head';
       const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='All entries, by date';
-      head.append(t, spanBtn(books));
+      head.append(t, spanBtn(begun));
       main.append(pick, head);
       const n=books.reduce((s,b)=>s+bookNotes(b.id).length, 0);
       const st=document.createElement('div'); st.className='tk-stat';
-      st.textContent=n+' entr'+(n===1?'y':'ies')+' · '+books.length+' books · '+open.length+' reading now';
+      st.textContent=n+' entr'+(n===1?'y':'ies')+' · '+begun.length+' books started · '+open.length+' reading now · '+ups.length+' up next';
       main.append(st);
-      if (booksSpanOn) main.append(bkSpanChart(books));
-      main.append(bkTimeline(books, true, pickBook));
+      if (booksSpanOn) main.append(bkSpanChart(begun));
+      main.append(bkTimeline(begun, true, pickBook));
       return;
     }
 
     const b=bookById(booksSelected);
+    if (b.considering) return bkConsiderPage(b, main, pick);
     main.style.setProperty('--tcol', b.color);
     main.append(pick);
     // ── head: colour, title, what state it is in ──
@@ -8491,7 +8682,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'Custom hex…', fn:()=>openHexPopup(x, y, b.color, set) }]);
   }
   function openBookMenu(b, x, y){
+    if (b.considering) return openCtxMenu(x, y, [
+      { label:'▶ Start reading (today)', fn:()=>bkStartReading(b) },
+      { label:'Colour ▸', fn:()=>bkColorMenu(b, x, y) },
+      { label:'Delete book…', danger:true, fn:async ()=>{
+        if (!await askConfirm('Delete “'+(b.title||'(untitled)')+'” from your list?', 'It was never started, so nothing else goes with it.')) return;
+        books=books.filter(z=>z!==b); booksSelected=BK_RANK; save(); renderBooksView(); } },
+    ]);
     openCtxMenu(x, y, [
+      ...(bookNotes(b.id).length ? [] : [{ label:'Back to the list (not started)', fn:()=>bkBackToList(b) }]),
       { label:b.finished ? 'Reopen (not finished)' : 'Mark finished', fn:()=>{
         b.finished = b.finished ? null : todayKey(); if (b.finished){ b.dropped=false; b.droppedOn=null; } save(); renderBooksView(); } },
       { label:b.dropped ? 'Back to reading it' : 'Fell off it', fn:()=>{
@@ -8946,12 +9145,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       field('Goodreads link', b.grUrl, v=>b.grUrl=v.trim(), 'https://www.goodreads.com/…', 'grUrl'),
       field('Amazon ★', b.amzRating, v=>b.amzRating=v.trim(), 'e.g. 4.5'),
       field('Amazon link', b.amzUrl, v=>b.amzUrl=v.trim(), 'https://www.amazon.com/…', 'amzUrl'),
+    );
+    // a book only being considered has no reading to describe: no chapter, dates or progress
+    p.append(grid);
+    if (b.considering) return p;
+    grid.append(
       field('Chapter', b.chapter, v=>b.chapter=v, 'where you are'),
       field('Started', b.started, day(v=>b.started=v), 'yyyy-mm-dd')
     );
     if (b.finished) grid.append(field('Finished', b.finished, day(v=>b.finished=v), 'yyyy-mm-dd'));
     if (b.dropped)  grid.append(field('Fell off', b.droppedOn||bookEndKey(b), day(v=>b.droppedOn=v), 'yyyy-mm-dd'));
-    p.append(grid);
     const pl=document.createElement('div'); pl.className='bk-noteshead'; pl.textContent='How far in';
     p.append(pl);
     p.append(pctScrubRow(bookProgress(b), v=>{
@@ -23788,7 +23991,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Books saved before there was a percentage have none; a finished one is by definition read
   // through, so it reads as 100 rather than as 0.
   const bookProgress = b => snapPct(b && b.progress!=null ? b.progress : (b && b.finished ? 100 : 0));
-  const bookIsOpen = b => !!b && !b.finished && !b.dropped;
+  const bookIsOpen = b => !!b && !b.considering && !b.finished && !b.dropped;
   // Reading now, most recently started first — what the daily view shows.
   const booksReading = () => books.filter(bookIsOpen)
     .sort((a,b)=>String(b.started||'').localeCompare(String(a.started||'')));
@@ -34216,7 +34419,12 @@ const SPRITES = {
         author: typeof b.author==='string'?b.author:'',
         year: typeof b.year==='string'?b.year:(typeof b.year==='number'?String(b.year):''),
         chapter: typeof b.chapter==='string'?b.chapter:'',
-        started: DAYK.test(b.started||'') ? b.started : todayKey(),
+        // a book only being considered was never started, and keeps no start date
+        considering: !!b.considering,
+        started: b.considering ? null : (DAYK.test(b.started||'') ? b.started : todayKey()),
+        listed: DAYK.test(b.listed||'') ? b.listed : null,
+        imp: Number.isInteger(b.imp) && b.imp>=0 && b.imp<=5 ? b.imp : 0,
+        will: Number.isInteger(b.will) && b.will>=0 && b.will<=5 ? b.will : 0,
         finished: DAYK.test(b.finished||'') ? b.finished : null,
         dropped: !!b.dropped,
         droppedOn: (b.dropped && DAYK.test(b.droppedOn||'')) ? b.droppedOn : null,
@@ -34815,6 +35023,9 @@ const SPRITES = {
       for (const rb of remote.books){
         const lb=rb && books.find(x=>String(x.id)===String(rb.id));
         if (lb && rb.src && typeof rb.src==='object' && !Object.keys(lb.src||{}).length && Object.keys(rb.src).length){ lb.src={ ...rb.src }; bookMerged++; }
+        if (lb && lb.considering && !rb.considering && rb.started){ lb.considering=false; lb.started=rb.started; bookMerged++; }
+        for (const f of ['imp','will']) if (lb && !lb[f] && rb[f]){ lb[f]=rb[f]; bookMerged++; }
+        if (lb && !lb.listed && rb.listed){ lb.listed=rb.listed; bookMerged++; }
       }
       if (bookMerged) console.info('Merged from remote: '+bookMerged+' book field(s).');
     }
