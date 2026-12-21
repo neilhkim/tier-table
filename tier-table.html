@@ -17154,7 +17154,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     sortBox.append('Sort', sortSel, sortDir);
     const pcnt=document.createElement('span'); pcnt.className='nv-count proj-count'; pcnt.textContent=projects.length;
     pcnt.title=projects.length+(projects.length===1?' project':' projects');
-    top.append(h,pcnt,add,layBox);
+    // completed projects, newest first: pick one to reopen it here (its tickets stay completed)
+    const doneP=document.createElement('button'); doneP.className='rl-btn'; doneP.textContent='✓ Completed ('+completedProjects.length+')';
+    doneP.title='Reopen a completed project'; doneP.disabled=!completedProjects.length;
+    doneP.onclick=()=>{ const r=doneP.getBoundingClientRect();
+      openCtxMenu(r.left, r.bottom+4, [...completedProjects].sort((a,b)=>(b.completedAt||0)-(a.completedAt||0)).map(p=>({
+        label:'↺ '+p.name+' · '+dayStamp(p.completedAt), fn:()=>reopenProject(p.name) }))
+        .concat([{ label:'Open the Completed projects list…', fn:()=>openDrawer('completed-projects') }])); };
+    top.append(h,pcnt,add,doneP,layBox);
     if (projLayout==='free') top.append(arrange);
     top.append(rowsBox,sortBox,foldAll,oneBtn,hdrOnly);
     if (!only) wrap.append(top);
