@@ -4196,6 +4196,7 @@
     font:700 11px/1.2 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; color:var(--muted); }
   .tk-hidfold:hover{ color:var(--accent); }
   .tk-row.tk-hid:not(.on){ opacity:.55; }
+  .tk-pick{ display:none; }
   /* on a phone, room to scroll past the last entry, so the entry box can be brought up to mid-screen
      instead of being typed into at the very bottom edge */
   @media (max-width:720px), (hover:none) and (pointer:coarse){
@@ -4204,6 +4205,7 @@
   @media (max-width:720px){
     #track-view{ flex-direction:column; }
     .tk-rail{ position:static; flex:none; width:100%; }
+    .tk-pick{ display:block; align-self:stretch; font-size:15px; }
     /* stacked, each part takes the screen's width (flex-start let a part grow as wide as its widest line) */
     #track-view > *{ align-self:stretch; width:100%; max-width:100%; }
   }
@@ -22101,6 +22103,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
     const main=document.createElement('div'); main.className='tk-main';
     root.append(main);
+    // phones: the rail sits far above the timeline, so a picker in the pinned top switches tracks
+    const pick=document.createElement('select'); pick.className='rl-btn tk-pick';
+    const opt=(v, t)=>{ const o=document.createElement('option'); o.value=v; o.textContent=t; o.selected=String(v)===String(trackSel); pick.append(o); };
+    if (live.length>1) opt(TRACK_ALL, 'All tracks');
+    for (const t of [...live, ...hid]) opt(t.id, (t.hidden?'(hidden) ':'')+(t.name||'(untitled track)'));
+    pick.onchange=()=>{ const t=all.find(t=>String(t.id)===pick.value);
+      trackSel = t ? t.id : TRACK_ALL; trackEditNote=null; trackEditDraft=null; persist(); renderTrackView(); };
 
     if (!all.length){
       const box=document.createElement('div'); box.className='tk-box tk-welcome';
@@ -22132,7 +22141,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const head=document.createElement('div'); head.className='tk-head';
       const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='All tracks';
       head.append(t, trackSizeBox(), trackOrderBtn(), tlCopyBtn(()=>main, ()=>'⏱ All tracks'));
-      main.append(head);
+      main.append(pick, head);
       const evs=live.flatMap(trackEvents);
       const st=document.createElement('div'); st.className='tk-stat';
       st.textContent=evs.length+' entr'+(evs.length===1?'y':'ies')+' across '+live.length+' tracks';
@@ -22147,7 +22156,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // the head, the brainstorm, what is open and the new-note box stay pinned above the
     // timeline, which scrolls under them (each box folds, to give the timeline the room)
     const top=document.createElement('div'); top.className='tk-top';
-    main.append(top);
+    main.append(top); top.append(pick);
 
     // ── head: colour, name, counts ──
     const head=document.createElement('div'); head.className='tk-head';
