@@ -4270,7 +4270,10 @@
   .bk-read-in{ flex:0 1 220px; min-width:120px; }
   .bk-rail-sep{ margin:10px 8px 2px; }
   /* a book's card: cover on the left, what the book is on the right */
-  .bk-card{ flex-direction:row; align-items:flex-start; gap:14px; border-left:3px solid var(--tcol, var(--accent)); }
+  .bk-card{ gap:12px; border-left:3px solid var(--tcol, var(--accent)); }
+  .bk-card-top{ display:flex; align-items:flex-start; gap:14px; }
+  /* the editing fields sit on the card itself, under a hairline */
+  .bk-card > .bk-panel{ background:none; border:0; border-top:1px solid var(--line-2); border-radius:0; padding:12px 0 0; }
   .bk-cv{ flex:0 0 auto; width:68px; height:100px; object-fit:cover; border-radius:3px 7px 7px 3px;
     box-shadow:0 2px 8px rgba(0,0,0,.3); background:var(--surface-2); }
   .bk-cv-ph{ display:grid; place-items:center; cursor:pointer; color:var(--on-accent);
@@ -4400,6 +4403,8 @@
   .jr-book-ch{ flex:0 0 auto; width:62px; background:var(--row-bg); color:var(--ink);
     border:1px solid var(--line); border-radius:6px; padding:3px 6px; font-size:11px; outline:none; }
   .jr-book-ch:focus{ border-color:var(--accent); }
+  .jr-book-rd{ width:96px; }
+  .jr-bk-quote{ cursor:pointer; }
 
   /* ── image manager ── */
   .imgmgr-bar{ display:flex; align-items:center; gap:10px; margin-bottom:10px; }
@@ -8144,7 +8149,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       read && read<100 ? read+'% read' : ''].filter(Boolean).join(' · ');
     main.append(st);
     main.append(bkCard(b));
-    if (booksInfoOpen) main.append(bkDetails(b));
     if (booksSpanOn) main.append(bkSpanChart([b]));
 
     // ── about the book: the standing note, as against the entries, which are one day each ──
@@ -8705,14 +8709,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function bkCard(b){
     const card=document.createElement('div'); card.className='tk-box bk-card';
     card.style.setProperty('--tcol', b.color);
+    // the card's top (cover and facts) and, while editing, its fields below — one plate
+    const top=document.createElement('div'); top.className='bk-card-top';
+    card.append(top);
     const cv=bkCoverEl(b, 'bk-cv');
-    if (cv) card.append(cv);
+    if (cv) top.append(cv);
     else {
       const ph=document.createElement('div'); ph.className='bk-cv bk-cv-ph';
       ph.textContent=[...String(b.title||'?').trim()][0]||'?';
       ph.title='No cover — Edit card → Find cover & info, or paste an image URL';
       ph.onclick=()=>{ booksInfoOpen=true; renderBooksView(); };
-      card.append(ph);
+      top.append(ph);
     }
     const body=document.createElement('div'); body.className='bk-card-body';
     const by=document.createElement('div'); by.className='bk-card-by';
@@ -8754,7 +8761,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       acts.append(ed, cp, qc);
     } else acts.append(ed, cp);
     body.append(acts);
-    card.append(body);
+    top.append(body);
+    if (booksInfoOpen) card.append(bkDetails(b));
     return card;
   }
   // Look the book up in Google Books and Open Library by its title and author, and list the
@@ -14279,7 +14287,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // book that today happens to change. The note is the day's.
   function journalBooks(key){
     const box=document.createElement('div'); box.className='jr-books';
-    const open=booksReading();
+    // the books being read, plus any finished or dropped book that has an entry on this day
+    // (written here before, or in the Books view)
+    const has=r=>!!r && ((r.text||'').trim() || (r.chapter||'').trim() || (r.quotes||[]).length);
+    const open=[...booksReading(), ...books.filter(b=>!bookIsOpen(b) && has(bookNoteFor(key, b.id, false)))];
     if (!open.length){
       const e=document.createElement('div'); e.className='jr-empty';
       e.textContent='Nothing on the go — “+ New book” starts one.';
@@ -14299,6 +14310,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const by=document.createElement('span'); by.className='jr-book-by';
       by.textContent=[b.author, b.year].filter(Boolean).join(' · ');
       head.append(by);
+      // what was read this day: the entry's own field, the same one the Books view fills
+      const rdLbl=document.createElement('span'); rdLbl.className='jr-book-chlbl'; rdLbl.textContent='read';
+      const rd=document.createElement('input'); rd.className='jr-book-ch jr-book-rd'; rd.type='text';
+      rd.placeholder='ch., pp.'; rd.value=(bookNoteFor(key, b.id, false)||{}).chapter||'';
+      rd.title='What you read this day — ch. 3, pp. 40–80…';
+      rd.dataset.jrKey=key; rd.dataset.jrField='book:'+b.id+':read';
+      rd.oninput=()=>{ bookNoteFor(key, b.id, true).chapter=rd.value; persist(); };
+      rd.onblur=()=>{ pruneJournal(); save(); };
+      rd.addEventListener('pointerdown', e=>e.stopPropagation());
+      head.append(rdLbl, rd);
+      if (!bookIsOpen(b)){
+        const st=document.createElement('span'); st.className='jr-book-chlbl';
+        st.textContent=b.finished ? '✓ finished '+shortDay(b.finished) : 'fell off';
+        head.append(st);
+        card.append(head);
+      } else {
       // chapter: small, inline, and saved as you type like every other field here
       const chLbl=document.createElement('span'); chLbl.className='jr-book-chlbl'; chLbl.textContent='at';
       const ch=document.createElement('input'); ch.className='jr-book-ch'; ch.type='text';
@@ -14310,6 +14337,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ch.addEventListener('pointerdown', e=>e.stopPropagation());
       head.append(chLbl, ch);
       card.append(head);
+      }
 
       const row=bookNoteFor(key, b.id, false);
       const ta=document.createElement('textarea'); ta.className='jr-input'; ta.rows=2;
@@ -14321,6 +14349,21 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ta.addEventListener('pointerdown', e=>e.stopPropagation());
       queueGrow(ta);
       card.append(camouflage(ta, c=>journalEntry(key,c), 'book:'+b.id, ()=>bookNoteFor(key, b.id, false)?.text));
+      // quotes marked on this day's entry; a click opens it in the Books view
+      const qs=(row && !isCamo(journalEntry(key,false), 'book:'+b.id) && Array.isArray(row.quotes)) ? row.quotes : [];
+      if (qs.length){
+        const ql=document.createElement('div'); ql.className='bk-qlist';
+        for (const q of qs){
+          const qe=document.createElement('div'); qe.className='bk-quote jr-bk-quote'; qe.style.setProperty('--tcol', b.color);
+          qe.title='Open this day’s entry in the Books view';
+          const qt=document.createElement('div'); qt.className='bk-qtext'; qt.textContent=q.text||'(no passage yet)'; qe.append(qt);
+          if ((q.comment||'').trim()){ const qc=document.createElement('div'); qc.className='bk-qcom'; qc.textContent=q.comment.trim(); qe.append(qc); }
+          qe.onclick=()=>{ if (String(getSelection()||'').trim()) return;
+            booksSelected=b.id; bkEditDay=null; setView('books'); requestAnimationFrame(()=>bkShowEntry(b.id, key)); };
+          ql.append(qe);
+        }
+        card.append(ql);
+      }
       box.append(card);
     }
     box.append(journalBookAdd());
@@ -14412,7 +14455,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (f==='ok') return moodOf(e)!=null || !!((e.okFeeling||'').trim() || (e.okWhy||'').trim());
     if (f==='letters') return onlyLettersOf(e).length>0;
     if (f==='mantra') return mantrasOf(e).length>0;
-    if (f==='books') return (e.books||[]).some(b=>(b.text||'').trim() || (b.chapter||'').trim());
+    if (f==='books') return (e.books||[]).some(b=>(b.text||'').trim() || (b.chapter||'').trim() || (b.quotes||[]).length);
     return !!(e[f]||'').trim();
   }
   // Wires a section: a ●/○ mark on its heading kept current as you type, and a click on the
