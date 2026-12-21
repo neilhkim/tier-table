@@ -4232,11 +4232,11 @@
     #track-view{ padding-bottom:55vh; }
   }
   @media (max-width:720px){
-    #track-view{ flex-direction:column; }
+    #track-view, #books-view{ flex-direction:column; }
     .tk-rail{ position:static; flex:none; width:100%; }
     .tk-pick{ display:block; align-self:stretch; font-size:15px; }
     /* stacked, each part takes the screen's width (flex-start let a part grow as wide as its widest line) */
-    #track-view > *{ align-self:stretch; width:100%; max-width:100%; }
+    #track-view > *, #books-view > *{ align-self:stretch; width:100%; max-width:100%; }
   }
   /* Phones: nothing in a reading view may be wider than the screen. Boxes and media shrink to
      fit, long words and links wrap, and the view clips whatever still sticks out (clip, not
@@ -4251,8 +4251,25 @@
   }
 
   /* ── books view: a reading timeline ── */
-  #books-view{ display:flex; flex-direction:column; gap:14px; min-height:100%; padding-bottom:20px;
-    width:100%; max-width:var(--read-w); }
+  #books-view{ display:flex; gap:16px; align-items:flex-start; min-height:100%; padding-bottom:20px;
+    width:100%; max-width:var(--read-w); box-sizing:border-box; }
+  /* an entry: what was read and the Reference note made from it on the top row, then the text */
+  .bk-line{ flex-wrap:wrap; gap:6px; align-items:center; }
+  .bk-line .tk-corner{ margin-left:auto; }
+  .bk-entry .ptl-line{ cursor:default; }
+  .bk-read{ font:700 11px/1.4 ui-monospace,monospace; color:var(--ink-soft); }
+  .bk-rn{ border:1px solid var(--perm); color:var(--perm); background:color-mix(in srgb, var(--perm) 10%, transparent);
+    border-radius:9px; padding:0 8px; font:700 11px/1.6 ui-sans-serif,system-ui,sans-serif; cursor:pointer;
+    max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .bk-rn:hover{ background:var(--perm); color:var(--on-accent); }
+  .bk-rn.gone{ opacity:.55; cursor:default; text-decoration:line-through; }
+  .bk-rn.gone:hover{ background:transparent; color:var(--perm); }
+  .bk-text{ white-space:pre-wrap; overflow-wrap:anywhere; margin-top:4px; font-size:13px; line-height:1.55; cursor:text; }
+  .bk-editbox{ display:flex; flex-direction:column; gap:6px; margin-top:6px; }
+  .bk-editbox .rl-btn{ align-self:flex-start; }
+  .bk-read-in{ flex:0 1 220px; min-width:120px; }
+  .bk-rail-sep{ margin:10px 8px 2px; }
+  .bk-span{ display:flex; flex-direction:column; gap:10px; }
   #books-view[hidden]{ display:none; }
   .bk-head{ display:flex; align-items:center; gap:10px; }
   .bk-head h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em;
@@ -7897,8 +7914,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const a=dayKeyToMs(booksWindow.from), b=dayKeyToMs(booksWindow.to);
       return [a, Math.max(b, a+BK_MIN_DAYS*DAY)];
     }
-    const from=books.reduce((m,b)=>(b.started && b.started<m ? b.started : m), today);
-    const to=books.reduce((m,b)=>{ const e=bookEndKey(b); return e>m ? e : m; }, today);
+    const from=bkShelf.reduce((m,b)=>(b.started && b.started<m ? b.started : m), today);
+    const to=bkShelf.reduce((m,b)=>{ const e=bookEndKey(b); return e>m ? e : m; }, today);
     const t0=dayKeyToMs(from);
     return [t0, Math.max(dayKeyToMs(to), t0+30*DAY)];
   }
@@ -7924,7 +7941,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const span=b-a;
     let where=at;
     if (where==null){
-      const shown=books.filter(x=>{
+      const shown=bkShelf.filter(x=>{
         const s=dayKeyToMs(x.started||todayKey()), e=dayKeyToMs(bookEndKey(x));
         return e>=a && s<=b;
       });
@@ -7956,94 +7973,360 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const by=(b-a)*fraction;
     bkSetSpan(a+by, b+by);
   }
+  // ── the Books view, laid out like Track: a rail of books, and for the picked one its head,
+  // a box to add an entry, and a timeline of every entry written about it (newest first).
+  // An entry is one day's reading of one book: what was read, and what you thought and got
+  // out of it. It lives in that day's journal (the Reading section), so both places show it.
+  // The span chart (how long each book took) shows only when asked for, with ▤ Span.
+  let bkShelf = [];          // the books the span chart is drawn for
+  let booksSpanOn = false;
+  try{ booksSpanOn = localStorage.getItem('tier-table-bk-span')==='1'; }catch(_){ }
+  let booksInfoOpen = false; // the book's details box (author, dates, how far in…)
+  let bkEditDay = null;      // the day of the entry being edited, in the picked book
+  const bkDraft = {};        // book id -> { read, text } of the entry being written
+  let bkDraftDay = null;     // the day a new entry goes on; null = today
   function renderBooksView(){
     showViewContainer('books');
     const root=$('#books-view'); root.innerHTML='';
-
-    const head=document.createElement('div'); head.className='bk-head';
-    const h=document.createElement('h4'); h.textContent='Books';
-    const n=document.createElement('span'); n.className='nv-count'; n.textContent=books.length;
-    const add=document.createElement('button'); add.className='rl-btn'; add.textContent='+ New book';
-    add.title='Start tracking a book you are reading';
-    add.onclick=()=>{
-      openBookAdd((title,author,year)=>{
+    // the board's press-to-pan lives on an ancestor; text here is for selecting, not dragging
+    root.onpointerdown=e=>e.stopPropagation();
+    if (booksSelected!=null && !bookById(booksSelected)) booksSelected=null;
+    if (booksSelected==null && books.length===1) booksSelected=books[0].id;
+    const open=booksReading();
+    const shut=books.filter(b=>!bookIsOpen(b)).sort((a,b)=>bookEndKey(b).localeCompare(bookEndKey(a)));
+    const addBook=()=>openBookAdd((title,author,year)=>{
       const b=newBook(title,author,year);
-      books.push(b); booksSelected=b.id;
-      // A book started today lands outside a window pointed at last spring, and a new book
-      // that cannot be seen reads as one that was not added. Bring the window to it.
-      if (booksWindow && (b.started<booksWindow.from || b.started>booksWindow.to)){
-        booksWindow=bkPresetWindow('q', dayKeyToMs(b.started));
-      }
+      books.push(b); booksSelected=b.id; bkEditDay=null;
       save(); renderBooksView();
-      });
+    });
+    const pickBook=id=>{ booksSelected=id; bkEditDay=null; renderBooksView(); };
+
+    // ── the rail: every book, reading now first, then the finished and dropped ones ──
+    const rail=document.createElement('div'); rail.className='tk-rail';
+    const rh=document.createElement('div'); rh.className='tk-rail-head';
+    const h=document.createElement('h4'); h.textContent='Books';
+    const cnt=document.createElement('span'); cnt.className='nv-count'; cnt.textContent=books.length;
+    const add=document.createElement('button'); add.className='rl-btn'; add.textContent='+ New';
+    add.title='Start a book you are reading'; add.onclick=addBook;
+    rh.append(h, cnt, add); rail.append(rh);
+    const railRow=(label, color, n, on, onClick, cls)=>{
+      const b=document.createElement('button'); b.className='tk-row'+(on?' on':'')+(cls?' '+cls:'');
+      if (color) b.style.setProperty('--tcol', color);
+      const dot=document.createElement('span'); dot.className='tk-dot'+(color?'':' all');
+      const nm=document.createElement('span'); nm.className='tk-nm'; nm.textContent=label;
+      const c=document.createElement('span'); c.className='tk-n'; c.textContent=n ? String(n) : '';
+      b.append(dot, nm, c); b.onclick=onClick;
+      rail.append(b); return b;
     };
-    head.append(h,n,add);
-    root.append(head);
+    if (books.length>1) railRow('All books', null, 0, booksSelected==null, ()=>pickBook(null));
+    const bookRow=b=>{
+      const r=railRow(b.title||'(untitled)', b.color, bookNotes(b.id).length, String(booksSelected)===String(b.id),
+        ()=>pickBook(b.id), bookIsOpen(b) ? '' : 'tk-hid');
+      r.title=(b.author?b.author+' · ':'')+(b.finished?'Finished '+b.finished:b.dropped?'Fell off':'Reading now')+'\n\nRight-click for more';
+      r.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openBookMenu(b, e.clientX, e.clientY); });
+    };
+    for (const b of open) bookRow(b);
+    if (shut.length){
+      const l=document.createElement('div'); l.className='tk-lbl tk-lbl-static bk-rail-sep'; l.textContent='Finished · fell off';
+      rail.append(l);
+      for (const b of shut) bookRow(b);
+    }
+    if (!books.length){ const e=document.createElement('div'); e.className='tk-empty'; e.textContent='No books yet.'; rail.append(e); }
+    root.append(rail);
+
+    const main=document.createElement('div'); main.className='tk-main';
+    root.append(main);
+    // phones: the rail sits far above, so a picker at the top switches books
+    const pick=document.createElement('select'); pick.className='rl-btn tk-pick';
+    const opt=(v, t)=>{ const o=document.createElement('option'); o.value=v; o.textContent=t; o.selected=String(v)===String(booksSelected??''); pick.append(o); };
+    if (books.length>1) opt('', 'All books');
+    for (const b of [...open, ...shut]) opt(b.id, (bookIsOpen(b)?'':'(done) ')+(b.title||'(untitled)'));
+    pick.onchange=()=>pickBook(pick.value ? bookById(pick.value)?.id ?? null : null);
 
     if (!books.length){
-      const e=document.createElement('div'); e.className='bk-empty';
-      e.textContent='No books yet. “+ New book” starts one, and it then appears in the journal’s Reading section every day.';
-      root.append(e);
+      const box=document.createElement('div'); box.className='tk-box tk-welcome';
+      const p=document.createElement('div'); p.className='tk-intro';
+      p.textContent='Each book gets a timeline. For each day you read it, write what you read, what you thought, '
+        +'and what you got out of it. An entry can become a Reference note, and the entry then links to it.';
+      const go=document.createElement('button'); go.className='rl-btn accent'; go.textContent='+ New book'; go.onclick=addBook;
+      const acts=document.createElement('div'); acts.className='tk-acts'; acts.append(go);
+      box.append(p, acts); main.append(box);
+      return;
+    }
+    const spanBtn=list=>{
+      const s=document.createElement('button'); s.className='rl-btn'+(booksSpanOn?' on':''); s.textContent='▤ Span';
+      s.title=booksSpanOn ? 'Hide the span chart' : 'Show how long '+(list.length===1?'this book':'each book')+' took, as a bar on a calendar';
+      s.onclick=()=>{ booksSpanOn=!booksSpanOn; try{ localStorage.setItem('tier-table-bk-span', booksSpanOn?'1':'0'); }catch(_){ }
+        if (booksSpanOn && list.length===1) bkRevealBook(list[0]);
+        renderBooksView(); };
+      return s;
+    };
+
+    if (booksSelected==null){
+      const head=document.createElement('div'); head.className='tk-head';
+      const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='All books';
+      head.append(t, spanBtn(books));
+      main.append(pick, head);
+      const n=books.reduce((s,b)=>s+bookNotes(b.id).length, 0);
+      const st=document.createElement('div'); st.className='tk-stat';
+      st.textContent=n+' entr'+(n===1?'y':'ies')+' · '+books.length+' books · '+open.length+' reading now';
+      main.append(st);
+      if (booksSpanOn) main.append(bkSpanChart(books));
+      main.append(bkTimeline(books, true, pickBook));
       return;
     }
 
-    // the span the chart covers — a chosen window, or every book when none is chosen
+    const b=bookById(booksSelected);
+    main.style.setProperty('--tcol', b.color);
+    main.append(pick);
+    // ── head: colour, title, what state it is in ──
+    const head=document.createElement('div'); head.className='tk-head';
+    const sw=document.createElement('button'); sw.className='tk-swatch'; sw.title='Colour of this book';
+    sw.onclick=e=>bkColorMenu(b, e.clientX, e.clientY);
+    const name=document.createElement('input'); name.className='tk-name'; name.type='text';
+    name.value=b.title||''; name.placeholder='Title';
+    name.oninput=()=>{ b.title=name.value; persist(); };
+    name.onchange=()=>{ save(); renderBooksView(); };
+    name.onkeydown=e=>{ if (e.key==='Enter'){ e.preventDefault(); name.blur(); } };
+    const info=document.createElement('button'); info.className='rl-btn'+(booksInfoOpen?' on':''); info.textContent='ⓘ Details';
+    info.title='Author, year, dates, how far in, finished or fell off';
+    info.onclick=()=>{ booksInfoOpen=!booksInfoOpen; renderBooksView(); };
+    const more=document.createElement('button'); more.className='rl-btn'; more.textContent='⋯'; more.title='Finish, drop, recolour or delete this book';
+    more.onclick=e=>openBookMenu(b, e.clientX, e.clientY);
+    head.append(sw, name, spanBtn([b]), info, more);
+    main.append(head);
+    const ns=bookNotes(b.id), read=bookProgress(b);
+    const st=document.createElement('div'); st.className='tk-stat';
+    st.textContent=[[b.author, b.year].filter(Boolean).join(' · '),
+      ns.length+' entr'+(ns.length===1?'y':'ies'),
+      'started '+shortDay(b.started),
+      b.finished ? 'finished '+shortDay(b.finished) : b.dropped ? 'fell off '+shortDay(bookEndKey(b)) : 'reading now'+(b.chapter?' · at '+b.chapter:''),
+      read && read<100 ? read+'% read' : ''].filter(Boolean).join(' · ');
+    main.append(st);
+    if (booksInfoOpen) main.append(bkDetails(b));
+    if (booksSpanOn) main.append(bkSpanChart([b]));
+
+    // ── about the book: the standing note, as against the entries, which are one day each ──
+    const ab=document.createElement('div'); ab.className='tk-box';
+    const al=document.createElement('div'); al.className='tk-lbl tk-lbl-static'; al.textContent='About the book';
+    const bnote=document.createElement('textarea'); bnote.className='tk-ta'; bnote.rows=1;
+    bnote.placeholder='What it is about, why you are reading it, what you make of it so far…';
+    bnote.value=b.note||'';
+    bnote.oninput=()=>{ b.note=bnote.value; persist(); trackGrow(bnote); };
+    bnote.onblur=()=>save();
+    trackQueueGrow(bnote);
+    ab.append(al, bnote);
+    main.append(ab);
+
+    // ── a new entry: the day, what was read, and what you made of it ──
+    const eb=document.createElement('div'); eb.className='tk-box';
+    const el=document.createElement('div'); el.className='tk-lbl tk-lbl-static'; el.textContent='Add an entry';
+    const d=bkDraft[b.id] || (bkDraft[b.id]={ read:'', text:'' });
+    const arow=document.createElement('div'); arow.className='tk-add';
+    const date=document.createElement('input'); date.type='date'; date.className='tk-date';
+    date.value=bkDraftDay||todayKey(); date.title='The day you read it';
+    date.onchange=()=>{ bkDraftDay = (date.value && date.value!==todayKey()) ? date.value : null; };
+    const ri=document.createElement('input'); ri.type='text'; ri.className='tk-date bk-read-in';
+    ri.placeholder='What you read — ch. 3, pp. 40–80…'; ri.value=d.read;
+    ri.oninput=()=>{ d.read=ri.value; };
+    const ta=document.createElement('textarea'); ta.className='tk-ta bk-draft'; ta.rows=2;
+    ta.placeholder='What you thought, what you got out of it, a passage worth keeping…  (Ctrl+Enter adds it)';
+    ta.value=d.text;
+    ta.oninput=()=>{ d.text=ta.value; trackGrow(ta); };
+    const go=document.createElement('button'); go.className='rl-btn accent'; go.textContent='Add';
+    const commit=()=>{
+      const r=ri.value.trim(), t=ta.value.trim();
+      if (!r && !t){ ta.focus(); return; }
+      const day=/^\d{4}-\d{2}-\d{2}$/.test(date.value||'') ? date.value : todayKey();
+      // one entry per book per day, as in the journal: a second one that day is added to it
+      const row=bookNoteFor(day, b.id, true);
+      if (t) row.text=(row.text||'').trim() ? row.text.trim()+'\n\n'+t : t;
+      if (r){ row.chapter=(row.chapter||'').trim() ? row.chapter.trim()+' · '+r : r; b.chapter=r; }
+      delete bkDraft[b.id];
+      save(); renderBooksView();
+      requestAnimationFrame(()=>$('#books-view .bk-draft')?.focus());
+    };
+    go.onclick=commit;
+    for (const x of [ri, ta]) x.onkeydown=e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey || x===ri)){ e.preventDefault(); x===ri && !(e.ctrlKey||e.metaKey) ? ta.focus() : commit(); } };
+    arow.append(date, ri, ta, go);
+    eb.append(el, arow);
+    main.append(eb);
+    trackQueueGrow(ta);
+
+    main.append(bkTimeline([b], false, pickBook));
+  }
+  // The entries of these books, grouped by day, newest day first. Each day's circle opens that
+  // day in the Journal, the same as on a track.
+  function bkTimeline(list, all, pickBook){
+    const wrap=document.createElement('div'); wrap.className='ptl tk-tl bk-tl';
+    const evs=[];
+    for (const b of list) for (const n of bookNotes(b.id)) evs.push({ b, ...n });
+    if (!evs.length){
+      const e=document.createElement('div'); e.className='tk-empty';
+      e.textContent='Nothing written yet. Add an entry above, or write in the journal’s Reading section.';
+      wrap.append(e); return wrap;
+    }
+    evs.sort((a,b)=>b.day.localeCompare(a.day) || String(a.b.title).localeCompare(String(b.b.title)));
+    const days=[];
+    for (const e of evs){ if (!days.length || days[days.length-1].k!==e.day) days.push({ k:e.day, items:[] }); days[days.length-1].items.push(e); }
+    days.forEach((d,i)=>{
+      const day=document.createElement('div'); day.className='ptl-day'; day.dataset.day=d.k;
+      if (i===0) day.classList.add('first');
+      if (i===days.length-1) day.classList.add('last');
+      const one=new Set(d.items.map(e=>e.b.id)).size===1;
+      day.style.setProperty('--pcol', one ? d.items[0].b.color : 'var(--accent)');
+      const dt=new Date(dayKeyToMs(d.k));
+      const dot=document.createElement('button'); dot.className='ptl-dot has-j';
+      dot.innerHTML='<span class="m">'+MONTH_NAMES[dt.getMonth()]+'</span><span class="d">'+dt.getDate()+'<small>('+WDAY3[dt.getDay()].slice(0,2)+')</small></span><span class="y">'+dt.getFullYear()+'</span>';
+      dot.title=dayLabel(d.k)+' · '+relDayLabel(d.k)+'\n\nOpen this day in the Journal';
+      dot.onclick=()=>goToJournalDay(d.k);
+      const card=document.createElement('div'); card.className='ptl-card';
+      for (const e of d.items) card.append(bkEntryEl(e, all, pickBook));
+      day.append(dot, card);
+      wrap.append(day);
+    });
+    return wrap;
+  }
+  // One entry: what was read, the Reference note made from it (if any), and the text.
+  function bkEntryEl(e, all, pickBook){
+    const b=e.b;
+    const it=document.createElement('div'); it.className='ptl-item tk-item tk-note bk-entry';
+    it.style.setProperty('--tcol', b.color); it.style.borderLeftColor=b.color;
+    const line=document.createElement('div'); line.className='ptl-line bk-line';
+    if (all){
+      const t=document.createElement('button'); t.className='tk-tag'; t.textContent=b.title||'(untitled)';
+      t.title='Open this book'; t.onclick=()=>pickBook(b.id); line.append(t);
+    }
+    const editing = !all && bkEditDay===e.day && !e.camo;
+    if (e.chapter && !editing){ const r=document.createElement('span'); r.className='bk-read'; r.textContent='📖 '+e.chapter; r.title='What you read'; line.append(r); }
+    const rn = e.rn!=null ? findTask(e.rn) : null;
+    if (e.rn!=null){
+      const c=document.createElement('button'); c.className='bk-rn'+(rn?'':' gone');
+      c.textContent='❖ '+(rn ? (firstLine(rn.text)||'(untitled)') : 'Reference note deleted');
+      c.title=rn ? 'The Reference note made from this entry — click to open it' : 'The Reference note made from this entry was deleted';
+      if (rn) c.onclick=()=>openDetail(rn);
+      line.append(c);
+    }
+    const corner=document.createElement('span'); corner.className='note-acts tk-corner';
+    const cbtn=(label, title, fn)=>{ const x=document.createElement('button'); x.type='button'; x.className='note-act'; x.textContent=label; x.title=title;
+      x.onclick=ev=>{ ev.stopPropagation(); fn(x); }; corner.append(x); };
+    if (!e.camo){
+      cbtn('✎', 'Edit this entry', ()=>{ booksSelected=b.id; bkEditDay=e.day; renderBooksView(); });
+      if (!rn) cbtn('❖', 'Make a Reference note from this entry', ()=>bkMakeRN(b, e.day));
+      cbtn('⧉', 'Copy its text', x=>copyNoteText(x, e.text||''));
+    }
+    line.append(corner);
+    it.append(line);
+    it.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openBookEntryMenu(b, e, ev.clientX, ev.clientY); });
+    if (editing){
+      const row=bookNoteFor(e.day, b.id, true);
+      const ri=document.createElement('input'); ri.type='text'; ri.className='tk-date bk-read-in';
+      ri.placeholder='What you read'; ri.value=row.chapter||'';
+      ri.oninput=()=>{ row.chapter=ri.value; persist(); };
+      const ta=document.createElement('textarea'); ta.className='tk-ta bk-edit'; ta.rows=2;
+      ta.placeholder='What you thought, what you got out of it…'; ta.value=row.text||'';
+      ta.oninput=()=>{ row.text=ta.value; persist(); trackGrow(ta); };
+      const done=()=>{ bkEditDay=null; pruneJournal(); save(); renderBooksView(); };
+      for (const x of [ri, ta]) x.onkeydown=ev=>{ if (ev.key==='Escape' || (ev.key==='Enter' && (ev.ctrlKey||ev.metaKey))){ ev.preventDefault(); ev.stopPropagation(); done(); } };
+      const ok=document.createElement('button'); ok.className='rl-btn accent'; ok.textContent='Done'; ok.onclick=done;
+      const box=document.createElement('div'); box.className='bk-editbox'; box.append(ri, ta, ok);
+      it.append(box);
+      trackQueueGrow(ta);
+      requestAnimationFrame(()=>ta.focus());
+    } else if ((e.text||'').trim()){
+      const tx=document.createElement('div'); tx.className='tk-text bk-text';
+      appendLinkedText(tx, e.text.trim()); linkifyHashtags(tx);
+      if (!e.camo && !all){ tx.title='Click to edit'; tx.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; bkEditDay=e.day; renderBooksView(); }; }
+      it.append(tx);
+    }
+    return it;
+  }
+  // An entry becomes a Reference note: its text, then where it came from. The entry keeps the
+  // note's id (rn), and shows a link to it from then on.
+  function bkMakeRN(b, day){
+    const row=bookNoteFor(day, b.id, false); if (!row) return;
+    const text=String(row.text||'').trim();
+    const src='From “'+(b.title||'(untitled)')+'”'+(b.author?' by '+b.author:'')
+      +((row.chapter||'').trim()?', '+row.chapter.trim():'')+' · read '+dayLabel(day);
+    const t=newTask(text ? text+'\n\n'+src : src, null, { kind:'perm' }); initPerm(t);
+    tasks.push(t);
+    row.rn=t.id;
+    save(); renderBooksView();
+    openDetail(t);
+  }
+  function openBookEntryMenu(b, e, x, y){
+    const rn = e.rn!=null ? findTask(e.rn) : null;
+    const items=[];
+    if (!e.camo) items.push({ label:'Edit entry', fn:()=>{ booksSelected=b.id; bkEditDay=e.day; renderBooksView(); } });
+    if (rn) items.push({ label:'Open the Reference note', fn:()=>openDetail(rn) });
+    else if (!e.camo) items.push({ label:'Make a Reference note (RN)', fn:()=>bkMakeRN(b, e.day) });
+    if (e.rn!=null) items.push({ label:'Unlink the Reference note', fn:()=>{ const row=bookNoteFor(e.day, b.id, false); if (row){ delete row.rn; save(); renderBooksView(); } } });
+    items.push({ label:'Open the day in the Journal', fn:()=>goToJournalDay(e.day) });
+    items.push({ label:'Delete entry…', danger:true, fn:async ()=>{
+      if (!await askConfirm('Delete the '+dayLabel(e.day)+' entry for “'+(b.title||'(untitled)')+'”?', 'It is also taken out of that day in the journal. A Reference note made from it stays.')) return;
+      const j=journal[e.day];
+      if (j && Array.isArray(j.books)) j.books=j.books.filter(n=>String(n.id)!==String(b.id));
+      bkEditDay=null; pruneJournal(); save(); renderBooksView(); } });
+    openCtxMenu(x, y, items);
+  }
+  function bkColorMenu(b, x, y){
+    const set=c=>{ b.color=c; save(); renderBooksView(); };
+    openCtxMenu(x, y, [...BOOK_COLORS.map(c=>({ label:'■■■', swatch:c, active:b.color===c, fn:()=>set(c) })),
+      { label:'Custom hex…', fn:()=>openHexPopup(x, y, b.color, set) }]);
+  }
+  function openBookMenu(b, x, y){
+    openCtxMenu(x, y, [
+      { label:b.finished ? 'Reopen (not finished)' : 'Mark finished', fn:()=>{
+        b.finished = b.finished ? null : todayKey(); if (b.finished){ b.dropped=false; b.droppedOn=null; } save(); renderBooksView(); } },
+      { label:b.dropped ? 'Back to reading it' : 'Fell off it', fn:()=>{
+        b.dropped=!b.dropped; b.droppedOn = b.dropped ? todayKey() : null; if (b.dropped) b.finished=null; save(); renderBooksView(); } },
+      { label:'Colour ▸', fn:()=>bkColorMenu(b, x, y) },
+      { label:'Delete book…', danger:true, fn:async ()=>{
+        if (!await askConfirm('Delete “'+(b.title||'(untitled)')+'”?', 'The entries written about it stay in the journal.')) return;
+        books=books.filter(z=>z!==b); booksSelected=null; save(); renderBooksView(); } },
+    ]);
+  }
+  // The span chart for these books: the range bar, the bars, and the month scale.
+  function bkSpanChart(list){
+    bkShelf=list;
+    const box=document.createElement('div'); box.className='bk-span';
     const today=todayKey();
     const [t0,t1]=bkSpan();
     const span=Math.max(1, t1-t0);
     const pctOf = k => 100*(dayKeyToMs(k)-t0)/span;
-    root.append(bkRangeBar(t0,t1));
-
+    box.append(bkRangeBar(t0,t1));
     const chart=document.createElement('div'); chart.className='bk-chart';
     const lanes=document.createElement('div'); lanes.className='bk-lanes';
-    const ordered=[...books].sort((a,b)=>String(a.started||'').localeCompare(String(b.started||'')));
+    const ordered=[...list].sort((a,b)=>String(a.started||'').localeCompare(String(b.started||'')));
     let hidden=0;
     for (const b of ordered){
       const endK=bookEndKey(b);
       const rawL=pctOf(b.started||today), rawR=pctOf(endK);
-      // Entirely outside the window: no lane at all. Clamping it would park a stub against an
-      // edge, which reads as "a book that was being read right here" — the opposite of true.
       if (rawR<0 || rawL>100){ hidden++; continue; }
-      const lane=document.createElement('div'); lane.className='bk-lane'+(booksSelected===b.id?' sel':'');
-      const left=Math.max(0, rawL);
-      const right=Math.min(100, rawR);
+      const lane=document.createElement('div'); lane.className='bk-lane';
+      const left=Math.max(0, rawL), right=Math.min(100, rawR);
       const bar=document.createElement('div');
-      // runs-past markers, so a clipped bar does not pretend to start or stop at the edge
-      bar.className='bk-bar'+(b.dropped?' dropped':'')+(b.finished?' done':'')
-        +(rawL<0?' clipL':'')+(rawR>100?' clipR':'');
+      bar.className='bk-bar'+(b.dropped?' dropped':'')+(b.finished?' done':'')+(rawL<0?' clipL':'')+(rawR>100?' clipR':'');
       bar.style.left=left+'%';
-      // A bar is a span of days, and a book started today is one day wide — which at any zoom
-      // is a stub too small to read a title in. So the drawn width has a floor in pixels
-      // rather than in percent: at a tight zoom the true span is already wider than the floor
-      // and nothing is exaggerated, and at a loose one the bar stays clickable and legible.
       bar.style.width=Math.max(0.4, right-left)+'%';
       bar.style.minWidth=BK_BAR_MIN_PX+'px';
       if (!b.dropped) bar.style.background=b.color||'var(--accent)';
-      const lbl=document.createElement('div'); lbl.className='bk-bar-t';
-      lbl.textContent=b.title||'(untitled)';
+      const lbl=document.createElement('div'); lbl.className='bk-bar-t'; lbl.textContent=b.title||'(untitled)';
       const sub=document.createElement('div'); sub.className='bk-bar-s';
       const days=Math.max(1, Math.round((dayKeyToMs(endK)-dayKeyToMs(b.started||today))/DAY)+1);
       const read=bookProgress(b);
-      sub.textContent=shortDay(b.started)+' – '
-        +(b.finished?shortDay(b.finished):(b.dropped?shortDay(endK):'now'))
-        +' · '+days+'d'+(read?' · '+read+'%':'')+(b.chapter?' · '+b.chapter:'');
-      // How far in, as a line along the foot of the bar: the bar's length is how long it has
-      // been going, which says nothing about how much of it is read. One that is finished is
-      // read through by definition, so the line would say only what the bar already does.
+      sub.textContent=shortDay(b.started)+' – '+(b.finished?shortDay(b.finished):(b.dropped?shortDay(endK):'now'))
+        +' · '+days+'d'+(read?' · '+read+'%':'');
       if (read>0 && read<100 && !b.dropped){
-        const fill=document.createElement('span'); fill.className='bk-bar-read';
-        fill.style.width=read+'%';
-        bar.append(fill);
+        const fill=document.createElement('span'); fill.className='bk-bar-read'; fill.style.width=read+'%'; bar.append(fill);
       }
       bar.append(lbl,sub);
-      bar.title=(b.title||'(untitled)')+(b.author?' — '+b.author:'')
-        +'\n'+read+'% read'
-        +((b.note||'').trim()?'\n\n'+b.note.trim():'')
-        +(b.finished?'\n\nFinished '+b.finished:'')+(b.dropped?'\n\nFell off '+endK:'')+'\n\nClick for its notes';
-      bar.onclick=()=>{ booksSelected=(booksSelected===b.id?null:b.id); renderBooksView(); };
+      bar.title=(b.title||'(untitled)')+(b.author?' — '+b.author:'')+'\n'+read+'% read'
+        +(b.finished?'\nFinished '+b.finished:'')+(b.dropped?'\nFell off '+endK:'')+(list.length>1?'\n\nClick to open the book':'');
+      if (list.length>1) bar.onclick=()=>{ booksSelected=b.id; bkEditDay=null; renderBooksView(); };
       for (const note of bookNotes(b.id)){
         const at=pctOf(note.day);
-        if (at<0 || at>100) continue;         // a note outside the window is not on this chart
+        if (at<0 || at>100) continue;
         const tick=document.createElement('span'); tick.className='bk-tick';
         tick.style.left=at+'%';
         tick.title=dayLabel(note.day)+(note.chapter?' · '+note.chapter:'')+'\n\n'+note.text;
@@ -8055,24 +8338,18 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     if (!lanes.children.length){
       const e=document.createElement('div'); e.className='bk-empty';
-      e.textContent='No books were being read in this stretch — “All” fits every book back on.';
+      e.textContent='Not being read in this stretch — “All” fits '+(list.length===1?'it':'every book')+' back on.';
       lanes.append(e);
     }
-    chart.append(lanes);
-    chart.append(bkMonthScale(t0, t1));
-    // Wheel and drag belong to the chart, which is the thing being zoomed and panned.
+    chart.append(lanes, bkMonthScale(t0, t1));
     bkAttachZoom(chart, t0, t1);
-    root.append(chart);
+    box.append(chart);
     if (hidden){
       const n=document.createElement('div'); n.className='bk-hidden-note';
       n.textContent=hidden+' book'+(hidden===1?'':'s')+' outside this stretch';
-      root.append(n);
+      box.append(n);
     }
-
-    if (booksSelected){
-      const b=bookById(booksSelected);
-      if (b) root.append(bkPanel(b));
-    }
+    return box;
   }
   const shortDay = k => k
     ? (MONTH_NAMES[new Date(dayKeyToMs(k)).getMonth()]+' '+new Date(dayKeyToMs(k)).getDate())
@@ -8209,98 +8486,50 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     return row;
   }
-  // everything editable about one book, and every note ever written about it
-  function bkPanel(b){
-    const p=document.createElement('div'); p.className='bk-panel';
+  // the book's details: who wrote it, its dates, how far in, and whether it is done
+  function bkDetails(b){
+    const p=document.createElement('div'); p.className='tk-box bk-panel';
     const grid=document.createElement('div'); grid.className='bk-fields';
     const field=(label, val, set, ph)=>{
       const w=document.createElement('label'); w.className='bk-field';
       const l=document.createElement('span'); l.textContent=label;
       const i=document.createElement('input'); i.type='text'; i.value=val||''; i.placeholder=ph||'';
       i.oninput=()=>{ set(i.value); persist(); };
-      i.onblur=()=>{ save(); renderBooksView(); };
+      i.onchange=()=>{ save(); renderBooksView(); };
       w.append(l,i); return w;
     };
+    const day=set=>v=>{ if (/^\d{4}-\d{2}-\d{2}$/.test(v)) set(v); };
     grid.append(
-      field('Title',   b.title,   v=>b.title=v,   'what it is called'),
       field('Author',  b.author,  v=>b.author=v,  'who wrote it'),
       field('Year',    b.year,    v=>b.year=v,    'when'),
       field('Chapter', b.chapter, v=>b.chapter=v, 'where you are'),
-      field('Started', b.started, v=>{ if(/^\d{4}-\d{2}-\d{2}$/.test(v)) b.started=v; }, 'yyyy-mm-dd')
+      field('Started', b.started, day(v=>b.started=v), 'yyyy-mm-dd')
     );
-    // the bar's right edge, once the book is closed off either way
-    if (b.finished) grid.append(field('Finished', b.finished, v=>{ if(/^\d{4}-\d{2}-\d{2}$/.test(v)) b.finished=v; }, 'yyyy-mm-dd'));
-    if (b.dropped)  grid.append(field('Fell off', b.droppedOn||bookEndKey(b), v=>{ if(/^\d{4}-\d{2}-\d{2}$/.test(v)) b.droppedOn=v; }, 'yyyy-mm-dd'));
+    if (b.finished) grid.append(field('Finished', b.finished, day(v=>b.finished=v), 'yyyy-mm-dd'));
+    if (b.dropped)  grid.append(field('Fell off', b.droppedOn||bookEndKey(b), day(v=>b.droppedOn=v), 'yyyy-mm-dd'));
     p.append(grid);
-
-    // How far in. Separate from Chapter, which is a label ("ch. 7", "part II") rather than a
-    // measure — this is the one that can be compared and drawn.
-    const pl=document.createElement('div'); pl.className='bk-noteshead'; pl.style.marginTop='8px';
-    pl.textContent='How far in';
+    const pl=document.createElement('div'); pl.className='bk-noteshead'; pl.textContent='How far in';
     p.append(pl);
     p.append(pctScrubRow(bookProgress(b), v=>{
       b.progress=snapPct(v);
-      // Reaching the end is what finishing a book is; saying so here saves saying it twice.
-      // Not the reverse: winding the bar back from 100 does not un-finish it, because a book
-      // can be finished and then re-read.
+      // reaching the end finishes the book; winding back does not un-finish it (re-reads)
       if (b.progress===100 && !b.finished && !b.dropped) b.finished=todayKey();
       save(); renderBooksView();
     }, { barTitle:'How much of it is read — drag to set (5% steps)',
          promptTitle:'How far into “'+(b.title||'this book')+'” (0–100):' }));
-
-    // The standing note about the book itself, as against the day notes below, which are what
-    // was thought on one particular day.
-    const nl=document.createElement('div'); nl.className='bk-noteshead';
-    nl.textContent='About the book';
-    p.append(nl);
-    const bnote=document.createElement('textarea');
-    bnote.className='bk-note-ta';
-    bnote.rows=3;
-    bnote.placeholder='What it is about, what it is for, what you make of it so far…';
-    bnote.value=b.note||'';
-    bnote.oninput=()=>{ b.note=bnote.value; persist(); growJournalInput(bnote); };
-    bnote.onblur=()=>{ save(); };
-    queueGrow(bnote);
-    p.append(bnote);
-
     const acts=document.createElement('div'); acts.className='bk-acts';
     const mk=(text,title,fn,cls)=>{ const x=document.createElement('button');
       x.className='rl-btn'+(cls?' '+cls:''); x.textContent=text; x.title=title; x.onclick=fn; return x; };
     acts.append(mk(b.finished?'Finished ✓':'Mark finished',
       b.finished?('Finished '+b.finished+' — click to reopen it'):'Close it off as read, today',
-      ()=>{ b.finished = b.finished ? null : todayKey(); if (b.finished){ b.dropped=false; b.droppedOn=null; }
-            save(); renderBooksView(); }));
+      ()=>{ b.finished = b.finished ? null : todayKey(); if (b.finished){ b.dropped=false; b.droppedOn=null; } save(); renderBooksView(); }));
     acts.append(mk(b.dropped?'Fell off ✓':'Fell off it',
-      'Stopped reading it — bored, lost interest, moved on. The bar goes grey.',
+      'Stopped reading it — bored, lost interest, moved on',
       ()=>{ b.dropped=!b.dropped; b.droppedOn = b.dropped ? todayKey() : null; if (b.dropped) b.finished=null; save(); renderBooksView(); }));
-    acts.append(mk('Colour…','Pick the colour of its bar', ev=>{
-      openCtxMenu(ev.clientX, ev.clientY, [...BOOK_COLORS.map(c=>({
-        label:'■■■', swatch:c, active:b.color===c,
-        fn:()=>{ b.color=c; save(); renderBooksView(); } })),
-        { label:'Custom hex…', fn:()=>openHexPopup(ev.clientX, ev.clientY, b.color, c=>{ b.color=c; save(); renderBooksView(); }) }]);
-    }));
-    acts.append(mk('Delete','Remove the book. Notes written about it in the journal stay.',
-      async ()=>{ if(!(await askConfirm('Delete “'+(b.title||'(untitled)')+'”?\n\nThe day notes written about it stay in the journal.'))) return;
-            books=books.filter(x=>x!==b); booksSelected=null; save(); renderBooksView(); }, 'danger'));
+    acts.append(mk('Delete','Remove the book. The entries written about it stay in the journal.', async ()=>{
+      if (!await askConfirm('Delete “'+(b.title||'(untitled)')+'”?', 'The entries written about it stay in the journal.')) return;
+      books=books.filter(z=>z!==b); booksSelected=null; save(); renderBooksView(); }, 'danger'));
     p.append(acts);
-
-    const notes=bookNotes(b.id);
-    const nh=document.createElement('div'); nh.className='bk-noteshead';
-    nh.textContent=notes.length
-      ? notes.length+' day'+(notes.length===1?'':'s')+' written about'
-      : 'Nothing written about it yet — the journal’s Reading section is where that happens';
-    p.append(nh);
-    for (const nt of notes){
-      const row=document.createElement('div'); row.className='bk-note';
-      const d=document.createElement('div'); d.className='bk-note-d';
-      d.textContent=shortDay(nt.day)+(nt.chapter?' · '+nt.chapter:'');
-      d.title='Open '+dayLabel(nt.day);
-      d.onclick=()=>goToJournalDay(nt.day);
-      const t=document.createElement('div'); t.className='bk-note-t';
-      appendLinkedText(t, nt.text);
-      row.append(d,t);
-      p.append(row);
-    }
     return p;
   }
   // A field that carries the tag: a small label for which field it is, then the field's text
@@ -23089,7 +23318,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const out=[];
     for (const k of Object.keys(journal).sort()){
       for (const n of ((journal[k]||{}).books||[])){
-        if (String(n.id)===String(id) && (n.text||'').trim()) out.push({ day:k, text:camoText(journal[k],'book:'+n.id,n.text).trim(), chapter:n.chapter||'' });
+        if (String(n.id)===String(id) && ((n.text||'').trim() || (n.chapter||'').trim()))
+          out.push({ day:k, text:camoText(journal[k],'book:'+n.id,n.text||'').trim(), chapter:n.chapter||'',
+                     rn:n.rn!=null ? n.rn : null, camo:isCamo(journal[k],'book:'+n.id) && !!(n.text||'').trim() });
       }
     }
     return out;
@@ -23432,7 +23663,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     && !(e.mantras||[]).some(m=>(m?.text||'').trim())
     && !(e.remember||[]).some(refItemHasContent) && !(e.lookout||[]).some(refItemHasContent)
     && !(e.people||[]).some(p=>(p?.name||'').trim() || (p?.text||'').trim())
-    && !(e.books||[]).some(n=>(n?.text||'').trim())
+    && !(e.books||[]).some(n=>(n?.text||'').trim() || (n?.chapter||'').trim())
     && !(e.nlinks||[]).length);
   // The mantras actually written on a day, blanks dropped — an empty row is a box that was
   // offered and never filled, not a mantra.
@@ -32336,7 +32567,7 @@ const SPRITES = {
     const VIEWS=['#rows','#em','#sl','#race','#proj','#graph','#notes-view','#journal','#tags-view','#books-view',
       '#sorts-view','#recur-view','#remind-view','#track-view','#dates-view','#float-view'];
     const PARTS={ '#em':['em-grid','em-side','em-rail'], '#proj':['proj-main','proj-side'], '#race':['race-main','race-side'],
-      '#notes-view':['nv-main','nv-side'], '#track-view':['tk-rail','tk-main'] };
+      '#notes-view':['nv-main','nv-side'], '#track-view':['tk-rail','tk-main'], '#books-view':['tk-rail','tk-main'] };
     let fsKey=null;   // e.g. '#track-view|tk-main'; kept across re-renders of the view
     const setFs=k=>{ fsKey=k; decorate(); };
     function decorate(){
@@ -33481,7 +33712,8 @@ const SPRITES = {
             books: Array.isArray(e.books)
               ? e.books.filter(n=>n&&typeof n==='object'&&n.id!=null)
                        .map(n=>({ id:n.id, text:typeof n.text==='string'?n.text:'',
-                                  chapter:typeof n.chapter==='string'?n.chapter:'' }))
+                                  chapter:typeof n.chapter==='string'?n.chapter:'',
+                                  ...(n.rn!=null ? { rn:n.rn } : {}) }))
               : [],
             people: Array.isArray(e.people)
               ? e.people.filter(p=>p&&typeof p==='object')
@@ -35589,7 +35821,7 @@ const SPRITES = {
     notes:  { sel:'#notes-view .nv-item', ticket:true },
     sorts:  { sel:'#sorts-view .nv-item', ticket:true },
     tags:   { sel:'#tags-view .tags-rec', open:el=>el.click() },
-    books:  { sel:'#books-view .bk-bar', open:el=>el.click() },
+    books:  { sel:'#books-view .tk-row', open:el=>el.click() },
     track:  { sel:'#track-view .tk-item .ptl-line', open:el=>el.click() },
     // a rule has no sheet of its own: "opening" it is putting the caret in its name
     remind: { sel:'#remind-view .rm-card', open:el=>{ const f=el.querySelector('.rm-text'); if (!f) return;
