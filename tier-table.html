@@ -3960,6 +3960,8 @@
   #askc .btns button:hover{ color:var(--ink); background:rgba(128,128,128,.14); }
   #askc .btns button.danger{ border-color:transparent; background:var(--danger); color:#fff; }
   #askc .btns button.danger:hover{ filter:brightness(1.1); }
+  #askc .btns button.accent{ border-color:transparent; background:var(--accent); color:var(--on-accent); }
+  #askc .btns button.accent:hover{ filter:brightness(1.1); }
   #askt{ position:fixed; inset:0; z-index:400; display:flex; align-items:center; justify-content:center;
     background:rgba(0,0,0,.2); }
   #askt[hidden]{ display:none; }
@@ -21059,6 +21061,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function commitQuick(){
     const v=quickText.value.replace(/\s+$/,''); if (!v.trim()) return;
     if (blockDuplicateTitle(v)){ quickText.focus(); quickText.select(); return; }
+    const sim = simNorm(v)!==simKeptNew ? similarTitleOf(v, null) : null;
+    if (sim){
+      // opening a live one leaves the pad first, as the old Open did
+      const leave=()=>{ if (sim.where==='live'){ quickText.value=''; quick._returnToDetailId=null; closeQuickOnly(); } };
+      askSimilarTitle(sim, quickTarget, leave).then(reused=>{
+        if (reused){
+          if (sim.where==='live') return;
+          quickText.value=''; autosizeQuick();
+          quickFeed.textContent=(sim.where==='done'?'↻ Renewed':'↺ Revived')+' "'+firstLine(sim.x.text)+'"'; quickFeed.classList.add('ok');
+          quickText.focus();
+          return; }
+        simKeptNew=simNorm(v); commitQuick(); quickText.focus();
+      });
+      return;
+    }
+    simKeptNew='';
     const key=quickTarget;
     const disp=displayKeyFor(key==='BL'?null:key);
     // A single-select filter can only hide the new ticket one way, so just adopt the filter's value.
@@ -21894,8 +21912,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     $('#askc-msg').textContent=msg;
     const s=$('#askc-sub'); s.textContent=sub||''; s.hidden=!sub;
     $('#askc-no').hidden=notice;
-    const yes=$('#askc-yes'); yes.classList.toggle('danger', !notice);
-    yes.innerHTML = notice ? 'OK' : 'Yes <span style="opacity:.75">(Y)</span>';
+    const yes=$('#askc-yes'); yes.classList.toggle('danger', !notice && !(opts && opts.plain));
+    yes.classList.toggle('accent', !!(opts && opts.plain));
+    const lbl=(t, k)=>{ const f=document.createDocumentFragment(); f.append(t+' ');
+      const s=document.createElement('span'); s.style.opacity='.7'; s.textContent='('+k+')'; f.append(s); return f; };
+    if (notice) yes.textContent='OK'; else yes.replaceChildren(lbl(opts && opts.yes || 'Yes', 'Y'));
+    $('#askc-no').replaceChildren(lbl(opts && opts.no || 'No', 'N'));
     askcEl.hidden=false; placePopup(askcEl);
     yes.focus();
     return new Promise(res=>{ askcResolve=res; });
@@ -26563,6 +26585,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // Only a title that was changed is checked: a ticket that already shares its name with another
     // (from a sync, or made before the rule) must still save its other edits untouched.
     if (newText.trim() && titleKey(newText)!==titleKey(t.text) && blockDuplicateTitle(newText, t.id)){ detailText.focus(); detailText.select(); return; }
+    // a new ticket whose title is nearly one made before: ask once, then save as asked
+    if (detailIsNew && newText.trim() && simNorm(newText)!==simKeptNew && draftKind==='task'){
+      const sim=similarTitleOf(newText, t.id);
+      if (sim){
+        askSimilarTitle(sim, draftTier, fsugDropDraft).then(reused=>{
+          if (reused) return;
+          simKeptNew=simNorm(newText); if (editing===t) commitDetail();
+        });
+        return;
+      }
+    }
     // Named drafts are intent, not scratch: Done commits them rather than discarding them.
     // Runs after the mother's title has cleared its own duplicate check, so a refused save
     // never leaves a batch of daughters hanging off a ticket that was not saved.
@@ -33042,14 +33075,8 @@ const SPRITES = {
   // a forgotten ticket revived in place of the new one goes to the tier being added to, when
   // that is a tier; otherwise back where it was
   const fsugTier = (want, x) => TIER_UNIVERSE.includes(want) ? want : (x.tier||null);
-  titleSuggester(quickText, ()=>!quick.hidden, ()=>null,
-    t=>{ quickText.value=''; quick._returnToDetailId=null; closeQuickOnly(); openDetail(t); },
-    x=>{
-      doRestore(forgotten, x, fsugTier(quickTarget, x)); save();
-      quickText.value=''; autosizeQuick();
-      quickFeed.textContent='↺ Revived "'+(x.text||'').trim()+'"'; quickFeed.classList.add('ok');
-      quickText.focus(); fsugRefreshAll();
-    });
+  // REMNANT: titleSuggester listed look-alikes under the title while it was typed (quick-add
+  // pad and a new ticket's sheet). Replaced by one check when the title is done: askSimilarTitle.
   // the new ticket was never made: drop it, as an untitled one is dropped
   function fsugDropDraft(){
     const old=editing; if (!old) return;
@@ -33057,14 +33084,76 @@ const SPRITES = {
     tasks=tasks.filter(y=>y!==old); someday=someday.filter(y=>y!==old);
     editing=null; detail.hidden=true;
   }
-  titleSuggester(detailText, ()=>!detail.hidden && detailIsNew && !detailReadonly && !!editing, ()=>editing&&editing.id,
-    t=>{ fsugDropDraft(); save(); render(); openDetail(t); },
-    x=>{
-      const tier=fsugTier(draftTier, x);
-      fsugDropDraft();
-      doRestore(forgotten, x, tier); save();
-      const back=findTask(x.id); if (back) openDetail(back);
-    });
+  // ── a near-identical title, asked about once when a new ticket's title is done ──
+  // Not while typing: only on Enter in the quick-add pad, or on saving a new ticket's sheet. And
+  // only for a title that is nearly the same, e.g. "Renew passport" and "renew the passport" —
+  // never for one that merely shares a word. A forgotten or completed ticket can be revived or
+  // renewed instead of made again; a live one can be opened.
+  const simNorm = s => firstLine(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const SIM_STOP=new Set('the a an my to of for and'.split(' '));
+  function titleSimilarity(a, b){
+    const x=simNorm(a), y=simNorm(b); if (!x || !y) return 0;
+    if (x===y) return 1;
+    const lev=1-fuzzyLev(x, y)/Math.max(x.length, y.length);
+    // the same words in another order, or with a "the" added
+    // ("papers" counts as "paper")
+    const words=z=>new Set(z.split(' ').filter(w=>!SIM_STOP.has(w)).map(w=>w.length>3 ? w.replace(/s$/,'') : w));
+    const wx=words(x), wy=words(y);
+    const all=new Set([...wx, ...wy]), both=[...wx].filter(w=>wy.has(w)).length;
+    const jac = all.size>=2 ? both/all.size : 0;
+    return Math.max(lev, jac);
+  }
+  // A short title needs to match more closely: "Call mom" is not "Call Tom".
+  const simBar = t => simNorm(t).length<16 ? 0.92 : 0.85;
+  // The closest existing ticket with a near-identical title, or null. On a tie: a live one first
+  // (no need to bring back what is already there), then forgotten, then completed.
+  function similarTitleOf(text, exceptId){
+    const bar=simBar(text); let best=null;
+    const test=(x, where)=>{
+      if (!x || x.id===exceptId || !(x.text||'').trim() || isNote(x) || isPerm(x) || isProject(x)) return;
+      const s=titleSimilarity(text, x.text);
+      const rank={ live:3, forgot:2, done:1 }[where];
+      if (s>=bar && (!best || s>best.s || (s===best.s && rank>best.rank))) best={ x, where, s, rank };
+    };
+    for (const x of forgotten) test(x, 'forgot');
+    for (const x of completed) test(x, 'done');
+    for (const x of tasks) test(x, 'live');
+    for (const x of someday) test(x, 'live');
+    return best;
+  }
+  // Asks, and resolves to true when the user chose to reuse the old ticket (already done here:
+  // revived, renewed or opened), false to make the new one anyway.
+  async function askSimilarTitle(m, tierWant, dropDraft){
+    const x=m.x, title=firstLine(x.text)||'(untitled)';
+    const when = m.where==='forgot' ? 'You made it before and it was forgotten '+(x.forgottenAt?agoWords(x.forgottenAt):'')+'.'
+      : m.where==='done' ? 'You made it before and completed it '+(x.completedAt?agoWords(x.completedAt):'')+'.'
+      : 'It is still on the board'+(inSomeday(x)?' (Someday)':x.tier?' (Tier '+x.tier+')':' (Backlog)')+'.';
+    const verb = m.where==='forgot' ? '↺ Revive it' : m.where==='done' ? '↻ Renew it' : '↗ Open it';
+    const why = m.where==='live' ? 'Open that one instead of writing a second copy?'
+      : m.where==='done' ? 'Renew it instead: a fresh ticket with its notes and brainstorm. The completed one stays in Completed.'
+      : 'Use it again instead of a new one? It keeps its notes, brainstorm and history.';
+    const yes=await askConfirm('A ticket with nearly this title already exists:', '“'+title+'”\n\n'+when+' '+why,
+      { yes:verb, no:'Make a new one', plain:true });
+    if (!yes) return false;
+    if (dropDraft) dropDraft();
+    if (m.where==='live'){ save(); render(); openDetail(x); return true; }
+    if (m.where==='done'){
+      // a copy, so the completion stays on record (and in the streak)
+      const tier=fsugTier(tierWant, x);
+      const t=newTask(uniqueTitle(x.text), tier, { kind:'task', special:[...(x.special||[])].filter(sp=>sp!=='waiting'), mark:x.mark||'',
+        effort:effortFrom(x), estimate:normEst(x.estimate), willing:x.willing||null, brain:x.brain||'', category:x.category||null,
+        timec:x.timec||null, tags:[...(x.tags||[])], project:x.project && projectNames().includes(x.project) ? x.project : null,
+        notes:(x.notes||[]).map(n=>({ id:noteSeq++, text:n.text, hl:n.hl||0, color:n.color||null, expanded:false, history:[] })) });
+      t.history=[...(t.history||[]), { type:'tag', t:now(), label:'Renewed from the ticket completed '+shortWhen(x.completedAt||now()) }];
+      tasks.push(t); save(); revealRevived(t.id);
+      return true;
+    }
+    doRestore(forgotten, x, fsugTier(tierWant, x)); save();
+    revealRevived(x.id);
+    return true;
+  }
+  // the text that was already asked about and kept as new, so saving again does not ask twice
+  let simKeptNew='';
   // A row's menu on right-click, and on touch after holding still for a moment. A hold
   // swallows the click that follows it, so the row does not open as well.
   function attachRowMenu(el, open){
