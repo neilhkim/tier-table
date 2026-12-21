@@ -2754,6 +2754,10 @@
      list buttons away": the essentials (Muted, Find, the view switch, Settings) stay
      where they are, in the same order, and only the rest is hidden. */
   body.bar-collapsed #bar > *:not(.bar-keep){ display:none; }
+  /* a list's button glows briefly when a ticket lands in that list */
+  @keyframes list-flash{ 0%,100%{ box-shadow:0 0 0 0 transparent; } 25%,60%{ box-shadow:0 0 0 3px var(--accent), 0 0 12px var(--accent);
+    background:color-mix(in srgb, var(--accent) 30%, transparent); } }
+  .list-flash{ animation:list-flash 1.2s ease-out; }
   /* ⛶ full screen for one part of a view */
   .fs-btn{ position:absolute; top:2px; right:2px; z-index:6; width:26px; height:26px; padding:0; border-radius:6px;
     border:1px solid var(--line, #555); background:var(--surface); color:var(--muted); cursor:pointer;
@@ -7373,6 +7377,30 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // change, so each starts on fresh indexes and hands the outer one fresh ones back
     const nested=renderMemo!=null; renderMemo={};
     try{ renderBody(); } finally { renderMemo = nested ? {} : null; }
+    if (!nested) flashGrownLists();
+  }
+  // When a ticket lands in a list (completed, forgotten, Someday, a category, a view such as the
+  // Short List), the button for that list glows briefly, so you see where it went. Each redraw
+  // counts every list; a count that went up since the last redraw flashes its button.
+  // E.g. Comp on a ticket: Completed 41 → 42, so "Completed ▾" glows.
+  let listCounts=null;
+  function flashGrownLists(){
+    const c={ '#b-done':completed.length, '#b-forgotten':forgotten.length, '#b-someday':someday.length,
+      // only titled tickets: a blank one opened for typing is not created yet
+      '#b-created':[tasks, someday, completed, forgotten].reduce((s,a)=>s+a.filter(t=>(t.text||'').trim()).length, 0),
+      '[data-v="sl"]':shortlist.length,
+      '[data-v="notes"]':tasks.filter(isPerm).length,
+      '[data-v="proj"]':tasks.filter(t=>t.project && !isProject(t)).length,
+      '[data-v="dates"]':tasks.filter(t=>t.doOn || t.due).length,
+      '[data-v="track"]':tracks.reduce((s,tr)=>s+(tr.deletedAt ? 0 : tr.links.filter(l=>!l.off).length+tr.notes.filter(n=>!n.off).length),0) };
+    for (const t of tasks) if (t.category){ const k='#viewfilter [data-c="'+t.category+'"]'; c[k]=(c[k]||0)+1; }
+    const old=listCounts; listCounts=c;
+    if (!old) return;   // the first redraw only sets the baseline
+    for (const k in c) if (c[k]>(old[k]||0)){
+      const b=document.querySelector(k); if (!b) continue;
+      b.classList.remove('list-flash'); void b.offsetWidth; b.classList.add('list-flash');
+      setTimeout(()=>b.classList.remove('list-flash'), 1300);
+    }
   }
   function renderBody(){
     Object.keys(shuffleOrders).forEach(k=>delete shuffleOrders[k]); // revert shuffles on any user action
