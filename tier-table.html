@@ -4848,7 +4848,11 @@
     max-height:calc(100vh - 32px); overflow:auto; box-shadow:0 10px 40px rgba(0,0,0,.4); }
   .gm-head{ display:flex; align-items:center; justify-content:space-between; padding:10px 14px; border-bottom:1px solid var(--line); }
   .gm-title{ font-weight:800; font-size:15px; }
-  .gm-body{ padding:14px; display:flex; flex-direction:column; gap:12px; }
+  .gm-body{ padding:14px; display:flex; flex-direction:column; gap:12px; position:relative; }
+  .gm-tip{ position:absolute; z-index:2; pointer-events:none; padding:6px 9px; border-radius:7px; white-space:nowrap;
+    background:var(--surface-2); color:var(--ink); box-shadow:0 2px 10px rgba(0,0,0,.25); font:12px/1.5 ui-sans-serif,system-ui,sans-serif; }
+  .gm-tip[hidden]{ display:none; }
+  .gm-tip i{ display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:5px; }
   .gm-stats{ display:flex; gap:10px; }
   .gm-stats div{ flex:1; background:var(--surface-2); border-radius:9px; padding:8px 10px; display:flex; flex-direction:column; }
   .gm-stats b{ font-size:22px; } .gm-stats span{ font-size:11px; color:var(--muted); }
@@ -29402,7 +29406,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const start=new Date(); start.setHours(0,0,0,0); start.setDate(start.getDate()-(DAYS-1));
       const days=[]; let j=0, last=null;
       for (let d=0; d<DAYS; d++){
-        const a=start.getTime()+d*DAY, z=Math.min(a+DAY, now());
+        // calendar days, not d×24h: a daylight-saving change in the 60 days would shift every later day by an hour
+        const a=new Date(start.getFullYear(), start.getMonth(), start.getDate()+d).getTime();
+        const z=Math.min(new Date(start.getFullYear(), start.getMonth(), start.getDate()+d+1).getTime(), now());
         let cnt=0;
         while (j<chain.length && chain[j].at<z){ if (chain[j].at>=a) cnt++; last=chain[j]; j++; }
         days.push({ a, cnt, streak: last && z-last.at<=STREAK_MS ? last.n : 0 });
@@ -29431,8 +29437,28 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       });
       const pts=days.map((d,i)=>`${L+i*bw+bw/2},${yS(d.streak)}`).join(' ');
       svg+=`<polyline points="${pts}" fill="none" stroke="var(--tier-A)" stroke-width="2"/>`;
-      svg+=`<line x1="${L}" x2="${W-R}" y1="${T+ih}" y2="${T+ih}" class="gm-base"/></svg>`;
+      svg+=`<line x1="${L}" x2="${W-R}" y1="${T+ih}" y2="${T+ih}" class="gm-base"/>`;
+      // hover: a guide line and a dot on the streak, and a tip with the day's date and numbers
+      svg+=`<line class="gm-guide" y1="${T}" y2="${T+ih}" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"/>`
+        +`<circle class="gm-dot" r="3.5" fill="var(--tier-A)" visibility="hidden"/>`;
+      days.forEach((d,i)=>{ svg+=`<rect class="gm-hit" data-i="${i}" x="${L+i*bw}" y="${T}" width="${bw}" height="${ih}" fill="transparent"/>`; });
+      svg+=`</svg>`;
       body.insertAdjacentHTML('beforeend', svg);
+      const g=body.querySelector('svg.gm-graph'), guide=g.querySelector('.gm-guide'), dot=g.querySelector('.gm-dot');
+      const tip=document.createElement('div'); tip.className='gm-tip'; tip.hidden=true; body.append(tip);
+      g.addEventListener('pointermove', e=>{
+        const hit=e.target.closest('.gm-hit');
+        if (!hit){ tip.hidden=true; guide.setAttribute('visibility','hidden'); dot.setAttribute('visibility','hidden'); return; }
+        const d=days[+hit.dataset.i], x=L+(+hit.dataset.i)*bw+bw/2;
+        guide.setAttribute('x1',x); guide.setAttribute('x2',x); guide.setAttribute('visibility','visible');
+        dot.setAttribute('cx',x); dot.setAttribute('cy',yS(d.streak)); dot.setAttribute('visibility','visible');
+        tip.innerHTML=`<b>${new Date(d.a).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})}${+hit.dataset.i===DAYS-1?" (today)":""}</b><br><i style="background:var(--tier-C)"></i>completed ${d.cnt}<br><i style="background:var(--tier-A)"></i>streak ${d.streak}`;
+        tip.hidden=false;
+        const r=body.getBoundingClientRect(), tw=tip.offsetWidth;
+        let left=e.clientX-r.left+12; if (left+tw>r.width) left=e.clientX-r.left-tw-12;
+        tip.style.left=left+'px'; tip.style.top=(e.clientY-r.top+12)+'px';
+      });
+      g.addEventListener('pointerleave', ()=>{ tip.hidden=true; guide.setAttribute('visibility','hidden'); dot.setAttribute('visibility','hidden'); });
       const lg=document.createElement('div'); lg.className='gm-legend';
       lg.innerHTML='<span><i style="background:var(--tier-C)"></i>completed per day (left)</span><span><i style="background:var(--tier-A)"></i>streak (right)</span>';
       body.append(lg);
