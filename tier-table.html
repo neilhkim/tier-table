@@ -14632,7 +14632,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const rdLbl=document.createElement('span'); rdLbl.className='jr-book-chlbl'; rdLbl.textContent='read';
       const rd=document.createElement('input'); rd.className='jr-book-ch jr-book-rd'; rd.type='text';
       rd.placeholder='ch., pp.'; rd.value=(bookNoteFor(key, b.id, false)||{}).chapter||'';
-      rd.title='What you read this day — ch. 3, pp. 40–80…';
+      rd.title=rd.value || 'What you read this day — ch. 3, pp. 40–80…';
+      if (rd.value.length>12) rd.style.width=Math.min(300, rd.value.length*7)+'px';
       rd.dataset.jrKey=key; rd.dataset.jrField='book:'+b.id+':read';
       rd.oninput=()=>{ bookNoteFor(key, b.id, true).chapter=rd.value; persist(); };
       rd.onblur=()=>{ pruneJournal(); save(); };
@@ -24047,6 +24048,68 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     let row=(e.books||[]).find(n=>String(n.id)===String(id));
     if (!row && create){ row={ id, text:'', chapter:'' }; e.books.push(row); }
     return row||null;
+  }
+  // ── BookJelly → the day's reading ──
+  // BookJelly (same site) writes localStorage 'nk-reading': per day and book, the minutes read
+  // and the chapters visited. Each record of 5+ minutes fills that day's "read" field for the
+  // book, e.g. "35m · Ch 2 → Ch 4". A title with no book card gets a new card.
+  // Your own text in the field wins: it is replaced only while it still holds what was filled
+  // in here (kept as row.bjAuto). A card made here and later deleted is not made again.
+  const BJ_KEY='nk-reading', BJ_MADE_KEY='tier-table-bj-made', BJ_MIN=5;
+  const bjNorm = s => String(s||'').toLowerCase().replace(/[^a-z0-9\u00c0-\uffff]+/g,' ').trim();
+  const bjCut = (s,n) => s.length>n ? s.slice(0,n-1)+'…' : s;
+  function bjFind(title){
+    const t=bjNorm(title); if (!t) return null;
+    // exact first, then one title is the start of the other ("Dune" vs "Dune: Book One")
+    return books.find(b=>bjNorm(b.title)===t)
+      || books.find(b=>{ const u=bjNorm(b.title); return u.length>=4 && (t.startsWith(u+' ') || u.startsWith(t+' ')); }) || null;
+  }
+  function applyBookJelly(){
+    // at startup, wait for the cloud copy: a change made on the older local copy would be pushed
+    if (ghConfigured() && !cloudSha) return;
+    let all, made;
+    try{ all=JSON.parse(localStorage.getItem(BJ_KEY)||'{}'); made=JSON.parse(localStorage.getItem(BJ_MADE_KEY)||'[]'); }catch(_){ return; }
+    let changed=false;
+    for (const r of Object.values(all).sort((a,b)=>String(a.day).localeCompare(b.day))){
+      if (!r || !r.title || !/^\d{4}-\d{2}-\d{2}$/.test(r.day||'') || (+r.min||0)<BJ_MIN) continue;
+      let b=bjFind(r.title);
+      if (!b){
+        if (made.includes(bjNorm(r.title))) continue;   // made here before, then deleted
+        b=newBook(r.title, r.author); b.started=r.day; books.push(b);
+        made.push(bjNorm(r.title)); changed=true;
+      }
+      if (b.considering){ b.considering=false; b.started=r.day; changed=true; }   // Up next → reading
+      else if (b.started && r.day<b.started){ b.started=r.day; changed=true; }
+      const chs=(r.chs||[]).map(c=>bjCut(String(c).trim(),28)).filter(Boolean);
+      const auto=Math.round(r.min)+'m'+(chs.length ? ' · '+(chs.length>1 ? chs[0]+' → '+chs[chs.length-1] : chs[0]) : '');
+      const row=bookNoteFor(r.day, b.id, false);
+      if (row && row.chapter===auto) continue;
+      if (row && (row.chapter||'').trim() && row.chapter!==row.bjAuto) continue;   // you wrote your own
+      const w=bookNoteFor(r.day, b.id, true); w.chapter=auto; w.bjAuto=auto; changed=true;
+    }
+    if (!changed) return;
+    try{ localStorage.setItem(BJ_MADE_KEY, JSON.stringify(made)); }catch(_){ }
+    save(); render();
+  }
+  window.addEventListener('storage', e=>{ if (e.key===BJ_KEY) applyBookJelly(); if (e.key===INBOX_KEY) takeInbox(); });
+  // ── pictures sent from other apps on this site ──
+  // Thought Bubbles puts { kind:'image', src:'data:image/png;…', from, at } in localStorage
+  // 'nk-inbox'. Each picture is taken out and attached to that day's Rambling plans box.
+  const INBOX_KEY='nk-inbox';
+  function takeInbox(){
+    if (ghConfigured() && !cloudSha) return;   // same wait as applyBookJelly
+    let items;
+    try{ items=JSON.parse(localStorage.getItem(INBOX_KEY)||'[]'); }catch(_){ return; }
+    if (!Array.isArray(items) || !items.length) return;
+    localStorage.removeItem(INBOX_KEY);          // taken out first, so a second tab cannot take it too
+    for (const it of items){
+      if (!it || it.kind!=='image' || !/^data:image\/(png|jpeg|webp);base64,/.test(it.src||'')) continue;
+      const [head, b64]=it.src.split(','), type=head.slice(5, head.indexOf(';'));
+      const bin=atob(b64), u8=new Uint8Array(bin.length);
+      for (let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
+      const day=/^\d{4}-\d{2}-\d{2}$/.test(it.day||'') ? it.day : todayKey();
+      attachImagesTo(journalFieldImgs(day, 'ramble'), [new File([u8], 'from-'+(it.from||'app')+'.png', { type })], ()=>{ save(); render(); });
+    }
   }
   let periods = { week:{}, month:{}, year:{} };
   let journalScope = 'day';          // 'day' | 'week' | 'month' | 'year'
@@ -34735,6 +34798,7 @@ const SPRITES = {
       const [w, rh, bw, bh, cw, sw]=here.sizes; setWidth(w); setRowH(rh); setBlW(bw); setBlH(bh); setColW(cw); setSubW(sw);
     }
     sweep(); renderNoPush(); // caller decides whether this represents a real local change worth pushing
+    setTimeout(()=>{ applyBookJelly(); takeInbox(); }, 0);   // what BookJelly and Thought Bubbles left for this copy
   }
   // One-time bridge from the old free-placement canvas to project columns. A save from before
   // this change has t.projectPos ({x,y}) and no t.projectOrder; the column's ranking is read
