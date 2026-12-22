@@ -682,6 +682,10 @@
     background:var(--accent); color:var(--on-accent); border-color:var(--accent); opacity:1; }
   .proj-topbar .proj-newbtn:hover{ background:var(--accent); color:var(--on-accent); filter:brightness(1.1); }
   .proj-topbar .proj-count{ background:var(--v-proj); color:#1b1b1b; padding:3px 7px; }
+  /* Fold all: a solid chip from the Dates palette, so it is easy to find in the row */
+  .proj-topbar .proj-foldall{ background:#6f97f0; color:#1b1b1f; border-color:#6f97f0; font-weight:800; border-radius:6px; padding-left:10px; padding-right:10px; opacity:1; }
+  .proj-topbar .proj-foldall:hover{ background:#6f97f0; color:#1b1b1f; filter:brightness(1.1); }
+  .proj-topbar .proj-llm{ font-weight:700; border-color:#a07ae6; }
   .proj-topbar h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
 
   /* one project = one column, sized like a transposed-board tier column */
@@ -18050,7 +18054,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       b.onclick=e=>{ e.stopPropagation(); projCols=n; persist(); renderProjects(); };
       rowsSeg.append(b);
     }
-    const foldAll=document.createElement('button'); foldAll.className='rl-btn';
+    const foldAll=document.createElement('button'); foldAll.className='rl-btn proj-foldall';
     const anyOpen=projects.some(p=>!projCollapsed[p.name]);
     foldAll.textContent = anyOpen ? '▸ Fold all' : '▾ Unfold all';
     foldAll.title = anyOpen ? 'Fold every project to its header' : 'Unfold every project';
@@ -18127,7 +18131,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         .concat([{ label:'Open the Completed projects list…', fn:()=>openDrawer('completed-projects') }])); };
     top.append(h,pcnt,add,doneP,layBox);
     if (projLayout==='free') top.append(arrange);
-    top.append(rowsBox,sortBox,foldAll,oneBtn,hdrOnly);
+    // every open project as plain text, to paste into an LLM chat
+    const llm=document.createElement('button'); llm.className='rl-btn proj-llm'; llm.textContent='⧉ Copy for LLM';
+    llm.title='Copy every project as plain text — status, tickets, notes and recent timeline — to paste into an LLM chat. Long text is cut, with a mark saying what to ask for.';
+    llm.onclick=e=>{ e.stopPropagation(); copyNoteText(llm, projLLMCopy(projects)); };
+    top.append(rowsBox,sortBox,foldAll,oneBtn,hdrOnly,llm);
     if (!only) wrap.append(top);
 
     if (!projects.length){
@@ -18446,6 +18454,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         e.preventDefault(); e.stopPropagation();
         openCtxMenu(e.clientX, e.clientY, [
           { label:'Open as ticket…', fn:()=>openProjectDetail(name) },
+          { label:'⧉ Copy for LLM (plain text)', fn:()=>{ try{ navigator.clipboard.writeText(projLLMCopy([proj])); }catch(_){ } } },
           { label:'Rename project…', fn:()=>renameProject(name) },
           { label:'Colour…', fn:()=>openProjectColorMenu(proj, e.clientX, e.clientY) },
           { label:'Move to front (most important)', fn:()=>moveProject(name, -projects.length) },
@@ -19066,6 +19075,157 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const pt=projectTicketOf(findProject(name)); if (!pt) return;
     pt.log=(pt.log||[]).filter(x=>x!==l);
     touch(pt); save();
+  }
+  // ── Copy for an LLM ──
+  // One project (or all) as plain text, to paste into a chat and ask about it. Long text is cut
+  // to its first few lines, and each cut says what to ask for, e.g.
+  //   ⟪+12 more lines — ask me for the full brainstorm of "Move house"⟫
+  function projLLMText(p){
+    const NL=String.fromCharCode(10), out=[];
+    const name=p.name, rank=projects.indexOf(p)+1;
+    // the first `max` lines of a text, each line indented; a mark says how much was left out
+    const clip=(text, max, what, pad='  ')=>{
+      const ls=String(text||'').replace(/\r/g,'').split(NL).map(s=>s.trimEnd()).filter((s,i,a)=>s || (i>0 && a[i-1]));
+      while (ls.length && !ls[ls.length-1]) ls.pop();
+      const cut=ls.slice(0,max).map(s=>pad+(s.length>300 ? s.slice(0,300)+'…' : s));
+      if (ls.length>max) cut.push(pad+'⟪+'+(ls.length-max)+' more lines — ask me for the full '+what+'⟫');
+      return cut;
+    };
+    const day = ms => ms ? dayStamp(ms) : '?';
+    const pri=PRIORITIES.find(x=>x.key===p.priority), cat=allCats().find(c=>c.key===p.category);
+    const pt=projectTicketOf(p);
+    out.push('## Project #'+rank+': '+name);
+    const st=[];
+    st.push('priority '+(pri ? pri.label : 'not set'));
+    if (cat) st.push('category '+cat.label);
+    st.push('progress '+projProgress(p)+'%');
+    if (p.due) st.push('due '+p.due);
+    if (p.createdAt) st.push('started '+day(p.createdAt));
+    if (pt && pt.lastTouched) st.push('last change '+day(pt.lastTouched));
+    out.push('Status: '+st.join(' · '));
+    if (pt && (pt.special||[]).includes('waiting')) out.push('Waiting on: '+((pt.waitingOn||'').trim()||'(not said)'));
+    const nextT=projectNextAction(p);
+    out.push('Next action: '+(nextT ? (nextT.text||'(untitled)') : '(none chosen)'));
+    out.push('Definition of done:'); out.push(...((p.dod||'').trim() ? clip(p.dod, 8, 'definition of done of "'+name+'"') : ['  (not written)']));
+    const brain=[p.note, pt && pt.brain].map(s=>String(s||'').trim()).filter(Boolean).join(NL+NL);
+    if (brain){ out.push('Brainstorm:'); out.push(...clip(brain, 4, 'brainstorm of "'+name+'"')); }
+
+    // open tickets, in the panel's order: title, then a line or two of what is written on each
+    const acts=projectMembers(name).sort(byProjOrder);
+    out.push(''); out.push('Open tickets ('+acts.length+'):');
+    if (!acts.length) out.push('  (none)');
+    for (const t of acts){
+      const tags=[];
+      if (t===nextT) tags.push('NEXT');
+      tags.push(t.tier==null ? 'backlog' : 'tier '+t.tier);
+      for (const k of (t.special||[])) if (SPECIALS[k]) tags.push(flagAbbr(t,k));
+      if (t.due) tags.push('due '+t.due);
+      if (typeof t.progress==='number' && t.progress>0) tags.push(t.progress+'%');
+      out.push('- '+(t.text||'(untitled)')+'  ['+tags.join(', ')+']');
+      const label='"'+(t.text||'untitled').slice(0,40)+'"';
+      if ((t.brain||'').trim()) out.push(...clip(t.brain, 2, 'brainstorm of ticket '+label, '    '));
+      const tn=(t.notes||[]).filter(n=>(n.text||'').trim());
+      if (tn.length) out.push('    ('+tn.length+' note'+(tn.length>1?'s':'')+' on it — ask me for them if needed)');
+    }
+
+    // notes: the project ticket's own notes, PJ notes, and notes hung under the project or its tickets
+    const notes=[];
+    for (const n of (pt ? (pt.notes||[]) : [])) if ((n.text||'').trim()) notes.push({ text:n.text, at:n.at, kind:'note' });
+    for (const n of pjNotesOf(name)) notes.push({ text:n.text, at:n.createdAt, kind:'project note' });
+    const ids=new Set([pt && pt.id, ...acts.map(t=>t.id)].filter(x=>x!=null));
+    for (const n of tasks) if (isNote(n) && !isPJ(n) && n.parentId!=null && ids.has(n.parentId))
+      notes.push({ text:n.text, at:n.createdAt, kind:isPerm(n) ? 'reference note' : 'temp note' });
+    if (notes.length){
+      out.push(''); out.push('Notes ('+notes.length+'):');
+      for (const n of notes){
+        const ls=String(n.text||'').trim();
+        const head=ls.split(NL)[0].slice(0,120)||'(empty)';
+        out.push('- ['+n.kind+', '+day(n.at)+'] '+head);
+        const rest=ls.split(NL).slice(1).join(NL);
+        if (rest.trim()) out.push(...clip(rest, 3, 'text of the note "'+head.slice(0,40)+'"', '    '));
+      }
+    }
+
+    // what got done and noted lately: the newest 12 lines of the project's timeline
+    const doneList=projectCompleted(name);
+    if (doneList.length){
+      out.push(''); out.push('Completed tickets ('+doneList.length+', newest first):');
+      for (const x of doneList.slice(0,10)) out.push('- '+day(x.completedAt)+'  '+(x.text||'(untitled)'));
+      if (doneList.length>10) out.push('  ⟪+'+(doneList.length-10)+' older — ask me for the full list⟫');
+    }
+    const log=projTlLog(name).filter(l=>l.done==null && String(l.text||'').trim()).sort((a,b)=>(b.at||0)-(a.at||0));
+    if (log.length){
+      out.push(''); out.push('Timeline lines ('+log.length+', newest first):');
+      for (const l of log.slice(0,8)){
+        const all=String(l.text).trim(), nl=all.indexOf(NL);
+        out.push('- '+day(l.at)+'  '+(nl<0 ? all : all.slice(0,nl)));
+        if (nl>=0) out.push(...clip(all.slice(nl+1), 2, 'timeline line of '+day(l.at), '    '));
+      }
+      if (log.length>8) out.push('  ⟪+'+(log.length-8)+' older lines — ask me for them⟫');
+    }
+    return out.join(NL);
+  }
+  // the text for the clipboard: a short lead-in for the LLM, then each project
+  function projLLMCopy(list){
+    const NL=String.fromCharCode(10);
+    const lead=[
+      'Below is a snapshot of '+(list.length===1 ? 'one of my projects' : 'my '+list.length+' open projects, in order of importance')+', copied '+dayStamp(now())+'.',
+      'Text marked ⟪…⟫ was cut short. If you need what was cut to answer well, ask me for it.',
+    ];
+    return lead.join(NL)+NL+NL+list.map(projLLMText).join(NL+NL+'---'+NL+NL);
+  }
+  // One ticket as plain text for an LLM, like projLLMText: its fields, family, written text,
+  // notes and latest history. Long text is cut, with a ⟪…⟫ mark saying what to ask for.
+  function ticketLLMText(t){
+    if (isProject(t)){ const p=projects.find(x=>projectTicketOf(x)===t); if (p) return projLLMCopy([p]); }
+    const NL=String.fromCharCode(10), out=[];
+    const title=t.text||'(untitled)', short='"'+title.slice(0,40)+'"';
+    const clip=(text, max, what, pad='  ')=>{
+      const ls=String(text||'').replace(/\r/g,'').split(NL).map(s=>s.trimEnd()).filter((s,i,a)=>s || (i>0 && a[i-1]));
+      while (ls.length && !ls[ls.length-1]) ls.pop();
+      const cut=ls.slice(0,max).map(s=>pad+(s.length>300 ? s.slice(0,300)+'…' : s));
+      if (ls.length>max) cut.push(pad+'⟪+'+(ls.length-max)+' more lines — ask me for the full '+what+'⟫');
+      return cut;
+    };
+    const day = ms => ms ? dayStamp(ms) : '?';
+    const kind = isPerm(t) ? 'Reference note' : isPJ(t) ? 'Project note' : isNote(t) ? 'Temp note' : 'Ticket';
+    out.push('Below is one item from my task list, copied '+dayStamp(now())+'. Text marked ⟪…⟫ was cut short; ask me for it if you need it.');
+    out.push(''); out.push('## '+kind+': '+title);
+    const st=[];
+    if (!isNote(t)) st.push(t.tier==null ? 'backlog' : 'tier '+t.tier);
+    for (const k of (t.special||[])) if (SPECIALS[k]) st.push(SPECIALS[k].name+(k==='waiting' && (t.waitingOn||'').trim() ? ' on '+t.waitingOn.trim() : ''));
+    if (t.project) st.push('project "'+t.project+'"'+(isNextAction(t) ? ' (its next action)' : ''));
+    const cat=allCats().find(c=>c.key===t.category); if (cat) st.push('category '+cat.label);
+    if (t.due) st.push('due '+t.due);
+    if (t.doOn) st.push('do on '+t.doOn);
+    if (typeof t.progress==='number' && t.progress>0) st.push('progress '+t.progress+'%');
+    if ((t.tags||[]).length) st.push(t.tags.map(g=>'#'+g).join(' '));
+    st.push('created '+day(t.createdAt));
+    if (t.lastTouched) st.push('last change '+day(t.lastTouched));
+    out.push('Status: '+st.join(' · '));
+    const mom=t.parentId!=null ? findTask(t.parentId) : null;
+    if (mom) out.push('Mother: '+(mom.text||'(untitled)'));
+    const kids=childrenOf(t.id);
+    if (kids.length){ out.push('Daughters ('+kids.length+'):'); for (const k of kids.slice(0,12)) out.push('- '+(k.text||'(untitled)')); if (kids.length>12) out.push('  ⟪+'+(kids.length-12)+' more — ask me⟫'); }
+    if ((t.brain||'').trim()){ out.push(''); out.push('Brainstorm:'); out.push(...clip(t.brain, 15, 'brainstorm of '+short)); }
+    const notes=(t.notes||[]).filter(n=>(n.text||'').trim());
+    if (notes.length){
+      out.push(''); out.push('Notes ('+notes.length+'):');
+      for (const n of notes){
+        const ls=String(n.text).trim().split(NL);
+        out.push('- ['+day(n.at)+'] '+ls[0].slice(0,160));
+        if (ls.length>1) out.push(...clip(ls.slice(1).join(NL), 4, 'note "'+ls[0].slice(0,40)+'"', '    '));
+      }
+    }
+    // the ticket's own timeline lines and its history, newest first
+    const ev=[...(t.log||[]).filter(l=>String(l.text||'').trim()).map(l=>({ at:l.at, s:String(l.text).trim().split(NL)[0] })),
+      ...(t.history||[]).filter(h=>h.label).map(h=>({ at:h.t, s:h.label }))].sort((a,b)=>(b.at||0)-(a.at||0));
+    if (ev.length){
+      out.push(''); out.push('Recent history (newest first):');
+      for (const e of ev.slice(0,10)) out.push('- '+day(e.at)+'  '+e.s.slice(0,200));
+      if (ev.length>10) out.push('  ⟪+'+(ev.length-10)+' older entries — ask me for them⟫');
+    }
+    return out.join(NL);
   }
   function buildProjTimeline(name, opt={}){
     const rerender=opt.rerender||renderProjects;
@@ -22164,6 +22324,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         active:next, fn:()=>{ if (!next) setProjectNext(p,t); if(onAfter) onAfter(); } });
     }
     items.push({ mid:'family', label:'Family ▸', fn:()=>openParentSubtaskMenu(t,null,null,onAfter) });
+    items.push({ mid:'copyllm', label:'⧉ Copy for LLM (plain text)', fn:()=>{ try{ navigator.clipboard.writeText(ticketLLMText(t)); }catch(_){ } if (onAfter) onAfter(); } });
     items.push({ mid:'duplicate', label:'Duplicate', fn:after(()=>duplicateTicket(t, false)) });
     items.push({ mid:'delete', label:'Delete', danger:true, fn:async ()=>{
       const name=(t.text||'').trim();
@@ -22197,7 +22358,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ['tags','Tags'], ['never','Never forget'], ['tonote','Turn into note'],
     ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['complete','Complete'], ['compyday','Complete yesterday'], ['timeline','Timeline'],
     ['forget','Forget'], ['someday','Send to Someday'], ['shortlist','Short list'], ['doon','Do on (date)'], ['due','Due (date)'], ['tojournal','Copy to Journal (notes)'], ['project','Assign project'], ['track','Track'],
-    ['next','Next action (in a project)'], ['family','Family'], ['duplicate','Duplicate'], ['delete','Delete'],
+    ['next','Next action (in a project)'], ['family','Family'], ['copyllm','Copy for LLM'], ['duplicate','Duplicate'], ['delete','Delete'],
   ];
   const CTX_LAYOUT_KEY='tt.ctxMenuLayout';
   function loadCtxLayout(){
