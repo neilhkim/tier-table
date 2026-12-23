@@ -4617,7 +4617,7 @@
   .nmap-b:hover{ border-color:var(--accent); }
   .nmap-b.root{ flex:0 0 22%; font-weight:700; cursor:default; border-left-color:var(--accent); margin-top:2px; }
   .nmap-row > .nmap-b:not(:last-child){ flex:0 0 42%; }
-  .nmap-b.sub{ border-left-width:2px; color:var(--ink-soft); }
+  .nmap-b.sub{ border-left-width:3px; color:var(--ink-soft); }
   /* the ticket you have open: full colour, an accent ring and a ▼ above it */
   .fam-mini rect.nx{ stroke:#79b874; stroke-width:2.5; paint-order:stroke; }
   /* the ticket in view: a dark ring with a glow, and a bigger marker, so it cannot be mistaken
@@ -4902,6 +4902,7 @@
   /* subnotes: under an open note, behind a thin line on the left */
   .n-subs{ margin:8px 0 0 6px; padding-left:10px; border-left:2px solid color-mix(in srgb, var(--nc, var(--ink)) 35%, transparent); display:flex; flex-direction:column; gap:4px; cursor:default; }
   .n-sub:not(.editing){ position:relative; cursor:text; padding:2px 28px 2px 5px; min-height:22px; border-radius:6px; }
+  .n-sub.scolor{ background:color-mix(in srgb, var(--nc) 20%, var(--surface)); box-shadow:-3px 0 0 var(--nc); }
   .n-sub .nimgs{ margin-top:4px; }
   .n-sub .nimg img{ max-height:160px; }
   .n-sub-grip{ position:absolute; top:0; right:0; padding:4px 6px; font-weight:700; font-size:13px; line-height:1; color:var(--muted); opacity:.45; cursor:grab; touch-action:none; user-select:none; }
@@ -19342,7 +19343,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (pjOpen){
         if (projMapOpen[name] && ownNotes.length){
           const mp=document.createElement('div'); mp.className='nmap'; mp.addEventListener('pointerdown', e=>e.stopPropagation());
-          fillNotesMap(mp, pticket, (n,s)=>{ n.expanded=true; openDetail(pticket); focusDetailNote(n.id, s && s.id); });
+          fillNotesMap(mp, pticket, (n,s)=>{ n.expanded=true; openDetail(pticket); focusDetailNote(n.id, s && s.id); }, renderProjects);
           pjWrap.append(mp);
         }
         const pl=document.createElement('div'); pl.className='proj-done-list pj-list';
@@ -29690,7 +29691,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let nDrag=null; // { task, grid, nid, ..., overIndex }
   function notesTaskOf(grid){ return grid===notesGrid ? editing : (grid&&grid._notesTask); }
   function renderColBtns(){ document.querySelectorAll('.note-cols button').forEach(b=>b.classList.toggle('on', +b.dataset.c===noteCols)); }
-  // ── subnotes ── notes under one note: n.subs = [{ id, text, at, imgs }], in the order you
+  // ── subnotes ── notes under one note: n.subs = [{ id, text, at, imgs, color }], in the order you
   // drag them to. They are drawn only in a note that is open, never on a shut note, a project card or a ticket card.
   const subFull = s => !!(s.text||'').trim() || (s.imgs||[]).length>0;
   const noteSubs = n => (n.subs||[]).filter(subFull);
@@ -29713,6 +29714,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // a picture was added or removed; it takes a moment to load, so s may have been closed by then
       const picsChanged=()=>{ if (!n.subs.includes(s)) n.subs.push(s); if (subEdit && subEdit.id===s.id) subEdit.focus=true; touch(task); save(); draw(); };
       const row=document.createElement('div'); row.className='n-sub'+(edit?' editing':''); row.dataset.sid=s.id;
+      if (s.color){ row.classList.add('scolor'); row.style.setProperty('--nc', noteColorHex(s.color)); }
       if (edit){
         const ta=document.createElement('textarea'); ta.className='nedit'; ta.value=s.text; ta.placeholder='Subnote…  (Ctrl+Enter saves and starts the next one)';
         ta.oninput=()=>{ s.text=ta.value; touch(task); save(); };
@@ -29750,6 +29752,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
           { label:'Edit', fn:()=>start(s) },
           { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(s.text.trim()); }catch(_){} } },
+          { label:'Color…', fn:()=>openColorMenu(s, true, ev.clientX, ev.clientY, ()=>{ touch(task); save(); draw(); }) },
           { label:'Delete subnote', danger:true, fn:()=>del(s) } ]); });
       }
       box.append(row);
@@ -30389,23 +30392,29 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function renderNotes(){ renderNotesInto(notesGrid, editing); dsecMarkSoon(); }
   // ── notes map ── all notes and subnotes of a ticket as a small tree, a few words each.
-  // Click one to open it: pick(note, subnote or undefined).
+  // Click one to open it: pick(note, subnote or undefined). Right-click one to color it.
   let notesMapOn=true;
   try{ notesMapOn = localStorage.getItem('tier-table-notes-map')!=='0'; }catch(_){ }
-  function fillNotesMap(box, task, pick){
+  function fillNotesMap(box, task, pick, redraw){
     box.replaceChildren();
     const list=(task.notes||[]).filter(n=>!noteEmpty(n));
     const block=(cls, text, fn)=>{
       const b=document.createElement(fn ? 'button' : 'div'); if (fn){ b.type='button'; b.onclick=ev=>{ ev.stopPropagation(); fn(); }; }
       b.className='nmap-b '+cls; b.title=text; const sp=document.createElement('span'); sp.textContent=firstLine(text)||'(picture)'; b.append(sp); return b;
     };
+    const colored=(b, o, isSub, hex)=>{
+      if (hex) b.style.setProperty('--nc', hex);
+      b.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openColorMenu(o, isSub, ev.clientX, ev.clientY, ()=>{ touch(task); save(); redraw(); }); });
+      return b;
+    };
+    const hexOf=c=>c ? noteColorHex(c) : '';
     const col=()=>{ const d=document.createElement('div'); d.className='nmap-col'; return d; };
     const row=(...els)=>{ const d=document.createElement('div'); d.className='nmap-row'; d.append(...els); return d; };
     const c1=col();
     for (const n of list){
-      const nb=block('note-b', String(n.text||'').trim(), ()=>pick(n)); if (n.color) nb.style.setProperty('--nc', noteColorHex(n.color));
+      const nb=colored(block('note-b', String(n.text||'').trim(), ()=>pick(n)), n, false, hexOf(n.color));
       const r=row(nb), subs=noteSubs(n);
-      if (subs.length){ const c2=col(); for (const s of subs) c2.append(row(block('sub', s.text.trim(), ()=>pick(n, s)))); r.append(c2); }
+      if (subs.length){ const c2=col(); for (const s of subs) c2.append(row(colored(block('sub', s.text.trim(), ()=>pick(n, s)), s, true, hexOf(s.color||n.color)))); r.append(c2); }
       c1.append(r);
     }
     box.append(block('root', task.text||'(untitled)'), c1);
@@ -30415,7 +30424,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const box=$('#notes-map'), has=!!editing && (editing.notes||[]).some(n=>!noteEmpty(n));
     $('#note-map').hidden=!has; $('#note-map').textContent=notesMapOn ? 'Hide map' : 'Show map';
     box.hidden=!has || !notesMapOn;
-    if (!box.hidden) fillNotesMap(box, editing, (n,s)=>{ n.expanded=true; renderNotes(); focusDetailNote(n.id, s && s.id); });
+    if (!box.hidden) fillNotesMap(box, editing, (n,s)=>{ n.expanded=true; renderNotes(); focusDetailNote(n.id, s && s.id); }, renderNotes);
   }
   notesGrid._onNotesChange=drawNotesMap;
   $('#note-map').onclick=()=>{ notesMapOn=!notesMapOn; try{ localStorage.setItem('tier-table-notes-map', notesMapOn?'1':'0'); }catch(_){ } drawNotesMap(); };
@@ -30506,7 +30515,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const text=(n.text||'').trim(); if (!text) return;
     withUndo('Complete note '+undoName({text}), ()=>{
       const sub={ id:newId(), text, tier:task.tier, kind:'task', category:task.category||null, project:task.project||null,
-        parentId:task.id, tags:[], notes:noteSubs(n).map(s=>({ id:noteSeq++, text:s.text, imgs:s.imgs||[], hl:0, color:null, expanded:false, history:[], at:s.at })), log:[], imgs:n.imgs||[], history:[], createdAt:now() };
+        parentId:task.id, tags:[], notes:noteSubs(n).map(s=>({ id:noteSeq++, text:s.text, imgs:s.imgs||[], hl:0, color:s.color||n.color||null, expanded:false, history:[], at:s.at })), log:[], imgs:n.imgs||[], history:[], createdAt:now() };
       const rec=snapOf(sub, { completedAt:now(), doneNote:null });
       completed.unshift(rec);
       logDone(task, rec, Object.assign({ text:'✓ '+text }, (n.imgs||[]).length ? { imgs:n.imgs } : {}));
@@ -30664,11 +30673,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     renderNotesInto(grid,task);
     save(); render();
   }
+  // color of a note, or of a subnote (which has its note's color until it gets its own)
+  function openColorMenu(o, isSub, x, y, done){
+    const set=c=>{ o.color=c; done(); };
+    openCtxMenu(x, y, [ { label:isSub ? 'Same as its note' : 'No color', active:!o.color, fn:()=>set(null) },
+      ...NOTE_COLORS.map(c=>({ label:c.label, active:o.color===c.key, swatch:c.hex, fn:()=>set(c.key) })) ]);
+  }
   function openNoteColorMenu(task,grid,n,x,y){
-    openCtxMenu(x,y,[
-      { label:'No color', active:!n.color, fn:()=>{ n.color=null; renderNotesInto(grid,task); save(); } },
-      ...NOTE_COLORS.map(c=>({ label:c.label, active:n.color===c.key, swatch:c.hex, fn:()=>{ n.color=c.key; renderNotesInto(grid,task); save(); } })),
-    ]);
+    openColorMenu(n, false, x, y, ()=>{ renderNotesInto(grid,task); save(); });
   }
   // A note drag works like a ticket drag: the note lifts into a ghost that follows the pointer,
   // the original stays dimmed where it was, and a glowing bar on the edge of a neighbouring
