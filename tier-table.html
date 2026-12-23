@@ -5133,7 +5133,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
    on its own: 4 columns on a wide screen, 2 by 2 on a middle one, one long column on a phone. */
 .proj-panel.proj-full{ width:100%; height:100%; }
 .proj-full .pfold.pfoldbtn, .proj-full > .proj-edge, .proj-full > .proj-resize{ display:none; }
-.proj-full .proj-head, .proj-full .proj-head .pname{ cursor:default; }
+.proj-full .proj-head, #pcard-pop .pcard-t{ cursor:pointer; }
 #pcard-pop .proj-main, #pcard-pop .proj-strip, #pcard-pop .proj-cols{ min-height:0; min-width:0; flex:1 1 auto; }
 #pcard-pop .proj-cols{ display:block; overflow:hidden; }
 .pf-cols{ flex:1 1 auto; min-height:0; display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); grid-template-rows:minmax(0,1fr); }
@@ -18277,7 +18277,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       foldBtn.title = (folded ? 'Unfold this project' : 'Fold this project to its header')+' — or click anywhere on the header but the name';
       foldBtn.addEventListener('pointerdown', e=>e.stopPropagation());
       foldBtn.onclick=e=>{ e.stopPropagation();
-        if (full) return;
+        if (full){ projFullToMedium(name); return; }
         if (folded) unfoldProj(name); else projCollapsed[name]=true;
         persist(); renderProjects(); };
       head.append(foldBtn);
@@ -18351,8 +18351,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         ? name+'\n\nPromoted from a ticket on '+shortWhen(proj.origin.convertedAt||proj.origin.createdAt||now())
           +' — right-click the header to turn it back into one.'
         : name)
-        + (full ? '' : '\n\nClick to '+(folded ? 'unfold' : 'fold')+' this project.');
-      if (!full) pname.style.cursor='pointer';
+        + '\n\nClick to '+(full ? 'go back to the unfolded card.' : (folded ? 'unfold' : 'fold')+' this project.');
+      pname.style.cursor='pointer';
       pname.addEventListener('pointerdown', e=>e.stopPropagation());
       pname.onclick=e=>{ if (justDragged()){ e.stopPropagation(); return; } foldBtn.onclick(e); };
       // the project as a ticket — daughters, notes, brainstorm, tags and history
@@ -19034,6 +19034,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       document.body.append(pcardEl);
       pcardEl.addEventListener('pointerdown', e=>{ if (e.target===pcardEl) closeProjCardPop(); });
       pcardEl.querySelector('.x').onclick=closeProjCardPop;
+      const ttl=pcardEl.querySelector('.pcard-t'); ttl.title='Click to go back to the unfolded card';
+      ttl.onclick=()=>projFullToMedium(pcardEl._name);
       pcardEl.querySelector('[data-a="info"]').onclick=()=>openProjectDetail(pcardEl._name);
       pcardEl.querySelector('[data-a="view"]').onclick=()=>{ const n=pcardEl._name; closeProjCardPop(); showProjectInProjects(n); };
     }
@@ -19042,6 +19044,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     drawProjCardPop();
     if (sec) pcardEl.querySelector('[data-sec="'+sec+'"]')?.scrollIntoView({ block:'start' });
   }
+  // A click on the title: the full view closes, and the project's card is left unfolded.
+  function projFullToMedium(name){ closeProjCardPop(); unfoldProj(name); persist(); if (view==='proj') renderProjects(); }
   function closeProjCardPop(){ if (pcardEl){ pcardEl.hidden=true; pcardEl._name=null; } }
   function drawProjCardPop(){
     if (!pcardOpen()) return;
