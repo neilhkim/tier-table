@@ -4901,7 +4901,13 @@
   .note .nedit:focus{ border-color:var(--accent); }
   /* subnotes: under an open note, behind a thin line on the left */
   .n-subs{ margin:8px 0 0 6px; padding-left:10px; border-left:2px solid color-mix(in srgb, var(--nc, var(--ink)) 35%, transparent); display:flex; flex-direction:column; gap:4px; cursor:default; }
-  .n-sub:not(.editing){ cursor:text; padding:2px 5px; border-radius:6px; }
+  .n-sub:not(.editing){ position:relative; cursor:text; padding:2px 28px 2px 5px; min-height:22px; border-radius:6px; }
+  .n-sub .nimgs{ margin-top:4px; }
+  .n-sub .nimg img{ max-height:160px; }
+  .n-sub-grip{ position:absolute; top:0; right:0; padding:4px 6px; font-weight:700; font-size:13px; line-height:1; color:var(--muted); opacity:.45; cursor:grab; touch-action:none; user-select:none; }
+  .n-sub-grip:hover{ opacity:1; color:var(--accent); }
+  @media (hover:none) and (pointer:coarse){ .n-sub:not(.editing){ padding-right:36px; min-height:30px; } .n-sub-grip{ padding:8px 10px; } }
+  .n-sub-ghost{ position:fixed !important; z-index:1000; box-sizing:border-box; pointer-events:none; background:var(--surface); box-shadow:0 10px 24px rgba(0,0,0,.35); opacity:.7; }
   .n-sub:not(.editing):hover{ background:color-mix(in srgb, var(--ink) 7%, transparent); }
   .n-sub-tx{ font-size:12.5px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; }
   .n-sub-tx a{ color:var(--accent); text-decoration:underline; }
@@ -5383,6 +5389,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 .note-act:hover{ color:var(--accent); border-color:var(--accent); }
 .note-act.copied{ color:var(--accent); border-color:var(--accent); }
 .note.view .note-speak{ margin-right:2px; }
+.note.view .n-subs{ margin-right:-68px; }   /* below the corner buttons, so it can use their space */
 /* track entries: the corner buttons sit in the top row, faint until the entry is hovered */
 .tk-corner{ position:static; opacity:.4; flex:0 0 auto; }
 .tk-item:hover .tk-corner, .tk-corner:focus-within{ opacity:1; }
@@ -9295,8 +9302,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   //   What I thought of it.
   //     Quote: “The passage”
   //     My comment: Why it struck me.
-  function bookText(b){
-    const NL='\n', out=[bkRef(b)], ns=bookNotes(b.id), read=bookProgress(b), seen=new Set();
+  // picked: the books that go into the same copy. They share one limit on linked text.
+  function bookText(b, picked=[]){
+    const NL='\n', out=[bkRef(b)], ns=bookNotes(b.id), read=bookProgress(b), seen=(picked.seen ||= new Set());
     const pad=t=>String(t).trim().split(NL).join(NL+'    ');
     const mark=b.mark==='fav' ? 'favourite' : b.mark==='bad' ? 'marked as bad' : '';
     out.push((b.considering
@@ -9327,7 +9335,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const verdict=bkVerdict(p)[1].replace(/^\S+\s/,'').toLowerCase();   // without its emoji
     return [p.title||'(untitled)', (p.how==='skim' ? 'Skimmed a part' : 'Read a sample')+' · '+dayLabel(p.day)+' · '+verdict,
       ...((p.note||'').trim() ? [p.note.trim()] : []),
-      ...(b && !inCopy.includes(b) ? ['', 'On my list as: '+bookText(b)] : [])].join('\n');
+      ...(b && !inCopy.includes(b) ? ['', ...deepTake(('On my list as: '+bookText(b, inCopy)).split('\n'), inCopy.seen ||= new Set())] : [])].join('\n');
   }
   // Pick any books, from every list, and copy them as one text. on(x) says which are ticked at
   // first, e.g. x=>x.considering for Up next.
@@ -11319,8 +11327,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       mk.onclick=()=>{
         if (mk.disabled) return;
         const t=newTask(m.text.trim(), null, {
-          notes:(m.notes||[]).filter(n=>(n.text||'').trim() || (n.imgs||[]).length).map(n=>({
-            id:noteSeq++, text:n.text, subs:copySubs(n), hl:n.hl||0, color:n.color||null, expanded:false, history:[], at:now(),
+          notes:(m.notes||[]).filter(n=>!noteEmpty(n)).map(n=>({
+            id:noteSeq++, text:n.text, subs:copySubs(n, true), hl:n.hl||0, color:n.color||null, expanded:false, history:[], at:now(),
             imgs:(n.imgs||[]).map(im=>({ ...im, id:noteSeq++ })) })) });
         t.history.push({ type:'tag', t:now(), label:'Made from the reminder "'+m.text.trim().slice(0,80)+'"' });
         tasks.push(t);
@@ -16678,7 +16686,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const pt=projectTicketOf(findProject(t.project));
       if (!pt) continue;
       const parts=[(t.text||'').trim(), (t.brain||'').trim(), ...(t.notes||[]).map(noteFull)].filter(Boolean);
-      const imgs=(t.notes||[]).flatMap(x=>x.imgs||[]);
+      const imgs=(t.notes||[]).flatMap(x=>[x, ...noteSubs(x)]).flatMap(x=>x.imgs||[]);
       if (parts.length || imgs.length){
         const note={ id:noteSeq++, text:parts.join('\n\n'), hl:t.highlight?1:0, color:null, history:[], at:t.lastTouched||t.createdAt||now() };
         if (imgs.length) note.imgs=imgs;
@@ -17567,7 +17575,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   async function deleteProject(name){
     const p=findProject(name), pt=projectTicketOf(p);
     const nT=projectMembers(name).length;
-    const nN=(pt ? (pt.notes||[]).filter(n=>(n.text||'').trim() || (n.imgs&&n.imgs.length)).length : 0) + pjNotesOf(name).length;
+    const nN=(pt ? (pt.notes||[]).filter(n=>!noteEmpty(n)).length : 0) + pjNotesOf(name).length;
     if (!nT && !nN){
       if (await askConfirm('Delete project "'+name+'"? It has no tickets.')) removeProject(name);
       return;
@@ -19307,7 +19315,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // Project notes are the project ticket's own notes — the Notes of its info panel — listed
       // here. Project-note tickets made before that (kind 'pjnote') still show under them.
       const pjList=pjNotesOf(name);
-      const ownNotes = pticket ? (pticket.notes||[]).filter(n=>(n.text||'').trim() || (n.imgs&&n.imgs.length)) : [];
+      const ownNotes = pticket ? (pticket.notes||[]).filter(n=>!noteEmpty(n)) : [];
       const pjCount=ownNotes.length+pjList.length;
       const pjWrap=document.createElement('div'); pjWrap.className='proj-done proj-pj';
       const pjOpen=projPjOpen[name] ?? pjCount>0;
@@ -19713,6 +19721,21 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   // ── deep copy ── a copied item brings the full text of what it links to, not only the title.
   // `seen` holds the ids already in this copy, so nothing is copied twice and a loop of links ends.
+  // It also carries what is left of the limit: about 20 pages of linked text in one copy. Past
+  // that, linked things are given by title only, and one line says so.
+  const DEEP_MAX=60000;
+  const deepLeft = seen => seen.left ??= DEEP_MAX;
+  function deepTake(lines, seen){
+    const out=[];
+    for (const l of lines){
+      if (l.length>=deepLeft(seen)){
+        if (!seen.told){ seen.told=true; out.push('⟪cut here: this copy has reached its limit of about 20 pages of linked text. Anything else that is linked is given by title only⟫'); }
+        seen.left=0; break;
+      }
+      out.push(l); seen.left-=l.length+1;
+    }
+    return out;
+  }
   const recById = id => id==null ? null : (trackRecOf(id)||{}).rec || null;
   const recKind = r => isPerm(r) ? 'Reference note' : isPJ(r) ? 'Project note' : isNote(r) ? 'Temp note' : isProject(r) ? 'Project'
     : r.completedAt ? 'Ticket, completed '+dayStamp(r.completedAt) : 'Ticket';
@@ -19720,14 +19743,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // place of the rest of its own text. noKids: leave its daughters out.
   function deepText(r, seen, { body, noKids }={}){
     seen.add(String(r.id));
-    if (isProject(r) && !noKids){ const p=projectOf(r); if (p) return projLLMText(p, seen).split('\n').slice(1); }
-    const out=[], all=String(r.text||'').trim(), what='of "'+firstLine(all).slice(0,40)+'"';
+    if (isProject(r) && !noKids){ const p=projectOf(r); if (p) return deepLeft(seen) ? deepTake(projLLMText(p, seen).split('\n').slice(1), seen) : []; }
+    let out=[]; const all=String(r.text||'').trim(), what='of "'+firstLine(all).slice(0,40)+'"';
     const rest = body!=null ? body : all.slice(firstLine(all).length);
     if (rest.trim()) out.push(...llmLines(rest, 'text '+what, ''));
     if ((r.brain||'').trim()) out.push('Brainstorm:', ...llmLines(r.brain, 'brainstorm '+what));
     for (const n of (r.notes||[])) if (noteFull(n)) out.push(...llmItem('- [note, '+dayStamp(n.at||r.createdAt||now())+'] ', noteFull(n), 'note '+what));
     for (const l of (r.log||[])) if (l.done==null && String(l.text||'').trim()) out.push(...llmItem('- [log, '+dayStamp(l.at||now())+'] ', l.text, 'log line '+what));
-    if (!noKids) out.push(...deepKids(r, seen));
+    out=deepTake(out, seen);
+    if (!noKids && deepLeft(seen)) out.push(...deepKids(r, seen));
     return out;
   }
   // what hangs under a ticket (daughters, notes, finished daughters) and is not in this copy yet
@@ -26580,7 +26604,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // the title or brainstorm) and Notes (pictures pasted into notes)
   function dsecImgBadges(){
     const t=editing; if (!t) return;
-    const groups={ brainstorm: t.imgs||[], notes: (t.notes||[]).flatMap(n=>n.imgs||[]), log: (t.log||[]).flatMap(l=>l.imgs||[]) };
+    const groups={ brainstorm: t.imgs||[], notes: (t.notes||[]).flatMap(n=>[n, ...noteSubs(n)]).flatMap(n=>n.imgs||[]), log: (t.log||[]).flatMap(l=>l.imgs||[]) };
     for (const [k, list] of Object.entries(groups)){
       const sec=dsecs.get(k); if (!sec) continue;
       const head=sec.querySelector(':scope > .dsec-head'); if (!head) continue;
@@ -29665,30 +29689,35 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let nDrag=null; // { task, grid, nid, ..., overIndex }
   function notesTaskOf(grid){ return grid===notesGrid ? editing : (grid&&grid._notesTask); }
   function renderColBtns(){ document.querySelectorAll('.note-cols button').forEach(b=>b.classList.toggle('on', +b.dataset.c===noteCols)); }
-  // ── subnotes ── notes under one note: n.subs = [{ id, text, at }], oldest first. They are
-  // drawn only in a note that is open, never on a shut note, a project card or a ticket card.
-  const noteSubs = n => (n.subs||[]).filter(s=>(s.text||'').trim());
+  // ── subnotes ── notes under one note: n.subs = [{ id, text, at, imgs }], in the order you
+  // drag them to. They are drawn only in a note that is open, never on a shut note, a project card or a ticket card.
+  const subFull = s => !!(s.text||'').trim() || (s.imgs||[]).length>0;
+  const noteSubs = n => (n.subs||[]).filter(subFull);
   const noteEmpty = n => !(n.text||'').trim() && !(n.imgs||[]).length && !noteSubs(n).length;
-  const copySubs = n => noteSubs(n).map(s=>({ ...s, id:newId() }));
+  // pics: bring the pictures too (a copy of a whole ticket leaves out the pictures on its notes)
+  const copySubs = (n, pics) => noteSubs(n).map(s=>({ ...s, id:newId(), imgs:pics ? (s.imgs||[]).map(im=>({ ...im, id:noteSeq++ })) : [] })).filter(subFull);
   // a note's text with its subnotes, for a copy
-  const noteFull = n => [String(n.text||'').trim(), ...noteSubs(n).map(s=>'- [subnote] '+s.text.trim().replace(/\n/g, '\n  '))].filter(Boolean).join('\n');
-  let subEdit=null;   // { id, orig } of the subnote being written
+  const noteFull = n => [String(n.text||'').trim(), ...noteSubs(n).filter(s=>(s.text||'').trim()).map(s=>'- [subnote] '+s.text.trim().replace(/\n/g, '\n  '))].filter(Boolean).join('\n');
+  let subEdit=null;   // { id, text, imgs } of the subnote being written: text and imgs as they were before
   function noteSubsEl(task, grid, n){
     const box=document.createElement('div'); box.className='n-subs';
     const draw=()=>renderNotesInto(grid, task);
     const tidy=()=>{ n.subs=noteSubs(n); subEdit=null; touch(task); save(); };
-    const start=s=>{ if (subEdit) n.subs=(n.subs||[]).filter(x=>x===s || (x.text||'').trim()); subEdit={ id:s.id, orig:s.text, focus:true }; draw(); };
+    const start=s=>{ if (subEdit) n.subs=(n.subs||[]).filter(x=>x===s || subFull(x)); subEdit={ id:s.id, text:s.text, imgs:[...(s.imgs||[])], focus:true }; draw(); };
     const add=()=>{ const s={ id:newId(), text:'', at:now() }; n.subs=[...noteSubs(n), s]; start(s); };
     const del=s=>{ n.subs=n.subs.filter(x=>x!==s); tidy(); draw(); };
     for (const s of (n.subs||[])){
       const edit=!!subEdit && subEdit.id===s.id;
-      if (!edit && !(s.text||'').trim()) continue;
+      if (!edit && !subFull(s)) continue;
+      // a picture was added or removed; it takes a moment to load, so s may have been closed by then
+      const picsChanged=()=>{ if (!n.subs.includes(s)) n.subs.push(s); if (subEdit && subEdit.id===s.id) subEdit.focus=true; touch(task); save(); draw(); };
       const row=document.createElement('div'); row.className='n-sub'+(edit?' editing':''); row.dataset.sid=s.id;
       if (edit){
         const ta=document.createElement('textarea'); ta.className='nedit'; ta.value=s.text; ta.placeholder='Subnote…  (Ctrl+Enter saves and starts the next one)';
         ta.oninput=()=>{ s.text=ta.value; touch(task); save(); };
+        bindImagePaste(ta, ()=>s, picsChanged);
         const done=()=>{ tidy(); draw(); };
-        row._next=()=>{ const go=(s.text||'').trim(); tidy(); if (go) add(); else draw(); };
+        row._next=()=>{ const go=subFull(s); tidy(); if (go) add(); else draw(); };
         ta.onkeydown=ev=>{
           if (ev.key==='Escape' && !ev.ctrlKey && !ev.altKey && !ev.metaKey){ ev.preventDefault(); ev.stopPropagation(); done(); }
           else if (ev.key==='Enter' && (ev.ctrlKey||ev.metaKey) && !ev.altKey && !ev.shiftKey){ ev.preventDefault(); ev.stopPropagation(); row._next(); }
@@ -29696,15 +29725,24 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const tools=document.createElement('div'); tools.className='note-tools';
         const btn=(cls, label, fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='note-btn'+cls; b.textContent=label; b.onclick=fn; tools.append(b); };
         btn(' ok', 'OK', done);
-        btn('', 'Cancel', ()=>{ s.text=subEdit ? subEdit.orig : s.text; done(); });
+        btn('', 'Cancel', ()=>{ if (subEdit){ s.text=subEdit.text; s.imgs=subEdit.imgs; } done(); });
         btn(' del', 'Delete', ()=>del(s));
-        row.append(ta, tools);
+        tools.append(imgPickBtn(()=>s, picsChanged));
+        row.append(ta); renderImageStrip(row, s, true, picsChanged); row.append(tools);
         requestAnimationFrame(()=>autoGrow(ta));
         if (subEdit.focus){ delete subEdit.focus; requestAnimationFrame(()=>{ ta.focus({ preventScroll:true }); ta.setSelectionRange(ta.value.length, ta.value.length); row.scrollIntoView({ block:'nearest' }); }); }
       } else {
-        const tx=document.createElement('div'); tx.className='n-sub-tx'; appendLinkedText(tx, s.text.trim());
+        const tx=document.createElement('div'); tx.className='n-sub-tx'; appendLinkedText(tx, (s.text||'').trim());
         row.title='Written '+shortWhenDay(s.at)+' · click to edit, right-click for more';
-        row.append(tx);
+        if (tx.textContent) row.append(tx);
+        renderImageStrip(row, s, false, ()=>{});
+        const grip=document.createElement('span'); grip.className='n-sub-grip'; grip.textContent='⠿'; grip.title='Drag to reorder';
+        grip.addEventListener('pointerdown', ev=>subDrag(ev, box, row, before=>{
+          const rest=n.subs.filter(x=>x!==s), i=before ? rest.findIndex(x=>String(x.id)===before) : rest.length;
+          rest.splice(i<0 ? rest.length : i, 0, s); n.subs=rest; touch(task); save(); draw();
+        }));
+        grip.onclick=ev=>ev.stopPropagation();
+        row.append(grip);
         row.onclick=ev=>{ if (!ev.target.closest('a,.hashtag')) start(s); };
         row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
           { label:'Edit', fn:()=>start(s) },
@@ -29718,6 +29756,43 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       b.onclick=add; box.append(b);
     }
     return box;
+  }
+  // Drag a subnote by its ⠿, up or down within its note: a ghost follows the pointer and a line
+  // shows where it lands. drop(id): put it before that subnote, or last when id is null.
+  function subDrag(e, box, row, drop){
+    if (e.button!==0) return;
+    e.preventDefault(); e.stopPropagation();
+    const r0=row.getBoundingClientRect(), dy=e.clientY-r0.top, y0=e.clientY, pid=e.pointerId, ins=noteInsEl();
+    const sheet=box.closest('.sheet')||box.closest('.sl-brain');
+    let ghost=null, before;
+    const move=ev=>{
+      if (ev.pointerId!==pid) return;
+      if (!ghost){
+        if (Math.abs(ev.clientY-y0)<4) return;
+        ghost=row.cloneNode(true); ghost.classList.add('n-sub-ghost'); ghost.style.width=r0.width+'px'; ghost.style.left=r0.left+'px';
+        document.body.append(ghost); row.style.opacity='.35';
+      }
+      ghost.style.top=(ev.clientY-dy)+'px';
+      if (sheet){ const s=sheet.getBoundingClientRect(); if (ev.clientY<s.top+40) sheet.scrollBy(0,-14); else if (ev.clientY>s.bottom-40) sheet.scrollBy(0,14); }
+      const rows=[...box.querySelectorAll(':scope > .n-sub')].filter(x=>x!==row);
+      if (!rows.length) return;
+      const next=rows.find(x=>{ const r=x.getBoundingClientRect(); return ev.clientY<r.top+r.height/2; });
+      before=next ? next.dataset.sid : null;
+      const r=(next||rows[rows.length-1]).getBoundingClientRect();
+      ins.style.display='block'; ins.style.zIndex=1001; ins.style.left=r.left+'px'; ins.style.width=r.width+'px'; ins.style.height='3px'; ins.style.top=(next ? r.top-4 : r.bottom+1)+'px';
+    };
+    const end=ev=>{
+      if (ev.pointerId!==pid) return;
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      ins.style.display='none'; ins.style.zIndex=''; row.style.opacity='';
+      if (!ghost) return;
+      ghost.remove();
+      // the click that follows a drop must not shut the note
+      const eat=c=>{ c.stopPropagation(); c.preventDefault(); };
+      window.addEventListener('click', eat, { capture:true, once:true }); setTimeout(()=>window.removeEventListener('click', eat, true), 0);
+      if (ev.type==='pointerup' && before!==undefined) drop(before);
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
   }
   function renderNotesInto(grid, task){
     if (grid._onNotesChange) grid._onNotesChange();
@@ -29980,7 +30055,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const arr of [tasks, forgotten, completed]){
       for (const t of arr){
         addOwner(t, t.text||'(untitled)');
-        for (const n of (t.notes||[])) addOwner(n, (t.text||'(untitled)')+' · note');
+        for (const n of (t.notes||[])){ addOwner(n, (t.text||'(untitled)')+' · note'); for (const x of (n.subs||[])) addOwner(x, (t.text||'(untitled)')+' · subnote'); }
         for (const l of (t.log||[])) addOwner(l, (t.text||'(untitled)')+' · log');
         for (const l of (t.tlLines||[])) addOwner(l, (t.text||'(untitled)')+' · timeline');
       }
@@ -30046,6 +30121,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const t of arr){
         for (const im of (t.imgs||[])) push(im, t, kind, { task:t });
         for (const n of (t.notes||[])) for (const im of (n.imgs||[])) push(im, n, kind, { task:t, note:n });
+        for (const n of (t.notes||[])) for (const x of (n.subs||[])) for (const im of (x.imgs||[])) push(im, x, kind, { task:t, note:x, sect:'subnote' });
         for (const l of (t.log||[])) for (const im of (l.imgs||[])) push(im, l, kind, { task:t, note:l, sect:'log' });
         for (const l of (t.tlLines||[])) for (const im of (l.imgs||[])) push(im, l, kind, { task:t, note:l, sect:'timeline' });
       }
@@ -30415,7 +30491,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const text=(n.text||'').trim(); if (!text) return;
     withUndo('Complete note '+undoName({text}), ()=>{
       const sub={ id:newId(), text, tier:task.tier, kind:'task', category:task.category||null, project:task.project||null,
-        parentId:task.id, tags:[], notes:noteSubs(n).map(s=>({ id:noteSeq++, text:s.text, hl:0, color:null, expanded:false, history:[], at:s.at })), log:[], imgs:n.imgs||[], history:[], createdAt:now() };
+        parentId:task.id, tags:[], notes:noteSubs(n).map(s=>({ id:noteSeq++, text:s.text, imgs:s.imgs||[], hl:0, color:null, expanded:false, history:[], at:s.at })), log:[], imgs:n.imgs||[], history:[], createdAt:now() };
       const rec=snapOf(sub, { completedAt:now(), doneNote:null });
       completed.unshift(rec);
       logDone(task, rec, Object.assign({ text:'✓ '+text }, (n.imgs||[]).length ? { imgs:n.imgs } : {}));
@@ -30531,7 +30607,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'History', fn:()=>openNoteHistory(task,grid,n) },
       { label:'Color…', fn:()=>openNoteColorMenu(task,grid,n,x,y) },
       ...noteJournalItems({ tid:task.id, nid:n.id }, x, y),
-      { label:'Duplicate', fn:()=>{ const i=task.notes.indexOf(n); const c={id:noteSeq++, text:n.text, subs:copySubs(n), hl:n.hl||0, color:n.color||null, expanded:false, history:[], imgs:(n.imgs||[]).map(im=>({...im, id:noteSeq++}))}; task.notes.splice(i<0?task.notes.length:i+1,0,c); renderNotesInto(grid,task); save(); } },
+      { label:'Duplicate', fn:()=>{ const i=task.notes.indexOf(n); const c={id:noteSeq++, text:n.text, subs:copySubs(n, true), hl:n.hl||0, color:n.color||null, expanded:false, history:[], imgs:(n.imgs||[]).map(im=>({...im, id:noteSeq++}))}; task.notes.splice(i<0?task.notes.length:i+1,0,c); renderNotesInto(grid,task); save(); } },
       // A note pinned to a ticket sometimes turns out to be a thought of its own. These lift
       // it out into a standalone note ticket rather than making the user retype it.
       ...(!isNote(task) && (n.text||'').trim() ? [{ label:'✓ Complete as a subtask (keeps it in the Log)', fn:()=>completeNoteAsTask(task,grid,n) }] : []),
@@ -30562,7 +30638,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const label = kind==='perm' ? 'Reference note (RN)' : 'Temp note (TN)';
     if (!(await askConfirm('Turn this note into a separate '+label+'?\n\n"'+title.slice(0,60)+'"\n\nIt is removed from "'+(task.text||'this ticket').slice(0,40)+'" and becomes a note of its own.'))) return;
     const nt=newTask(uniqueTitle(title), null, { kind, brain:[rest, ...noteSubs(n).map(s=>s.text.trim())].filter(Boolean).join('\n\n'),
-      highlight:(n.hl?1:0),
+      imgs:[n, ...noteSubs(n)].flatMap(x=>x.imgs||[]), highlight:(n.hl?1:0),
       category:task.category||null });
     if (kind==='perm') initPerm(nt);
     nt.history.push({ type:'tag', t:now(), label:'Split out of "'+(task.text||'a ticket')+'" as a '+label });
