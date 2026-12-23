@@ -833,6 +833,8 @@
   /* narrow panel (phone, or many columns): name on line 1, the chips on line 2 */
   .proj-panel{ container-type:inline-size; }
   .proj-head .pbreak{ display:none; }
+  .proj-panel.folded .proj-head:has(.pflag){ flex-wrap:wrap; row-gap:4px; }
+  .proj-panel.folded .proj-head:has(.pflag) .pname{ min-width:min(110px, 40%); }
   @container (max-width: 480px){
     .proj-head{ flex-wrap:wrap; row-gap:4px; flex-shrink:0; }
     .proj-head .pname{ flex:1 1 0; }
@@ -851,15 +853,6 @@
   .proj-head .phi .ic{ font-size:11px; }
   .proj-head .phi:hover{ color:var(--ink); border-color:var(--accent); background:rgba(128,128,128,.12); }
   .proj-head .phi.zero{ opacity:.35; }
-  /* opened onto one section by its header icon: the list and the other sections step aside */
-  .proj-panel.pfocus > .proj-body, .proj-panel.pfocus > .proj-pbar{ display:none; }
-  .proj-panel.pfocus-notes .proj-more > :not(.proj-pj){ display:none; }
-  .proj-panel.pfocus-done .proj-more > :not(.proj-done), .proj-panel.pfocus-done .proj-more > .proj-pj{ display:none; }
-  .proj-panel.pfocus .proj-more{ border-top:0; }
-  .pfocus-bar{ flex:0 0 auto; display:block; width:100%; text-align:left; cursor:pointer; border:0;
-    border-bottom:1px solid var(--line-2); background:color-mix(in srgb, var(--accent) 12%, transparent);
-    color:var(--ink-soft); padding:5px 10px; font:700 11px/1.3 ui-sans-serif,system-ui,sans-serif; }
-  .pfocus-bar:hover{ color:var(--ink); background:color-mix(in srgb, var(--accent) 22%, transparent); }
   .proj-head .phi.zero:hover{ opacity:1; }
   /* due date chip: sits beside the project name, colours itself only when it needs attention */
   .proj-head .pdue{ flex:0 0 auto; margin-left:auto; cursor:pointer; border:1px solid var(--line); border-radius:6px;
@@ -5116,15 +5109,57 @@
 .proj-tl-foot:hover{ border-color:var(--accent); color:var(--accent); }
 .proj-tl-foot .ptl-n{ font:700 12px/1 ui-monospace,monospace; color:var(--muted); }
 .proj-tl-foot.ptl-empty{ opacity:.6; }
-#pcard-pop .sheet{ width:min(560px, calc(100% - 16px)); height:calc(100vh - 60px); display:flex; flex-direction:column; }
+#pcard-pop .sheet{ width:calc(100% - 16px); max-width:none; height:calc(100dvh - 16px); max-height:none; box-sizing:border-box; padding:12px 14px; display:flex; flex-direction:column; }
 /* the bottom bar (z 300) would cover the card's foot: it goes under while the card is open */
 body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
-#pcard-pop h3{ gap:8px; }
+#pcard-pop h3{ gap:8px; margin:0 0 8px; }
 #pcard-pop .pcard-t{ min-width:0; flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #pcard-pop .pcard-acts .btn{ white-space:nowrap; }
 #pcard-pop .pcard-acts{ flex:0 0 auto; }
 #pcard-pop .pcard-acts{ display:flex; gap:6px; margin-left:auto; align-items:center; }
 #pcard-pop .pcard-body{ flex:1 1 auto; min-height:0; display:flex; }
+/* The medium view (a panel unfolded in the Projects view): the next action, progress, the last few
+   timeline lines, the definition of done and the brainstorm. */
+.proj-tlb{ padding:6px 9px; }
+.proj-tlb-row{ display:flex; align-items:baseline; gap:8px; padding:3px 4px; border-radius:5px; font-size:12.5px; line-height:1.35; cursor:pointer; }
+.proj-tlb-row:hover{ background:var(--surface-2); }
+.proj-tlb-row .d{ flex:0 0 auto; font:700 10px/1 ui-monospace,monospace; color:var(--muted); }
+.proj-tlb-row .t{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.proj-tlb .proj-sec-lbl{ margin-bottom:4px; }
+.proj-panel .proj-dod-peek:not(.empty){ white-space:pre-wrap; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:5; -webkit-box-orient:vertical; }
+.proj-panel .proj-note-input{ field-sizing:content; max-height:260px; }
+.proj-nextbar.none.pick{ cursor:pointer; }
+/* The full view (⛶): the pop-up card fills the screen, its sections side by side, each scrolling
+   on its own: 4 columns on a wide screen, 2 by 2 on a middle one, one long column on a phone. */
+.proj-panel.proj-full{ width:100%; height:100%; }
+.proj-full .pfold.pfoldbtn, .proj-full > .proj-edge, .proj-full > .proj-resize{ display:none; }
+.proj-full .proj-head, .proj-full .proj-head .pname{ cursor:default; }
+#pcard-pop .proj-main, #pcard-pop .proj-strip, #pcard-pop .proj-cols{ min-height:0; min-width:0; flex:1 1 auto; }
+#pcard-pop .proj-cols{ display:block; overflow:hidden; }
+.pf-cols{ flex:1 1 auto; min-height:0; display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); grid-template-rows:minmax(0,1fr); }
+.pf-col{ min-width:0; min-height:0; overflow-y:auto; scrollbar-width:thin; border-left:1px solid var(--line-2); padding-bottom:10px; }
+.pf-col:first-child{ border-left:0; }
+@container (max-width:1300px){
+  .pf-cols{ grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-rows:repeat(2, minmax(0,1fr)); }
+  .pf-col{ border-top:1px solid var(--line-2); }
+}
+@container (max-width:760px){
+  .pf-cols{ display:block; overflow-y:auto; }
+  .pf-col{ overflow:visible; border-left:0; }
+}
+.pf-h{ position:sticky; top:0; z-index:2; padding:9px 10px 7px; background:var(--surface); font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.05em; color:var(--ink-soft); }
+.pf-col .proj-body{ overflow:visible; }
+.pf-col .proj-body .card{ height:auto !important; min-height:calc(30px * var(--scale)); }
+.pf-col .proj-body .card .txt{ white-space:normal; overflow-wrap:anywhere; }
+.pf-col .ptl{ overflow:visible; }
+.pf-col .proj-done .proj-done-list{ max-height:none; overflow:visible; }
+.pf-col .proj-done-row .pd-t1{ white-space:pre-wrap; overflow-wrap:anywhere; }
+.pf-col .proj-pj .proj-done-row{ align-items:baseline; }
+.pf-col .proj-pj .pj-t1{ -webkit-line-clamp:6; }
+.pf-col .proj-pj .proj-done-row .pj-t1{ font-size:13.5px; line-height:1.4; }
+.pf-col .pf-kind{ order:0; flex:0 0 auto; font:800 9px/1 ui-monospace,monospace; color:var(--muted); }
+.pf-col .proj-note-input{ min-height:120px; max-height:none; font-size:13.5px; line-height:1.45; }
+.pf-col .proj-dod-input{ min-height:70px; }
 #ptl-pop .sheet, #ttl-pop .sheet, #ctl-pop .sheet, #rm-tl-pop .sheet{ width:min(760px, calc(100% - 16px)); max-height:calc(100vh - 40px); display:flex; flex-direction:column; }
   #ctl-pop .ctl-tk, .proj-side-tl .ctl-tk{ font-weight:800; margin-right:6px; color:var(--ink); }
   #ctl-pop .ctl-tk::after, .proj-side-tl .ctl-tk::after{ content:' ·'; color:var(--muted); font-weight:600; }
@@ -16798,7 +16833,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function projectChoiceItems(name){
     return [
       { label:'Ticket info', key:'i', fn:()=>{ commitDetail(); if (!editing) openProjectDetail(name); } },
-      { label:'Project card (pop-up)', key:'c', fn:()=>openProjCardPop(name) },
+      { label:'Full view (pop-up)', key:'c', fn:()=>openProjCardPop(name) },
       { label:'Show in Projects view', key:'v', fn:()=>showProjectInProjects(name) },
     ];
   }
@@ -17670,10 +17705,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // they are read-only here and folded away by default: the live column is the working view.
   const projDoneOpen={};
   const projPjOpen={};   // view state only, like projDoneOpen: folded by default when empty
-  // name → 'notes' | 'done' while a panel is opened onto one section by its header icon: the
-  // ticket list and the other sections step aside so that section has the panel to itself.
-  // View state only; folding the panel ends it.
-  const projFocus={};
   const pjNextOrder = name => Math.max(0, ...pjNotesOf(name).map(x=>x.projectOrder||0)) + 1000;
   // Right-click on a PJ note row: the conversions out of (and within) the PJ kind live here.
   function openPJNoteMenu(n, x, y){
@@ -17943,15 +17974,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   // What the summary lines under a panel's header say, most important first. The setting
   // decides how many are shown; a line with nothing to say is skipped, not left blank.
-  // The Next line only while folded: an open panel has the next-action bar for that.
-  function projPeekLinesOf(proj, list, nextT, nActs, doneList, ownNotes, pjList, pticket, folded){
+  // Only a folded panel shows them.
+  function projPeekLinesOf(proj, list, nextT, nActs, doneList, ownNotes, pjList, pticket){
     const L=[];
     const firstLine = s => (s||'').split('\n').map(x=>x.trim()).find(Boolean) || '';
-    if (folded){
-      if (nextT) L.push({ k:'Next', t:nextT.text||'(untitled)', cls:'next go', open:()=>openDetail(nextT) });
-      else if (!list.length) L.push({ k:'Next', t:'No tickets yet', cls:'empty' });
-      else if (nActs>1) L.push({ k:'Next', t:'No next action chosen', cls:'warn' });
-    }
+    if (nextT) L.push({ k:'Next', t:nextT.text||'(untitled)', cls:'next go', open:()=>openDetail(nextT) });
+    else if (!list.length) L.push({ k:'Next', t:'No tickets yet', cls:'empty' });
+    else if (nActs>1) L.push({ k:'Next', t:'No next action chosen', cls:'warn' });
     const nDone=doneList.filter(counts).length;
     const bits=[projProgress(proj)+'%', list.length+' open'];
     if (nDone) bits.push(nDone+' done');
@@ -18002,15 +18031,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     tgt.addEventListener('pointermove', move); tgt.addEventListener('pointerup', end); tgt.addEventListener('pointercancel', end);
   }
 
-  // Open a project's definition of done for writing: unfold the panel, its properties and the
-  // DoD box, then put the caret in the box with the box in the middle of the screen (typing at
+  // Open a project's definition of done for writing: unfold the panel and the DoD box, then put the caret in the box with the box in the middle of the screen (typing at
   // the screen's edge is what this is for avoiding). Done after the redraw has settled, since
   // the redraw restores the old scroll positions first.
   function openProjDod(name){
-    unfoldProj(name); projPropsOpen[name]=true; projDodOpen[name]=true;
-    persist(); renderProjects();
+    // in the full view the box is already there
+    const inPop=pcardOpen() && pcardEl._name===name;
+    if (!inPop){ unfoldProj(name); projDodOpen[name]=true; persist(); renderProjects(); }
     const go=()=>{
-      const ta=[...document.querySelectorAll('#proj textarea.proj-dod-input')].find(x=>x.dataset.dodFor===name);
+      const ta=[...(inPop ? pcardEl : $('#proj')).querySelectorAll('textarea.proj-dod-input')].find(x=>x.dataset.dodFor===name);
       if (!ta) return;
       ta.focus({ preventScroll:true });
       ta.scrollIntoView({ block:'center', inline:'nearest', behavior:'smooth' });
@@ -18025,7 +18054,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     renderProjectsInto($('#proj'), null);
   }
   // only: draw just that project's panel into root (the pop-up card), without the view's top bar
-  // and side column. Everything inside the panel works as in the view.
+  // and side column. That is the FULL view: tickets, notes and the timeline side by side. In the
+  // Projects view an unfolded panel is the MEDIUM view: next action, progress, the last timeline
+  // lines, definition of done and brainstorm.
   function renderProjectsInto(root, only){
     if (!only) showViewContainer('proj');
     root.innerHTML='';
@@ -18231,11 +18262,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // waiting (the project ticket's Work status): shown in the header and the card is dimmed a little
       const waitT=projectTicketOf(proj), waiting=!!(waitT && (waitT.special||[]).includes('waiting'));
       panel.classList.toggle('waiting', waiting);
-      const folded=!!projCollapsed[name];
+      const full=!!only, folded=!full && !!projCollapsed[name];   // the pop-up card is the full view
       panel.classList.toggle('folded', folded);
-      if (folded) delete projFocus[name];
-      const focus=projFocus[name]||null;
-      if (focus) panel.classList.add('pfocus', 'pfocus-'+focus);
+      panel.classList.toggle('proj-full', full);
       if (free){
         if (proj.fx!=null && proj.fy!=null){ panel.style.left=proj.fx+'px'; panel.style.top=proj.fy+'px'; }
         panel.style.zIndex=String(proj.fz||1);
@@ -18243,11 +18272,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
       // ── header: rank, name, count, and the two ways to re-rank ──
       const head=document.createElement('div'); head.className='proj-head';
-      const foldBtn=document.createElement('button'); foldBtn.className='pfold';
+      const foldBtn=document.createElement('button'); foldBtn.className='pfold pfoldbtn';
       foldBtn.textContent = folded ? '▸' : '▾';
       foldBtn.title = (folded ? 'Unfold this project' : 'Fold this project to its header')+' — or click anywhere on the header but the name';
       foldBtn.addEventListener('pointerdown', e=>e.stopPropagation());
       foldBtn.onclick=e=>{ e.stopPropagation();
+        if (full) return;
         if (folded) unfoldProj(name); else projCollapsed[name]=true;
         persist(); renderProjects(); };
       head.append(foldBtn);
@@ -18321,8 +18351,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         ? name+'\n\nPromoted from a ticket on '+shortWhen(proj.origin.convertedAt||proj.origin.createdAt||now())
           +' — right-click the header to turn it back into one.'
         : name)
-        + '\n\nClick to '+(folded ? 'unfold' : 'fold')+' this project.';
-      pname.style.cursor='pointer';
+        + (full ? '' : '\n\nClick to '+(folded ? 'unfold' : 'fold')+' this project.');
+      if (!full) pname.style.cursor='pointer';
       pname.addEventListener('pointerdown', e=>e.stopPropagation());
       pname.onclick=e=>{ if (justDragged()){ e.stopPropagation(); return; } foldBtn.onclick(e); };
       // the project as a ticket — daughters, notes, brainstorm, tags and history
@@ -18336,11 +18366,18 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const cN=document.createElement('span'); cN.textContent=list.length;
       count.append(cIc, cN);
       count.title=list.length+' open ticket'+(list.length===1?'':'s')+' in this project (notes and completed ones not counted)'
-        +(folded ? ' · click to unfold' : '');
+        +' · click to see them in the full view';
       count.addEventListener('pointerdown', e=>e.stopPropagation());
       count.onclick=e=>{ e.stopPropagation();
-        if (projCollapsed[name] || projFocus[name]){ unfoldProj(name); delete projFocus[name]; persist(); renderProjects(); } };
+        openProjCardPop(name, 'tickets'); };
       head.append(rk,pname,infoBtn);
+      if (!full){
+        const fullBtn=document.createElement('button'); fullBtn.className='pfold pinfo'; fullBtn.textContent='⛶';
+        fullBtn.title='Full view — tickets, notes and the timeline side by side on the whole screen';
+        fullBtn.addEventListener('pointerdown', e=>e.stopPropagation());
+        fullBtn.onclick=e=>{ e.stopPropagation(); openProjCardPop(name); };
+        head.append(fullBtn);
+      }
       // narrow panel: the chips after this wrap onto a 2nd line, so the name keeps the 1st (see .pbreak)
       const brk=document.createElement('i'); brk.className='pbreak'; head.append(brk);
       // due date sits directly beside the name, because "which project is late" is the thing
@@ -18407,8 +18444,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         c.onclick=e=>{ e.stopPropagation(); fn(); };
         head.append(c);
       };
-      if (!projectNextAction(proj)) hflag('No NA', 'No next action — click to open this project and set one', ()=>{ unfoldProj(name); persist(); renderProjects(); });
-      if (!(proj.dod||'').trim()) hflag('No DoD', 'No definition of done — click to write one', ()=>openProjDod(name));
+      // (an open card says both in its body)
+      if (folded && !projectNextAction(proj)) hflag('No NA', 'No next action — click to see the tickets and set one', ()=>openProjCardPop(name, 'tickets'));
+      if (folded && !(proj.dod||'').trim()) hflag('No DoD', 'No definition of done — click to write one', ()=>openProjDod(name));
       head.append(count);
       // REMNANT: a ↥ mark here said the project was promoted from a ticket; the header menu still offers turning it back
       // an empty project is on its way out — show how long it has left
@@ -18434,7 +18472,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // REMNANT: ‹ › promote / demote buttons sat here; dragging the header re-ranks now
       // dragging the header is the direct way to re-rank; the pointer-driven card drag must
       // not also fire, hence the stopPropagation on pointerdown.
-      head.draggable=!free;   // the free layout moves the panel itself instead
+      head.draggable=!free && !full;   // the free layout moves the panel itself instead
       head.addEventListener('pointerdown', e=>e.stopPropagation());
       // the rest of the bar folds and unfolds too (the title and the buttons keep their own clicks)
       head.addEventListener('click', e=>{ if (!e.target.closest('button, .pname') && !justDragged()) foldBtn.onclick(e); });
@@ -18453,6 +18491,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       head.addEventListener('contextmenu', e=>{
         e.preventDefault(); e.stopPropagation();
         openCtxMenu(e.clientX, e.clientY, [
+          { label:'⛶ Full view', fn:()=>openProjCardPop(name) },
           { label:'Open as ticket…', fn:()=>openProjectDetail(name) },
           { label:'⧉ Copy for LLM (plain text)', fn:()=>{ try{ navigator.clipboard.writeText(projLLMCopy([proj])); }catch(_){ } } },
           { label:'Rename project…', fn:()=>renameProject(name) },
@@ -18559,29 +18598,29 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const nActs=projectMembers(name).filter(t=>!isNote(t)).length;
 
       // definition of done: the standing answer to "how do we know this project is finished?"
-      // Sits above the ticket list, folded to one line by default: the label and the first
-      // line of what was written. Expanding it shows the whole text to edit.
-      const open=dodIsOpen(proj);
+      // The medium view shows its first lines, and a click opens the box to edit; the full view
+      // always shows the box.
+      const open=full || dodIsOpen(proj);
       const dodText=(proj.dod||'').trim();
       const dodWrap=document.createElement('div'); dodWrap.className='proj-dod'+(dodText?'':' nodod');
       const dodLbl=document.createElement('div');
       dodLbl.className='proj-dod-lbl'+(open?'':' closed')+(dodText?' filled':'');
-      const fold=document.createElement('span'); fold.className='fold'; fold.textContent='▼';
+      const fold=document.createElement('span'); fold.className='fold'; fold.textContent='▼'; fold.hidden=full;
       const dot=document.createElement('span'); dot.className='dot';
       const lblTxt=document.createElement('span'); lblTxt.textContent='Definition of done';
       dodLbl.append(fold,dot,lblTxt);
-      // folded, one line of the entry still shows under the label (or an invitation to write one)
+      // folded, the first lines of the entry still show under the label (or an invitation to write one)
       let peek=null;
       if (!open){
         peek=document.createElement('div'); peek.className='proj-dod-peek'+(dodText?'':' empty');
-        peek.textContent = dodText ? dodText.split('\n')[0] : 'This project is done when… — click to write';
+        peek.textContent = dodText || 'This project is done when… — click to write';
         peek.title=dodLbl.title||'';
         peek.addEventListener('pointerdown', e=>e.stopPropagation());
         peek.onclick=e=>{ e.stopPropagation(); openProjDod(name); };
       }
-      dodLbl.title=dodText ? dodText+'\n\nClick to '+(open?'fold':'expand and edit') : 'No definition of done yet — click to write one';
+      dodLbl.title=dodText ? dodText+(full ? '' : '\n\nClick to '+(open?'fold':'expand and edit')) : 'No definition of done yet — click to write one';
       dodLbl.addEventListener('pointerdown', e=>e.stopPropagation());
-      dodLbl.onclick=e=>{ e.stopPropagation(); projDodOpen[name]=!open; renderProjects(); };
+      dodLbl.onclick=e=>{ e.stopPropagation(); if (full) return; projDodOpen[name]=!open; renderProjects(); };
       dodWrap.append(dodLbl);
       if (peek) dodWrap.append(peek);
       if (open){
@@ -18660,7 +18699,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         createTicketAt(null, null, { project:name, projectOrder:projOrderForInsert(name, dropBeforeIdIn(body, e.clientY, null), null) });
       });
 
-      if (!list.length){
+      const actList = full ? list.filter(t=>!isNote(t)) : [];   // only the full view lists the tickets
+      if (full && !actList.length){
         // a plain button to press (the click reaches the list's own handler, which makes the ticket)
         const e=document.createElement('div'); e.className='proj-empty-btn'; e.setAttribute('role','button'); e.tabIndex=0;
         e.innerHTML='<span class="pe-main">+ Add a ticket</span><span class="pe-sub">or drag one in from the right</span>';
@@ -18670,7 +18710,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         body.classList.add('is-empty');
       }
       // (several actions and none named: the line under the header says so)
-      for (const t of list){
+      for (const t of actList){
         const card=cardEl(t); card.dataset.projCard='1';
         if (t===nextT){
           card.classList.add('proj-next');
@@ -18690,7 +18730,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         attachCalHover(card, t.createdAt, $('#proj-cal'), false, 'Created');
         body.append(card);
       }
-      if (list.length){
+      if (actList.length){
         const h2=document.createElement('div'); h2.className='proj-addhint'; h2.textContent='+'; h2.title='Add a ticket to the end of this project';
         h2.onclick=e=>{ e.stopPropagation(); createTicketAt(null, null, { project:name, projectOrder:projOrderForInsert(name, null, null) }); };
         body.append(h2);
@@ -18796,15 +18836,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         }
         pjWrap.append(pl);
       }
-      // Top to bottom: header, priority + colour, category, definition of done (one line until
-      // expanded), the tickets — front and centre — then project notes, progress, brainstorm and
-      // the completed record. The list takes only the height its tickets need (scrolling when
-      // they outgrow the panel); the section after it fills whatever is left, so a short list
-      // leaves no gap — the notes simply come up under it.
-      const more=document.createElement('div'); more.className='proj-more';
-      more.append(pjWrap,props,noteWrap,doneWrap);
-      // Priority, colour, category and the definition of done fold into one line under the
-      // header — what is set reads off it — and unfold to the three rows to change them.
+      // Priority, colour and category fold into one line under the
+      // header — what is set reads off it — and unfold to the rows to change them.
       const pOpen=!!projPropsOpen[name];
       const pbar=document.createElement('div'); pbar.className='proj-pbar'+(pOpen?' open':'');
       const pLbl=document.createElement('div'); pLbl.className='proj-pbar-lbl';
@@ -18813,34 +18846,18 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const pri=PRIORITIES.find(x=>x.key===proj.priority), cat=allCats().find(c=>c.key===proj.category);
       const col=projectColorCss(proj.color);
       if (col){ const d=document.createElement('span'); d.className='proj-pbar-dot'; d.style.background=col; pLbl.append(d); }
-      // the one line is a row of chips: priority, category, and the definition of done, which is
-      // framed in red (like a missing next action) while it is empty
+      // the one line is a row of chips: priority and category
       const pTxt=document.createElement('span'); pTxt.className='proj-pbar-txt';
       const chip=(txt, cls)=>{ const c=document.createElement('span'); c.className='pbar-chip'+(cls?' '+cls:''); c.textContent=txt; pTxt.append(c); return c; };
       if (pri){ const c=chip(' '+pri.label+' priority', 'pri-'+pri.key); c.insertAdjacentHTML('afterbegin', priIcon(pri.key, 14)); } else chip('Priority?', 'unset');
       if (cat) chip((cat.glyph?cat.glyph+' ':'')+cat.label);
-      const dodFirst=(proj.dod||'').trim().split('\n')[0];
-      if (dodFirst) chip('Done when: '+dodFirst, 'dod');
-      else {
-        // the warning is also the way in: straight to the box, opened and centred
-        const c=chip('⚠ No definition of done', 'nodod');
-        c.title='No definition of done yet — click to write one';
-        c.addEventListener('pointerdown', e=>e.stopPropagation());
-        c.onclick=e=>{ e.stopPropagation(); openProjDod(name); };
-      }
       pLbl.append(pTxt);
-      pLbl.title = pOpen ? 'Fold the properties to one line' : 'Priority, colour, category and definition of done — click to change';
+      pLbl.title = pOpen ? 'Fold the properties to one line' : 'Priority, colour and category — click to change';
       pLbl.addEventListener('pointerdown', e=>e.stopPropagation());
       pLbl.onclick=e=>{ e.stopPropagation(); projPropsOpen[name]=!pOpen; renderProjects(); };
       pbar.append(pLbl);
-      if (pOpen) pbar.append(topRow, catRow, dodWrap);
-      // the timeline: a full-width button at the foot of the panel, opening it in a pop-up
-      const tlFoot=document.createElement('button'); tlFoot.type='button'; tlFoot.className='proj-tl-foot';
-      tlFoot.textContent='⏱ Timeline'; tlFoot.title='Timeline — what this project completed and noted, day by day';
-      markTlBtn(tlFoot, projTlCount(name));
-      tlFoot.addEventListener('pointerdown', e=>e.stopPropagation());
-      tlFoot.onclick=e=>{ e.stopPropagation(); openProjTimelinePop(name); };
-      const peekLines = projPeekLinesOf(proj, list, nextT, nActs, doneList, ownNotes, pjList, pticket, folded);
+      if (pOpen) pbar.append(topRow, catRow);
+      const peekLines = folded ? projPeekLinesOf(proj, list, nextT, nActs, doneList, ownNotes, pjList, pticket) : [];
       const peekN = projPeekN(proj);
       let sumBox=null;
       if (peekLines.length){
@@ -18868,25 +18885,45 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         b.onclick=e=>{ e.stopPropagation(); fn(); };
         return b;
       };
+      const otherNotes=projOtherNotes(name, pticket), nNotes=pjCount+otherNotes.length;
       const nTl=projTlCount(name), nDoneAll=doneList.filter(counts).length;
-      // open the panel onto that one section, everything else folded out of its way
-      const unfoldTo = (flag, which) => { unfoldProj(name); flag[name]=true; projFocus[name]=which; persist(); renderProjects(); };
       for (const b of [
         mkInfo('⏱', nTl, nTl ? 'Timeline — '+nTl+' entr'+(nTl===1?'y':'ies')+' · click to open' : 'Timeline — nothing yet', ()=>openProjTimelinePop(name), true),
-        mkInfo('🗒', pjCount, pjCount+' project note'+(pjCount===1?'':'s')+' · click to show them (the tickets step aside)', ()=>unfoldTo(projPjOpen, 'notes')),
-        mkInfo('✓', nDoneAll, nDoneAll+' ticket'+(nDoneAll===1?'':'s')+' completed in this project · click to show them (the tickets step aside)', ()=>unfoldTo(projDoneOpen, 'done')),
+        mkInfo('🗒', nNotes, nNotes+' note'+(nNotes===1?'':'s')+' (project, reference and temp) · click to see them in the full view', ()=>openProjCardPop(name, 'notes')),
+        mkInfo('✓', nDoneAll, nDoneAll+' ticket'+(nDoneAll===1?'':'s')+' completed in this project · click to see them in the full view', ()=>{ projDoneOpen[name]=true; openProjCardPop(name, 'done'); }),
       ]) if (b) head.insertBefore(b, count);
       panel.append(head);
       if (sumBox) panel.append(sumBox);
-      if (focus){
-        const fb=document.createElement('button'); fb.type='button'; fb.className='pfocus-bar';
-        fb.textContent=(focus==='notes' ? '🗒 Project notes' : '✓ Completed')+' — ☰ show the '+list.length+' ticket'+(list.length===1?'':'s')+' and the rest';
-        fb.title='Bring back the ticket list and the other sections';
-        fb.addEventListener('pointerdown', e=>e.stopPropagation());
-        fb.onclick=e=>{ e.stopPropagation(); delete projFocus[name]; renderProjects(); };
-        panel.append(fb);
+      const nextBar=projectNextBar(proj);
+      if (!nextT && nActs && !full){
+        // no ticket list here to press “➜ Set next” in: the line itself opens the choice
+        nextBar.classList.add('pick'); nextBar.querySelector('.pnb-tx').textContent='⚠ No next action — click to choose one';
+        nextBar.addEventListener('pointerdown', e=>e.stopPropagation());
+        nextBar.onclick=e=>{ e.stopPropagation(); const r=nextBar.getBoundingClientRect(); openCtxMenu(r.left, r.bottom+4, projectNextMenuItems(proj)); };
       }
-      panel.append(projectNextBar(proj),pbar,body,more,tlFoot);
+      if (full){
+        const col=(sec, title, ...els)=>{ const c=document.createElement('div'); c.className='pf-col'; c.dataset.sec=sec;
+          if (title){ const h=document.createElement('div'); h.className='pf-h'; h.textContent=title; c.append(h); }
+          c.append(...els); return c; };
+        const pf=document.createElement('div'); pf.className='pf-cols';
+        doneWrap.dataset.sec='done';
+        pf.append(
+          col('about', '', nextBar, pbar, props, dodWrap, noteWrap),
+          col('tickets', '☰ Tickets ('+actList.length+')', body, doneWrap),
+          col('notes', '🗒 Notes ('+nNotes+')', pjWrap, ...(otherNotes.length ? [projOtherNotesList(otherNotes)] : [])),
+          col('timeline', '⏱ Timeline ('+nTl+')', buildProjTimeline(name)));
+        panel.append(pf);
+      } else if (!folded){
+        const more=document.createElement('div'); more.className='proj-more';
+        more.append(props, projTlBrief(name), dodWrap, noteWrap);
+        const foot=document.createElement('button'); foot.type='button'; foot.className='proj-tl-foot';
+        foot.textContent='⛶ Full view'; foot.title='Tickets, notes and the timeline side by side on the whole screen';
+        const fn=document.createElement('span'); fn.className='ptl-n'; fn.textContent='☰ '+nActs+' · 🗒 '+nNotes;
+        foot.append(fn);
+        foot.addEventListener('pointerdown', e=>e.stopPropagation());
+        foot.onclick=e=>{ e.stopPropagation(); openProjCardPop(name); };
+        panel.append(nextBar, pbar, more, foot);
+      }
       cols.append(panel);
     }
     if (free){ if (placeUnplacedPanels(cols, shown)) persist(); updateFreeSpacer(cols); }
@@ -18937,12 +18974,56 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       e.preventDefault(); reorderProjectBefore(moving, null);
     });
   }
-  // ── a project's card in a pop-up, over any view ──
-  // The same panel the Projects view shows, for one project. e.g. from a family's preview, or
+  // The last few timeline lines, for the medium view. A click opens the whole timeline.
+  function projTlBrief(name){
+    const box=document.createElement('div'); box.className='proj-tlb';
+    const h=document.createElement('div'); h.className='proj-sec-lbl'; h.textContent='Timeline'; box.append(h);
+    const ls=projTlLog(name).map(l=>{ const rec=l.done!=null ? findDone(l.done) : null; return { at:(rec && rec.completedAt)||l.at||0, t:rec ? '✓ '+(rec.text||'(untitled)') : String(l.text||'').trim() }; })
+      .sort((a,b)=>b.at-a.at);
+    for (const l of ls.slice(0,4)){
+      const row=document.createElement('div'); row.className='proj-tlb-row';
+      const d=document.createElement('span'); d.className='d'; d.textContent=dayStamp(l.at).slice(5);
+      const t=document.createElement('span'); t.className='t'; t.textContent=l.t.split('\n')[0]||'(image)';
+      row.append(d,t); row.title=dayStamp(l.at)+'  '+l.t+'\n\nClick to open the timeline';
+      row.addEventListener('pointerdown', e=>e.stopPropagation());
+      row.onclick=e=>{ e.stopPropagation(); openProjTimelinePop(name); };
+      box.append(row);
+    }
+    if (!ls.length){ const e=document.createElement('div'); e.className='pj-empty'; e.textContent='Nothing yet'; box.append(e); }
+    return box;
+  }
+  // Reference and temp notes of a project: filed in it, or hung under its ticket or one of its tickets.
+  function projOtherNotes(name, pticket){
+    const ids=new Set([pticket && pticket.id, ...projectMembers(name).map(t=>t.id)].filter(x=>x!=null));
+    return tasks.filter(n=>isNote(n) && !isPJ(n) && ((n.project||null)===name || ids.has(n.parentId)))
+      .sort((a,b)=>(isPerm(b)-isPerm(a)) || (b.createdAt||0)-(a.createdAt||0));
+  }
+  function projOtherNotesList(notes){
+    const wrap=document.createElement('div'); wrap.className='proj-done proj-pj';
+    const lbl=document.createElement('div'); lbl.className='proj-done-lbl'; lbl.style.cursor='default'; lbl.textContent='Reference and temp notes ('+notes.length+')';
+    const dl=document.createElement('div'); dl.className='proj-done-list pj-list';
+    for (const n of notes){
+      const row=document.createElement('div'); row.className='proj-done-row pj-row';
+      const k=document.createElement('span'); k.className='pf-kind'; k.textContent=isPerm(n)?'RN':'TN';
+      const t1=document.createElement('div'); t1.className='pd-t1 pj-t1';
+      t1.textContent=(n.text||'(empty note)')+((n.brain||'').trim() ? '\n'+n.brain.trim() : '');
+      const when=document.createElement('div'); when.className='pd-when'; when.textContent=dayStamp(n.createdAt||now());
+      row.append(k,t1,when);
+      row.title=(isPerm(n)?'Reference note':'Temp note')+' · click to open, right-click for its menu';
+      row.addEventListener('pointerdown', e=>e.stopPropagation());
+      row.onclick=e=>{ e.stopPropagation(); openDetail(n); };
+      row.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openTicketMenu(n, e.clientX, e.clientY, ()=>renderProjects()); });
+      dl.append(row);
+    }
+    wrap.append(lbl, dl);
+    return wrap;
+  }
+  // ── a project's full view: its card in a pop-up that fills the screen, over any view ──
+  // sec: the section to scroll to ('tickets', 'done', 'notes'). Opened e.g. from ⛶ on a panel, from a family's preview, or
   // the bottom bar's ▤ Project. Esc or a click on the backdrop closes it.
   let pcardEl=null;
   const pcardOpen = () => !!pcardEl && !pcardEl.hidden;
-  function openProjCardPop(name){
+  function openProjCardPop(name, sec){
     if (!findProject(name)) return;
     if (!pcardEl){
       pcardEl=document.createElement('div'); pcardEl.id='pcard-pop'; pcardEl.className='overlay'; pcardEl.hidden=true;
@@ -18959,6 +19040,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     pcardEl._name=name;
     pcardEl.hidden=false;
     drawProjCardPop();
+    if (sec) pcardEl.querySelector('[data-sec="'+sec+'"]')?.scrollIntoView({ block:'start' });
   }
   function closeProjCardPop(){ if (pcardEl){ pcardEl.hidden=true; pcardEl._name=null; } }
   function drawProjCardPop(){
@@ -18967,9 +19049,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!findProject(name)){ closeProjCardPop(); return; }   // completed, forgotten or renamed away
     pcardEl.querySelector('.pcard-t').textContent='▤ '+name;
     const body=pcardEl.querySelector('.pcard-body');
-    const sc=body.querySelector('.proj-cols'), keep=sc ? sc.scrollTop : 0;
-    renderProjectsInto(body, name);
-    const sc2=body.querySelector('.proj-cols'); if (sc2) sc2.scrollTop=keep;
+    // each column scrolls on its own (on a phone, the box around them): keep every place
+    const sel='.pf-cols, .pf-col', keep = body._for===name ? [...body.querySelectorAll(sel)].map(x=>x.scrollTop) : [];
+    renderProjectsInto(body, name); body._for=name;
+    [...body.querySelectorAll(sel)].forEach((x,i)=>{ if (keep[i]) x.scrollTop=keep[i]; });
   }
   // Esc closes the card when nothing sits over it
   window.addEventListener('keydown', e=>{
@@ -25248,10 +25331,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // unmistakably "put it in this project", so it should not read as a miss.
       const panel=el?.closest?.('.proj-panel');
       const body=panel?.querySelector('.proj-body');
-      if (!panel || !body){
+      if (panel && !body){   // the medium view lists no tickets: the drop goes to the end of the project
+        ins.style.display='none'; panel.classList.add('dragover');
+        dropTarget={ proj:true, name:panel.dataset.project, beforeId:null };
+        return;
+      }
+      if (!panel){
         ins.style.display='none'; dropTarget=null;
         // outside every panel: a project's ticket leaves its project (the rail lights up to say so)
-        if (drag?.task?.project && !el?.closest?.('#proj .proj-topbar')){
+        if (drag?.task?.project && !el?.closest?.('#proj .proj-topbar, #pcard-pop')){
           document.querySelector('#proj .proj-results')?.classList.add('dragover');
           dropTarget={ projRemove:true };
         }
