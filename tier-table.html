@@ -8957,6 +8957,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function openBookMenu(b, x, y){
     if (b.considering) return openCtxMenu(x, y, [
       { label:'▶ Start reading (today)', fn:()=>bkStartReading(b) },
+      bkCopyItem(b),
       { label:'Colour ▸', fn:()=>bkColorMenu(b, x, y) },
       { label:'Delete book…', danger:true, fn:async ()=>{
         if (!await askConfirm('Delete “'+(b.title||'(untitled)')+'” from your list?', 'It was never started, so nothing else goes with it.')) return;
@@ -8968,6 +8969,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         b.finished = b.finished ? null : todayKey(); if (b.finished){ b.dropped=false; b.droppedOn=null; } save(); renderBooksView(); } },
       { label:b.dropped ? 'Back to reading it' : 'Fell off it', fn:()=>{
         b.dropped=!b.dropped; b.droppedOn = b.dropped ? todayKey() : null; if (b.dropped) b.finished=null; save(); renderBooksView(); } },
+      bkCopyItem(b),
       { label:'Colour ▸', fn:()=>bkColorMenu(b, x, y) },
       { label:'Delete book…', danger:true, fn:async ()=>{
         if (!await askConfirm('Delete “'+(b.title||'(untitled)')+'”?', 'The entries written about it stay in the journal.')) return;
@@ -9187,6 +9189,40 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   const bkRef = b => [(b.title||'(untitled)')+(b.author?' — '+b.author:'')+(b.year?' ('+b.year+')':''), b.isbn?'ISBN '+b.isbn:'']
     .filter(Boolean).join('. ');
+  // Everything written about one book, as plain text, oldest day first. A camouflaged entry stays
+  // hidden. Example output:
+  //   Piranesi — Susanna Clarke (2020)
+  //   Started Tue, Dec 1, 2026 · reading now · 40% read
+  //
+  //   Thu, Dec 3, 2026 · ch. 3
+  //   What I thought of it.
+  //     Quote: “The passage”
+  //     My comment: Why it struck me.
+  function bookText(b){
+    const NL='\n', out=[bkRef(b)], ns=bookNotes(b.id), read=bookProgress(b);
+    const pad=t=>String(t).trim().split(NL).join(NL+'    ');
+    const mark=b.mark==='fav' ? 'favourite' : b.mark==='bad' ? 'marked as bad' : '';
+    out.push((b.considering
+      ? ['Not started', b.listed && 'on my list since '+dayLabel(b.listed), b.imp && 'importance '+b.imp+' of 5', b.will && 'willing now '+b.will+' of 5', mark]
+      : [b.started && 'Started '+dayLabel(b.started),
+         b.finished ? 'finished '+dayLabel(b.finished) : b.dropped ? 'fell off '+dayLabel(bookEndKey(b)) : 'reading now'+(b.chapter ? ', at '+b.chapter : ''),
+         read && read<100 && read+'% read', mark]).filter(Boolean).join(' · '));
+    if ((b.note||'').trim()) out.push('', b.considering ? 'Why it is on my list:' : 'About the book:', b.note.trim());
+    for (const n of ns){
+      out.push('', dayLabel(n.day)+(n.chapter.trim() ? ' · '+n.chapter.trim() : ''));
+      if (n.camo){ out.push('(camouflaged entry, not copied)'); continue; }
+      if (n.text) out.push(n.text);
+      const rn=n.rn!=null && findTask(n.rn);
+      if (rn) out.push('  Reference note: '+(firstLine(rn.text)||'(untitled)'));
+      for (const q of n.quotes){
+        if ((q.text||'').trim()) out.push('  Quote: “'+pad(q.text)+'”');
+        if ((q.comment||'').trim()) out.push('  My comment: '+pad(q.comment));
+      }
+    }
+    return out.join(NL);
+  }
+  const bkCopyItem = b => ({ label:'⧉ Copy everything about it', fn:()=>navigator.clipboard.writeText(bookText(b))
+    .then(()=>selToast('Copied “'+(b.title||'(untitled)')+'”'), ()=>selToast('Could not copy')) });
   function bkCard(b){
     const card=document.createElement('div'); card.className='tk-box bk-card';
     card.style.setProperty('--tcol', b.color);
@@ -9233,14 +9269,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const cp=document.createElement('button'); cp.className='rl-btn'; cp.textContent='⧉ Copy reference';
     cp.title='Copy “'+bkRef(b)+'”, to cite it in a note';
     cp.onclick=()=>copyNoteText(cp, bkRef(b));
+    const ca=document.createElement('button'); ca.className='rl-btn'; ca.textContent='⧉ Copy everything';
+    ca.title='Copy all you wrote about this book as plain text: the dates, your note about it, every entry, quote and comment';
+    ca.onclick=()=>copyNoteText(ca, bookText(b));
     const nq=bookQuotes(b.id).length;
     if (nq){
       const qc=document.createElement('button'); qc.className='rl-btn'; qc.textContent='❝ '+nq+' quote'+(nq===1?'':'s');
       qc.title='Go to the quotes';
       qc.onclick=()=>{ if (bkQuotesShut){ bkQuotesShut=false; try{ localStorage.setItem('tier-table-bk-quotes-shut','0'); }catch(_){ } renderBooksView(); }
         requestAnimationFrame(()=>$('#books-view .bk-quotes')?.scrollIntoView({ block:'start', behavior:'smooth' })); };
-      acts.append(ed, cp, qc);
-    } else acts.append(ed, cp);
+      acts.append(ed, cp, ca, qc);
+    } else acts.append(ed, cp, ca);
     body.append(acts);
     top.append(body);
     if (booksInfoOpen) card.append(bkDetails(b));
