@@ -689,11 +689,11 @@
   .proj-topbar h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
 
   /* one project = one column, sized like a transposed-board tier column */
-  /* --proj-w / --proj-h: the one size every panel shares once one of them has been resized */
+  /* --proj-w: the one width every panel shares once one of them has been resized */
   .proj-panel, .proj-fcol{ width:var(--proj-w, calc((var(--strip-w, 900px) - (var(--pcols,1) - 1) * 8px - 12px) / var(--pcols,1))); min-width:calc(170px * var(--scale)); }
   .proj-panel{ position:relative;
-    height:var(--proj-h, max(calc(200px * var(--scale)), calc((var(--strip-h, 600px) - (var(--prows,1) - 1) * 8px - 6px) / var(--prows,1))));
-    min-height:calc(120px * var(--scale)); display:flex; flex-direction:column;
+    /* as tall as its content; only the width is set (by dragging a side) */
+    display:flex; flex-direction:column;
     background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; overflow:hidden; }
   /* a project's timeline: the JList timeline in miniature, inside the panel */
   .proj-head .ptl-toggle.on{ color:var(--on-accent); background:var(--accent); border-color:var(--accent); opacity:1; }
@@ -758,7 +758,6 @@
   .proj-head .pchip.unset{ opacity:.45; color:var(--muted); font-weight:700; }
   .proj-head .pchip.unset:hover{ opacity:1; }
   .proj-head .pchip.pwait{ max-width:150px; color:#d49a2a; border-color:color-mix(in srgb, #d49a2a 60%, transparent); background:color-mix(in srgb, #d49a2a 14%, transparent); font-family:ui-sans-serif,system-ui,sans-serif; }
-  .proj-panel.folded{ height:auto !important; min-height:0; }
   .proj-panel.folded > :not(.proj-head):not(.proj-peek):not(.proj-edge){ display:none; }
   .proj-panel.folded .proj-head{ border-bottom:0; }
   .proj-panel.folded .proj-peek{ border-bottom:0; }
@@ -794,13 +793,14 @@
   .proj-head .pflag:hover{ background:color-mix(in srgb, var(--tier-S) 22%, transparent); }
   .proj-head .pfold:hover{ color:var(--ink); background:var(--line); }
   /* resize grip, bottom-right corner; double-click restores the default size */
-  .proj-resize{ position:absolute; right:0; bottom:0; width:14px; height:14px; cursor:nwse-resize; z-index:3;
+  .proj-resize{ position:absolute; right:0; bottom:0; width:14px; height:14px; cursor:ew-resize; z-index:3;
     background:linear-gradient(135deg, transparent 50%, var(--line) 50%, var(--line) 62%, transparent 62%, transparent 74%, var(--line) 74%, var(--line) 86%, transparent 86%); opacity:.7; }
   .proj-resize:hover{ opacity:1; }
   /* side strips: resize by mouse, or by touch after a hold (a quick drag moves the project) */
   .proj-edge{ position:absolute; z-index:2; background:transparent; }
   .proj-edge.l{ left:0; top:10px; bottom:12px; width:10px; cursor:ew-resize; }
   .proj-edge.r{ right:0; top:10px; bottom:12px; width:10px; cursor:ew-resize; }
+  .proj-panel:not(.folded) > .proj-edge.b{ display:none; }
   .proj-edge.b{ left:12px; right:14px; bottom:0; height:10px; cursor:ns-resize; }
   /* the strip shows itself as an accent line when the pointer is on it — or in the gap just
      outside the panel, which resizes it too (see renderProjects) */
@@ -3096,7 +3096,7 @@
   /* The list is as tall as its tickets and no taller (it scrolls once it outgrows the panel);
      the section after it takes all the height that is left, so a short list leaves no gap. */
   .proj-panel > .proj-body{ flex:0 1 auto; min-height:calc(60px * var(--scale)); }
-  .proj-more{ flex:1 1 0; min-height:calc(90px * var(--scale)); overflow-y:auto; border-top:1px solid var(--line-2); scrollbar-width:thin; }
+  .proj-more{ flex:none; border-top:1px solid var(--line-2); }
   .proj-more .proj-props{ border-bottom:0; }
   .proj-more > .proj-pj{ border-bottom:1px solid var(--line-2); }
   /* category, under priority + colour */
@@ -16559,7 +16559,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // the number of columns in use: the setting, or Auto's count for this width; never more than there are panels
   const projColsFor = (width, n) => Math.max(1, Math.min(projCols || projAutoCols(width), Math.max(1, n||1)));
   let projSideW = null;         // px width of the Projects view's right-hand column; null = default
-  let projPanelSize = null;     // {w,h} in px once a panel is resized — shared by every panel; null = default
+  let projPanelSize = null;     // {w} in px once a panel is resized — shared by every panel (their height fits their content); null = default
   let projLayout = 'grid';      // 'grid' = the Columns grid, ranked; 'free' = columns you stack panels in (proj.fc/fo)
   let projPeekLines = 2;        // how many summary lines sit under each panel's header (0 = none)
   // Membership ignores the view filters — a filtered-out ticket is still IN the project, and
@@ -18215,7 +18215,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const st={ mode: (side && e.pointerType==='mouse') ? 'resize' : 'pending',
                x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY, w:r.width, h:r.height, timer:null };
     const tgt=e.target; try{ if (e.pointerType==='mouse') tgt.setPointerCapture?.(e.pointerId); }catch(_){ }
-    let w=Math.round(r.width), h=Math.round(r.height);
+    let w=Math.round(r.width);
     const folded=panel.classList.contains('folded');
     const startResize=()=>{ st.mode='resize'; st.x=st.lx; st.y=st.ly; panel.classList.add('resizing'); };
     if (st.mode==='resize') startResize();
@@ -18261,12 +18261,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       }
       else if (st.mode==='resize'){
         ev.preventDefault();
-        const dx=ev.clientX-st.x, dy=ev.clientY-st.y;
+        const dx=ev.clientX-st.x;
         w=Math.max(170, Math.round(side==='l' ? st.w-dx : (side==='r' || side==='rb') ? st.w+dx : st.w));
-        h=Math.max(120, Math.round((side==='b' || side==='rb') ? st.h+dy : st.h));
         cols.style.setProperty('--proj-w', w+'px');
-        // a folded panel's height is just its header, so it says nothing about the shared height
-        if (!folded) cols.style.setProperty('--proj-h', h+'px');
       }
     };
     function off(){
@@ -18293,7 +18290,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       } else if (st.mode==='fmove'){
         st.lift.drop(ev.type==='pointerup');
       } else if (st.mode==='resize'){
-        projPanelSize={ w, h: folded ? (projPanelSize ? projPanelSize.h : null) : h }; persist();
+        projPanelSize={ w }; persist();
         lastDragEnd=now();
       }
     }
@@ -18726,7 +18723,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     cols.style.setProperty('--prows', Math.ceil(shown.length/nCols));
     cols.style.setProperty('--strip-h', (cols.clientHeight||600)+'px');
     cols.style.setProperty('--strip-w', (cols.clientWidth||900)+'px');
-    if (projPanelSize && !only){ cols.style.setProperty('--proj-w', projPanelSize.w+'px'); if (projPanelSize.h) cols.style.setProperty('--proj-h', projPanelSize.h+'px'); }
+    if (projPanelSize && !only){ cols.style.setProperty('--proj-w', projPanelSize.w+'px'); }
     const free = projLayout==='free' && !only;   // the pop-up card is one panel, never laid out freely
     cols.classList.toggle('free', free);
     const fcols={};   // free layout: column number → its element
@@ -18773,21 +18770,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // resize grip: drag any panel's corner and every panel takes the new size together, so
       // the grid stays even; double-click to go back to the default size for the Columns setting
       const grip=document.createElement('div'); grip.className='proj-resize';
-      grip.title='Drag to resize every project panel — double-click to reset';
+      grip.title='Drag to change the width of every project panel — double-click to reset';
       grip.addEventListener('pointerdown', e=>{
         if (e.pointerType!=='mouse') return;   // touch: the panel's own handler (hold, then drag)
         e.stopPropagation(); e.preventDefault();
-        const r=panel.getBoundingClientRect(), x0=e.clientX, y0=e.clientY;
+        const r=panel.getBoundingClientRect(), x0=e.clientX;
         grip.setPointerCapture(e.pointerId);
-        let w=Math.round(r.width), h=Math.round(r.height);
+        let w=Math.round(r.width);
         const move=ev=>{
           w=Math.max(170, Math.round(r.width + ev.clientX - x0));
-          h=Math.max(120, Math.round(r.height + ev.clientY - y0));
-          cols.style.setProperty('--proj-w', w+'px'); cols.style.setProperty('--proj-h', h+'px');
+          cols.style.setProperty('--proj-w', w+'px');
         };
         const up=()=>{
           grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
-          projPanelSize={ w, h };
+          projPanelSize={ w };
           persist();
         };
         grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
@@ -18803,7 +18799,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const s=document.createElement('div'); s.className='proj-edge '+side;
         s.title = (side==='b' && folded)
           ? 'Drag down for more summary lines, up for fewer — for every project. Double-click for 2 lines.'
-          : 'Drag to resize every project panel'+(side==='b'?'':' — on touch, hold first, then drag');
+          : 'Drag to change the width of every project panel'+(side==='b'?'':' — on touch, hold first, then drag');
         s.addEventListener('dblclick', e=>{ e.stopPropagation();
           if (side==='b' && folded){ projPeekLines=2; for (const p of projects) delete p.peek; persist(); renderProjects(); return; }
           projPanelSize=null; persist(); renderProjects(); });
@@ -19424,7 +19420,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const el of cols.querySelectorAll('.proj-panel')){
         const r=el.getBoundingClientRect(), fold=el.classList.contains('folded');
         const nearR = x>=r.right-2 && x<=r.right+RZ && y>=r.top && y<=r.bottom+(fold?0:RZ);
-        const nearB = y>=r.bottom-2 && y<=r.bottom+RZ && x>=r.left && x<=r.right+RZ;
+        const nearB = fold && y>=r.bottom-2 && y<=r.bottom+RZ && x>=r.left && x<=r.right+RZ;
         if (nearR || nearB) return { el, side: nearR && nearB ? 'rb' : nearR ? 'r' : 'b' };
       }
       return null;
@@ -35673,7 +35669,7 @@ const SPRITES = {
       projSideW = (Number.isFinite(s.projSideW) && s.projSideW>=180 && s.projSideW<=900) ? Math.round(s.projSideW) : null;
       const ps=s.projPanelSize;
       // h may be null: a width set from a folded panel leaves the height at its default
-      projPanelSize = (ps && ps.w>0) ? { w:Math.round(ps.w), h:(ps.h>0 ? Math.round(ps.h) : null) } : null;
+      projPanelSize = (ps && ps.w>0) ? { w:Math.round(ps.w) } : null;
       projLayout = s.projLayout==='free' ? 'free' : 'grid';
       if (Number.isInteger(s.projPeekLines) && s.projPeekLines>=0 && s.projPeekLines<=12) projPeekLines=s.projPeekLines;
       // Recurring rules. Every field is re-read defensively: a rule drives ticket creation, so
