@@ -4907,6 +4907,7 @@
   .n-sub-grip{ position:absolute; top:0; right:0; padding:4px 6px; font-weight:700; font-size:13px; line-height:1; color:var(--muted); opacity:.45; cursor:grab; touch-action:none; user-select:none; }
   .n-sub-grip:hover{ opacity:1; color:var(--accent); }
   @media (hover:none) and (pointer:coarse){ .n-sub:not(.editing){ padding-right:36px; min-height:30px; } .n-sub-grip{ padding:8px 10px; } }
+  .notes-grid .note.sub-into{ outline:3px solid var(--accent); outline-offset:1px; }
   .n-sub-ghost{ position:fixed !important; z-index:1000; box-sizing:border-box; pointer-events:none; background:var(--surface); box-shadow:0 10px 24px rgba(0,0,0,.35); opacity:.7; }
   .n-sub:not(.editing):hover{ background:color-mix(in srgb, var(--ink) 7%, transparent); }
   .n-sub-tx{ font-size:12.5px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -29736,10 +29737,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         row.title='Written '+shortWhenDay(s.at)+' · click to edit, right-click for more';
         if (tx.textContent) row.append(tx);
         renderImageStrip(row, s, false, ()=>{});
-        const grip=document.createElement('span'); grip.className='n-sub-grip'; grip.textContent='⠿'; grip.title='Drag to reorder';
-        grip.addEventListener('pointerdown', ev=>subDrag(ev, box, row, before=>{
-          const rest=n.subs.filter(x=>x!==s), i=before ? rest.findIndex(x=>String(x.id)===before) : rest.length;
-          rest.splice(i<0 ? rest.length : i, 0, s); n.subs=rest; touch(task); save(); draw();
+        const grip=document.createElement('span'); grip.className='n-sub-grip'; grip.textContent='⠿'; grip.title='Drag to reorder, or onto another note';
+        grip.addEventListener('pointerdown', ev=>subDrag(ev, grid, row, (nid, before)=>{
+          const to=noteById(task, nid); if (!to) return;
+          n.subs=n.subs.filter(x=>x!==s);
+          const rest=[...(to.subs||[])], i=before ? rest.findIndex(x=>String(x.id)===before) : -1;
+          rest.splice(i<0 ? rest.length : i, 0, s); to.subs=rest; touch(task); save(); draw();
         }));
         grip.onclick=ev=>ev.stopPropagation();
         row.append(grip);
@@ -29757,14 +29760,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     return box;
   }
-  // Drag a subnote by its ⠿, up or down within its note: a ghost follows the pointer and a line
-  // shows where it lands. drop(id): put it before that subnote, or last when id is null.
-  function subDrag(e, box, row, drop){
+  // Drag a subnote by its ⠿, within its note or to another one: a ghost follows the pointer and
+  // a line shows where it lands. A shut note lights up instead, and gets it as its last subnote.
+  // drop(nid, sid): put it in note nid before subnote sid, or last when sid is null.
+  function subDrag(e, grid, row, drop){
     if (e.button!==0) return;
     e.preventDefault(); e.stopPropagation();
     const r0=row.getBoundingClientRect(), dy=e.clientY-r0.top, y0=e.clientY, pid=e.pointerId, ins=noteInsEl();
-    const sheet=box.closest('.sheet')||box.closest('.sl-brain');
-    let ghost=null, before;
+    const sheet=grid.closest('.sheet')||grid.closest('.sl-brain');
+    let ghost=null, into=null, before=null;
+    const light=el=>{ for (const x of grid.querySelectorAll('.note.sub-into')) x.classList.remove('sub-into'); if (el) el.classList.add('sub-into'); };
     const move=ev=>{
       if (ev.pointerId!==pid) return;
       if (!ghost){
@@ -29774,23 +29779,33 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       }
       ghost.style.top=(ev.clientY-dy)+'px';
       if (sheet){ const s=sheet.getBoundingClientRect(); if (ev.clientY<s.top+40) sheet.scrollBy(0,-14); else if (ev.clientY>s.bottom-40) sheet.scrollBy(0,14); }
+      // the note under the pointer, or the nearest one
+      let bestD=Infinity;
+      for (const el of grid.querySelectorAll('.note')){
+        const r=el.getBoundingClientRect(), gx=Math.max(r.left-ev.clientX, 0, ev.clientX-r.right), gy=Math.max(r.top-ev.clientY, 0, ev.clientY-r.bottom);
+        if (gx*gx+gy*gy<bestD){ bestD=gx*gx+gy*gy; into=el; }
+      }
+      before=null;
+      const box=into.querySelector(':scope > .n-subs');
+      light(box ? null : into);
+      ins.style.display=box ? 'block' : 'none';
+      if (!box) return;
       const rows=[...box.querySelectorAll(':scope > .n-sub')].filter(x=>x!==row);
-      if (!rows.length) return;
       const next=rows.find(x=>{ const r=x.getBoundingClientRect(); return ev.clientY<r.top+r.height/2; });
-      before=next ? next.dataset.sid : null;
-      const r=(next||rows[rows.length-1]).getBoundingClientRect();
-      ins.style.display='block'; ins.style.zIndex=1001; ins.style.left=r.left+'px'; ins.style.width=r.width+'px'; ins.style.height='3px'; ins.style.top=(next ? r.top-4 : r.bottom+1)+'px';
+      if (next) before=next.dataset.sid;
+      const last=rows[rows.length-1], r=(next||last||box).getBoundingClientRect();
+      ins.style.zIndex=1001; ins.style.left=r.left+'px'; ins.style.width=r.width+'px'; ins.style.height='3px'; ins.style.top=(next || !last ? r.top-4 : r.bottom+1)+'px';
     };
     const end=ev=>{
       if (ev.pointerId!==pid) return;
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
-      ins.style.display='none'; ins.style.zIndex=''; row.style.opacity='';
+      ins.style.display='none'; ins.style.zIndex=''; row.style.opacity=''; light(null);
       if (!ghost) return;
       ghost.remove();
       // the click that follows a drop must not shut the note
       const eat=c=>{ c.stopPropagation(); c.preventDefault(); };
       window.addEventListener('click', eat, { capture:true, once:true }); setTimeout(()=>window.removeEventListener('click', eat, true), 0);
-      if (ev.type==='pointerup' && before!==undefined) drop(before);
+      if (ev.type==='pointerup' && into) drop(into.dataset.nid, before);
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
   }
