@@ -1755,6 +1755,11 @@
   .jr-item .jr-datebtn{ width:20px; height:20px; }
   /* I've done: shorter rows, so a busy day stays compact */
   .jr-done-list{ gap:2px; }
+  .jr-cat{ display:flex; align-items:center; gap:6px; padding:6px 2px 2px; }
+  .jr-done-list > .jr-cat:first-child{ padding-top:0; }
+  .jr-cat-nm{ font:800 10.5px/1 ui-sans-serif,system-ui,sans-serif; padding:4px 7px; border-radius:5px; color:#1b1b1f; background:color-mix(in srgb, var(--cc) 75%, #fff); }
+  .jr-cat.none .jr-cat-nm{ color:var(--ink-soft); background:var(--surface-2); }
+  .jr-cat-n{ font:700 10.5px/1 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
   .jr-done-list .jr-item{ min-height:22px; padding:0 7px; border-radius:7px; }
   .jr-done-list .jr-item .jr-datebtn{ width:18px; height:18px; }
   .jr-done-list .jr-star{ font-size:13px; }
@@ -13652,10 +13657,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       }
       if (doneTickets.length){
         wrote=true;
-        wrap.append(digestGroup("I've done", doneTickets.map(({dk,rec})=>[
-          DAY_NAMES[new Date(dayKeyToMs(dk)).getDay()].slice(0,3),
-          rec.text||'(untitled)',
-        ])));
+        byCategory(doneTickets, x=>x.rec.category).forEach((c,i)=>{
+          const g=digestGroup("I've done", c.items.map(({dk,rec})=>[
+            DAY_NAMES[new Date(dayKeyToMs(dk)).getDay()].slice(0,3),
+            rec.text||'(untitled)',
+          ]));
+          if (c.head) g.firstChild.after(c.head);
+          if (i) g.firstChild.remove();   // one "I've done" label over all the groups
+          wrap.append(g);
+        });
       }
       const order=[['donework',"What I've done at work"],['done',"What I've done elsewhere"],['fieldlogs','Time logs'],['remember','Capture information'],['lookout','Look out for'],['people','People'],['work','Remember from work'],['elsewhere','Remember from elsewhere'],['etc','Letter to myself'],['letters','Letters to someone else'],['others','All others'],['okwhy','Things Ok?']];
       for (const [k,label] of order) if (bag[k].length){ wrote=true; wrap.append(digestGroup(label, bag[k])); }
@@ -14238,8 +14248,29 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // A day's done list: completed projects first, then tickets, then the "+ log" line.
   function fillJournalDone(host, key){
     for (const p of projectsCompletedOn(key)) host.append(journalProjDoneRow(p));
-    for (const r of completedOn(key)) host.append(journalDoneRow(r, key));
+    for (const g of byCategory(completedOn(key), r=>r.category)){
+      if (g.head) host.append(g.head);
+      for (const r of g.items) host.append(journalDoneRow(r, key));
+    }
     host.append(journalLogDoneRow(key));
+  }
+  // A list split by category, in the order of the category bar; "No category" comes last. Each
+  // group has a small heading, unless nothing in the list has a category.
+  function byCategory(list, catOf){
+    const m=new Map();
+    for (const x of list){ const k=catOf(x)||null; if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
+    const order=allCats().map(c=>c.key), at=k=> k==null ? 1e6 : order.includes(k) ? order.indexOf(k) : 1e5;
+    const plain=m.size===1 && m.has(null);
+    return [...m].sort((a,b)=>at(a[0])-at(b[0])).map(([k, items])=>{
+      if (plain) return { head:null, items };
+      const head=document.createElement('div'); head.className='jr-cat'+(k==null?' none':'');
+      const nm=document.createElement('span'); nm.className='jr-cat-nm';
+      nm.textContent = k==null ? 'No category' : (catGlyph(k)+' '+catLabel(k)).trim();
+      if (k!=null) nm.style.setProperty('--cc', catColor(k));
+      const n=document.createElement('span'); n.className='jr-cat-n'; n.textContent=items.length;
+      head.append(nm, n);
+      return { head, items };
+    });
   }
   // e.g. "3 done · 1 project"
   function journalDoneCount(key){
@@ -14277,8 +14308,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const when=new Date(rec.completedAt||now());
     t2.textContent = clockOf(when)
       + ' · ' + (rec.tier?'Tier '+rec.tier:'Backlog')
-      + (rec.project?' · '+rec.project:'')
-      + (rec.category?' · '+rec.category:'');
+      + (rec.project?' · '+rec.project:'');   // its category is the heading over it
     if (rec.notDone && (rec.doneNote||'').trim()) t2.textContent+=' · '+rec.doneNote.trim();
     it.append(t1,t2);
     if (rec.notDone){
