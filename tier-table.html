@@ -2404,7 +2404,8 @@
   }
   @media (max-width:860px), (hover:none) and (pointer:coarse){
     .jr-daily{ flex-direction:column; }
-    .jr-rail{ position:static; flex-direction:row; flex-wrap:wrap; width:auto; }
+    .jr-rail{ position:static; flex-direction:row; flex-wrap:wrap; width:auto; align-self:stretch; }
+    .jr-rail > :is(.jr-cal-paint, .fgraph-pan){ flex:1 1 100%; min-width:0; }
     .jr-daily-weekcol{ position:static; max-width:none; flex:1 1 auto; }
   }
   .jr-foot{ display:flex; justify-content:center; padding:4px 0 8px; }
@@ -2481,6 +2482,11 @@
   @media (max-width:720px){
     #notes-view{ flex-direction:column; }
     .nv-side{ width:100%; position:static; }
+    .nv-main{ flex:none; width:100%; }
+    #sl .sl-head{ flex-wrap:wrap; }
+    /* a narrow card puts its date and marks on a line of their own, so they are not cut short */
+    :is(.em-body, #rows.transposed) .card{ flex-wrap:wrap; row-gap:3px; }
+    :is(.em-body, #rows.transposed) .card .cmeta:not(:empty){ order:0; flex:1 1 100%; max-width:100%; }
   }
   .nv-head{ display:flex; align-items:center; gap:10px; flex:0 0 auto; }
   .nv-head h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
@@ -2748,6 +2754,8 @@
     #b-collapse{ right:64px; width:84px; height:38px; font-size:15px; }
     #b-collapse .glyph{ font-size:13px; }
   }
+  /* on a phone the bar keeps only a narrow strip clear, so the handle has to fit in it */
+  @media (max-width:700px){ #b-collapse{ width:56px; } }
   /* a collapsed toolbar leaves nothing else up there, so the handle drops clear of the edge and
      keeps its rounded shape rather than clinging to the top of the screen */
   body.bar-collapsed #b-collapse{ border-radius:0 0 10px 10px; }
@@ -2767,9 +2775,23 @@
   .fs-btn:hover{ opacity:1; color:var(--accent); }
   .fs-part{ position:fixed !important; inset:0 !important; z-index:30; margin:0 !important; width:auto !important;
     max-width:none !important; height:auto !important; max-height:none !important; overflow:auto !important;
-    background:var(--bg); padding-top:30px !important; flex:none !important; }
-  .fs-part > .fs-btn{ position:fixed; top:4px; right:8px; opacity:.9; z-index:31; }
-  body.fs-on #bar-wrap{ display:none; }
+    background:var(--bg) !important; padding:36px 16px 16px !important; flex:none !important; border-radius:0 !important; }
+  .fs-btn.on{ position:fixed; top:4px; right:8px; opacity:.9; z-index:31; }
+  body.fs-on :is(#bar-wrap, #b-collapse, .fs-btn:not(.on)){ display:none; }
+  /* Track and Books fill the screen as a whole: the list's ⛶ keeps the list beside the timeline,
+     the timeline's ⛶ hides the list */
+  .fs-part > .tk-rail{ z-index:6; }
+  .fs-part.fs-main > .tk-rail{ display:none; }
+  /* room for the ⛶, so it covers no button */
+  .fs-btn ~ :is(.tk-rail-head, .nv-head, .race-head, .proj-topbar), .fs-btn ~ .st-main > .nv-head,
+  .tk-main .tk-head, #sl .sl-head, .em-side .em-head, .em-rail .sl-rail-head{ padding-right:32px; }
+  .proj-side-shut{ margin-right:32px; }
+  .fs-btn ~ .tk-pick, .fs-btn ~ .tk-top > .tk-pick{ margin-right:32px; }
+  #rows:not(.transposed) > .fs-btn + .row > .row-actions{ padding-top:28px; }
+  @media (max-width:720px){
+    .fs-part{ padding:46px 10px 16px !important; }
+    .fs-btn.on{ width:38px; height:38px; font-size:17px; }
+  }
   /* collapsed, Settings / TTS / Find shrink to their icons */
   body.bar-collapsed #bar .bar-lbl{ display:none; }
   #bar-wrap{ position:fixed; top:0; left:0; right:0; z-index:20; pointer-events:none; background:var(--bg); box-shadow:0 1px 0 var(--line); }
@@ -22117,6 +22139,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (v!==view) clearFoundMarker();
     if (v==='journal' && prev!=='journal'){ journalFocusTodayOnOpen=true; resetJournalWindow(); }
     if (v==='sl' && prev!=='sl') slLevel=1;   // Short List always opens at its simplest
+    if (v!==prev) boardEl.scrollTop=0;   // a view opens at its top, not at the last view's place
     view=v;
     syncViewSwitch();
     renderProjPopBtn();   // the No-project filter is set aside in the Projects view
@@ -23650,7 +23673,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return null;
   }
   function trackScroller(root){
-    for (let el=root.parentElement; el; el=el.parentElement){
+    for (let el=root; el; el=el.parentElement){   // the view itself scrolls in full screen
       if (el.scrollHeight>el.clientHeight+1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
     }
     return document.scrollingElement;
@@ -34025,7 +34048,7 @@ const SPRITES = {
     const raw=localStorage.getItem(CH_KEY);
     if (raw){ const p=JSON.parse(raw); if (p && isFinite(p.x) && isFinite(p.y)) chPos={x:+p.x,y:+p.y}; }
   }catch(_){ }
-  const chHomeX = () => Math.max(0, window.innerWidth - 56 - CH_W());
+  const chHomeX = () => Math.max(0, window.innerWidth - (innerWidth<=700 ? 4 : 56) - CH_W());
   function applyCollapseHandlePos(){
     // clamped on every apply, so shrinking the window can never strand the handle off-screen
     const x = clamp(chPos ? chPos.x : chHomeX(), 0, Math.max(0, window.innerWidth - CH_W()));
@@ -34089,6 +34112,7 @@ const SPRITES = {
         const parts = PARTS[id] ? PARTS[id].map(c=>[box.querySelector(':scope > .'+c), id+'|'+c]) : [[box, id+'|']];
         for (const [el, key] of parts){
           if (!el) continue;
+          const whole=/^tk-/.test(el.className);   // Track, Books: the view itself fills the screen
           let b=el.querySelector(':scope > .fs-btn');
           if (!b){
             b=document.createElement('button'); b.type='button'; b.className='fs-btn';
@@ -34097,7 +34121,12 @@ const SPRITES = {
             if (getComputedStyle(el).position==='static') el.style.position='relative';
           }
           const me=fsKey===key; on=on||me;
-          el.classList.toggle('fs-part', me);
+          b.classList.toggle('on', me);
+          if (!whole) el.classList.toggle('fs-part', me);
+          else {
+            box.classList.toggle('fs-part', !!fsKey && fsKey.startsWith(id+'|'));
+            box.classList.toggle('fs-main', fsKey===id+'|tk-main');
+          }
           b.textContent=me?'✕':'⛶'; b.title=me?'Leave full screen (Esc)':'Full screen';
         }
       }
