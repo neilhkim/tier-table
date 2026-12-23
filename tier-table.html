@@ -18133,7 +18133,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (projLayout==='free') top.append(arrange);
     // every open project as plain text, to paste into an LLM chat
     const llm=document.createElement('button'); llm.className='rl-btn proj-llm'; llm.textContent='⧉ Copy for LLM';
-    llm.title='Copy every project as plain text — status, tickets, notes and recent timeline — to paste into an LLM chat. Long text is cut, with a mark saying what to ask for.';
+    llm.title='Copy every project as plain text — status, tickets, notes and timeline, all in full — to paste into an LLM chat.';
     llm.onclick=e=>{ e.stopPropagation(); copyNoteText(llm, projLLMCopy(projects)); };
     top.append(rowsBox,sortBox,foldAll,oneBtn,hdrOnly,llm);
     if (!only) wrap.append(top);
@@ -19077,20 +19077,25 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     touch(pt); save();
   }
   // ── Copy for an LLM ──
-  // One project (or all) as plain text, to paste into a chat and ask about it. Long text is cut
-  // to its first few lines, and each cut says what to ask for, e.g.
-  //   ⟪+12 more lines — ask me for the full brainstorm of "Move house"⟫
+  // One project (or all) as plain text, to paste into a chat and ask about it. Everything is copied
+  // in full. Only a single text over LLM_MAX characters (about 20 pages) is cut, with a mark, e.g.
+  //   ⟪+5000 more characters — ask me for the full brainstorm of "Move house"⟫
+  const LLM_MAX=60000;
+  // a text as indented lines, with runs of blank lines made one
+  function llmLines(text, what, pad='  '){
+    const NL=String.fromCharCode(10), all=String(text||'').replace(/\r/g,'').trim();
+    const ls=all.slice(0,LLM_MAX).split(NL).map(s=>s.trimEnd()).filter((s,i,a)=>s || a[i-1]).map(s=>s && pad+s);
+    if (all.length>LLM_MAX) ls.push(pad+'⟪+'+(all.length-LLM_MAX)+' more characters — ask me for the full '+what+'⟫');
+    return ls;
+  }
+  // a list item: the first line after `head`, the other lines indented under it
+  function llmItem(head, text, what, pad='  '){
+    const ls=llmLines(text, what, pad);
+    return [head+(ls[0]||'').trim(), ...ls.slice(1)];
+  }
   function projLLMText(p){
     const NL=String.fromCharCode(10), out=[];
     const name=p.name, rank=projects.indexOf(p)+1;
-    // the first `max` lines of a text, each line indented; a mark says how much was left out
-    const clip=(text, max, what, pad='  ')=>{
-      const ls=String(text||'').replace(/\r/g,'').split(NL).map(s=>s.trimEnd()).filter((s,i,a)=>s || (i>0 && a[i-1]));
-      while (ls.length && !ls[ls.length-1]) ls.pop();
-      const cut=ls.slice(0,max).map(s=>pad+(s.length>300 ? s.slice(0,300)+'…' : s));
-      if (ls.length>max) cut.push(pad+'⟪+'+(ls.length-max)+' more lines — ask me for the full '+what+'⟫');
-      return cut;
-    };
     const day = ms => ms ? dayStamp(ms) : '?';
     const pri=PRIORITIES.find(x=>x.key===p.priority), cat=allCats().find(c=>c.key===p.category);
     const pt=projectTicketOf(p);
@@ -19106,11 +19111,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (pt && (pt.special||[]).includes('waiting')) out.push('Waiting on: '+((pt.waitingOn||'').trim()||'(not said)'));
     const nextT=projectNextAction(p);
     out.push('Next action: '+(nextT ? (nextT.text||'(untitled)') : '(none chosen)'));
-    out.push('Definition of done:'); out.push(...((p.dod||'').trim() ? clip(p.dod, 8, 'definition of done of "'+name+'"') : ['  (not written)']));
+    out.push('Definition of done:'); out.push(...((p.dod||'').trim() ? llmLines(p.dod, 'definition of done of "'+name+'"') : ['  (not written)']));
     const brain=[p.note, pt && pt.brain].map(s=>String(s||'').trim()).filter(Boolean).join(NL+NL);
-    if (brain){ out.push('Brainstorm:'); out.push(...clip(brain, 4, 'brainstorm of "'+name+'"')); }
+    if (brain){ out.push('Brainstorm:'); out.push(...llmLines(brain, 'brainstorm of "'+name+'"')); }
 
-    // open tickets, in the panel's order: title, then a line or two of what is written on each
+    // open tickets, in the panel's order: title, then all that is written on each
     const acts=projectMembers(name).sort(byProjOrder);
     out.push(''); out.push('Open tickets ('+acts.length+'):');
     if (!acts.length) out.push('  (none)');
@@ -19123,9 +19128,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (typeof t.progress==='number' && t.progress>0) tags.push(t.progress+'%');
       out.push('- '+(t.text||'(untitled)')+'  ['+tags.join(', ')+']');
       const label='"'+(t.text||'untitled').slice(0,40)+'"';
-      if ((t.brain||'').trim()) out.push(...clip(t.brain, 2, 'brainstorm of ticket '+label, '    '));
-      const tn=(t.notes||[]).filter(n=>(n.text||'').trim());
-      if (tn.length) out.push('    ('+tn.length+' note'+(tn.length>1?'s':'')+' on it — ask me for them if needed)');
+      if ((t.brain||'').trim()) out.push('    Brainstorm:', ...llmLines(t.brain, 'brainstorm of ticket '+label, '      '));
+      for (const n of (t.notes||[])) if ((n.text||'').trim()) out.push(...llmItem('    - [note, '+day(n.at)+'] ', n.text, 'note on ticket '+label, '      '));
+      for (const l of (t.log||[])) if (l.done==null && String(l.text||'').trim()) out.push(...llmItem('    - [log, '+day(l.at)+'] ', l.text, 'log line on ticket '+label, '      '));
     }
 
     // notes: the project ticket's own notes, PJ notes, and notes hung under the project or its tickets
@@ -19137,59 +19142,42 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       notes.push({ text:n.text, at:n.createdAt, kind:isPerm(n) ? 'reference note' : 'temp note' });
     if (notes.length){
       out.push(''); out.push('Notes ('+notes.length+'):');
-      for (const n of notes){
-        const ls=String(n.text||'').trim();
-        const head=ls.split(NL)[0].slice(0,120)||'(empty)';
-        out.push('- ['+n.kind+', '+day(n.at)+'] '+head);
-        const rest=ls.split(NL).slice(1).join(NL);
-        if (rest.trim()) out.push(...clip(rest, 3, 'text of the note "'+head.slice(0,40)+'"', '    '));
-      }
+      for (const n of notes) out.push(...llmItem('- ['+n.kind+', '+day(n.at)+'] ', n.text, 'note of '+day(n.at)));
     }
 
-    // what got done and noted lately: the newest 12 lines of the project's timeline
+    // what got done, with what was written on it, and the project's own timeline lines
     const doneList=projectCompleted(name);
     if (doneList.length){
       out.push(''); out.push('Completed tickets ('+doneList.length+', newest first):');
-      for (const x of doneList.slice(0,10)) out.push('- '+day(x.completedAt)+'  '+(x.text||'(untitled)'));
-      if (doneList.length>10) out.push('  ⟪+'+(doneList.length-10)+' older — ask me for the full list⟫');
+      for (const x of doneList){
+        const label='"'+(x.text||'untitled').slice(0,40)+'"';
+        out.push('- '+day(x.completedAt)+'  '+(x.text||'(untitled)'));
+        if ((x.brain||'').trim()) out.push('    Brainstorm:', ...llmLines(x.brain, 'brainstorm of '+label, '      '));
+        for (const n of (x.notes||[])) if ((n.text||'').trim()) out.push(...llmItem('    - [note, '+day(n.at)+'] ', n.text, 'note on '+label, '      '));
+      }
     }
     const log=projTlLog(name).filter(l=>l.done==null && String(l.text||'').trim()).sort((a,b)=>(b.at||0)-(a.at||0));
     if (log.length){
       out.push(''); out.push('Timeline lines ('+log.length+', newest first):');
-      for (const l of log.slice(0,8)){
-        const all=String(l.text).trim(), nl=all.indexOf(NL);
-        out.push('- '+day(l.at)+'  '+(nl<0 ? all : all.slice(0,nl)));
-        if (nl>=0) out.push(...clip(all.slice(nl+1), 2, 'timeline line of '+day(l.at), '    '));
-      }
-      if (log.length>8) out.push('  ⟪+'+(log.length-8)+' older lines — ask me for them⟫');
+      for (const l of log) out.push(...llmItem('- '+day(l.at)+'  ', l.text, 'timeline line of '+day(l.at)));
     }
     return out.join(NL);
   }
   // the text for the clipboard: a short lead-in for the LLM, then each project
   function projLLMCopy(list){
     const NL=String.fromCharCode(10);
-    const lead=[
-      'Below is a snapshot of '+(list.length===1 ? 'one of my projects' : 'my '+list.length+' open projects, in order of importance')+', copied '+dayStamp(now())+'.',
-      'Text marked ⟪…⟫ was cut short. If you need what was cut to answer well, ask me for it.',
-    ];
-    return lead.join(NL)+NL+NL+list.map(projLLMText).join(NL+NL+'---'+NL+NL);
+    const lead='Below is a snapshot of '+(list.length===1 ? 'one of my projects' : 'my '+list.length+' open projects, in order of importance')+', copied '+dayStamp(now())+'.';
+    return lead+NL+NL+list.map(projLLMText).join(NL+NL+'---'+NL+NL);
   }
   // One ticket as plain text for an LLM, like projLLMText: its fields, family, written text,
-  // notes and latest history. Long text is cut, with a ⟪…⟫ mark saying what to ask for.
+  // notes and history, all in full.
   function ticketLLMText(t){
     if (isProject(t)){ const p=projects.find(x=>projectTicketOf(x)===t); if (p) return projLLMCopy([p]); }
     const NL=String.fromCharCode(10), out=[];
     const title=t.text||'(untitled)', short='"'+title.slice(0,40)+'"';
-    const clip=(text, max, what, pad='  ')=>{
-      const ls=String(text||'').replace(/\r/g,'').split(NL).map(s=>s.trimEnd()).filter((s,i,a)=>s || (i>0 && a[i-1]));
-      while (ls.length && !ls[ls.length-1]) ls.pop();
-      const cut=ls.slice(0,max).map(s=>pad+(s.length>300 ? s.slice(0,300)+'…' : s));
-      if (ls.length>max) cut.push(pad+'⟪+'+(ls.length-max)+' more lines — ask me for the full '+what+'⟫');
-      return cut;
-    };
     const day = ms => ms ? dayStamp(ms) : '?';
     const kind = isPerm(t) ? 'Reference note' : isPJ(t) ? 'Project note' : isNote(t) ? 'Temp note' : 'Ticket';
-    out.push('Below is one item from my task list, copied '+dayStamp(now())+'. Text marked ⟪…⟫ was cut short; ask me for it if you need it.');
+    out.push('Below is one item from my task list, copied '+dayStamp(now())+'.');
     out.push(''); out.push('## '+kind+': '+title);
     const st=[];
     if (!isNote(t)) st.push(t.tier==null ? 'backlog' : 'tier '+t.tier);
@@ -19206,24 +19194,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const mom=t.parentId!=null ? findTask(t.parentId) : null;
     if (mom) out.push('Mother: '+(mom.text||'(untitled)'));
     const kids=childrenOf(t.id);
-    if (kids.length){ out.push('Daughters ('+kids.length+'):'); for (const k of kids.slice(0,12)) out.push('- '+(k.text||'(untitled)')); if (kids.length>12) out.push('  ⟪+'+(kids.length-12)+' more — ask me⟫'); }
-    if ((t.brain||'').trim()){ out.push(''); out.push('Brainstorm:'); out.push(...clip(t.brain, 15, 'brainstorm of '+short)); }
+    if (kids.length){ out.push('Daughters ('+kids.length+'):'); for (const k of kids) out.push('- '+(k.text||'(untitled)')); }
+    if ((t.brain||'').trim()){ out.push(''); out.push('Brainstorm:'); out.push(...llmLines(t.brain, 'brainstorm of '+short)); }
     const notes=(t.notes||[]).filter(n=>(n.text||'').trim());
     if (notes.length){
       out.push(''); out.push('Notes ('+notes.length+'):');
-      for (const n of notes){
-        const ls=String(n.text).trim().split(NL);
-        out.push('- ['+day(n.at)+'] '+ls[0].slice(0,160));
-        if (ls.length>1) out.push(...clip(ls.slice(1).join(NL), 4, 'note "'+ls[0].slice(0,40)+'"', '    '));
-      }
+      for (const n of notes) out.push(...llmItem('- ['+day(n.at)+'] ', n.text, 'note of '+day(n.at)));
     }
     // the ticket's own timeline lines and its history, newest first
-    const ev=[...(t.log||[]).filter(l=>String(l.text||'').trim()).map(l=>({ at:l.at, s:String(l.text).trim().split(NL)[0] })),
+    const ev=[...(t.log||[]).filter(l=>String(l.text||'').trim()).map(l=>({ at:l.at, s:l.text })),
       ...(t.history||[]).filter(h=>h.label).map(h=>({ at:h.t, s:h.label }))].sort((a,b)=>(b.at||0)-(a.at||0));
     if (ev.length){
-      out.push(''); out.push('Recent history (newest first):');
-      for (const e of ev.slice(0,10)) out.push('- '+day(e.at)+'  '+e.s.slice(0,200));
-      if (ev.length>10) out.push('  ⟪+'+(ev.length-10)+' older entries — ask me for them⟫');
+      out.push(''); out.push('History (newest first):');
+      for (const e of ev) out.push(...llmItem('- '+day(e.at)+'  ', e.s, 'history entry of '+day(e.at)));
     }
     return out.join(NL);
   }
