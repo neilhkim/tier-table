@@ -4594,7 +4594,30 @@
   .fam-mini path{ fill:none; stroke:var(--muted); stroke-width:1.5; opacity:.7; }
   .fam-mini rect{ cursor:pointer; }
   .fam-mini rect:hover{ filter:brightness(1.12); }
-  .fam-mini text{ font:800 11px/1 ui-sans-serif,system-ui,sans-serif; fill:#171719; pointer-events:none; }
+  .fam-mini{ box-sizing:border-box; max-width:100%; overflow-x:auto; scrollbar-width:thin; }
+  .fam-mini svg{ flex:none; }
+  .fam-mini foreignObject{ pointer-events:none; }
+  .fam-mini .fm-lbl{ box-sizing:border-box; height:100%; padding:0 6px; display:flex; align-items:center; font:600 11px/1.25 ui-sans-serif,system-ui,sans-serif; color:#171719; }
+  .fam-mini .fm-lbl.bl{ color:#fff; }   /* the backlog colour is dark */
+  .fam-mini .fm-lbl > span{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+  .fam-mini .fm-lbl b{ font-weight:900; margin-right:2px; }
+  /* the map of a ticket's notes: the ticket, its notes, and the subnotes of each, left to right */
+  .nmap{ display:flex; align-items:flex-start; margin-bottom:8px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); }
+  .nmap[hidden]{ display:none; }
+  .nmap-col{ flex:1 1 0; min-width:0; display:flex; flex-direction:column; }
+  .nmap-row{ position:relative; display:flex; align-items:flex-start; padding:2px 0 2px 18px; }
+  .nmap-row::before{ content:''; position:absolute; left:6px; top:0; bottom:0; border-left:1.5px solid var(--muted); opacity:.6; }
+  .nmap-row:first-child::before{ top:14px; }
+  .nmap-row:last-child::before{ bottom:auto; height:14px; }
+  .nmap-row:first-child:last-child::before{ display:none; }
+  .nmap-row::after{ content:''; position:absolute; left:6px; top:14px; width:12px; border-top:1.5px solid var(--muted); opacity:.6; }
+  .nmap-row:first-child::after{ left:0; width:18px; }
+  .nmap-b{ flex:0 1 auto; min-width:0; max-width:100%; box-sizing:border-box; text-align:left; cursor:pointer; padding:4px 8px; border:1px solid var(--line); border-left:4px solid var(--nc, color-mix(in srgb, var(--ink) 60%, transparent)); border-radius:6px; background:var(--surface); color:var(--ink); font:500 11.5px/1.3 ui-sans-serif,system-ui,sans-serif; }
+  .nmap-b > span{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+  .nmap-b:hover{ border-color:var(--accent); }
+  .nmap-b.root{ flex:0 0 22%; font-weight:700; cursor:default; border-left-color:var(--accent); margin-top:2px; }
+  .nmap-row > .nmap-b:not(:last-child){ flex:0 0 42%; }
+  .nmap-b.sub{ border-left-width:2px; color:var(--ink-soft); }
   /* the ticket you have open: full colour, an accent ring and a ▼ above it */
   .fam-mini rect.nx{ stroke:#79b874; stroke-width:2.5; paint-order:stroke; }
   /* the ticket in view: a dark ring with a glow, and a bigger marker, so it cannot be mistaken
@@ -4876,6 +4899,15 @@
   .note .drag:hover{ opacity:1; color:var(--accent); background:rgba(128,128,128,.14); }
   .note .nedit{ width:100%; min-height:72px; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:7px; padding:8px; font-size:16px; line-height:1.45; resize:vertical; outline:none; }
   .note .nedit:focus{ border-color:var(--accent); }
+  /* subnotes: under an open note, behind a thin line on the left */
+  .n-subs{ margin:8px 0 0 6px; padding-left:10px; border-left:2px solid color-mix(in srgb, var(--nc, var(--ink)) 35%, transparent); display:flex; flex-direction:column; gap:4px; cursor:default; }
+  .n-sub:not(.editing){ cursor:text; padding:2px 5px; border-radius:6px; }
+  .n-sub:not(.editing):hover{ background:color-mix(in srgb, var(--ink) 7%, transparent); }
+  .n-sub-tx{ font-size:12.5px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .n-sub-tx a{ color:var(--accent); text-decoration:underline; }
+  .note .n-sub .nedit{ min-height:44px; }
+  .n-sub-add{ align-self:flex-start; background:none; border:0; padding:3px 5px; cursor:pointer; font:600 11.5px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
+  .n-sub-add:hover{ color:var(--accent); }
   /* desktop: notes read and edit at the ticket title box's 13.5px (mobile keeps a 16px editor so iOS
      does not zoom) — this has to come after the base rule above, since the two match equally */
   @media (hover:hover) and (pointer:fine){ .note .ntxt, .note .nedit{ font-size:13.5px; line-height:1.45; } }
@@ -5673,7 +5705,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         <button class="rel-add" id="note-add">+ Add note</button>
         <button class="rel-add" id="note-expand">Expand all</button>
         <button class="rel-add" id="note-collapse">Collapse all</button>
+        <button class="rel-add" id="note-map" title="Show or hide the map of all notes and subnotes">Map</button>
       </div>
+      <div class="nmap task-only note-keep" id="notes-map" hidden></div>
       <div class="notes-grid task-only note-keep" id="notes-grid"></div>
       <div class="field-label task-only note-keep">Log</div>
       <div class="log-add task-only note-keep">
@@ -7643,6 +7677,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     // a note editor names its note; note ids are stable, note *order* is not
     const note=el.closest && el.closest('.note[data-nid]');
+    const subn=el.closest && el.closest('.n-sub[data-sid]');
+    if (subn && el.classList.contains('nedit')) return 'subnote:'+subn.dataset.sid;
     if (note && el.classList.contains('nedit')) return 'note:'+note.dataset.nid;
     if (el.id) return 'id:'+el.id;
     return null;
@@ -9646,7 +9682,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (pr){ add(pr,'note'); add(pr,'dod'); }
     } else {
       const t=tagsRecTicket(r);
-      if (t){ add(t,'text'); add(t,'brain'); add(t,'mark'); for (const n of (t.notes||[])) if (n) add(n,'text'); }
+      if (t){ add(t,'text'); add(t,'brain'); add(t,'mark'); for (const n of (t.notes||[])) if (n){ add(n,'text'); for (const x of (n.subs||[])) add(x,'text'); } }
     }
     return out;
   }
@@ -9930,7 +9966,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // here. Any note carrying the tag is opened first, so the panel renders it already showing.
     // Set on the note rather than through setNoteExpanded so this does not save an expand the
     // user did not ask for — it is how the record is being read now, not a change to it.
-    for (const n of (t.notes||[])) if (textHasTag(n && n.text, tag)) n.expanded=true;
+    for (const n of (t.notes||[])) if (n && [n, ...noteSubs(n)].some(x=>textHasTag(x.text, tag))) n.expanded=true;
     openDetail(t, (r.kind==='forgotten'||r.kind==='completed') ? { readonly:true } : undefined);
     // after the panel has been filled and laid out — a hidden element cannot be scrolled to
     requestAnimationFrame(()=>markTagHits(detail, tag, true));
@@ -11284,7 +11320,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (mk.disabled) return;
         const t=newTask(m.text.trim(), null, {
           notes:(m.notes||[]).filter(n=>(n.text||'').trim() || (n.imgs||[]).length).map(n=>({
-            id:noteSeq++, text:n.text, hl:n.hl||0, color:n.color||null, expanded:false, history:[], at:now(),
+            id:noteSeq++, text:n.text, subs:copySubs(n), hl:n.hl||0, color:n.color||null, expanded:false, history:[], at:now(),
             imgs:(n.imgs||[]).map(im=>({ ...im, id:noteSeq++ })) })) });
         t.history.push({ type:'tag', t:now(), label:'Made from the reminder "'+m.text.trim().slice(0,80)+'"' });
         tasks.push(t);
@@ -11326,7 +11362,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const q=remindQuery.trim().toLowerCase();
       for (const card of grid.children){
         const m=reminders.find(x=>String(x.id)===card.dataset.id);
-        card.hidden = !!q && !((m.text+' '+(m.notes||[]).map(n=>n.text).join(' ')+' '+remLog(m).map(l=>l.text).join(' ')).toLowerCase().includes(q));
+        card.hidden = !!q && !((m.text+' '+(m.notes||[]).map(noteFull).join(' ')+' '+remLog(m).map(l=>l.text).join(' ')).toLowerCase().includes(q));
       }
     }
   }
@@ -16641,7 +16677,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (!isPJ(t) || (editing && editing.id===t.id)) continue;
       const pt=projectTicketOf(findProject(t.project));
       if (!pt) continue;
-      const parts=[(t.text||'').trim(), (t.brain||'').trim(), ...(t.notes||[]).map(x=>(x.text||'').trim())].filter(Boolean);
+      const parts=[(t.text||'').trim(), (t.brain||'').trim(), ...(t.notes||[]).map(noteFull)].filter(Boolean);
       const imgs=(t.notes||[]).flatMap(x=>x.imgs||[]);
       if (parts.length || imgs.length){
         const note={ id:noteSeq++, text:parts.join('\n\n'), hl:t.highlight?1:0, color:null, history:[], at:t.lastTouched||t.createdAt||now() };
@@ -18174,6 +18210,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // they are read-only here and folded away by default: the live column is the working view.
   const projDoneOpen={};
   const projPjOpen={};   // view state only, like projDoneOpen: folded by default when empty
+  const projMapOpen={};       // project name → its notes map is shown on its card
   const pjNextOrder = name => Math.max(0, ...pjNotesOf(name).map(x=>x.projectOrder||0)) + 1000;
   // Right-click on a PJ note row: the conversions out of (and within) the PJ kind live here.
   function openPJNoteMenu(n, x, y){
@@ -19284,12 +19321,21 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         // the project ticket's info panel, with a new note open in its Notes
         if (pticket){ openDetail(pticket); $('#note-add').click(); }
         else createTicketAt(null, null, { kind:'pjnote', project:name, projectOrder:pjNextOrder(name) }); };
-      pjLbl.append(pjFold,pjTxt,pjAdd);
+      const pjMap=document.createElement('button'); pjMap.className='rl-btn pj-map'; pjMap.textContent=projMapOpen[name] ? 'Hide map' : 'Map';
+      pjMap.title='Show all notes and subnotes of this project as a map'; pjMap.hidden=!ownNotes.length;
+      pjMap.addEventListener('pointerdown', e=>e.stopPropagation());
+      pjMap.onclick=e=>{ e.stopPropagation(); projMapOpen[name]=!projMapOpen[name]; projPjOpen[name]=true; renderProjects(); };
+      pjLbl.append(pjFold,pjTxt,pjMap,pjAdd);
       pjLbl.title='Notes kept with this project — click to show/hide';
       pjLbl.addEventListener('pointerdown', e=>e.stopPropagation());
       pjLbl.onclick=e=>{ e.stopPropagation(); projPjOpen[name]=!pjOpen; renderProjects(); };
       pjWrap.append(pjLbl);
       if (pjOpen){
+        if (projMapOpen[name] && ownNotes.length){
+          const mp=document.createElement('div'); mp.className='nmap'; mp.addEventListener('pointerdown', e=>e.stopPropagation());
+          fillNotesMap(mp, pticket, (n,s)=>{ n.expanded=true; openDetail(pticket); focusDetailNote(n.id, s && s.id); });
+          pjWrap.append(mp);
+        }
         const pl=document.createElement('div'); pl.className='proj-done-list pj-list';
         if (!pjCount){
           const em=document.createElement('div'); em.className='pj-empty'; em.textContent='No project notes yet — “+ Project note” adds one to the project ticket.';
@@ -19304,7 +19350,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           if (lastEd){ const when=document.createElement('div'); when.className='pd-when'; when.textContent=dayStamp(lastEd); row.append(when); }
           row.title=(n.text||'')+'\n\nA note of the project ticket “'+name+'” · click to open it';
           row.addEventListener('pointerdown', e=>e.stopPropagation());
-          row.onclick=e=>{ e.stopPropagation(); openDetail(pticket); focusDetailNote(n.id); };
+          row.onclick=e=>{ e.stopPropagation(); n.expanded=true; openDetail(pticket); focusDetailNote(n.id); };
           pl.append(row);
         }
         for (const n of pjList){
@@ -19679,7 +19725,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const rest = body!=null ? body : all.slice(firstLine(all).length);
     if (rest.trim()) out.push(...llmLines(rest, 'text '+what, ''));
     if ((r.brain||'').trim()) out.push('Brainstorm:', ...llmLines(r.brain, 'brainstorm '+what));
-    for (const n of (r.notes||[])) if ((n.text||'').trim()) out.push(...llmItem('- [note, '+dayStamp(n.at||r.createdAt||now())+'] ', n.text, 'note '+what));
+    for (const n of (r.notes||[])) if (noteFull(n)) out.push(...llmItem('- [note, '+dayStamp(n.at||r.createdAt||now())+'] ', noteFull(n), 'note '+what));
     for (const l of (r.log||[])) if (l.done==null && String(l.text||'').trim()) out.push(...llmItem('- [log, '+dayStamp(l.at||now())+'] ', l.text, 'log line '+what));
     if (!noKids) out.push(...deepKids(r, seen));
     return out;
@@ -19750,14 +19796,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       out.push('- '+(t.text||'(untitled)')+'  ['+tags.join(', ')+']');
       const label='"'+(t.text||'untitled').slice(0,40)+'"';
       if ((t.brain||'').trim()) out.push('    Brainstorm:', ...llmLines(t.brain, 'brainstorm of ticket '+label, '      '));
-      for (const n of (t.notes||[])) if ((n.text||'').trim()) out.push(...llmItem('    - [note, '+day(n.at)+'] ', n.text, 'note on ticket '+label, '      '));
+      for (const n of (t.notes||[])) if (noteFull(n)) out.push(...llmItem('    - [note, '+day(n.at)+'] ', noteFull(n), 'note on ticket '+label, '      '));
       for (const l of (t.log||[])) if (l.done==null && String(l.text||'').trim()) out.push(...llmItem('    - [log, '+day(l.at)+'] ', l.text, 'log line on ticket '+label, '      '));
       out.push(...deepKids(t, seen).map(x=>x && '    '+x));
     }
 
     // notes: the project ticket's own notes, PJ notes, and notes hung under the project or its tickets
     const notes=[];
-    for (const n of (pt ? (pt.notes||[]) : [])) if ((n.text||'').trim()) notes.push({ text:n.text, at:n.at, kind:'note' });
+    for (const n of (pt ? (pt.notes||[]) : [])) if (noteFull(n)) notes.push({ text:noteFull(n), at:n.at, kind:'note' });
     for (const n of pjNotesOf(name)) notes.push({ text:n.text, at:n.createdAt, kind:'project note', rec:n });
     for (const n of hung) notes.push({ text:n.text, at:n.createdAt, kind:isPerm(n) ? 'reference note' : 'temp note', rec:n });
     if (notes.length){
@@ -19775,7 +19821,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const label='"'+(x.text||'untitled').slice(0,40)+'"';
         out.push('- '+day(x.completedAt)+'  '+(x.text||'(untitled)'));
         if ((x.brain||'').trim()) out.push('    Brainstorm:', ...llmLines(x.brain, 'brainstorm of '+label, '      '));
-        for (const n of (x.notes||[])) if ((n.text||'').trim()) out.push(...llmItem('    - [note, '+day(n.at)+'] ', n.text, 'note on '+label, '      '));
+        for (const n of (x.notes||[])) if (noteFull(n)) out.push(...llmItem('    - [note, '+day(n.at)+'] ', noteFull(n), 'note on '+label, '      '));
         out.push(...deepKids(x, seen).map(z=>z && '    '+z));
       }
     }
@@ -19821,10 +19867,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const kids=deepKids(t, seen);
     if (kids.length) out.push('', 'Daughters, and notes under it:', ...kids);
     if ((t.brain||'').trim()){ out.push(''); out.push('Brainstorm:'); out.push(...llmLines(t.brain, 'brainstorm of '+short)); }
-    const notes=(t.notes||[]).filter(n=>(n.text||'').trim());
+    const notes=(t.notes||[]).filter(noteFull);
     if (notes.length){
       out.push(''); out.push('Notes ('+notes.length+'):');
-      for (const n of notes) out.push(...llmItem('- ['+day(n.at)+'] ', n.text, 'note of '+day(n.at)));
+      for (const n of notes) out.push(...llmItem('- ['+day(n.at)+'] ', noteFull(n), 'note of '+day(n.at)));
     }
     // the ticket's own timeline lines and its history, newest first
     const ev=[...(t.log||[]).filter(l=>String(l.text||'').trim()).map(l=>({ at:l.at, s:l.text })),
@@ -21364,7 +21410,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // adding it here rather than by remembering every index that walks a record.
   function ticketTexts(t){
     const out=[t.text, t.brain, t.mark];
-    for (const n of (t.notes||[])) out.push(n && n.text);
+    for (const n of (t.notes||[])) if (n) out.push(n.text, ...noteSubs(n).map(x=>x.text));
     return out;
   }
   const projectTexts = p => [p.note, p.dod];
@@ -21397,7 +21443,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // The same prose as the *Texts lists above, but named, so the Tags view can say which field a
   // tag sits in. [label, text] pairs.
   const ticketLabeled = t => [['Title',t.text], ['Brain',t.brain], ['Mark',t.mark],
-    ...(t.notes||[]).map((n,i)=>['Note '+(i+1), n && n.text])];
+    ...(t.notes||[]).flatMap((n,i)=>n ? [['Note '+(i+1), n.text], ...noteSubs(n).map(x=>['Subnote of note '+(i+1), x.text])] : [])];
   const secLabelOf = key => { const f=[...JOURNAL_DONE_FIELDS,...JOURNAL_LEFT_SECTIONS,...JOURNAL_SECTIONS].find(x=>x.key===key); return f ? f.label : key; };
   function journalLabeled(e){
     const out=[];
@@ -22832,7 +22878,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // the copy lands just under the original in its project column
       projectOrder:(t.project && typeof t.projectOrder==='number') ? t.projectOrder+1 : null,
       highlight:t.highlight||0, noteColor:normNoteColor(t.noteColor), forgetExempt:!!t.forgetExempt,
-      notes:(t.notes||[]).map(n=>({id:noteSeq++, text:n.text, hl:n.hl||0, color:n.color||null, expanded:false, history:[]})) });
+      notes:(t.notes||[]).map(n=>({id:noteSeq++, text:n.text, subs:copySubs(n), hl:n.hl||0, color:n.color||null, expanded:false, history:[]})) });
     const sib=tasks.filter(x=>displayKeyFor(x.tier)===displayKeyFor(t.tier)).sort((a,b)=>a.order-b.order);
     const i=sib.findIndex(x=>x.id===t.id);
     copy.order = (i>=0 && i<sib.length-1) ? (sib[i].order+sib[i+1].order)/2 : t.order+1;
@@ -27676,7 +27722,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (isNote(t)){ t.special=[]; t.notes=[]; if (!isPerm(t)) t.brain=''; t.effort=null; t.estimate=null; t.willing=null; t.emImportance=null; t.emUrgency=null; t.forgetExempt=false; t.progress=0; }
     if (isProject(t)){ t.project=null; t.projectOrder=null; pushProjectFields(t); }
     for (const n of (t.notes||[])){ if (n.edit){ if(!n._new && n.text!==n._orig){ n.history=n.history||[]; n.history.unshift({t:now(),text:n._orig||''}); logNoteEdit(t, n._orig, n.text); } delete n._orig; delete n._new; delete n._focus; n.edit=false; } }
-    t.notes=(t.notes||[]).filter(n=>n.text.trim());
+    t.notes=(t.notes||[]).filter(n=>!noteEmpty(n));
+    for (const n of t.notes) if (n.subs) n.subs=noteSubs(n);
+    subEdit=null;
     if (changed) touch(t);
     // discard empties — and a project abandoned before it was named takes its record with it
     if (!t.text.trim()){
@@ -28215,7 +28263,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const a=document.createElement('span'); a.className='fm-alone'; a.textContent='No family yet';
       box.append(a); return box;
     }
-    const W=48, H=18, GX=8, GY=18, width=new Map(), seen=new Set();
+    const W=118, H=38, GX=8, GY=18, width=new Map(), seen=new Set();
     const measure=x=>{ seen.add(x.id); const ks=kids(x).filter(k=>!seen.has(k.id)); width.set(x.id, Math.max(W, ks.reduce((a,k)=>a+measure(k),0)+GX*Math.max(0,ks.length-1))); x._fmk=ks; return width.get(x.id); };
     const root=V||top;
     measure(root);
@@ -28229,7 +28277,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     };
     place(root,0,0);
     const fullW=width.get(root.id), fullH=(depth+1)*(H+GY)-GY;
-    const k=Math.min(1, 540/fullW, 170/fullH);   // a big family shrinks to fit
+    const k=Math.max(.85, Math.min(1, 540/fullW));   // a big family shrinks a little, then scrolls sideways
     // A family shares one tier. When the sheet's tier buttons pick a new one, saving moves the
     // whole family there, so the preview shows that tier on every block already.
     const moved = editing===t && draftTier!=='SD' && (draftTier??null)!==(t.tier??null);
@@ -28243,6 +28291,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     // the project's next action: its block is ringed; with none, the project block shows that
     const pObj = projName ? findProject(projName) : null, pnx = pObj ? projectNextAction(pObj) : null;
+    // a block's label: its tier or kind, then the first words of its title
+    const label=(n, tag, title)=>{
+      const fo=document.createElementNS(NS,'foreignObject');
+      for (const [a,v] of [['x',n.x],['y',n.y],['width',W],['height',H]]) fo.setAttribute(a,v);
+      const d=document.createElement('div'); d.className='fm-lbl'+(/BL$/.test(tag) ? ' bl' : '');
+      const sp=document.createElement('span'), b=document.createElement('b'); b.textContent=tag;
+      sp.append(b, ' '+(firstLine(title)||'(untitled)')); d.append(sp); fo.append(d); svg.append(fo);
+    };
     for (const n of nodes){
       const rc=document.createElementNS(NS,'rect');
       rc.setAttribute('x',n.x); rc.setAttribute('y',n.y); rc.setAttribute('width',W); rc.setAttribute('height',H); rc.setAttribute('rx',4);
@@ -28258,9 +28314,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const tt=document.createElementNS(NS,'title'); tt.textContent='Project: '+projName+(pnx ? ' — next action: '+(pnx.text||'(untitled)').split('\n')[0] : ' — NO next action chosen')+' — click for its ticket info or its Projects card'; rc.append(tt);
         rc.addEventListener('click', e=>{ e.stopPropagation(); openCtxMenu(e.clientX, e.clientY, projectChoiceItems(projName)); });
         svg.append(rc);
-        const lt=document.createElementNS(NS,'text');
-        lt.setAttribute('x', n.x+W/2); lt.setAttribute('y', n.y+H/2); lt.setAttribute('text-anchor','middle'); lt.setAttribute('dominant-baseline','central');
-        lt.textContent='P'; svg.append(lt);
+        label(n, 'P', projName);
         continue;
       }
       if (n.t===t){
@@ -28283,12 +28337,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           : { label:'➜ Make next action of “'+who+'”', key:'a', fn:()=>setFamilyNext(par,n.t) } ]);
       });
       svg.append(rc);
-      const lt=document.createElementNS(NS,'text');
-      lt.setAttribute('x', n.x+W/2); lt.setAttribute('y', n.y+H/2); lt.setAttribute('text-anchor','middle'); lt.setAttribute('dominant-baseline','central');
-      lt.textContent=(isNx || n.t===pnx ? '➜ ' : '')+(isP ? 'P' : noteLbl || (tierOf(n.t)==null ? 'BL' : String(tierOf(n.t))));
-      svg.append(lt);
+      label(n, (isNx || n.t===pnx ? '➜ ' : '')+(isP ? 'P' : noteLbl || (tierOf(n.t)==null ? 'BL' : String(tierOf(n.t)))), n.t.text);
     }
     box.append(svg);
+    const me=nodes.find(n=>n.t===t);
+    if (me) requestAnimationFrame(()=>{ box.scrollLeft=(me.x+W/2)*k-box.clientWidth/2; });   // the open ticket is in sight
     return box;
   }
 
@@ -29612,6 +29665,60 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let nDrag=null; // { task, grid, nid, ..., overIndex }
   function notesTaskOf(grid){ return grid===notesGrid ? editing : (grid&&grid._notesTask); }
   function renderColBtns(){ document.querySelectorAll('.note-cols button').forEach(b=>b.classList.toggle('on', +b.dataset.c===noteCols)); }
+  // ── subnotes ── notes under one note: n.subs = [{ id, text, at }], oldest first. They are
+  // drawn only in a note that is open, never on a shut note, a project card or a ticket card.
+  const noteSubs = n => (n.subs||[]).filter(s=>(s.text||'').trim());
+  const noteEmpty = n => !(n.text||'').trim() && !(n.imgs||[]).length && !noteSubs(n).length;
+  const copySubs = n => noteSubs(n).map(s=>({ ...s, id:newId() }));
+  // a note's text with its subnotes, for a copy
+  const noteFull = n => [String(n.text||'').trim(), ...noteSubs(n).map(s=>'- [subnote] '+s.text.trim().replace(/\n/g, '\n  '))].filter(Boolean).join('\n');
+  let subEdit=null;   // { id, orig } of the subnote being written
+  function noteSubsEl(task, grid, n){
+    const box=document.createElement('div'); box.className='n-subs';
+    const draw=()=>renderNotesInto(grid, task);
+    const tidy=()=>{ n.subs=noteSubs(n); subEdit=null; touch(task); save(); };
+    const start=s=>{ if (subEdit) n.subs=(n.subs||[]).filter(x=>x===s || (x.text||'').trim()); subEdit={ id:s.id, orig:s.text, focus:true }; draw(); };
+    const add=()=>{ const s={ id:newId(), text:'', at:now() }; n.subs=[...noteSubs(n), s]; start(s); };
+    const del=s=>{ n.subs=n.subs.filter(x=>x!==s); tidy(); draw(); };
+    for (const s of (n.subs||[])){
+      const edit=!!subEdit && subEdit.id===s.id;
+      if (!edit && !(s.text||'').trim()) continue;
+      const row=document.createElement('div'); row.className='n-sub'+(edit?' editing':''); row.dataset.sid=s.id;
+      if (edit){
+        const ta=document.createElement('textarea'); ta.className='nedit'; ta.value=s.text; ta.placeholder='Subnote…  (Ctrl+Enter saves and starts the next one)';
+        ta.oninput=()=>{ s.text=ta.value; touch(task); save(); };
+        const done=()=>{ tidy(); draw(); };
+        row._next=()=>{ const go=(s.text||'').trim(); tidy(); if (go) add(); else draw(); };
+        ta.onkeydown=ev=>{
+          if (ev.key==='Escape' && !ev.ctrlKey && !ev.altKey && !ev.metaKey){ ev.preventDefault(); ev.stopPropagation(); done(); }
+          else if (ev.key==='Enter' && (ev.ctrlKey||ev.metaKey) && !ev.altKey && !ev.shiftKey){ ev.preventDefault(); ev.stopPropagation(); row._next(); }
+        };
+        const tools=document.createElement('div'); tools.className='note-tools';
+        const btn=(cls, label, fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='note-btn'+cls; b.textContent=label; b.onclick=fn; tools.append(b); };
+        btn(' ok', 'OK', done);
+        btn('', 'Cancel', ()=>{ s.text=subEdit ? subEdit.orig : s.text; done(); });
+        btn(' del', 'Delete', ()=>del(s));
+        row.append(ta, tools);
+        requestAnimationFrame(()=>autoGrow(ta));
+        if (subEdit.focus){ delete subEdit.focus; requestAnimationFrame(()=>{ ta.focus({ preventScroll:true }); ta.setSelectionRange(ta.value.length, ta.value.length); row.scrollIntoView({ block:'nearest' }); }); }
+      } else {
+        const tx=document.createElement('div'); tx.className='n-sub-tx'; appendLinkedText(tx, s.text.trim());
+        row.title='Written '+shortWhenDay(s.at)+' · click to edit, right-click for more';
+        row.append(tx);
+        row.onclick=ev=>{ if (!ev.target.closest('a,.hashtag')) start(s); };
+        row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
+          { label:'Edit', fn:()=>start(s) },
+          { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(s.text.trim()); }catch(_){} } },
+          { label:'Delete subnote', danger:true, fn:()=>del(s) } ]); });
+      }
+      box.append(row);
+    }
+    if (!(n.subs||[]).some(s=>subEdit && subEdit.id===s.id)){
+      const b=document.createElement('button'); b.type='button'; b.className='n-sub-add'; b.textContent='+ Subnote'; b.title='Add a note under this note';
+      b.onclick=add; box.append(b);
+    }
+    return box;
+  }
   function renderNotesInto(grid, task){
     if (grid._onNotesChange) grid._onNotesChange();
     grid._notesTask=task;
@@ -29668,16 +29775,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         // an image-only note is not an empty note, so it gets no placeholder
         renderNoteImages(el, task, grid, n, false);
         if (isView && n.text.trim()){ const say=document.createElement('button'); say.className='speak-btn note-speak'; say.textContent='🔊'; say.title='Read this note aloud'; say.onclick=ev=>{ ev.stopPropagation(); speakText(n.text); }; el.prepend(say); }
-        if (isView) el.addEventListener('click',ev=>{ if (ev.target.closest('a, .drag, .note-acts')) return; setNoteExpanded(task,grid,n,false); });   // click collapses
+        if (isView) el.addEventListener('click',ev=>{ if (ev.target.closest('a, .drag, .note-acts, .n-subs')) return; setNoteExpanded(task,grid,n,false); });   // click collapses
+        if (isView) el.append(noteSubsEl(task, grid, n));
         // ✎ edit and ⧉ copy, in the corner of every note that is not being edited
         const acts=document.createElement('div'); acts.className='note-acts';
         const ed=document.createElement('button'); ed.type='button'; ed.className='note-act'; ed.textContent='✎'; ed.title='Edit this note';
         ed.onclick=ev=>{ ev.stopPropagation(); enterNoteEdit(task,grid,n); };
         const fs=document.createElement('button'); fs.type='button'; fs.className='note-act'; fs.textContent='◎'; fs.title='Edit this note in full screen';
         fs.onclick=ev=>{ ev.stopPropagation(); enterNoteEdit(task,grid,n,{ full:true }); };
-        const cp=document.createElement('button'); cp.type='button'; cp.className='note-act'; cp.textContent='⧉'; cp.title='Copy its text';
-        cp.onclick=ev=>{ ev.stopPropagation(); copyNoteText(cp, n.text||''); };
+        const cp=document.createElement('button'); cp.type='button'; cp.className='note-act'; cp.textContent='⧉'; cp.title='Copy its text, and its subnotes';
+        cp.onclick=ev=>{ ev.stopPropagation(); copyNoteText(cp, noteFull(n)); };
         const jb=[];
+        // a shut note only says how many it has, next to its buttons
+        if (!isView && noteSubs(n).length){
+          const b=document.createElement('button'); b.type='button'; b.className='note-act n-sub-n'; b.textContent='↳ '+noteSubs(n).length;
+          b.title='Open this note to see its subnotes';
+          b.onclick=ev=>{ ev.stopPropagation(); setNoteExpanded(task,grid,n,true); }; jb.push(b);
+        }
         for (const r of noteJournalRefs(task.id, n.id)){
           const b=document.createElement('button'); b.type='button'; b.className='note-act jr-go'; b.textContent='📓 '+shortDay(r.day);
           b.title='Go to where this note is in the Journal (↩ Back returns here)';
@@ -30183,6 +30297,37 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     el.append(w);
   }
   function renderNotes(){ renderNotesInto(notesGrid, editing); dsecMarkSoon(); }
+  // ── notes map ── all notes and subnotes of a ticket as a small tree, a few words each.
+  // Click one to open it: pick(note, subnote or undefined).
+  let notesMapOn=true;
+  try{ notesMapOn = localStorage.getItem('tier-table-notes-map')!=='0'; }catch(_){ }
+  function fillNotesMap(box, task, pick){
+    box.replaceChildren();
+    const list=(task.notes||[]).filter(n=>!noteEmpty(n));
+    const block=(cls, text, fn)=>{
+      const b=document.createElement(fn ? 'button' : 'div'); if (fn){ b.type='button'; b.onclick=ev=>{ ev.stopPropagation(); fn(); }; }
+      b.className='nmap-b '+cls; b.title=text; const sp=document.createElement('span'); sp.textContent=firstLine(text)||'(picture)'; b.append(sp); return b;
+    };
+    const col=()=>{ const d=document.createElement('div'); d.className='nmap-col'; return d; };
+    const row=(...els)=>{ const d=document.createElement('div'); d.className='nmap-row'; d.append(...els); return d; };
+    const c1=col();
+    for (const n of list){
+      const nb=block('note-b', String(n.text||'').trim(), ()=>pick(n)); if (n.color) nb.style.setProperty('--nc', noteColorHex(n.color));
+      const r=row(nb), subs=noteSubs(n);
+      if (subs.length){ const c2=col(); for (const s of subs) c2.append(row(block('sub', s.text.trim(), ()=>pick(n, s)))); r.append(c2); }
+      c1.append(r);
+    }
+    box.append(block('root', task.text||'(untitled)'), c1);
+    return list.length;
+  }
+  function drawNotesMap(){
+    const box=$('#notes-map'), has=!!editing && (editing.notes||[]).some(n=>!noteEmpty(n));
+    $('#note-map').hidden=!has; $('#note-map').textContent=notesMapOn ? 'Hide map' : 'Show map';
+    box.hidden=!has || !notesMapOn;
+    if (!box.hidden) fillNotesMap(box, editing, (n,s)=>{ n.expanded=true; renderNotes(); focusDetailNote(n.id, s && s.id); });
+  }
+  notesGrid._onNotesChange=drawNotesMap;
+  $('#note-map').onclick=()=>{ notesMapOn=!notesMapOn; try{ localStorage.setItem('tier-table-notes-map', notesMapOn?'1':'0'); }catch(_){ } drawNotesMap(); };
   // Log: each entry is its own record, stamped with the time it was added. `at` never changes.
   let logNewFirst=false;
   try{ logNewFirst = localStorage.getItem('tier-table-log-new-first')==='1'; }catch(_){ }
@@ -30270,7 +30415,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const text=(n.text||'').trim(); if (!text) return;
     withUndo('Complete note '+undoName({text}), ()=>{
       const sub={ id:newId(), text, tier:task.tier, kind:'task', category:task.category||null, project:task.project||null,
-        parentId:task.id, tags:[], notes:[], log:[], imgs:n.imgs||[], history:[], createdAt:now() };
+        parentId:task.id, tags:[], notes:noteSubs(n).map(s=>({ id:noteSeq++, text:s.text, hl:0, color:null, expanded:false, history:[], at:s.at })), log:[], imgs:n.imgs||[], history:[], createdAt:now() };
       const rec=snapOf(sub, { completedAt:now(), doneNote:null });
       completed.unshift(rec);
       logDone(task, rec, Object.assign({ text:'✓ '+text }, (n.imgs||[]).length ? { imgs:n.imgs } : {}));
@@ -30283,7 +30428,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function okNote(task,grid,n){
     // an image with no caption is still a note worth keeping
-    if (!n.text.trim() && !(n.imgs && n.imgs.length)){ task.notes=task.notes.filter(x=>x!==n); renderNotesInto(grid,task); save(); return; }
+    if (noteEmpty(n)){ task.notes=task.notes.filter(x=>x!==n); renderNotesInto(grid,task); save(); return; }
     if (!n._new && n.text!==n._orig){ n.history=n.history||[]; n.history.unshift({t:now(), text:n._orig||''}); logNoteEdit(task, n._orig, n.text); }
     delete n._orig; delete n._new; n.edit=false; n.expanded=true; renderNotesInto(grid,task); save();
   }
@@ -30303,7 +30448,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const x of task.notes.slice()){
       if (x===keep || !x.edit) continue;
       any=true;
-      if (!(x.text||'').trim() && !(x.imgs && x.imgs.length)){ task.notes=task.notes.filter(y=>y!==x); continue; }
+      if (noteEmpty(x)){ task.notes=task.notes.filter(y=>y!==x); continue; }
       if (!x._new && x.text!==x._orig){ x.history=x.history||[]; x.history.unshift({t:now(), text:x._orig||''}); logNoteEdit(task, x._orig, x.text); }
       delete x._orig; delete x._new; x.edit=false; x.expanded=true;
     }
@@ -30311,9 +30456,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   // Bring one note of the open ticket to the middle of the info panel, and light it up a moment
   // (how a project note clicked in its project's panel is shown in the project ticket).
-  function focusDetailNote(nid){
+  function focusDetailNote(nid, sid){   // sid: one of its subnotes
     const go=()=>{
-      const el=document.querySelector('#notes-grid .note[data-nid="'+cssEscape(String(nid))+'"]');
+      const note=document.querySelector('#notes-grid .note[data-nid="'+cssEscape(String(nid))+'"]');
+      const el=(sid!=null && note && note.querySelector('.n-sub[data-sid="'+cssEscape(String(sid))+'"]')) || note;
       if (!el) return;
       revealDetailFor(el);   // shown, even if the layout keeps Notes folded or Filled / Empty only hides it
       el.scrollIntoView({ block:'center' });
@@ -30385,7 +30531,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:'History', fn:()=>openNoteHistory(task,grid,n) },
       { label:'Color…', fn:()=>openNoteColorMenu(task,grid,n,x,y) },
       ...noteJournalItems({ tid:task.id, nid:n.id }, x, y),
-      { label:'Duplicate', fn:()=>{ const i=task.notes.indexOf(n); const c={id:noteSeq++, text:n.text, hl:n.hl||0, color:n.color||null, expanded:false, history:[], imgs:(n.imgs||[]).map(im=>({...im, id:noteSeq++}))}; task.notes.splice(i<0?task.notes.length:i+1,0,c); renderNotesInto(grid,task); save(); } },
+      { label:'Duplicate', fn:()=>{ const i=task.notes.indexOf(n); const c={id:noteSeq++, text:n.text, subs:copySubs(n), hl:n.hl||0, color:n.color||null, expanded:false, history:[], imgs:(n.imgs||[]).map(im=>({...im, id:noteSeq++}))}; task.notes.splice(i<0?task.notes.length:i+1,0,c); renderNotesInto(grid,task); save(); } },
       // A note pinned to a ticket sometimes turns out to be a thought of its own. These lift
       // it out into a standalone note ticket rather than making the user retype it.
       ...(!isNote(task) && (n.text||'').trim() ? [{ label:'✓ Complete as a subtask (keeps it in the Log)', fn:()=>completeNoteAsTask(task,grid,n) }] : []),
@@ -30415,7 +30561,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     const label = kind==='perm' ? 'Reference note (RN)' : 'Temp note (TN)';
     if (!(await askConfirm('Turn this note into a separate '+label+'?\n\n"'+title.slice(0,60)+'"\n\nIt is removed from "'+(task.text||'this ticket').slice(0,40)+'" and becomes a note of its own.'))) return;
-    const nt=newTask(uniqueTitle(title), null, { kind, brain:rest,
+    const nt=newTask(uniqueTitle(title), null, { kind, brain:[rest, ...noteSubs(n).map(s=>s.text.trim())].filter(Boolean).join('\n\n'),
       highlight:(n.hl?1:0),
       category:task.category||null });
     if (kind==='perm') initPerm(nt);
@@ -30987,6 +31133,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const el=e.target;
     if (el && el.tagName==='BUTTON') return;
     // in a note being edited, Ctrl+Enter finishes only that note (as its OK does)
+    const sEl = el && el.closest && el.closest('.n-sub.editing');
+    if (sEl){ e.preventDefault(); e.stopPropagation(); sEl._next(); return; }   // and in a subnote it starts the next one
     const nEl = el && el.closest && el.closest('#notes-grid .note.edit');
     if (nEl){
       const n=editing && (editing.notes||[]).find(x=>String(x.id)===nEl.dataset.nid);
@@ -31212,7 +31360,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (l) return l.firstChild.textContent;
       if (t.matches('.tk-edit')) return t.closest('.tk-sub') ? 'Note' : 'Track note';
       if (t.id==='detail-text') return detail.classList.contains('kind-note') ? 'Note' : 'Ticket title';
-      if (t.matches('.nedit')) return 'Note';
+      if (t.matches('.nedit')) return t.closest('.n-sub') ? 'Subnote' : 'Note';
       if (t.matches('#qnote-text')) return 'Quick note';
       if (t.matches('.tk-ta')) return t.dataset.fkey?.startsWith('tk:draft:') ? 'New track note' : 'Brainstorm';
       return rtWants(t) ? 'Brainstorm' : '';
@@ -33957,7 +34105,7 @@ const SPRITES = {
       emImportance:x.emImportance||null, emUrgency:x.emUrgency||null,
       // the template keeps its project but starts the work over from zero
       project:x.project||null, progress:0,
-      notes:(x.notes||[]).map(n=>({id:noteSeq++, text:n.text, hl:n.hl||0, color:n.color||null, expanded:false, history:[]})),
+      notes:(x.notes||[]).map(n=>({id:noteSeq++, text:n.text, subs:copySubs(n), hl:n.hl||0, color:n.color||null, expanded:false, history:[]})),
     });
   }
   // Long-press (touch only — mouse already has right-click) opens the same ticket menu as a
@@ -34164,7 +34312,7 @@ const SPRITES = {
       const t=newTask(uniqueTitle(x.text), tier, { kind:'task', special:[...(x.special||[])].filter(sp=>sp!=='waiting'), mark:x.mark||'',
         effort:effortFrom(x), estimate:normEst(x.estimate), willing:x.willing||null, brain:x.brain||'', category:x.category||null,
         timec:x.timec||null, tags:[...(x.tags||[])], project:x.project && projectNames().includes(x.project) ? x.project : null,
-        notes:(x.notes||[]).map(n=>({ id:noteSeq++, text:n.text, hl:n.hl||0, color:n.color||null, expanded:false, history:[] })) });
+        notes:(x.notes||[]).map(n=>({ id:noteSeq++, text:n.text, subs:copySubs(n), hl:n.hl||0, color:n.color||null, expanded:false, history:[] })) });
       t.history=[...(t.history||[]), { type:'tag', t:now(), label:'Renewed from the ticket completed '+shortWhen(x.completedAt||now()) }];
       tasks.push(t); save(); revealRevived(t.id);
       return true;
