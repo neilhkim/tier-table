@@ -13602,6 +13602,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
                           : [dotTime, clean(line.querySelector('.ptl-ic')?.textContent), text, timeEl ? '— '+clean(timeEl.textContent) : ''];
           const sub=clean(line.querySelector('.ptl-sub')?.textContent);
           if (sub) parts.push('('+sub+')');
+          // a track entry says where it belongs, e.g. "[Hospital · ◐ Dentist]"
+          const where=[...line.querySelectorAll('.tk-tag, .tk-subtag')].sort((a,b)=>a.matches('.tk-subtag')-b.matches('.tk-subtag')).map(x=>clean(x.textContent));
+          if (where.length) parts.push('['+where.join(' · ')+']');
           out.push('  '+parts.filter(Boolean).join(' '));
           const more = it._more ?? it.querySelector('.ptl-more')?.textContent;
           if (more && String(more).trim() && String(more).trim()!==text) out.push(pad(more, '      '));
@@ -23020,15 +23023,25 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ]);
     } };
   }
+  // The heading of copied text, e.g. "Track: Hospital" and, on the next line, "Subtrack: Dentist".
+  // subs: the subtracks copied (null = the main track); empty = the whole track.
+  function trackCopyTitle(tr, subs){
+    const nm=subs.map(s=>s ? (s.name||'(untitled)') : 'Main (no subtrack)');
+    return 'Track: '+(tr.name||'(untitled)')+(nm.length ? String.fromCharCode(10)+(nm.length>1 ? 'Subtracks: ' : 'Subtrack: ')+nm.join(', ') : '');
+  }
   // One subtrack (null = the main track) as plain text: all its entries, in the order of the
   // timeline, also when its chip hides them. Same format as "Copy text".
   function trackSubText(tr, sub){
     const evs=trackEvents(tr).filter(e=>trackSubOf(tr, e)===sub);
-    const title='⏱ '+(tr.name||'(untitled)')+' — '+(sub ? '◐ '+(sub.name||'(untitled)') : 'Main track');
+    const title=trackCopyTitle(tr, [sub]);
     if (!evs.length) return title+String.fromCharCode(10,10)+'(no entries)';
     // the entries are drawn off the page, with no edit box open among them
     const ed=trackEditNote; trackEditNote=null;
-    try{ return timelineText(buildTrackTimeline(evs, { color:tr.color }), title); } finally{ trackEditNote=ed; }
+    try{
+      const tl=buildTrackTimeline(evs, { color:tr.color });
+      tl.querySelectorAll('.tk-subtag').forEach(x=>x.remove());   // the heading says it once
+      return timelineText(tl, title);
+    } finally{ trackEditNote=ed; }
   }
   async function askNewSub(tr){
     const nm=await askText('New subtrack of “'+(tr.name||'(untitled)')+'”', 'A part of this track, e.g. “Dentist” in Hospital visits',
@@ -23499,7 +23512,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         setTopShut(false); requestAnimationFrame(()=>{ const f=$('#track-view textarea[data-fkey="tk:draft:'+tr.id+'"]'); if (f) f.focus(); }); };
       head.append(addBtn);
     }
-    head.append(lines, linkBtn, trackSizeBox(), trackOrderBtn(), tlCopyBtn(()=>main, ()=>'⏱ '+(tr.name||'(untitled)')), more);
+    head.append(lines, linkBtn, trackSizeBox(), trackOrderBtn(), tlCopyBtn(()=>main, ()=>trackCopyTitle(tr,
+      [null, ...trackSubs(tr)].filter(s=>(trackSubShow[tr.id]||[]).includes(s ? String(s.id) : 'main')))), more);
     top.append(head);
     // ── subtracks: click a chip to show or hide its entries, right-click it to edit it ──
     {
