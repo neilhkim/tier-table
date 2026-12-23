@@ -4387,6 +4387,12 @@
   .tk-row.bk-peekrow .tk-dot{ background:#6f97f0; }
   .bk-pform{ gap:8px; }
   .bk-pform input, .bk-pform textarea{ width:100%; box-sizing:border-box; }
+  /* the pop-up that picks books to copy */
+  .bk-cplist{ max-height:min(60vh,520px); overflow-y:auto; display:flex; flex-direction:column; }
+  .bk-cplist label{ display:flex; align-items:flex-start; gap:8px; padding:5px 4px; cursor:pointer; overflow-wrap:anywhere; font:500 13.5px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--ink); }
+  .bk-cplist input{ flex:0 0 auto; width:auto; margin:3px 0 0; accent-color:var(--accent); }
+  .bk-cplist .bk-cpg{ font-weight:800; margin-top:4px; }
+  .bk-cplist .bk-cpb{ padding-left:26px; }
   .bk-prow{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .bk-pchip{ cursor:pointer; border:1px solid var(--line); background:transparent; color:var(--ink-soft); border-radius:999px;
     padding:3px 10px; font:600 12px/1.4 ui-sans-serif,system-ui,sans-serif; }
@@ -8350,6 +8356,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const add=document.createElement('button'); add.className='rl-btn'; add.textContent='+ Consider a book';
     add.title='Put a book on the list, without starting it'; add.onclick=()=>addAs(true);
     head.append(t, add);
+    if (books.length) head.append(bkCopyBtn(x=>x.considering));
     main.append(head);
     const ups=bkUpNext();
     const st=document.createElement('div'); st.className='tk-stat';
@@ -8436,6 +8443,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const head=document.createElement('div'); head.className='tk-head';
     const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='👀 Sampled · skimmed';
     head.append(t); main.append(head);
+    // ticked at first: the ones shown, so the verdict filter counts
+    if (livePeeks().length) head.append(bkCopyBtn(x=>bookPeeks.includes(x) && (!bkPeekShow || bkVerdict(x)[0]===bkPeekShow)));
     const st=document.createElement('div'); st.className='tk-stat'; st.textContent='Books you only looked into. They never count as books you are reading.';
     main.append(st);
     main.append(bkPeekForm(bkPeekDraft, 'Add', ()=>{
@@ -8478,8 +8487,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         b.title=linked ? 'Open its card' : 'Put it on Up next, the list of books you have not started';
         b.onclick=()=>linked ? pickBook(linked.id) : bkPeekToList(p); it.append(b);
       }
-      const x=document.createElement('button'); x.className='rl-btn'; x.textContent='⋯'; x.title='Edit, put on Up next, or delete';
+      const x=document.createElement('button'); x.className='rl-btn'; x.textContent='⋯'; x.title='Edit, copy, put on Up next, or delete';
       const menu=(mx,my)=>openCtxMenu(mx, my, [{ label:'Edit', fn:edit },
+        { label:'⧉ Copy it', fn:()=>navigator.clipboard.writeText(peekText(p)).then(()=>selToast('Copied “'+p.title+'”'), ()=>selToast('Could not copy')) },
         ...(linked ? [] : [{ label:'Put on Up next (not started)', fn:()=>bkPeekToList(p) }]),
         { label:'Delete…', danger:true, fn:del }]);
       x.onclick=e=>menu(e.clientX, e.clientY);
@@ -8591,7 +8601,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (booksSelected==null){
       const head=document.createElement('div'); head.className='tk-head';
       const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='All entries, by date';
-      head.append(t, spanBtn(begun));
+      head.append(t, bkCopyBtn(x=>begun.includes(x)), spanBtn(begun));
       main.append(pick, head);
       const n=books.reduce((s,b)=>s+bookNotes(b.id).length, 0);
       const st=document.createElement('div'); st.className='tk-stat';
@@ -8963,6 +8973,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (b.considering) return openCtxMenu(x, y, [
       { label:'▶ Start reading (today)', fn:()=>bkStartReading(b) },
       bkCopyItem(b),
+      { label:'⧉ Copy several books…', fn:()=>bkCopyPick(x=>x===b) },
       { label:'Colour ▸', fn:()=>bkColorMenu(b, x, y) },
       { label:'Delete book…', danger:true, fn:async ()=>{
         if (!await askConfirm('Delete “'+(b.title||'(untitled)')+'” from your list?', 'It was never started, so nothing else goes with it.')) return;
@@ -8975,6 +8986,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       { label:b.dropped ? 'Back to reading it' : 'Fell off it', fn:()=>{
         b.dropped=!b.dropped; b.droppedOn = b.dropped ? todayKey() : null; if (b.dropped) b.finished=null; save(); renderBooksView(); } },
       bkCopyItem(b),
+      { label:'⧉ Copy several books…', fn:()=>bkCopyPick(x=>x===b) },
       { label:'Colour ▸', fn:()=>bkColorMenu(b, x, y) },
       { label:'Delete book…', danger:true, fn:async ()=>{
         if (!await askConfirm('Delete “'+(b.title||'(untitled)')+'”?', 'The entries written about it stay in the journal.')) return;
@@ -9228,6 +9240,58 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   const bkCopyItem = b => ({ label:'⧉ Copy everything about it', fn:()=>navigator.clipboard.writeText(bookText(b))
     .then(()=>selToast('Copied “'+(b.title||'(untitled)')+'”'), ()=>selToast('Could not copy')) });
+  // The record of a book you only sampled or skimmed, as plain text.
+  function peekText(p){
+    const verdict=bkVerdict(p)[1].replace(/^\S+\s/,'').toLowerCase();   // without its emoji
+    return [p.title||'(untitled)', (p.how==='skim' ? 'Skimmed a part' : 'Read a sample')+' · '+dayLabel(p.day)+' · '+verdict,
+      ...((p.note||'').trim() ? [p.note.trim()] : [])].join('\n');
+  }
+  // Pick any books, from every list, and copy them as one text. on(x) says which are ticked at
+  // first, e.g. x=>x.considering for Up next.
+  function bkCopyPick(on){
+    const shut=books.filter(b=>!b.considering && !bookIsOpen(b)).sort((a,b)=>bookEndKey(b).localeCompare(bookEndKey(a)));
+    const groups=[['Reading now', booksReading(), bookText], ['Up next (not started)', bkUpNext(), bookText],
+      ['Sampled or skimmed', livePeeks(), peekText], ['Finished', shut.filter(b=>b.finished), bookText],
+      ['Fell off', shut.filter(b=>!b.finished), bookText]].filter(g=>g[1].length);
+    const ov=document.createElement('div'); ov.className='overlay bk-cpick';
+    const sh=document.createElement('div'); sh.className='sheet'; ov.append(sh);
+    const h=document.createElement('h3'); h.innerHTML='<span>Copy books</span><span class="x">×</span>';
+    const list=document.createElement('div'); list.className='bk-cplist';
+    const line=(label, cls)=>{ const l=document.createElement('label'); l.className=cls; const c=document.createElement('input'); c.type='checkbox';
+      const t=document.createElement('span'); t.textContent=label; l.append(c, t); list.append(l); return c; };
+    const go=document.createElement('button'); go.className='btn primary';
+    const cancel=document.createElement('button'); cancel.className='btn'; cancel.textContent='Cancel';
+    const all=line('All books', 'bk-cpg'), rows=[];
+    for (const g of groups){
+      const gc=line(g[0]+' ('+g[1].length+')', 'bk-cpg'), mine=g[1].map(x=>{ const c=line(x.title||'(untitled)', 'bk-cpb'); c.checked=!!on(x); return { c, x, g }; });
+      gc.onchange=()=>{ for (const r of mine) r.c.checked=gc.checked; sync(); };
+      rows.push(...mine); g.box=gc; g.rows=mine;
+    }
+    all.onchange=()=>{ for (const r of rows) r.c.checked=all.checked; sync(); };
+    // a heading's box is ticked when all under it are, and half-ticked when only some are
+    const mark=(box, rs)=>{ const n=rs.filter(r=>r.c.checked).length; box.checked=n>0 && n===rs.length; box.indeterminate=n>0 && n<rs.length; return n; };
+    const sync=()=>{ for (const g of groups) mark(g.box, g.rows); const n=mark(all, rows); go.textContent='⧉ Copy '+n+' book'+(n===1?'':'s'); go.disabled=!n; };
+    list.onchange=sync;
+    const close=()=>{ ov.remove(); removeEventListener('keydown', key, true); };
+    // Esc closes; no other key reaches the app's shortcuts while this is open
+    const key=e=>{ e.stopImmediatePropagation(); if (e.key==='Escape'){ e.preventDefault(); close(); } };
+    go.onclick=()=>{
+      const n=rows.filter(r=>r.c.checked).length, out=[];
+      for (const g of groups){
+        const txt=g.rows.filter(r=>r.c.checked).map(r=>g[2](r.x));
+        if (txt.length) out.push((n>1 ? '=== '+g[0]+' ===\n\n' : '')+txt.join('\n\n---\n\n'));
+      }
+      navigator.clipboard.writeText(out.join('\n\n\n')).then(()=>{ close(); selToast('Copied '+n+' book'+(n===1?'':'s')); }, ()=>selToast('Could not copy'));
+    };
+    cancel.onclick=close; h.querySelector('.x').onclick=close; ov.onclick=e=>{ if (e.target===ov) close(); };
+    const acts=document.createElement('div'); acts.className='actions'; acts.append(go, cancel);
+    sh.append(h, list, acts); document.body.append(ov); sync();
+    addEventListener('keydown', key, true); go.focus();
+  }
+  function bkCopyBtn(on){
+    const b=document.createElement('button'); b.className='rl-btn'; b.textContent='⧉ Copy…';
+    b.title='Pick books, from any list, and copy all you wrote about them as plain text'; b.onclick=()=>bkCopyPick(on); return b;
+  }
   function bkCard(b){
     const card=document.createElement('div'); card.className='tk-box bk-card';
     card.style.setProperty('--tcol', b.color);
