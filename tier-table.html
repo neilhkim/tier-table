@@ -1077,7 +1077,7 @@
   .tf-box > .ta-wrap > #tf-brain{ width:100%; }
   #tf-brain{ width:min(640px,100%); align-self:center; min-height:90px; max-height:34vh; resize:vertical; outline:none;
     padding:10px 12px; border-radius:10px; color:#e6e3ec; background:rgba(255,255,255,.06);
-    border:1px solid rgba(255,255,255,.16); font:400 14px/1.5 ui-sans-serif,system-ui,sans-serif; }
+    border:1px solid rgba(255,255,255,.16); font:400 calc(14px * var(--tf-scale,1))/1.5 ui-sans-serif,system-ui,sans-serif; }
   #tf-brain:focus{ border-color:var(--accent); background:rgba(255,255,255,.09); }
   #tf-brain::placeholder{ color:rgba(255,255,255,.3); }
   #tf-brain[hidden]{ display:none; }
@@ -1103,7 +1103,13 @@
     animation:tf-fade .22s ease-out; }
   #ff-edit, #ff-read{ width:100%; height:68vh; max-height:68vh; overflow:auto; outline:none; resize:none;
     background:transparent; border:0; color:#e6e3ec; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere;
-    padding:4px 2px; font:400 clamp(12.5px,1.45vw,16px)/1.6 ui-sans-serif,system-ui,sans-serif; }   /* ~75% of the old size: more fits on screen */
+    padding:4px 2px; font:400 calc(clamp(12.5px,1.45vw,16px) * var(--ff-scale,1))/1.6 ui-sans-serif,system-ui,sans-serif; }   /* ~75% of the old size: more fits on screen */
+  /* free lines under the text, so the last line can sit clear of the bottom edge (see focusKeep) */
+  #ff-edit{ padding-bottom:var(--ff-pad,5em); }
+  #field-focus .rt-cm{ padding-bottom:4px !important; }
+  #field-focus .rt-cm .CodeMirror-lines{ padding-bottom:var(--ff-pad,5em); }
+  #field-focus .rt-cm .CodeMirror-scroll{ max-height:calc(68vh - 8px) !important; }
+  #ff-comp-bar[hidden]{ display:none; }
   #ff-read{ height:auto; }
   #field-focus .tf-box > .ta-wrap{ width:100%; }
   #field-focus .rt-cm .CodeMirror .CodeMirror-cursor{ border-left-color:#e6e3ec; }
@@ -5605,6 +5611,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div id="ff-read" tabindex="-1" hidden></div>
       <span class="tf-line"></span>
       <span class="tf-nav" id="ff-comp-bar" hidden><button type="button" id="ff-comp" title="Complete this ticket (C when rendered)">✓ Complete</button><button type="button" id="ff-comp-more" title="More ways to complete: with a comment, on a past date, no big deal, failed / no-go">Options ▾</button></span>
+      <span class="tf-size" id="ff-size"><button type="button" title="Smaller text (Ctrl −)">A−</button><button type="button" title="Default size (Ctrl 0)">A</button><button type="button" title="Bigger text (Ctrl +)">A+</button></span>
       <span class="tf-hint" id="ff-hint"></span>
     </div>
   </div>
@@ -6196,6 +6203,41 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // the last press on a box, so a field picked up by a click keeps the cursor where it landed
   const rtClickAt={ ta:null, t:0 };
   document.addEventListener('pointerdown', e=>{ const ta=e.target.closest?.('textarea'); if (ta){ rtClickAt.ta=ta; rtClickAt.t=Date.now(); rtClickAt.x=e.clientX; rtClickAt.y=e.clientY; } }, true);
+  // the box's text size changed while its editor is open: the editor takes the new size
+  function rtResize(ta){
+    if (!rtCur || rtCur.ta!==ta) return;
+    const cs=getComputedStyle(ta), z=ta.currentCSSZoom||1;
+    for (const p of ['fontSize','lineHeight']) rtCur.wrap.style[p]=/px$/.test(cs[p]) ? parseFloat(cs[p])*z+'px' : cs[p];
+    rtCur.cm.refresh();
+  }
+  // On the focus screens, scroll the box so that the cursor's line has 3 free lines above and
+  // below it (fewer in a low box). Runs when the cursor moves, not when you scroll by hand.
+  const FOCUS_BOX = ta => ta.id==='ff-edit' || ta.id==='tf-brain';
+  let fkRaf=0, fkDown=false;
+  function focusKeep(ta){
+    if (!FOCUS_BOX(ta)) return;
+    cancelAnimationFrame(fkRaf);
+    fkRaf=requestAnimationFrame(()=>{
+      const cm=rtCur && rtCur.ta===ta ? rtCur.cm : null, box=cm ? cm.getScrollerElement() : ta;
+      if (!box.offsetHeight || fkDown) return;   // not while the mouse is selecting
+      const r=box.getBoundingClientRect(), vv=window.visualViewport;
+      // on a phone the keyboard covers the lower part of the box
+      const bot=vv ? Math.min(r.bottom, vv.offsetTop+vv.height) : r.bottom;
+      let top, end, lh;
+      if (cm){ const c=cm.charCoords(cm.getCursor(), 'window'); top=c.top; end=c.bottom; lh=cm.defaultTextHeight(); }
+      if (ta.id==='ff-edit') ffEl.style.setProperty('--ff-pad', Math.round(3*(lh || parseFloat(getComputedStyle(ta).lineHeight)) + r.bottom-bot)+'px');
+      if (!cm){ const c=atCaretXY(ta, ta.selectionDirection==='backward' ? ta.selectionStart : ta.selectionEnd); top=c.rawY-c.lh; end=c.rawY; lh=c.lh; }
+      const room=Math.min(3*lh, (bot-r.top-lh)/3);
+      if (top<r.top+room) box.scrollTop-=r.top+room-top;
+      else if (end>bot-room) box.scrollTop+=end-bot+room;
+    });
+  }
+  document.addEventListener('selectionchange', ()=>{ const a=document.activeElement; if (a && a.tagName==='TEXTAREA') focusKeep(a); });
+  document.addEventListener('input', e=>{ if (e.target.tagName==='TEXTAREA') focusKeep(e.target); });
+  const fkNow = () => { const ta=rtCur ? rtCur.ta : document.activeElement; if (ta && ta.tagName==='TEXTAREA') focusKeep(ta); };
+  addEventListener('pointerdown', ()=>{ fkDown=true; }, true);
+  for (const ev of ['pointerup','pointercancel']) addEventListener(ev, ()=>{ if (fkDown){ fkDown=false; fkNow(); } }, true);
+  window.visualViewport?.addEventListener('resize', fkNow);
   function rtStart(ta){
     if (rtCur) rtEnd(rtCur);
     const s0=ta.selectionStart, e0=ta.selectionEnd;
@@ -6235,6 +6277,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const st={ ta, cm, wrap, quiet:false, vim };
       rtCur=st;
       rtHook(st);
+      if (FOCUS_BOX(ta)) cm.on('cursorActivity', ()=>focusKeep(ta));
       cm.focus();
       // picked up by a click, or handed a place to start (full screen keeps the box's cursor):
       // the cursor goes there; a box merely focused (Tab, a shortcut, a box opening) has its
@@ -6247,6 +6290,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       else if (s0!=null && (vim || !(s0===len && (e0==null || e0===len)))) cm.setSelection(cm.posFromIndex(s0), cm.posFromIndex(e0!=null ? e0 : s0));
       else cm.setCursor({line:0, ch:0});
       wrap.classList.add('rt-focus');
+      focusKeep(ta);
     } finally { rtSwapping=null; }
   }
   function rtHook(st){
@@ -30982,9 +31026,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     tfScale=Math.round(Math.min(4, Math.max(0.5, v))*100)/100;
     tfEl.style.setProperty('--tf-scale', tfScale);
     try{ localStorage.setItem('tier-table-tf-scale', String(tfScale)); }catch(_){ }
+    rtResize($('#tf-brain')); focusKeep($('#tf-brain'));
   }
   setTfScale(tfScale);
   const tfStep=dir=>setTfScale(tfScale*(dir>0?1.15:1/1.15));
+  // Ctrl + / − / 0 on a focus screen sizes its text, also while typing (the browser's zoom stays out of it)
+  function focusSizeKeys(el, step, reset){
+    el.addEventListener('keydown', e=>{
+      if (!(e.ctrlKey||e.metaKey) || e.altKey) return;
+      const d = e.key==='+' || e.key==='=' ? 1 : e.key==='-' || e.key==='_' ? -1 : e.key==='0' ? 0 : null;
+      if (d===null) return;
+      e.preventDefault(); e.stopPropagation(); if (d) step(d); else reset();
+    }, true);
+  }
+  focusSizeKeys(tfEl, tfStep, ()=>setTfScale(1));
   $('#tf-bigger').onclick=()=>{ tfStep(1); tfText.focus(); };
   $('#tf-smaller').onclick=()=>{ tfStep(-1); tfText.focus(); };
   $('#tf-reset').onclick=()=>{ setTfScale(1); tfText.focus(); };
@@ -31049,22 +31104,39 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let ffOver=null;
   let ffEditable=false;
   const ffRender=$('#ff-render');
-  const FF_EDIT_HINT='<kbd>Ctrl+Alt+Shift+V</kbd> Vim on / off · <kbd>Alt+R</kbd> to render · <kbd>Esc</kbd> or <kbd>Alt+F</kbd> to return — what you write is saved';
+  const FF_EDIT_HINT='<kbd>Ctrl+Alt+Shift+V</kbd> Vim on / off · <kbd>Alt+R</kbd> to render · <kbd>Esc</kbd> or <kbd>Alt+F</kbd> to return — what you write is saved · <kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> or Ctrl+wheel for size';
   // read-only text shown as the app renders it elsewhere: emphasis, links, tag chips
   function ffShowRich(text){
     ffRead.textContent='';
     appendLinkedText(ffRead, text);
     linkifyHashtags(ffRead);
   }
+  // text size of this screen, typed or rendered: a scale on the default size, kept for this browser
+  let ffScale=1;
+  try{ const v=parseFloat(localStorage.getItem('tier-table-ff-scale')); if (v>=0.5 && v<=4) ffScale=v; }catch(_){ }
+  function setFfScale(v){
+    ffScale=Math.round(Math.min(4, Math.max(0.5, v))*100)/100;
+    ffEl.style.setProperty('--ff-scale', ffScale);
+    try{ localStorage.setItem('tier-table-ff-scale', String(ffScale)); }catch(_){ }
+    rtResize(ffEdit); focusKeep(ffEdit);
+  }
+  ffEl.style.setProperty('--ff-scale', ffScale);
+  const ffStep=dir=>setFfScale(ffScale*(dir>0?1.15:1/1.15));
+  $('#ff-size').addEventListener('mousedown', e=>e.preventDefault());   // the cursor stays in the text
+  [()=>ffStep(-1), ()=>setFfScale(1), ()=>ffStep(1)].forEach((fn,i)=>{ $('#ff-size').children[i].onclick=fn; });
+  focusSizeKeys(ffEl, ffStep, ()=>setFfScale(1));
+  ffEl.addEventListener('wheel', e=>{ if (e.ctrlKey||e.metaKey){ e.preventDefault(); ffStep(e.deltaY<0?1:-1); } }, { passive:false });
   function ffSetRendered(on){
     if (on && rtCur && rtCur.ta===ffEdit) rtEnd(rtCur);
-    if (on){ ffShowRich(ffEdit.value.trim() || '(empty)'); }
+    if (on) ffShowRich(ffEdit.value.trim() || '(empty)');
     ffEdit.hidden=on; ffRead.hidden=!on;
     ffRender.textContent = on ? 'Edit (R)' : 'Render (Alt+R)';
     ffRender.title = on ? 'Back to editing' : 'Show this field rendered (tags, links, emphasis)';
-    $('#ff-hint').innerHTML = on ? '<kbd>R</kbd> to edit · <kbd>Esc</kbd> to return' : FF_EDIT_HINT;
+    $('#ff-hint').innerHTML = on ? '<kbd>R</kbd> to edit · <kbd>Esc</kbd> to return · <kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> or Ctrl+wheel for size' : FF_EDIT_HINT;
     (on ? ffRead : ffEdit).focus();
-    if (!on) ffEdit.setSelectionRange(ffEdit.value.length, ffEdit.value.length);
+    // the rendered text opens at about the part the cursor is in; editing goes on at the cursor
+    if (on) ffRead.scrollTop=ffRead.scrollHeight*(ffEdit.selectionEnd/(ffEdit.value.length||1))-ffRead.clientHeight/2;
+    else focusKeep(ffEdit);
   }
   ffRender.onclick=()=>ffSetRendered(!ffEdit.hidden);
   // Alt+R while typing in a journal box: open it focused, already rendered
@@ -31111,7 +31183,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ffEdit.hidden=!editable; ffRead.hidden=editable; ffRender.hidden=!editable; ffRead.classList.toggle('tall',editable); ffRender.textContent='Render (Alt+R)';
     if (editable){ ffEdit.value=t.value; }
     else ffShowRich((t.tagName==='TEXTAREA' ? t.value : t.innerText).trim() || '(empty)');
-    $('#ff-hint').innerHTML = editable ? FF_EDIT_HINT : '<kbd>Enter</kbd> or <kbd>Esc</kbd> to return';
+    $('#ff-hint').innerHTML = editable ? FF_EDIT_HINT : '<kbd>Enter</kbd> or <kbd>Esc</kbd> to return · <kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> or Ctrl+wheel for size';
     // the cursor carries over from the box when it was being typed in; a box not in use starts at the top
     const inUse = document.activeElement===t || (rtCur && rtCur.ta===t);
     let pos=0; if (editable && inUse){ try{ pos=Math.min(t.selectionStart||0, ffEdit.value.length); }catch(_){ } }
@@ -31120,7 +31192,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const f=editable ? ffEdit : ffRead;
     if (editable) ffEdit.setSelectionRange(pos, pos);
     f.focus();
-    if (editable) ffEdit.setSelectionRange(pos, pos);
+    if (editable){ ffEdit.setSelectionRange(pos, pos); focusKeep(ffEdit); }
   }
   function closeFieldFocus(){
     if (ffEl.hidden) return;
@@ -31146,7 +31218,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       e.preventDefault(); e.stopPropagation(); ffSetRendered(!ffEdit.hidden); return;
     }
     if (ffEdit.hidden && (e.key==='c' || e.key==='C') && !e.ctrlKey && !e.metaKey && !e.altKey && !$('#ff-comp-bar').hidden){ e.preventDefault(); e.stopPropagation(); completeFromDetail(); return; }
-    if (e.key==='Escape' || (e.key==='Enter' && ffEdit.hidden && !e.target.closest('#ff-render, #ff-comp-bar'))){ e.preventDefault(); e.stopPropagation(); closeFieldFocus(); }
+    if (e.key==='Escape' || (e.key==='Enter' && ffEdit.hidden && !e.target.closest('#ff-render, #ff-comp-bar, #ff-size'))){ e.preventDefault(); e.stopPropagation(); closeFieldFocus(); }
   });
   ffEl.addEventListener('pointerdown', e=>{ if (!e.target.closest('.tf-box')) closeFieldFocus(); });
   $('#ff-comp').onclick=()=>completeFromDetail();
@@ -37101,7 +37173,8 @@ const SPRITES = {
     const lh=parseFloat(cs.lineHeight)||parseFloat(cs.fontSize)*1.3;
     const x=r.left+s.offsetLeft-el.scrollLeft, y=r.top+s.offsetTop-el.scrollTop+lh;
     m.remove();
-    return { x:Math.min(Math.max(x, r.left), r.right), y:Math.min(Math.max(y, r.top), r.bottom) };
+    // rawY: also when the line is scrolled out of the field
+    return { rawY:y, lh, x:Math.min(Math.max(x, r.left), r.right), y:Math.min(Math.max(y, r.top), r.bottom) };
   }
   // the text typed after the @, or null when the caret has left the @'s run
   function atQuery(st){
