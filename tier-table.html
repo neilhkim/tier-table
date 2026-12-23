@@ -690,7 +690,8 @@
 
   /* one project = one column, sized like a transposed-board tier column */
   /* --proj-w / --proj-h: the one size every panel shares once one of them has been resized */
-  .proj-panel{ position:relative; width:var(--proj-w, calc((var(--strip-w, 900px) - (var(--pcols,1) - 1) * 8px - 12px) / var(--pcols,1))); min-width:calc(170px * var(--scale));
+  .proj-panel, .proj-fcol{ width:var(--proj-w, calc((var(--strip-w, 900px) - (var(--pcols,1) - 1) * 8px - 12px) / var(--pcols,1))); min-width:calc(170px * var(--scale)); }
+  .proj-panel{ position:relative;
     height:var(--proj-h, max(calc(200px * var(--scale)), calc((var(--strip-h, 600px) - (var(--prows,1) - 1) * 8px - 6px) / var(--prows,1))));
     min-height:calc(120px * var(--scale)); display:flex; flex-direction:column;
     background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; overflow:hidden; }
@@ -775,12 +776,16 @@
   .proj-peek-row.empty .pk-t{ color:var(--muted); font-style:italic; }
   .proj-peek-row.late .pk-t{ color:var(--danger); }
   .proj-peek-row.soon .pk-t{ color:var(--accent); }
-  /* free layout: the strip is a canvas and each panel sits where it was dropped */
-  .proj-cols.free{ display:block; position:relative; z-index:0; }
-  .proj-cols.free > .proj-panel{ position:absolute; }
+  /* free layout: a row of columns, each a stack of panels from the top (see freeLift) */
+  .proj-cols.free{ display:flex; align-items:stretch; }
+  .proj-fcol{ flex:none; display:flex; flex-direction:column; gap:8px; }
+  .proj-fcol > .proj-panel{ flex:none; }
   .proj-cols.free .proj-head{ cursor:move; }
-  .proj-panel.fdragging{ box-shadow:0 10px 28px rgba(0,0,0,.35), 0 0 0 2px var(--accent); opacity:.96; }
-  .proj-free-spacer{ position:absolute; width:1px; height:1px; pointer-events:none; }
+  .proj-cols .proj-panel.fdragging{ position:fixed; z-index:60; background:var(--surface); box-shadow:0 10px 28px rgba(0,0,0,.35), 0 0 0 2px var(--accent); opacity:.92; }
+  /* where the dragged panel would land, and the empty column offered after the last one */
+  .proj-fgap{ flex:none; border:2px dashed var(--accent); border-radius:10px; background:color-mix(in srgb, var(--accent) 10%, transparent); }
+  .proj-fcol.new{ outline:1.5px dashed var(--line); outline-offset:-2px; border-radius:10px; }
+  .proj-fcol.new:empty::before{ content:'+ New column'; margin:auto; font:700 13px/1 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
   .proj-head .pfold{ flex:0 0 auto; cursor:pointer; border:0; background:transparent; color:var(--ink-soft);
     font-size:13px; line-height:1; padding:5px 6px; margin:-3px 0 -3px -3px; border-radius:5px; }
   .proj-head .pfold.pinfo{ font-size:20px; padding:2px 5px; }
@@ -915,8 +920,8 @@
   .proj-panel.tinted{ border-color:color-mix(in srgb, var(--pcol) 45%, transparent); }
   /* the Reminders card look: rounder, a stripe down the left in the project's colour, and a
      faint wash of that colour over the whole panel */
-  .proj-cols > .proj-panel{ border-radius:10px; border-left:3px solid var(--line); }
-  .proj-cols > .proj-panel.tinted{ border-left-color:var(--pcol);
+  .proj-cols .proj-panel{ border-radius:10px; border-left:3px solid var(--line); }
+  .proj-cols .proj-panel.tinted{ border-left-color:var(--pcol);
     background:color-mix(in srgb, var(--pcol) 7%, var(--row-bg)); }
   .proj-panel.tinted .proj-head{ border-bottom-color:color-mix(in srgb, var(--pcol) 55%, transparent);
     box-shadow:inset 0 3px 0 var(--pcol); background:color-mix(in srgb, var(--pcol) 9%, transparent); }
@@ -16438,7 +16443,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const projColsFor = (width, n) => Math.max(1, Math.min(projCols || projAutoCols(width), Math.max(1, n||1)));
   let projSideW = null;         // px width of the Projects view's right-hand column; null = default
   let projPanelSize = null;     // {w,h} in px once a panel is resized — shared by every panel; null = default
-  let projLayout = 'grid';      // 'grid' = the Columns grid, ranked; 'free' = panels dropped anywhere (proj.fx/fy)
+  let projLayout = 'grid';      // 'grid' = the Columns grid, ranked; 'free' = columns you stack panels in (proj.fc/fo)
   let projPeekLines = 2;        // how many summary lines sit under each panel's header (0 = none)
   // Membership ignores the view filters — a filtered-out ticket is still IN the project, and
   // must not make it look empty to the forget sweep.
@@ -17962,7 +17967,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function drawProjSide(){
     const box=projSideBody; if (!box || !box.isConnected) return;
-    const panels=[...document.querySelectorAll('#proj .proj-cols > .proj-panel')];
+    const panels=[...document.querySelectorAll('#proj .proj-cols .proj-panel')];
     if (!panels.some(el=>el.dataset.project===projSideName)) projSideName=panels[0]?.dataset.project || null;
     for (const el of panels) el.classList.toggle('side-on', el.dataset.project===projSideName);
     const keep=box.scrollTop;
@@ -18130,17 +18135,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (st.mode==='held' && Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>4){
         panel.classList.remove('held');
         if (projLayout==='free'){
-          Object.assign(st, { mode:'fmove', fx:proj.fx||0, fy:proj.fy||0, sl:cols.scrollLeft, stp:cols.scrollTop, nx:proj.fx||0, ny:proj.fy||0 });
-          proj.fz=Math.max(0, ...projects.map(p=>p.fz||0))+1; panel.style.zIndex=String(proj.fz);
-          panel.classList.add('fdragging');
+          st.mode='fmove'; st.lift=freeLift(panel, proj, cols, st.x, st.y);
         } else { st.mode='move'; panel.classList.add('colmoving'); }
       }
       if (st.mode==='move'){ ev.preventDefault(); markTarget(ev.clientX, ev.clientY); edgeScroll(ev.clientX, ev.clientY); }
       else if (st.mode==='fmove'){
-        ev.preventDefault(); edgeScroll(ev.clientX, ev.clientY);
-        st.nx=Math.max(0, Math.round(st.fx + st.lx-st.x + cols.scrollLeft-st.sl));
-        st.ny=Math.max(0, Math.round(st.fy + st.ly-st.y + cols.scrollTop-st.stp));
-        panel.style.left=st.nx+'px'; panel.style.top=st.ny+'px';
+        ev.preventDefault(); st.lift.move(ev.clientX, ev.clientY);
       }
       else if (st.mode==='resize'){
         ev.preventDefault();
@@ -18150,8 +18150,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         cols.style.setProperty('--proj-w', w+'px');
         // a folded panel's height is just its header, so it says nothing about the shared height
         if (!folded) cols.style.setProperty('--proj-h', h+'px');
-        // free layout, left side: the panel grows leftwards, so its right edge stays put
-        if (side==='l' && projLayout==='free' && proj.fx!=null) panel.style.left=Math.max(0, proj.fx-(w-Math.round(st.w)))+'px';
       }
     };
     function off(){
@@ -18176,11 +18174,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         }
         lastDragEnd=now();   // the release must not also count as a click on what is under it
       } else if (st.mode==='fmove'){
-        proj.fx=st.nx; proj.fy=st.ny; lastDragEnd=now(); updateFreeSpacer(cols); persist();
+        st.lift.drop(ev.type==='pointerup');
       } else if (st.mode==='resize'){
-        if (side==='l' && projLayout==='free' && proj.fx!=null) proj.fx=parseInt(panel.style.left,10)||0;
         projPanelSize={ w, h: folded ? (projPanelSize ? projPanelSize.h : null) : h }; persist();
-        if (projLayout==='free') updateFreeSpacer(cols);
         lastDragEnd=now();
       }
     }
@@ -18249,75 +18245,97 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     });
   }
   // ── the free layout ──
-  // Panels sit at proj.fx / proj.fy (px from the strip's top-left) and are moved by their
-  // header. The spacer keeps the strip scrollable a little past the furthest panel, so there
-  // is always room to drop one further out.
-  function updateFreeSpacer(cols){
-    let sp=cols.querySelector('.proj-free-spacer');
-    if (!sp){ sp=document.createElement('div'); sp.className='proj-free-spacer'; cols.append(sp); }
-    let r=0, b=0;
-    for (const el of cols.querySelectorAll('.proj-panel')){ r=Math.max(r, el.offsetLeft+el.offsetWidth); b=Math.max(b, el.offsetTop+el.offsetHeight); }
-    sp.style.left=(r+60)+'px'; sp.style.top=(b+60)+'px';
-  }
-  // Panels with no place yet are laid out in rank order, Columns to a row, under any panel
-  // that already has one. "Arrange" clears every place and so lays them all out this way.
-  function placeUnplacedPanels(cols, shown){
-    const GAP=12, placedEls=[], todo=[];
-    for (const p of shown){
-      const el=cols.querySelector('.proj-panel[data-project="'+CSS.escape(p.name)+'"]'); if (!el) continue;
-      if (p.fx==null || p.fy==null) todo.push([p,el]); else placedEls.push(el);
+  // A row of columns, as many as you like. Each project keeps its column (proj.fc, 0 = leftmost)
+  // and its place in that column's stack (proj.fo), e.g. fc:2, fo:0 = top of the third column.
+  const freeStack = c => projects.filter(p=>p.fc===c).sort((a,b)=>(a.fo||0)-(b.fo||0));
+  // Give every project a column. One with none goes to the bottom of the shortest of the first
+  // `per` columns, so when none has one ("Arrange") they fill row by row, in the Sort order.
+  function placeFreePanels(per){
+    let changed=false;
+    // REMNANT: panels used to sit anywhere, at proj.fx / proj.fy px. Those with about the same
+    // left edge become one column, from top to bottom.
+    const half=((projPanelSize && projPanelSize.w) || 300)/2;
+    let c=-1, x0=-Infinity;
+    for (const p of projects.filter(p=>p.fc==null && p.fx!=null).sort((a,b)=>a.fx-b.fx)){
+      if (p.fx-x0>half){ c++; x0=p.fx; }
+      p.fc=c; p.fo=p.fy||0; p.fx=p.fy=null; changed=true;
     }
-    if (!todo.length) return false;
-    let y = placedEls.length ? Math.max(...placedEls.map(el=>el.offsetTop+el.offsetHeight))+GAP : 0;
-    let x=0, rowH=0, inRow=0;
-    const W=Math.max(cols.clientWidth, 400), per=Math.max(1, parseInt(cols.style.getPropertyValue('--pcols'),10) || projColsFor(W, todo.length));
-    for (const [p,el] of todo){
-      const w=el.offsetWidth;
-      if (inRow && (inRow>=per || x+w>W)){ x=0; y+=rowH+GAP; rowH=0; inRow=0; }
-      p.fx=x; p.fy=y; el.style.left=x+'px'; el.style.top=y+'px';
-      x+=w+GAP; rowH=Math.max(rowH, el.offsetHeight); inRow++;
+    for (const p of sortProjectsForView(projects).filter(p=>p.fc==null)){
+      let best=0;
+      for (let i=1; i<per; i++) if (freeStack(i).length<freeStack(best).length) best=i;
+      const last=freeStack(best).pop();
+      p.fo=last ? last.fo+1 : 0; p.fc=best; changed=true;
     }
-    return true;
+    return changed;
   }
-  // A press on a panel's header in the free layout: drag it anywhere. By touch, holding still
-  // opens the header's menu instead, as it does in the grid.
-  function projFreeDrag(e, panel, proj, cols, head){
-    const st={ x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY, fx:proj.fx||0, fy:proj.fy||0,
-               sl:cols.scrollLeft, stp:cols.scrollTop, mode:'pending', timer:null, nx:proj.fx||0, ny:proj.fy||0 };
-    const tgt=e.target; try{ tgt.setPointerCapture?.(e.pointerId); }catch(_){ }
-    // the panel being handled comes to the top of the pile
-    proj.fz=Math.max(0, ...projects.map(p=>p.fz||0))+1; panel.style.zIndex=String(proj.fz);
-    if (e.pointerType!=='mouse') st.timer=setTimeout(()=>{
-      if (st.mode!=='pending') return;
-      navigator.vibrate?.(12); st.mode='menu';
-      head.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true, clientX:st.lx, clientY:st.ly }));
-    }, CARD_HOLD_MS);
-    const place=()=>{
-      st.nx=Math.max(0, Math.round(st.fx + st.lx-st.x + cols.scrollLeft-st.sl));
-      st.ny=Math.max(0, Math.round(st.fy + st.ly-st.y + cols.scrollTop-st.stp));
-      panel.style.left=st.nx+'px'; panel.style.top=st.ny+'px';
+  function freeColEl(c){
+    const d=document.createElement('div'); d.className='proj-fcol'; d.dataset.c=c; return d;
+  }
+  // Lift a panel to drag it. It follows the pointer; a dashed box shows where it would land; and
+  // an empty column waits after the last one. Held near an edge of the strip, the strip scrolls
+  // on by itself. drop(true) puts the panel where the box is, drop(false) puts it back.
+  function freeLift(panel, proj, cols, x0, y0){
+    const r=panel.getBoundingClientRect(), EDGE=40, WAIT=250;
+    const gap=document.createElement('div'); gap.className='proj-fgap'; gap.style.height=r.height+'px';
+    panel.before(gap);
+    Object.assign(panel.style, { width:r.width+'px', height:r.height+'px', left:r.left+'px', top:r.top+'px' });
+    panel.classList.add('fdragging');
+    const extra=freeColEl(Math.max(...projects.map(p=>p.fc||0))+1); extra.classList.add('new'); cols.append(extra);
+    let x=x0, y=y0, since=0, last=performance.now(), raf=0;
+    const others = col => [...col.querySelectorAll('.proj-panel')].filter(el=>el!==panel);
+    const aim=()=>{
+      const all=[...cols.querySelectorAll('.proj-fcol')];
+      const col=all.find(c=>x<c.getBoundingClientRect().right+4) || all[all.length-1];
+      const next=others(col).find(el=>{ const b=el.getBoundingClientRect(); return y<b.top+b.height/2; }) || null;
+      if (gap._col!==col || gap._next!==next){ gap._col=col; gap._next=next; col.insertBefore(gap, next); }
     };
+    const tick=t=>{
+      const c=cols.getBoundingClientRect(), dt=Math.min(50, Math.max(0, t-last)); last=t;
+      const dx = x>c.right-EDGE ? 1 : x<c.left+EDGE ? -1 : 0;
+      const dy = y>Math.min(c.bottom, innerHeight)-EDGE ? 1 : y<Math.max(c.top, 0)+EDGE ? -1 : 0;
+      since = dx||dy ? since||t : 0;
+      if (since && t-since>WAIT){ cols.scrollLeft+=dx*dt*.7; cols.scrollTop+=dy*dt*.7; }
+      aim();
+      raf=requestAnimationFrame(tick);
+    };
+    raf=requestAnimationFrame(tick);
+    return {
+      move(nx, ny){ x=nx; y=ny; panel.style.left=(r.left+x-x0)+'px'; panel.style.top=(r.top+y-y0)+'px'; },
+      drop(ok){
+        cancelAnimationFrame(raf);
+        if (ok){
+          aim();
+          const c=+gap._col.dataset.c, list=freeStack(c).filter(p=>p!==proj);
+          const i=gap._next ? list.findIndex(p=>p.name===gap._next.dataset.project) : -1;
+          list.splice(i<0 ? list.length : i, 0, proj);
+          proj.fc=c; list.forEach((p,k)=>{ p.fo=k; });
+          persist();
+        }
+        lastDragEnd=now();
+        renderProjects();
+        // dropped in a column that is only partly on screen: scroll sideways to show all of it
+        const box=$('#proj-cols'), el=ok && box && box.querySelector('.proj-panel[data-project="'+CSS.escape(proj.name)+'"]');
+        if (el){
+          const a=el.getBoundingClientRect(), b=box.getBoundingClientRect();
+          if (a.left<b.left) box.scrollLeft-=b.left-a.left;
+          else if (a.right>b.left+box.clientWidth) box.scrollLeft+=a.right-b.left-box.clientWidth;
+        }
+      },
+    };
+  }
+  // A mouse press on a panel's header in the free layout. Touch goes through projPanelGesture.
+  function projFreeDrag(e, panel, proj, cols){
+    const x0=e.clientX, y0=e.clientY; let lift=null;
+    try{ e.target.setPointerCapture?.(e.pointerId); }catch(_){ }
     const move=ev=>{
-      st.lx=ev.clientX; st.ly=ev.clientY;
-      if (st.mode==='pending' && Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>4){
-        clearTimeout(st.timer); st.mode='move'; panel.classList.add('fdragging');
-      }
-      if (st.mode!=='move') return;
-      ev.preventDefault();
-      // near the strip's edges it scrolls on, so a panel can be carried past the visible part
-      const c=cols.getBoundingClientRect();
-      if (ev.clientX > c.right-30) cols.scrollLeft+=14; else if (ev.clientX < c.left+30) cols.scrollLeft-=14;
-      if (ev.clientY > c.bottom-30) cols.scrollTop+=14; else if (ev.clientY < c.top+30) cols.scrollTop-=14;
-      place();
+      if (!lift && Math.hypot(ev.clientX-x0, ev.clientY-y0)>4) lift=freeLift(panel, proj, cols, x0, y0);
+      if (lift){ ev.preventDefault(); lift.move(ev.clientX, ev.clientY); }
     };
-    const end=()=>{
-      clearTimeout(st.timer);
-      tgt.removeEventListener('pointermove', move); tgt.removeEventListener('pointerup', end); tgt.removeEventListener('pointercancel', end);
-      panel.classList.remove('fdragging');
-      if (st.mode==='move'){ proj.fx=st.nx; proj.fy=st.ny; lastDragEnd=now(); updateFreeSpacer(cols); }
-      persist();   // the place, and the new stacking order
+    const end=ev=>{
+      removeEventListener('pointermove', move, true); removeEventListener('pointerup', end, true); removeEventListener('pointercancel', end, true);
+      if (lift) lift.drop(ev.type==='pointerup');
     };
-    tgt.addEventListener('pointermove', move); tgt.addEventListener('pointerup', end); tgt.addEventListener('pointercancel', end);
+    addEventListener('pointermove', move, true); addEventListener('pointerup', end, true); addEventListener('pointercancel', end, true);
   }
   // What the summary lines under a panel's header say, most important first. The setting
   // decides how many are shown; a line with nothing to say is skipped, not left blank.
@@ -18398,7 +18416,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function renderProjects(){
     // an open project card pop-up is drawn again too; the view itself only while it is shown
     if (pcardOpen()){ drawProjCardPop(); if (view!=='proj') return; }
+    // a redraw (folding a panel, dropping one) keeps the strip where it was scrolled to
+    const was=$('#proj-cols'), x=was ? was.scrollLeft : 0, y=was ? was.scrollTop : 0;
     renderProjectsInto($('#proj'), null);
+    const is=$('#proj-cols'); if (is && (x || y)){ is.scrollLeft=x; is.scrollTop=y; }
   }
   // only: draw just that project's panel into root (the pop-up card), without the view's top bar
   // and side column. That is the FULL view: tickets, notes and the timeline side by side. In the
@@ -18467,9 +18488,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       projPeekLines = bare ? 2 : 0;
       persist(); renderProjects(); };
     rowsBox.append('Columns', rowsSeg);
-    // Layout: the ranked grid, or free — every panel where you drop it
+    // Layout: the ranked grid, or free — columns you stack the panels in yourself
     const layBox=document.createElement('div'); layBox.className='proj-rows';
-    layBox.title='Grid: panels in rank order, Columns to a row. Free: drag a panel by its header and it stays where you drop it.';
+    layBox.title='Grid: panels in rank order, Columns to a row. Free: drag a panel by its header into any column; it joins that column\'s stack. Hold it at the right edge to reach more columns.';
     const laySeg=document.createElement('div'); laySeg.className='vf';
     for (const [k,lbl] of [['grid','Grid'],['free','Free']]){
       const b=document.createElement('button'); b.textContent=lbl; b.classList.toggle('on', projLayout===k);
@@ -18478,8 +18499,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     layBox.append('Layout', laySeg);
     const arrange=document.createElement('button'); arrange.className='rl-btn';
-    arrange.textContent='⊞ Arrange'; arrange.title='Lay every panel out again in rank order, Columns to a row';
-    arrange.onclick=e=>{ e.stopPropagation(); for (const p of projects){ p.fx=null; p.fy=null; } persist(); renderProjects(); };
+    arrange.textContent='⊞ Arrange'; arrange.title='Lay every panel out again in the Sort order, Columns to a row, with no empty columns';
+    arrange.onclick=e=>{ e.stopPropagation(); for (const p of projects) p.fc=p.fo=null; persist(); renderProjects(); };
     // REMNANT: a Lines menu (0–6) set the summary lines for every panel here. Each folded panel
     // now sets its own by dragging its bottom edge (projPeekDrag); projPeekLines is the default.
     const sortBox=document.createElement('div'); sortBox.className='proj-rows';
@@ -18591,8 +18612,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (projPanelSize && !only){ cols.style.setProperty('--proj-w', projPanelSize.w+'px'); if (projPanelSize.h) cols.style.setProperty('--proj-h', projPanelSize.h+'px'); }
     const free = projLayout==='free' && !only;   // the pop-up card is one panel, never laid out freely
     cols.classList.toggle('free', free);
-    // the stacking order in the free layout, renumbered 1..n so it never grows without bound
-    if (free) [...shown].sort((a,b)=>(a.fz||0)-(b.fz||0)).forEach((p,i)=>{ p.fz=i+1; });
+    const fcols={};   // free layout: column number → its element
+    if (free){
+      if (placeFreePanels(projColsFor(cols.clientWidth, projects.length))) persist();
+      shown=[...shown].sort((a,b)=>(a.fc-b.fc) || (a.fo-b.fo));
+      // an empty column between others stays, but while a filter hides projects only the
+      // columns with something to show are drawn
+      const all=shown.length===projects.length;
+      for (let c=0; c<=shown[shown.length-1].fc; c++)
+        if (all || shown.some(p=>p.fc===c)) cols.append(fcols[c]=freeColEl(c));
+    }
     for (const proj of shown){
       const name=proj.name;
       const list=projectTasks(name).sort(byProjOrder);
@@ -18612,10 +18641,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const full=!!only, folded=!full && !!projCollapsed[name];   // the pop-up card is the full view
       panel.classList.toggle('folded', folded);
       panel.classList.toggle('proj-full', full);
-      if (free){
-        if (proj.fx!=null && proj.fy!=null){ panel.style.left=proj.fx+'px'; panel.style.top=proj.fy+'px'; }
-        panel.style.zIndex=String(proj.fz||1);
-      }
 
       // ── header: rank, name, count, and the two ways to re-rank ──
       const head=document.createElement('div'); head.className='proj-head';
@@ -18683,7 +18708,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         // free layout: the name drags too — a press that does not travel is still a click on it
         if (free && !edge && e.target.closest('.proj-head') && !e.target.closest('button')){
           e.stopPropagation(); if (!e.target.closest('.pname')) e.preventDefault();
-          projFreeDrag(e, panel, proj, cols, head); return; }
+          projFreeDrag(e, panel, proj, cols); return; }
         const onHead=!edge && e.target.closest('.proj-head') && !e.target.closest('button, .pname');
         if (!edge && !onHead) return;                // the inside of a panel behaves as it always has
         if (onHead && e.pointerType==='mouse') return; // the mouse keeps the header's HTML5 drag
@@ -19271,9 +19296,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         foot.onclick=e=>{ e.stopPropagation(); openProjCardPop(name); };
         panel.append(nextBar, pbar, more, foot);
       }
-      cols.append(panel);
+      (free ? fcols[proj.fc] : cols).append(panel);
     }
-    if (free){ if (placeUnplacedPanels(cols, shown)) persist(); updateFreeSpacer(cols); }
 
     // Resizing from just outside a panel too: the gap after its right side and under its
     // bottom answer like the strips inside it, and the strip lights up to say so. The strips
@@ -19288,11 +19312,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       }
       return null;
     };
+    const onGap = t => t===cols || t.classList.contains('proj-fcol');
     let rzHot=null;
     const rzClear=()=>{ if (rzHot){ rzHot.el.classList.remove('rz-r','rz-b','rz-rb'); rzHot=null; } cols.style.cursor=''; };
     cols.addEventListener('pointermove', e=>{
       if (e.pointerType!=='mouse' || e.buttons) return;
-      const hit = (e.target===cols || e.target.classList.contains('proj-free-spacer')) ? rzAt(e.clientX, e.clientY) : null;
+      const hit = onGap(e.target) ? rzAt(e.clientX, e.clientY) : null;
       if (hit && rzHot && hit.el===rzHot.el && hit.side===rzHot.side) return;
       rzClear();
       if (!hit) return;
@@ -19301,7 +19326,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     });
     cols.addEventListener('pointerleave', rzClear);
     cols.addEventListener('pointerdown', e=>{
-      if (e.button!==0 || !rzHot || !(e.target===cols || e.target.classList.contains('proj-free-spacer'))) return;
+      if (e.button!==0 || !rzHot || !onGap(e.target)) return;
       const { el, side }=rzHot; rzClear();
       const p=findProject(el.dataset.project); if (!p) return;
       e.stopPropagation(); e.preventDefault();
@@ -35415,11 +35440,12 @@ const SPRITES = {
             doneIds:Array.isArray(p.doneIds)?p.doneIds.filter(x=>x!=null):[],
             // the ticket chosen as this project's next action (GTD); null = not chosen
             nextId:(p.nextId!=null)?p.nextId:null,
-            // where the panel sits in the free layout (px from the strip's top-left, null =
-            // not placed yet) and its stacking order there
-            fx:(typeof p.fx==='number' && isFinite(p.fx)) ? Math.max(0, Math.round(p.fx)) : null,
-            fy:(typeof p.fy==='number' && isFinite(p.fy)) ? Math.max(0, Math.round(p.fy)) : null,
-            fz:(typeof p.fz==='number' && isFinite(p.fz)) ? p.fz : 0,
+            // its column in the free layout and its place in that stack (null = not placed yet).
+            // fx, fy: px from when panels sat anywhere; placeFreePanels turns them into a column
+            fc:(Number.isInteger(p.fc) && p.fc>=0) ? p.fc : null,
+            fo:(typeof p.fo==='number' && isFinite(p.fo)) ? p.fo : null,
+            fx:(typeof p.fx==='number' && isFinite(p.fx)) ? p.fx : null,
+            fy:(typeof p.fy==='number' && isFinite(p.fy)) ? p.fy : null,
             // its own number of summary lines (set by dragging the folded panel's bottom edge)
             ...(Number.isInteger(p.peek) && p.peek>=0 && p.peek<=12 ? { peek:p.peek } : {}) };
       if (Array.isArray(s.projects)) projects=s.projects.map(toProject).filter(p=>p.name);
