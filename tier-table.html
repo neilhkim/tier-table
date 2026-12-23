@@ -8804,7 +8804,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const sel=getSelection(), t=String(sel||'').trim();
         picked = t && sel.anchorNode && it.contains(sel.anchorNode) ? t : ''; });
       if (!rn) cbtn('❖', 'Make a Reference note from this entry', ()=>bkMakeRN(b, e.day));
-      cbtn('⧉', 'Copy its text', x=>copyNoteText(x, e.text||''));
+      cbtn('⧉', 'Copy its text', x=>copyNoteText(x, [e.text||'', ...rnDeep(e.rn, e.text, new Set())].join('\n')));
     }
     line.append(corner);
     it.append(line);
@@ -8926,7 +8926,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       requestAnimationFrame(()=>{ const ed=$('#books-view .bk-qedit'); if (ed){ ed.scrollIntoView({ block:'center' }); ed.querySelector('.bk-qc')?.focus(); } });
     });
     if (!rn) qb('❖', 'Make a Reference note from this quote', ()=>bkQuoteRN(b, day, q));
-    qb('⧉', 'Copy the quote', x=>copyNoteText(x, '“'+(q.text||'')+'” — '+bkRef(b)));
+    qb('⧉', 'Copy the quote', x=>copyNoteText(x, ['“'+(q.text||'')+'” — '+bkRef(b), ...rnDeep(q.rn, quoteRNText(q), new Set())].join('\n')));
     foot.append(acts);
     box.append(foot);
     box.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation();
@@ -9260,7 +9260,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   //     Quote: “The passage”
   //     My comment: Why it struck me.
   function bookText(b){
-    const NL='\n', out=[bkRef(b)], ns=bookNotes(b.id), read=bookProgress(b);
+    const NL='\n', out=[bkRef(b)], ns=bookNotes(b.id), read=bookProgress(b), seen=new Set();
     const pad=t=>String(t).trim().split(NL).join(NL+'    ');
     const mark=b.mark==='fav' ? 'favourite' : b.mark==='bad' ? 'marked as bad' : '';
     out.push((b.considering
@@ -9273,11 +9273,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       out.push('', dayLabel(n.day)+(n.chapter.trim() ? ' · '+n.chapter.trim() : ''));
       if (n.camo){ out.push('(camouflaged entry, not copied)'); continue; }
       if (n.text) out.push(n.text);
-      const rn=n.rn!=null && findTask(n.rn);
-      if (rn) out.push('  Reference note: '+(firstLine(rn.text)||'(untitled)'));
+      out.push(...rnDeep(n.rn, n.text, seen).map(x=>x && '  '+x));
       for (const q of n.quotes){
         if ((q.text||'').trim()) out.push('  Quote: “'+pad(q.text)+'”');
         if ((q.comment||'').trim()) out.push('  My comment: '+pad(q.comment));
+        out.push(...rnDeep(q.rn, quoteRNText(q), seen).map(x=>x && '    '+x));
       }
     }
     return out.join(NL);
@@ -9285,10 +9285,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const bkCopyItem = b => ({ label:'⧉ Copy everything about it', fn:()=>navigator.clipboard.writeText(bookText(b))
     .then(()=>selToast('Copied “'+(b.title||'(untitled)')+'”'), ()=>selToast('Could not copy')) });
   // The record of a book you only sampled or skimmed, as plain text.
-  function peekText(p){
+  // It brings the book on your lists that it is linked to; inCopy: books this copy has already.
+  function peekText(p, inCopy=[]){
+    const b=p.bookId!=null ? bookById(p.bookId) : null;
     const verdict=bkVerdict(p)[1].replace(/^\S+\s/,'').toLowerCase();   // without its emoji
     return [p.title||'(untitled)', (p.how==='skim' ? 'Skimmed a part' : 'Read a sample')+' · '+dayLabel(p.day)+' · '+verdict,
-      ...((p.note||'').trim() ? [p.note.trim()] : [])].join('\n');
+      ...((p.note||'').trim() ? [p.note.trim()] : []),
+      ...(b && !inCopy.includes(b) ? ['', 'On my list as: '+bookText(b)] : [])].join('\n');
   }
   // Pick any books, from every list, and copy them as one text. on(x) says which are ticked at
   // first, e.g. x=>x.considering for Up next.
@@ -9320,9 +9323,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // Esc closes; no other key reaches the app's shortcuts while this is open
     const key=e=>{ e.stopImmediatePropagation(); if (e.key==='Escape'){ e.preventDefault(); close(); } };
     go.onclick=()=>{
-      const n=rows.filter(r=>r.c.checked).length, out=[];
+      const picked=rows.filter(r=>r.c.checked).map(r=>r.x), n=picked.length, out=[];
       for (const g of groups){
-        const txt=g.rows.filter(r=>r.c.checked).map(r=>g[2](r.x));
+        const txt=g.rows.filter(r=>r.c.checked).map(r=>g[2](r.x, picked));
         if (txt.length) out.push((n>1 ? '=== '+g[0]+' ===\n\n' : '')+txt.join('\n\n---\n\n'));
       }
       navigator.clipboard.writeText(out.join('\n\n\n')).then(()=>{ close(); selToast('Copied '+n+' book'+(n===1?'':'s')); }, ()=>selToast('Could not copy'));
@@ -13980,6 +13983,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   //         the rest of its text
   function timelineText(root, title){
     const out=title ? [title, ''] : [];
+    // a ticket in it brings all that is on it, once; one with an entry of its own is not also
+    // copied under its mother
+    const seen=new Set([...root.querySelectorAll('.ptl-item, .tl-card')].filter(x=>x._rec).map(x=>String(x._rec.id))), did=new Set();
+    const deep=r=>{ if (!r || did.has(String(r.id))) return []; did.add(String(r.id)); return deepText(r, seen); };
     const clean=s=>String(s||'').replace(/\s+/g,' ').trim();
     const pad=(t, sp)=>String(t).trim().split('\n').map(l=>sp+l).join('\n');
     const tls=root.matches('.ptl, .tl') ? [root] : [...root.querySelectorAll('.ptl, .tl')].filter(x=>!x.parentElement.closest('.ptl, .tl'));
@@ -13989,7 +13996,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           out.push(dayLabel(col.dataset.day));
           for (const c of col.querySelectorAll('.tl-card')){
             const st=clean(c.querySelector('.st')?.textContent);
-            out.push('  • '+clean(c.querySelector('.tx')?.textContent)+(st ? ' ('+st+')' : ''));
+            out.push('  • '+clean(c.querySelector('.tx')?.textContent)+(st ? ' ('+st+')' : ''), ...deep(c._rec).map(x=>x && '      '+x));
           }
           out.push('');
         }
@@ -14015,7 +14022,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           const where=[...line.querySelectorAll('.tk-tag, .tk-subtag')].sort((a,b)=>a.matches('.tk-subtag')-b.matches('.tk-subtag')).map(x=>clean(x.textContent));
           if (where.length) parts.push('['+where.join(' · ')+']');
           out.push('  '+parts.filter(Boolean).join(' '));
-          const more = it._more ?? it.querySelector('.ptl-more')?.textContent;
+          const all=deep(it._rec);
+          if (all.length) out.push(...all.map(x=>x && '      '+x));
+          const more = it._rec ? '' : it._more ?? it.querySelector('.ptl-more')?.textContent;
           if (more && String(more).trim() && String(more).trim()!==text) out.push(pad(more, '      '));
         }
         if (k) out.push('');
@@ -14077,16 +14086,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // what was finished: the tickets and projects completed (these are the ones the pop-up stresses)
     for (const c of completed){
       if (!onDay(c.completedAt)) continue;
-      evs.push({ at:c.completedAt, ic:c.notDone ? '✗' : '✓', text:first(c.text), done:true, note:c.minor ? 'no big deal' : c.notDone ? 'failed / no-go' : 'done' });
+      evs.push({ at:c.completedAt, ic:c.notDone ? '✗' : '✓', text:first(c.text), rec:c, done:true, note:c.minor ? 'no big deal' : c.notDone ? 'failed / no-go' : 'done' });
     }
     for (const p of projectsCompletedOn(key)) evs.push({ at:p.completedAt, ic:'✓', text:'Project: '+p.name, done:true, note:'project done' });
-    for (const c of completed) if (onDay(c.createdAt) && c.createdAt!==c.completedAt) evs.push({ at:c.createdAt, ic:'＋', text:first(c.text), note:'ticket created' });
+    for (const c of completed) if (onDay(c.createdAt) && c.createdAt!==c.completedAt) evs.push({ at:c.createdAt, ic:'＋', text:first(c.text), rec:c, note:'ticket created' });
     // tickets, Reference notes and projects: made, and changed
     for (const t of tasks){
       if (isPJ(t)) continue;
       const what = isPerm(t) ? 'Reference note' : isProject(t) ? 'project' : isNote(t) ? 'note' : 'ticket';
-      if (onDay(t.createdAt)) evs.push({ at:t.createdAt, ic:'＋', text:first(t.text), note:what+' created' });
-      if (onDay(t.lastTouched) && (!t.createdAt || t.lastTouched-t.createdAt>60000)) evs.push({ at:t.lastTouched, ic:'✎', text:first(t.text), note:what+' edited' });
+      if (onDay(t.createdAt)) evs.push({ at:t.createdAt, ic:'＋', text:first(t.text), rec:t, note:what+' created' });
+      if (onDay(t.lastTouched) && (!t.createdAt || t.lastTouched-t.createdAt>60000)) evs.push({ at:t.lastTouched, ic:'✎', text:first(t.text), rec:t, note:what+' edited' });
     }
     // tracks: notes written or edited, tickets linked
     for (const tr of tracks){
@@ -14100,7 +14109,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const l of tr.links||[]){
         if (l.off || !onDay(l.at)) continue;
         const got=trackRecOf(l.tid);
-        evs.push({ at:l.at, ic:'⟿', text:got ? first(got.rec.text) : '(ticket)', note:'linked to track '+tr.name });
+        evs.push({ at:l.at, ic:'⟿', text:got ? first(got.rec.text) : '(ticket)', rec:got && got.rec, note:'linked to track '+tr.name });
       }
     }
     // books: no clock time kept for these, so they sit at the top of the day
@@ -14160,7 +14169,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (dayKeyOf(x.at)!==key){ const y=document.createElement('span'); y.className='y'; y.textContent=shortDay(dayKeyOf(x.at)); dot.append(y); }
       }
       const card=document.createElement('div'); card.className='ptl-card';
-      const it=document.createElement('div'); it.className='ptl-item'+(x.done?' jdt-done':''); it._more=x.more||'';
+      const it=document.createElement('div'); it.className='ptl-item'+(x.done?' jdt-done':''); it._more=x.more||''; it._rec=x.rec;
       const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent=x.more ? '▸' : '';
       const ic=document.createElement('span'); ic.className='ptl-ic'; tlIcon(ic, x.ic);
       const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=x.head || x.text;
@@ -19660,7 +19669,52 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const ls=llmLines(text, what, pad);
     return [head+(ls[0]||'').trim(), ...ls.slice(1)];
   }
-  function projLLMText(p){
+  // ── deep copy ── a copied item brings the full text of what it links to, not only the title.
+  // `seen` holds the ids already in this copy, so nothing is copied twice and a loop of links ends.
+  const recById = id => id==null ? null : (trackRecOf(id)||{}).rec || null;
+  const recKind = r => isPerm(r) ? 'Reference note' : isPJ(r) ? 'Project note' : isNote(r) ? 'Temp note' : isProject(r) ? 'Project'
+    : r.completedAt ? 'Ticket, completed '+dayStamp(r.completedAt) : 'Ticket';
+  // All that is written on a ticket or note under its first line, as lines. body: use this in
+  // place of the rest of its own text. noKids: leave its daughters out.
+  function deepText(r, seen, { body, noKids }={}){
+    seen.add(String(r.id));
+    if (isProject(r) && !noKids){ const p=projectOf(r); if (p) return projLLMText(p, seen).split('\n').slice(1); }
+    const out=[], all=String(r.text||'').trim(), what='of "'+firstLine(all).slice(0,40)+'"';
+    const rest = body!=null ? body : all.slice(firstLine(all).length);
+    if (rest.trim()) out.push(...llmLines(rest, 'text '+what, ''));
+    if ((r.brain||'').trim()) out.push('Brainstorm:', ...llmLines(r.brain, 'brainstorm '+what));
+    for (const n of (r.notes||[])) if ((n.text||'').trim()) out.push(...llmItem('- [note, '+dayStamp(n.at||r.createdAt||now())+'] ', n.text, 'note '+what));
+    for (const l of (r.log||[])) if (l.done==null && String(l.text||'').trim()) out.push(...llmItem('- [log, '+dayStamp(l.at||now())+'] ', l.text, 'log line '+what));
+    if (!noKids) out.push(...deepKids(r, seen));
+    return out;
+  }
+  // what hangs under a ticket (daughters, notes, finished daughters) and is not in this copy yet
+  function deepKids(r, seen){
+    const out=[];
+    const kids=[...childrenOf(r.id), ...completed.filter(c=>c.parentId!=null && String(c.parentId)===String(r.id)), ...(r.log||[]).map(l=>l.done!=null && findDone(l.done))];
+    for (const k of kids){
+      if (!k || seen.has(String(k.id))) continue;
+      out.push('- ['+recKind(k)+'] '+(firstLine(k.text)||'(untitled)'), ...deepText(k, seen).map(x=>x && '    '+x));
+    }
+    return out;
+  }
+  // The Reference note made from a passage, as lines. `from` is the passage it was made of: that
+  // part is not copied a second time.
+  function rnDeep(id, from, seen){
+    const r=recById(id); if (!r || seen.has(String(r.id))) return [];
+    const all=String(r.text||'').trim(); from=String(from||'').trim();
+    const same=!!from && all.startsWith(from), left=same ? all.slice(from.length).trim() : all;
+    // what is left is often only the line that says where it came from: From “Piranesi” by …
+    const body=same && /^From “[^\n]*$/.test(left) ? '' : left;
+    const more=deepText(r, seen, { body });
+    return ['Reference note: '+(!same ? '' : more.length ? '(starts with the text above)' : '(same text as above)'), ...more.map(x=>x && '  '+x)].map((x,i)=>i ? x : x.trimEnd());
+  }
+  const quoteRNText = q => '“'+(q.text||'')+'”'+((q.comment||'').trim() ? '\n\n'+q.comment.trim() : '');
+  // a track's note with the notes under it
+  const trackNoteText = (tr, n) => [String(n.text||'').trim(), ...trackSubsOf(tr, n).map(x=>String(x.text||'').trim()).filter(Boolean).map(t=>'Note: '+t)].filter(Boolean).join('\n\n');
+  // a ticket or note with all that is on it
+  const recText = r => [firstLine(r.text)||'(untitled)', ...deepText(r, new Set())].join('\n');
+  function projLLMText(p, seen=new Set()){
     const NL=String.fromCharCode(10), out=[];
     const name=p.name, rank=projects.indexOf(p)+1;
     const day = ms => ms ? dayStamp(ms) : '?';
@@ -19683,7 +19737,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (brain){ out.push('Brainstorm:'); out.push(...llmLines(brain, 'brainstorm of "'+name+'"')); }
 
     // open tickets, in the panel's order: title, then all that is written on each
-    const acts=projectMembers(name).sort(byProjOrder);
+    const acts=projectMembers(name).sort(byProjOrder), doneList=projectCompleted(name);
+    const ids=new Set([pt && pt.id, ...acts.map(t=>t.id)].filter(x=>x!=null));
+    const hung=tasks.filter(n=>isNote(n) && !isPJ(n) && n.parentId!=null && ids.has(n.parentId));
+    // these all have a place of their own below, so no ticket copies them as its daughters
+    for (const x of [pt, ...acts, ...doneList, ...pjNotesOf(name), ...hung]) if (x) seen.add(String(x.id));
     out.push(''); out.push('Open tickets ('+acts.length+'):');
     if (!acts.length) out.push('  (none)');
     for (const t of acts){
@@ -19698,22 +19756,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if ((t.brain||'').trim()) out.push('    Brainstorm:', ...llmLines(t.brain, 'brainstorm of ticket '+label, '      '));
       for (const n of (t.notes||[])) if ((n.text||'').trim()) out.push(...llmItem('    - [note, '+day(n.at)+'] ', n.text, 'note on ticket '+label, '      '));
       for (const l of (t.log||[])) if (l.done==null && String(l.text||'').trim()) out.push(...llmItem('    - [log, '+day(l.at)+'] ', l.text, 'log line on ticket '+label, '      '));
+      out.push(...deepKids(t, seen).map(x=>x && '    '+x));
     }
 
     // notes: the project ticket's own notes, PJ notes, and notes hung under the project or its tickets
     const notes=[];
     for (const n of (pt ? (pt.notes||[]) : [])) if ((n.text||'').trim()) notes.push({ text:n.text, at:n.at, kind:'note' });
-    for (const n of pjNotesOf(name)) notes.push({ text:n.text, at:n.createdAt, kind:'project note' });
-    const ids=new Set([pt && pt.id, ...acts.map(t=>t.id)].filter(x=>x!=null));
-    for (const n of tasks) if (isNote(n) && !isPJ(n) && n.parentId!=null && ids.has(n.parentId))
-      notes.push({ text:n.text, at:n.createdAt, kind:isPerm(n) ? 'reference note' : 'temp note' });
+    for (const n of pjNotesOf(name)) notes.push({ text:n.text, at:n.createdAt, kind:'project note', rec:n });
+    for (const n of hung) notes.push({ text:n.text, at:n.createdAt, kind:isPerm(n) ? 'reference note' : 'temp note', rec:n });
     if (notes.length){
       out.push(''); out.push('Notes ('+notes.length+'):');
-      for (const n of notes) out.push(...llmItem('- ['+n.kind+', '+day(n.at)+'] ', n.text, 'note of '+day(n.at)));
+      for (const n of notes){
+        out.push(...llmItem('- ['+n.kind+', '+day(n.at)+'] ', n.text, 'note of '+day(n.at)));
+        if (n.rec) out.push(...deepText(n.rec, seen, { body:'' }).map(x=>x && '    '+x));
+      }
     }
 
     // what got done, with what was written on it, and the project's own timeline lines
-    const doneList=projectCompleted(name);
     if (doneList.length){
       out.push(''); out.push('Completed tickets ('+doneList.length+', newest first):');
       for (const x of doneList){
@@ -19721,6 +19780,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         out.push('- '+day(x.completedAt)+'  '+(x.text||'(untitled)'));
         if ((x.brain||'').trim()) out.push('    Brainstorm:', ...llmLines(x.brain, 'brainstorm of '+label, '      '));
         for (const n of (x.notes||[])) if ((n.text||'').trim()) out.push(...llmItem('    - [note, '+day(n.at)+'] ', n.text, 'note on '+label, '      '));
+        out.push(...deepKids(x, seen).map(z=>z && '    '+z));
       }
     }
     const log=projTlLog(name).filter(l=>l.done==null && String(l.text||'').trim()).sort((a,b)=>(b.at||0)-(a.at||0));
@@ -19734,7 +19794,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function projLLMCopy(list){
     const NL=String.fromCharCode(10);
     const lead='Below is a snapshot of '+(list.length===1 ? 'one of my projects' : 'my '+list.length+' open projects, in order of importance')+', copied '+dayStamp(now())+'.';
-    return lead+NL+NL+list.map(projLLMText).join(NL+NL+'---'+NL+NL);
+    // a ticket with a place of its own in one of these projects is not also copied in another
+    const seen=new Set(list.flatMap(p=>projectMembers(p.name).map(t=>String(t.id))));
+    return lead+NL+NL+list.map(p=>projLLMText(p, seen)).join(NL+NL+'---'+NL+NL);
   }
   // One ticket as plain text for an LLM, like projLLMText: its fields, family, written text,
   // notes and history, all in full.
@@ -19758,10 +19820,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     st.push('created '+day(t.createdAt));
     if (t.lastTouched) st.push('last change '+day(t.lastTouched));
     out.push('Status: '+st.join(' · '));
-    const mom=t.parentId!=null ? findTask(t.parentId) : null;
-    if (mom) out.push('Mother: '+(mom.text||'(untitled)'));
-    const kids=childrenOf(t.id);
-    if (kids.length){ out.push('Daughters ('+kids.length+'):'); for (const k of kids) out.push('- '+(k.text||'(untitled)')); }
+    const seen=new Set([String(t.id)]), mom=recById(t.parentId);
+    if (mom){ out.push('Mother: ['+recKind(mom)+'] '+(firstLine(mom.text)||'(untitled)')); out.push(...deepText(mom, seen, { noKids:true }).map(x=>x && '    '+x)); }
+    const kids=deepKids(t, seen);
+    if (kids.length) out.push('', 'Daughters, and notes under it:', ...kids);
     if ((t.brain||'').trim()){ out.push(''); out.push('Brainstorm:'); out.push(...llmLines(t.brain, 'brainstorm of '+short)); }
     const notes=(t.notes||[]).filter(n=>(n.text||'').trim());
     if (notes.length){
@@ -19825,7 +19887,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const card=document.createElement('div'); card.className='ptl-card';
       for (const e of d.items){
         const key=keyOf(e), open=!!e.more && projTlOpen.has(key);
-        const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':''); it._more=e.more||'';
+        const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':''); it._more=e.more||''; if (e.kind==='done') it._rec=e.x;
         // ▸ / ▾ when there is more to see; an empty slot otherwise, so the rows line up
         const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
         const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmmDay(e.at);
@@ -19986,7 +20048,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           it.append(line); card.append(it); continue;
         }
         const key=keyOf(e), open=!!e.more && projTlOpen.has(key);
-        it._more=e.more||''; if (open) it.classList.add('open');
+        it._more=e.more||''; if (e.x && e.x.done!=null) it._rec=findDone(e.x.done); if (open) it.classList.add('open');
         const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
         const picOnly=e.kind==='line' && !e.head && picTitle(tx, e.x);
         if (!picOnly) tx.textContent=e.head||(e.x && linkTitle(e.x))||'(empty)';
@@ -20115,7 +20177,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const card=document.createElement('div'); card.className='ptl-card';
       for (const e of d.items){
         const key=keyOf(e), open=!!e.more && projTlOpen.has(key);
-        const it=document.createElement('div'); it.className='ptl-item tt-jump tt-'+(e.kind==='made'||e.kind==='done'?'prog':e.kind)+(open?' open':'');
+        const it=document.createElement('div'); it.className='ptl-item tt-jump tt-'+(e.kind==='made'||e.kind==='done'?'prog':e.kind)+(open?' open':''); if (e.x && e.x.done!=null) it._rec=findDone(e.x.done);
         it.style.borderLeftColor = isPerm(e.t) ? '' : tierVar(e.t.tier);
         const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
         const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmmDay(e.at);
@@ -24390,10 +24452,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const edit=full=>{ trackOpen.add(key); trackEditNote=n.id; trackEditDraft=null; trackEditFull=!!full; renderTrackView(); };
       cbtn('✎', 'Edit this note', ()=>edit(false));
       cbtn('◎', 'Edit this note in full screen', ()=>edit(true));
-      cbtn('⧉', 'Copy its text', b=>copyNoteText(b, n.text||''));
+      cbtn('⧉', 'Copy its text, and the notes under it', b=>copyNoteText(b, trackNoteText(tr, n)));
     } else {
       const r=e.rec, l=e.l, [glyph, stWord]=TRACK_STATE[e.state]||['•',''], word=e.plan ? 'Planned' : stWord;
-      it.dataset.tid=r.id;
+      it.dataset.tid=r.id; it._rec=r;
       tm.textContent=e.plan && !r.doAt ? '' : hhmmDay(e.at);
       // a project is completed from its card, and a Someday ticket is not on the board yet
       const canDone=e.state==='open' && !isProject(r) && tasks.includes(r);
@@ -24428,7 +24490,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         +'\n\n'+(open?'Click to fold':'Click to unfold')+' · right-click for more';
       it.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openTrackTicketMenu(e, ev.clientX, ev.clientY); });
       cbtn('✎', ro ? 'Open the ticket (read only)' : 'Open the ticket to edit it', ()=>openDetail(r, ro ? { readonly:true } : undefined));
-      cbtn('⧉', 'Copy its text', b=>copyNoteText(b, r.text||''));
+      cbtn('⧉', 'Copy all that is on it', b=>copyNoteText(b, recText(r)));
       if (open){
         if ((l.title||'').trim() || restT) sec((l.title||'').trim() ? 'The ticket' : '', textEl(String(r.text||'').trim()||'(untitled)'));
         if (brain) sec('Brainstorm', textEl(brain));
@@ -24769,7 +24831,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       trackSubMenuItem(e),
       ...trackJournalItems(e, x, y),
       ...entryTransferItems(trackNoteSrc(e), x, y),
-      { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(n.text||''); }catch(_){} } },
+      { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(trackNoteText(e.tr, n)); }catch(_){} } },
       { label:'Delete note', danger:true, fn:async ()=>{
         if (!await askConfirm('Delete this note from “'+(e.tr.name||'(untitled)')+'”?', (n.text||'').slice(0,120))) return;
         n.off=now(); n.ed=n.off; trackSave(); render(); } },
@@ -32792,7 +32854,7 @@ const SPRITES = {
       dot.title=dayStamp(t0)+' · '+agoWords(t0)+' · '+list.length+' ticket'+(list.length===1?'':'s');
       const card=document.createElement('div'); card.className='ptl-card';
       for (const x of list){
-        const it=document.createElement('div'); it.className='ptl-item done'; it.dataset.id=x.id;
+        const it=document.createElement('div'); it.className='ptl-item done'; it.dataset.id=x.id; it._rec=x;
         it.style.borderLeftColor=tierVar(x.tier); it.style.cursor='pointer';
         const line=document.createElement('div'); line.className='ptl-line';
         const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=clockOf(new Date(dateOf(x)));
@@ -32838,7 +32900,7 @@ const SPRITES = {
       prevT=t0;
       const col=document.createElement('div'); col.className='tl-day'; col.dataset.day=k;
       for (const x of list){
-        const c=document.createElement('div'); c.className='tl-card'; c.dataset.id=x.id;
+        const c=document.createElement('div'); c.className='tl-card'; c.dataset.id=x.id; c._rec=x;
         c.style.setProperty('--tc', tierVar(x.tier));
         const tx=document.createElement('span'); tx.className='tx'; tx.textContent=x.text||'(empty)'; c.append(tx); c.title=(x.text||'')+' — '+shortWhen(dateOf(x));
         const st=sub&&sub(x); if (st){ const s2=document.createElement('span'); s2.className='st'; s2.textContent=st.charAt(0).toUpperCase()+st.slice(1); c.prepend(s2); }
