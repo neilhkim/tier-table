@@ -4237,14 +4237,20 @@
   .tk-item.tk-note .ptl-tx{ white-space:pre-wrap; }
   .tk-item.tks-done .ptl-ic{ color:#79b874; }
   /* an open ticket's box: a click completes the ticket */
-  .tk-tl .tk-item .tk-check{ width:20px; height:20px; padding:0; border:2px solid var(--ink-soft); border-radius:6px; background:transparent; cursor:pointer;
+  .tk-tl .tk-item .tk-check, .ptl-item.plan .tk-check{ width:20px; height:20px; padding:0; border:2px solid var(--ink-soft); border-radius:6px; background:transparent; cursor:pointer;
     font:800 13px/1 ui-sans-serif,system-ui,sans-serif; color:transparent; }
-  .tk-tl .tk-item .tk-check:hover, .tk-tl .tk-item .tk-check:focus-visible{ background:#6cc36f; border-color:#6cc36f; color:#1b1b1f; }
+  .tk-tl .tk-item .tk-check:hover, .tk-tl .tk-item .tk-check:focus-visible, .ptl-item.plan .tk-check:hover, .ptl-item.plan .tk-check:focus-visible{ background:#6cc36f; border-color:#6cc36f; color:#1b1b1f; }
   /* how far a plan's day is; a click shows that day in Upcoming */
   .tk-badge.tk-plan{ border:0; cursor:pointer; background:color-mix(in srgb, #f0b429 30%, transparent); color:var(--ink); }
   .tk-badge.tk-plan:hover, .tk-badge.tk-plan.today{ background:#f0b429; color:#1b1b1f; }
   .tk-badge.tk-plan.late{ background:var(--tier-S); color:#fff; }
   .tk-add .dt-seg button{ padding:8px 11px; }
+  .plan-f{ display:flex; align-items:center; gap:5px; }
+  .plan-f > span{ font:700 11px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); white-space:nowrap; }
+  .ptl-item.plan .plan-tx{ cursor:pointer; }
+  .ptl-item.plan .plan-tx:hover{ color:var(--accent); }
+  .ptl-item.plan .ptl-line{ flex-wrap:wrap; }
+  .ptl-item.plan .plan-tx{ flex:1 1 90px; }
   .tk-add .jr-progadd-tiers{ align-self:center; }
   .tk-add .jr-progadd-tier{ width:auto; min-width:26px; height:26px; padding:0 5px; font-size:12px; }
   .tk-item.tks-forgot{ opacity:.65; }
@@ -18204,6 +18210,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const all=String(l.text||'').trim(), nl=all.indexOf(String.fromCharCode(10));
       return { t:pt, name, at:l.at, kind:'line', ic:DSEC_ICONS.log, x:l, key:'pl'+l.id, head:nl<0?all:all.slice(0,nl), more:nl<0?'':all.slice(nl+1).trim() };
     }) : [];
+    for (const t of projPlans(name)) extra.push({ t, name, at:trackPlanAtMs(t), kind:'line', ic:'📅', x:t, key:'pn'+t.id, head:firstLine(t.text)||'(untitled)', more:'' });
     // progress, as in Race's Compare: the project's own line, and one for each of its tickets
     // that has moved (each named at its right end)
     const series=[];
@@ -19033,7 +19040,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         head.append(c);
       };
       // (an open card says both in its body)
-      if (folded && !projectNextAction(proj)) hflag('No NA', 'No next action — click to see the tickets and set one', ()=>openProjCardPop(name, 'tickets'));
+      if (folded && !projectNextAction(proj)) hflag('No NxAc', 'No next action — click to see the tickets and set one', ()=>openProjCardPop(name, 'tickets'));
       if (folded && !(proj.dod||'').trim()) hflag('No DoD', 'No definition of done — click to write one', ()=>openProjDod(name));
       head.append(count);
       // REMNANT: a ↥ mark here said the project was promoted from a ticket; the header menu still offers turning it back
@@ -19571,13 +19578,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       e.preventDefault(); reorderProjectBefore(moving, null);
     });
   }
-  // The last few timeline lines, for the medium view. A click opens the whole timeline.
+  // The next plans and the last few timeline lines, for the medium view. A click opens the whole timeline.
   function projTlBrief(name){
     const box=document.createElement('div'); box.className='proj-tlb';
     const h=document.createElement('div'); h.className='proj-sec-lbl'; h.textContent='Timeline'; box.append(h);
     const ls=projTlLog(name).map(l=>{ const rec=l.done!=null ? findDone(l.done) : null; return { at:(rec && rec.completedAt)||l.at||0, t:rec ? '✓ '+(rec.text||'(untitled)') : String(l.text||'').trim() }; })
       .sort((a,b)=>b.at-a.at);
-    for (const l of ls.slice(0,4)){
+    // the two nearest plans first, late ones included
+    const plans=projPlans(name).sort((a,b)=>trackPlanAtMs(a)-trackPlanAtMs(b)).slice(0,2).map(t=>({ at:trackPlanAtMs(t), t:(t.doOn ? '📅 ' : 'Due: ')+(t.text||'(untitled)') }));
+    for (const l of [...plans, ...ls.slice(0,4)]){
       const row=document.createElement('div'); row.className='proj-tlb-row';
       const d=document.createElement('span'); d.className='d'; d.textContent=dayStamp(l.at).slice(5);
       const t=document.createElement('span'); t.className='t'; t.textContent=l.t.split('\n')[0]||'(image)';
@@ -19586,7 +19595,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       row.onclick=e=>{ e.stopPropagation(); openProjTimelinePop(name); };
       box.append(row);
     }
-    if (!ls.length){ const e=document.createElement('div'); e.className='pj-empty'; e.textContent='Nothing yet'; box.append(e); }
+    if (!ls.length && !plans.length){ const e=document.createElement('div'); e.className='pj-empty'; e.textContent='Nothing yet'; box.append(e); }
     return box;
   }
   // Reference and temp notes of a project: filed in it, or hung under its ticket or one of its tickets.
@@ -19702,12 +19711,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const projTlOpen=new Set();     // keys of unfolded entries — view state only
   const projTlDraft={};           // project name → the line being typed, so a redraw keeps it
   let projTlDay=null;             // the day the next line goes under (null = today)
+  let projTlKind='line';          // what the add box makes: 'line', or 'plan' (a ticket of the project, see planFields)
+  // the project's open tickets that have a day: they stand on the timeline as plans
+  const projPlans = name => projectMembers(name).filter(t=>!isNote(t) && planDayOf(t));
   const hhmm = ms => clockOf(ms);
   const hhmmDay = ms => WDAY3[new Date(ms).getDay()]+' '+hhmm(ms);
   // A project's timeline is its project ticket's Log: lines typed in, and a ✓ line for each
   // completed member (see logDone).
   const projTlLog = name => { const pt=projectTicketOf(findProject(name)); return pt ? (pt.log||[]) : []; };
-  const projTlCount = name => projTlLog(name).length;
+  const projTlCount = name => projTlLog(name).length+projPlans(name).length;
   // the ⏱ buttons say whether there is anything to see: a count when there is, faded when not
   const markTlBtn = (btn, n) => {
     btn.classList.toggle('ptl-empty', !n);
@@ -19715,7 +19727,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     btn.append(c);
     btn.title += n ? ' · '+n+' entr'+(n===1?'y':'ies') : ' · nothing yet';
   };
-  // The box on top: a dated line (past or future) for the timeline, and Fold all / Unfold all.
+  // The box on top: a dated line (past or future) or a plan for the timeline, and Fold all / Unfold all.
   function projTlTop(name, rerender, keys, noCopy){
     const top=document.createElement('div'); top.className='pj-tl-top';
     const row=document.createElement('div'); row.className='tk-add';
@@ -19723,12 +19735,28 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     date.value=projTlDay||todayKey(); date.title='The day this line belongs to — past or future';
     date.onchange=()=>{ projTlDay = (date.value && date.value!==todayKey()) ? date.value : null; };
     const ta=document.createElement('textarea'); ta.className='tk-ta'; ta.rows=1;
-    ta.placeholder='Add a line to the timeline…  (Ctrl+Enter adds it)';
+    const plan=projTlKind==='plan', pf=plan ? planFields() : null;
+    ta.placeholder=plan ? 'An appointment, an event, something to do…  (Ctrl+Enter adds it)' : 'Add a line to the timeline…  (Ctrl+Enter adds it)';
+    const refocus=()=>requestAnimationFrame(()=>{ const f=[...document.querySelectorAll('textarea[data-fkey="ptl:draft:'+CSS.escape(name)+'"]')].find(x=>x.offsetWidth); if (f) f.focus({ preventScroll:true }); });
+    const kind=document.createElement('div'); kind.className='dt-seg';
+    for (const [k,lbl,tip] of [['line','✎ Line','A dated line, kept on this timeline only'],['plan','📅 Plan','An event or something to do, with a Do-on day, a due date or both: makes a ticket of this project, listed in Upcoming']]){
+      const b=document.createElement('button'); b.type='button'; b.textContent=lbl; b.title=tip; b.classList.toggle('on', projTlKind===k);
+      b.onclick=()=>{ projTlKind=k; projTlDraft[name]=ta.value; rerender(); refocus(); };
+      kind.append(b);
+    }
     ta.value=projTlDraft[name]||''; ta.dataset.fkey='ptl:draft:'+name;
     ta.oninput=()=>{ projTlDraft[name]=ta.value; trackGrow(ta); };
-    const go=document.createElement('button'); go.className='rl-btn accent'; go.textContent='Add';
+    const go=document.createElement('button'); go.className='rl-btn accent'; go.textContent=plan ? 'Add plan' : 'Add';
     const commit=()=>{
       const text=(ta.value||'').trim(); if (!text){ ta.focus(); return; }
+      if (plan){
+        const pl=pf.read(); if (!pl) return;
+        const t=addPlanTicket(text, pl, { project:name, category:findProject(name)?.category||null, projectOrder:projOrderForInsert(name, null, null) });
+        t.order=orderForInsert(displayKeyFor(t.tier), null);
+        delete projTlDraft[name];
+        urgentPush=true; save(); render(); rerender(); refocus();
+        return;
+      }
       ensureProjectTickets();
       const pt=projectTicketOf(findProject(name)); if (!pt) return;
       // the chosen day, at the current clock time
@@ -19742,7 +19770,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     };
     go.onclick=commit;
     ta.onkeydown=e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); commit(); } };
-    row.append(date, ta, go);
+    row.append(kind, ...(plan ? pf.els : [date]), ta, go);
     top.append(row);
     if (keys.length){
       const anyOpen=keys.some(k=>projTlOpen.has(k));
@@ -19974,18 +20002,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (rec) ev.push({ at:rec.completedAt||l.at, kind:'done', x:rec });
       else ev.push({ at:l.at, kind:'line', x:l });
     }
-    // what a fold hides: the rest of a line, or a completed ticket's brainstorm and notes
+    for (const t of projPlans(name)) ev.push({ at:trackPlanAtMs(t), kind:'plan', x:t });
+    // what a fold hides: the rest of a line, or a ticket's brainstorm and notes
     for (const e of ev){
       const all=String(e.x.text||'').trim(), nl=all.indexOf(String.fromCharCode(10));
       e.head = nl<0 ? all : all.slice(0,nl);
       e.more = e.kind==='line' ? (nl<0 ? '' : all.slice(nl+1).trim())
-        : [e.x.brain, ...(e.x.notes||[]).map(n=>n.text)].map(t=>String(t||'').trim()).filter(Boolean).join('\n\n');
+        : [e.kind==='plan' && nl>=0 ? all.slice(nl+1) : '', e.x.brain, ...(e.x.notes||[]).map(n=>n.text)].map(t=>String(t||'').trim()).filter(Boolean).join('\n\n');
     }
     const keyOf = e => e.kind+':'+e.x.id;
     wrap.append(projTlTop(name, rerender, ev.filter(e=>e.more).map(keyOf)));
     if (!ev.length){
       const e=document.createElement('div'); e.className='proj-empty';
-      e.textContent='Nothing yet — completed tickets and the lines you add appear here, by day.';
+      e.textContent='Nothing yet — plans, completed tickets and the lines you add appear here, by day.';
       wrap.append(e); return wrap;
     }
     ev.sort((a,b)=>b.at-a.at);   // newest first, like the Completed list
@@ -20011,16 +20040,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const card=document.createElement('div'); card.className='ptl-card';
       for (const e of d.items){
         const key=keyOf(e), open=!!e.more && projTlOpen.has(key);
-        const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':''); it._more=e.more||''; if (e.kind==='done') it._rec=e.x;
+        const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':''); it._more=e.more||''; if (e.kind!=='line') it._rec=e.x;
         // ▸ / ▾ when there is more to see; an empty slot otherwise, so the rows line up
         const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
-        const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmmDay(e.at);
+        const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=e.kind==='plan' && !(e.x.doOn && e.x.doAt) ? '' : hhmmDay(e.at);
         const tx=document.createElement('span'); tx.className='ptl-tx';
         const picOnly=e.kind==='line' && !e.head && picTitle(tx, e.x);
         if (!picOnly) tx.textContent=e.head||linkTitle(e.x)||'(untitled)';
         const line=document.createElement('div'); line.className='ptl-line'+(e.more?' more':''); line.append(fold,tm);
         if (e.kind==='done'){ const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent='✓'; line.append(ic, doneStarBtn(e.x, rerender)); if (e.x.doneStar) it.classList.add('starred'); }
+        if (e.kind==='plan'){
+          const c=document.createElement('button'); c.type='button'; c.className='ptl-ic tk-check'; c.textContent='✓'; c.title='Mark it done — completes the ticket'; c.setAttribute('aria-label', 'Mark it done');
+          c.onclick=ev2=>{ ev2.stopPropagation(); completeTicket(e.x); rerender(); };
+          line.append(c);
+          tx.classList.add('plan-tx'); tx.title='Open the ticket'; tx.onclick=ev2=>{ ev2.stopPropagation(); const id=e.x.id; if (editing && !detail.hidden) commitDetail(); const t=findTask(id); if (t) openDetail(t); };
+        }
         line.append(tx);
+        if (e.kind==='plan') line.append(...planBadges(e.x));
         it.append(line);
         if (e.more){
           line.onclick=ev2=>{ ev2.stopPropagation(); if (open) projTlOpen.delete(key); else projTlOpen.add(key); rerender(); };
@@ -20031,6 +20067,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           it.style.borderLeftColor=tierVar(e.x.tier);
           it.title=(e.x.text||'(untitled)')+'\n\nCompleted '+shortWhen(e.at)+' ('+agoWords(e.at)+'). Right-click to delete it for good.';
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openCompletedMenu(e.x, ev2.clientX, ev2.clientY); });
+        } else if (e.kind==='plan'){
+          it.style.borderLeftColor=tierVar(e.x.tier);
+          it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openTicketMenu(e.x, ev2.clientX, ev2.clientY, rerender); });
         } else {
           it.title='Added for '+shortWhenDay(e.at)+' — right-click to delete';
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation();
@@ -23655,23 +23694,65 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const trackDraft = {};              // track id → the note being written, so a re-render keeps it
   const trackDraftImgs = {};          // track id → { imgs } pasted into that draft, not yet added
   let trackDraftDay = null;           // the date the next note goes under (null = today)
-  // ── plans ── a plan on a track is a ticket with a Do-on day, linked to the track. So it is also
+  // ── plans ── a plan on a track or a project's timeline is a ticket with a Do-on day, a due date
+  // or both, linked to the track or filed in the project. So it is also
   // on the board and in Upcoming, and completing it in any of these places completes it in all.
   let trackAddKind='note';            // what the add box makes: 'note' or 'plan'
-  let trackPlanDay=null, trackPlanAt='';   // the next plan's day (null = tomorrow) and time
+  let planDoOn=null, planAt='', planDue='';   // the next plan's Do-on day (null = tomorrow, '' = none), its time, and its due date
   let trackPlanTier='C';              // its tier ('BL' = Backlog): the one picked last, kept per device
   try{ const v=localStorage.getItem('tier-table-tk-plan-tier'); if (v==='BL' || TIER_UNIVERSE.includes(v)) trackPlanTier=v; }catch(_){ }
-  // It is made "never forget", or one far ahead would be forgotten before its day comes.
-  function addTrackPlan(tr, p){
-    const t=newTask(p.text, p.tier==='BL' ? null : p.tier, { doOn:p.day, doAt:normHm(p.at), forgetExempt:true, imgs:p.imgs });
-    tasks.push(t);
+  // The fields of a new plan, the same on a track and on a project: Do on and its time, Due, tier.
+  // read() gives { doOn, at, due, tier }, or null (and the caret goes to Do on) when no day is set.
+  function planFields(){
+    const inp=(type, val, title, key, fn)=>{ const i=document.createElement('input'); i.type=type; i.className='tk-date'; i.value=val; i.title=title; i.dataset.fkey='plan:'+key; i.onchange=()=>fn(i.value); return i; };
+    const box=(name, ...els)=>{ const d=document.createElement('div'); d.className='plan-f'; const l=document.createElement('span'); l.textContent=name; d.append(l, ...els); return d; };
+    const on=inp('date', planDoOn==null ? ymdAdd(todayKey(), 1) : planDoOn, 'The day you plan to do it (clear it for none)', 'on', v=>{ planDoOn=normYmd(v)||''; });
+    const at=inp('time', planAt, 'A time on that day (optional)', 'at', v=>{ planAt=v; });
+    const due=inp('date', planDue, 'The day it has to be done by (optional)', 'due', v=>{ planDue=normYmd(v)||''; });
+    // only the tiers that the board shows, or the new ticket could be hidden there
+    if (trackPlanTier!=='BL') trackPlanTier=displayKeyFor(trackPlanTier);
+    const tiers=document.createElement('div'); tiers.className='jr-progadd-tiers';
+    for (const k of [...TIER_UNIVERSE.filter(k=>activeTiers.includes(k)), 'BL']){
+      const b=document.createElement('button'); b.type='button'; b.className='jr-progadd-tier'+(trackPlanTier===k?' on':''); b.textContent=k;
+      b.style.setProperty('--t', tierVar(k)); b.title=k==='BL' ? 'Put its ticket in the Backlog' : 'Put its ticket in Tier '+k;
+      b.onclick=()=>{ trackPlanTier=k; try{ localStorage.setItem('tier-table-tk-plan-tier', k); }catch(_){ }
+        for (const x of tiers.children) x.classList.toggle('on', x===b); };
+      tiers.append(b);
+    }
+    return { els:[box('Do on', on, at), box('Due', due), tiers], read(){
+      const doOn=normYmd(on.value), d=normYmd(due.value);
+      if (!doOn && !d){ on.focus(); return null; }
+      return { doOn, at:doOn ? normHm(at.value) : null, due:d, tier:trackPlanTier };
+    } };
+  }
+  // The ticket of a plan. It is made "never forget", or one far ahead would be forgotten before
+  // its day comes. The time and due date are for this one only; the Do-on day stays for the next.
+  function addPlanTicket(text, pl, extra){
+    const t=newTask(text, pl.tier==='BL' ? null : pl.tier, Object.assign({ doOn:pl.doOn, doAt:pl.at, due:pl.due, forgetExempt:true }, extra));
+    tasks.push(t); planAt=''; planDue='';
+    return t;
+  }
+  function addTrackPlan(tr, text, pl, imgs, sub){
+    const t=addPlanTicket(text, pl, { imgs });
     setTrackLink(tr, t.id, true, true);
-    trackLinkOf(tr, t.id).sub=p.sub ? p.sub.id : null;
+    trackLinkOf(tr, t.id).sub=sub ? sub.id : null;
     trackSave(); render();
+  }
+  // the day an open ticket stands on in a timeline: its Do-on day, else its due date
+  const planDayOf = t => isNote(t) || isProject(t) ? normYmd(t.doOn) : normYmd(t.doOn)||normYmd(t.due);
+  // one badge for each date of a plan, e.g. 📅 3d and Due Jan 12; a click shows that day in Upcoming
+  function planBadges(t){
+    const mk=(day, txt, isDue)=>{
+      const n=dueDaysAway(day), b=document.createElement('button'); b.type='button'; b.className='tk-badge tk-plan'+(n<0?' late':n===0?' today':'');
+      b.textContent=txt+dueLabel(day); b.title=(isDue ? 'Due ' : 'Do on ')+ymdLong(day)+(isDue ? '' : doAtSfx(t))+' — show this day in Upcoming';
+      b.onclick=ev=>{ ev.stopPropagation(); closeProjCardPop(); xferClose(); if (isDue && datesShow==='doon') datesShow='all'; goToDatesDay(day); };
+      return b;
+    };
+    return [t.doOn && mk(t.doOn, '📅 '), !isNote(t) && !isProject(t) && normYmd(t.due) && mk(t.due, 'Due ', true)].filter(Boolean);
   }
   // a plan stands on its day at its time; one with no time goes after the timed ones
   function trackPlanAtMs(t){
-    const [y,m,d]=ymdParts(t.doOn), [hh,mm]=(t.doAt||'23:59').split(':').map(Number);
+    const [y,m,d]=ymdParts(planDayOf(t)), [hh,mm]=(t.doOn && t.doAt || '23:59').split(':').map(Number);
     return new Date(y, m-1, d, hh, mm).getTime();
   }
   const trackSubPick = {};            // track id → the subtrack id picked for new notes ('' = main)
@@ -23799,14 +23880,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   // Everything on a track as timeline events. A ticket stands where it happened: a completed
   // one on the day it was completed, a forgotten one on the day it went, an open one on its
-  // Do-on day, anything else still live on the day it was made.
+  // Do-on day or due date, anything else still live on the day it was made.
   function trackEvents(tr){
     const ev=[];
     for (const l of tr.links){
       if (l.off) continue;
       const got=trackRecOf(l.tid); if (!got) continue;
       const r=got.rec;
-      if (got.state==='open' && r.doOn){ ev.push({ kind:'tk', tr, l, rec:r, state:'open', plan:true, at:trackPlanAtMs(r), day:r.doOn }); continue; }
+      if (got.state==='open' && planDayOf(r)){ ev.push({ kind:'tk', tr, l, rec:r, state:'open', plan:true, at:trackPlanAtMs(r), day:planDayOf(r) }); continue; }
       const at = (got.state==='done' ? r.completedAt : got.state==='forgot' ? (r.forgottenAt||r.createdAt) : r.createdAt) || l.at;
       ev.push({ kind:'tk', tr, l, rec:r, state:got.state, at, day:dayKeyOf(at) });
     }
@@ -24348,10 +24429,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const arow=document.createElement('div'); arow.className='tk-add';
     const date=document.createElement('input'); date.type='date'; date.className='tk-date';
     const plan=trackAddKind==='plan';
-    date.value=plan ? trackPlanDay||ymdAdd(todayKey(), 1) : trackDraftDay||todayKey();
-    date.title=plan ? 'The day it is planned for' : 'The day this note belongs to — past or future';
+    date.value=trackDraftDay||todayKey();
+    date.title='The day this note belongs to — past or future';
     date.dataset.fkey='tk:date';
-    date.onchange=()=>{ if (plan){ trackPlanDay=normYmd(date.value); return; } trackDraftDay = (date.value && date.value!==todayKey()) ? date.value : null; };
+    date.onchange=()=>{ trackDraftDay = (date.value && date.value!==todayKey()) ? date.value : null; };
     const ta=document.createElement('textarea'); ta.className='tk-ta'; ta.rows=1;
     ta.placeholder=plan ? 'An appointment, an event, something to do…  (Ctrl+Enter adds it)' : 'A visit, a payment, a call, what was decided…  (Ctrl+Enter adds it)';
     ta.value=trackDraft[tr.id]||''; ta.dataset.fkey='tk:draft:'+tr.id;
@@ -24361,28 +24442,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const redraw=()=>{ trackDraft[tr.id]=ta.value; renderTrackView(); requestAnimationFrame(()=>{ const f=$('#track-view textarea[data-fkey="tk:draft:'+tr.id+'"]'); if (f) f.focus(); }); };
     bindImagePaste(ta, ()=>dImgs, redraw);
     const kind=document.createElement('div'); kind.className='dt-seg';
-    for (const [k,lbl,tip] of [['note','✎ Note','A dated note, kept on this track only'],['plan','📅 Plan','An event or something to do on a day: also makes a ticket, listed in Upcoming']]){
+    for (const [k,lbl,tip] of [['note','✎ Note','A dated note, kept on this track only'],['plan','📅 Plan','An event or something to do, with a Do-on day, a due date or both: also makes a ticket, listed in Upcoming']]){
       const b=document.createElement('button'); b.type='button'; b.textContent=lbl; b.title=tip; b.classList.toggle('on', trackAddKind===k);
       b.onclick=()=>{ trackAddKind=k; redraw(); };
       kind.append(b);
     }
-    const time=document.createElement('input'); time.type='time'; time.className='tk-date'; time.value=trackPlanAt; time.title='A time of day (optional)';
-    time.dataset.fkey='tk:time'; time.onchange=()=>{ trackPlanAt=time.value; };
-    const tiers=document.createElement('div'); tiers.className='jr-progadd-tiers';
-    for (const k of [...TIER_UNIVERSE, 'BL']){
-      const b=document.createElement('button'); b.type='button'; b.className='jr-progadd-tier'+(trackPlanTier===k?' on':''); b.textContent=k;
-      b.style.setProperty('--t', tierVar(k)); b.title=k==='BL' ? 'Put its ticket in the Backlog' : 'Put its ticket in Tier '+k;
-      b.onclick=()=>{ trackPlanTier=k; try{ localStorage.setItem('tier-table-tk-plan-tier', k); }catch(_){ }
-        for (const x of tiers.children) x.classList.toggle('on', x===b); };
-      tiers.append(b);
-    }
+    const pf=plan ? planFields() : null;
     const go=document.createElement('button'); go.className='rl-btn accent'; go.textContent=plan ? 'Add plan' : 'Add';
     const commit=()=>{
       const text=(ta.value||'').trim(); if (!text && (plan || !dImgs.imgs.length)) { ta.focus(); return; }
       if (plan){
-        const day=normYmd(date.value); if (!day){ date.focus(); return; }
-        delete trackDraft[tr.id]; delete trackDraftImgs[tr.id]; trackPlanAt='';
-        addTrackPlan(tr, { text, day, at:time.value, tier:trackPlanTier, imgs:dImgs.imgs, sub:trackSubs(tr).find(s=>String(s.id)===subPick.value)||null });
+        const pl=pf.read(); if (!pl) return;
+        const day=pl.doOn||pl.due;
+        delete trackDraft[tr.id]; delete trackDraftImgs[tr.id];
+        addTrackPlan(tr, text, pl, dImgs.imgs, trackSubs(tr).find(s=>String(s.id)===subPick.value)||null);
         // after the redraw's own scroll corrections, which take two frames
         setTimeout(()=>{
           $('#track-view .tk-tl > .ptl-day[data-day="'+day+'"]')?.scrollIntoView({ block:'nearest' });
@@ -24427,7 +24500,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const s=await askNewSub(tr);   // redraws the view; the new subtrack is then the pick
       if (s){ trackSubPick[tr.id]=String(s.id); renderTrackView(); }
     };
-    arow.append(kind, date, ...(plan ? [time, tiers] : []), subPick, ta, go);
+    arow.append(kind, ...(plan ? pf.els : [date]), subPick, ta, go);
     ab.append(al);
     if (!trackAddShut){ ab.append(arow); renderImageStrip(ab, dImgs, true, redraw); }
     top.append(ab);
@@ -24589,10 +24662,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       }
       ic.textContent=canDone ? '✓' : glyph;
       if (e.plan){
-        const n=dueDaysAway(r.doOn), b=document.createElement('button'); b.type='button'; b.className='tk-badge tk-plan'+(n<0?' late':n===0?' today':'');
-        b.textContent='📅 '+dueLabel(r.doOn); b.title=ymdLong(r.doOn)+' — show this day in Upcoming';
-        b.onclick=ev=>{ ev.stopPropagation(); goToDatesDay(r.doOn); };
-        marks.append(b);
+        marks.append(...planBadges(r));
       }
       const own=firstLine(r.text)||'(untitled)';
       if ((l.title||'').trim()){
@@ -24610,7 +24680,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (restT) mark('…', 'More text — click to unfold');
       it._more=[restT, brain && 'Brainstorm: '+brain, ...notes.map(x=>'Note: '+x.text.trim())].filter(Boolean).join('\n\n');
       const st=document.createElement('span'); st.className='tk-st'; st.textContent=word; marks.append(st);
-      line.title=word+(e.state==='done' ? ' '+shortWhen(e.at) : e.state==='forgot' ? ' '+shortWhen(e.at) : (e.plan ? ' for '+ymdLong(r.doOn)+doAtSfx(r) : '')+', made '+shortWhen(r.createdAt||l.at))
+      line.title=word+(e.state==='done' ? ' '+shortWhen(e.at) : e.state==='forgot' ? ' '+shortWhen(e.at) : (e.plan ? ' for '+ymdLong(e.day)+doAtSfx(r) : '')+', made '+shortWhen(r.createdAt||l.at))
         +'\n\n'+(open?'Click to fold':'Click to unfold')+' · right-click for more';
       it.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openTrackTicketMenu(e, ev.clientX, ev.clientY); });
       cbtn('✎', ro ? 'Open the ticket (read only)' : 'Open the ticket to edit it', ()=>openDetail(r, ro ? { readonly:true } : undefined));
