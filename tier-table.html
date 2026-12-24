@@ -4251,8 +4251,6 @@
   .tk-badge.tk-plan:hover, .tk-badge.tk-plan.today{ background:#f0b429; color:#1b1b1f; }
   .tk-badge.tk-plan.late{ background:var(--tier-S); color:#fff; }
   .tk-add .dt-seg button{ padding:8px 11px; }
-  .pj-grip{ float:left; margin:0 5px 0 -3px; padding:0 3px; color:var(--muted); cursor:grab; touch-action:none; user-select:none; line-height:1.4; }
-  .pj-row.pj-moving{ opacity:.75; outline:2px solid var(--accent); cursor:grabbing; }
   .plan-f{ display:flex; align-items:center; gap:5px; }
   .plan-f > span{ font:700 11px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); white-space:nowrap; }
   .ptl-item.plan .plan-tx{ cursor:pointer; }
@@ -4914,9 +4912,10 @@
   .note.collapsed{ touch-action:none; }
   /* note drag, like a ticket drag: the original dims in place, a ghost follows the pointer, and
      a glowing bar on a neighbour's edge marks where it will land */
-  .note.dragging{ opacity:.35; }
-  .note.note-ghost{ position:fixed; z-index:1000; margin:0; pointer-events:none; cursor:grabbing; box-shadow:0 16px 36px rgba(0,0,0,.5); opacity:.96; transform:rotate(1.2deg); }
-  .notes-grid.note-dragover{ outline:1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset:3px; border-radius:9px; }
+  .note.dragging, .pj-row.dragging{ opacity:.35; }
+  .pj-row[data-nid]{ position:relative; padding-right:28px !important; }
+  .note.note-ghost, .pj-row.note-ghost{ position:fixed; z-index:1000; margin:0; pointer-events:none; cursor:grabbing; box-shadow:0 16px 36px rgba(0,0,0,.5); opacity:.96; transform:rotate(1.2deg); }
+  .notes-grid.note-dragover, .pj-list.note-dragover{ outline:1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset:3px; border-radius:9px; }
   #note-ins{ position:fixed; z-index:999; width:3px; border-radius:2px; background:var(--accent); box-shadow:0 0 8px var(--accent), 0 0 2px var(--accent); pointer-events:none; display:none; }
   .note.collapsed .ntxt{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; height:auto; -webkit-mask-image:none; mask-image:none; }
   .note.collapsed .ntxt.empty{ color:var(--muted); font-style:italic; }
@@ -4924,8 +4923,8 @@
   .note.view{ cursor:pointer; }
   /* ⠿ in the bottom-right corner of every note (open, shut or being edited): drag it to reorder */
   .note{ padding-right:22px; }
-  .note .drag{ position:absolute; bottom:4px; right:4px; color:var(--muted); font-weight:700; font-size:13px; line-height:1; cursor:grab; opacity:.5; touch-action:none; padding:3px 4px; border-radius:5px; user-select:none; }
-  .note .drag:hover{ opacity:1; color:var(--accent); background:rgba(128,128,128,.14); }
+  .note .drag, .pj-row .drag{ position:absolute; bottom:4px; right:4px; color:var(--muted); font-weight:700; font-size:13px; line-height:1; cursor:grab; opacity:.5; touch-action:none; padding:3px 4px; border-radius:5px; user-select:none; }
+  .note .drag:hover, .pj-row .drag:hover{ opacity:1; color:var(--accent); background:rgba(128,128,128,.14); }
   .note .nedit{ width:100%; min-height:72px; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:7px; padding:8px; font-size:16px; line-height:1.45; resize:vertical; outline:none; }
   .note .nedit:focus{ border-color:var(--accent); }
   /* subnotes: under an open note, behind a thin line on the left */
@@ -18302,44 +18301,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const projDoneOpen={};
   const projPjOpen={};   // view state only, like projDoneOpen: folded by default when empty
   const projMapOpen={};       // project name → its notes map is shown on its card
-  // Drag a project note's row up or down to reorder it: with a mouse from anywhere on the row,
-  // with a finger from its ⠿ grip (the rest of the row still scrolls). The row moves as you drag.
-  // done(ids) gets the ids of the rows in their new order.
-  function pjRowDrag(row, id, done){
-    row.dataset.pjid=id;
-    const grip=document.createElement('span'); grip.className='pj-grip'; grip.textContent='⠿'; grip.title='Drag to reorder';
-    row.prepend(grip);
-    let moved=false;
-    row.addEventListener('click', e=>{ if (moved || e.target===grip){ moved=false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-    row.addEventListener('dragstart', e=>e.preventDefault());
-    row.addEventListener('pointerdown', e=>{
-      if (e.button!==0 || (e.pointerType!=='mouse' && e.target!==grip)) return;
-      moved=false;
-      const y0=e.clientY, pid=e.pointerId, list=row.parentElement;
-      const rows=()=>[...list.children].filter(r=>r.dataset.pjid);
-      const before=rows().map(r=>r.dataset.pjid).join();
-      let sc=list; while (sc && !(sc.scrollHeight>sc.clientHeight+1 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc=sc.parentElement;
-      const move=ev=>{
-        if (ev.pointerId!==pid) return;
-        if (!moved){ if (Math.abs(ev.clientY-y0)<5) return; moved=true; row.classList.add('pj-moving'); getSelection()?.removeAllRanges(); }
-        ev.preventDefault();
-        if (sc){ const r=sc.getBoundingClientRect(); if (ev.clientY<r.top+30) sc.scrollTop-=12; else if (ev.clientY>r.bottom-30) sc.scrollTop+=12; }
-        const rest=rows().filter(r=>r!==row), next=rest.find(r=>{ const b=r.getBoundingClientRect(); return ev.clientY<b.top+b.height/2; });
-        if (next){ if (row.nextSibling!==next) next.before(row); }
-        else if (row.previousSibling!==rest[rest.length-1]) rest[rest.length-1].after(row);
-      };
-      const stop=ev=>{
-        if (ev.pointerId!==pid) return;
-        window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', stop, true); window.removeEventListener('pointercancel', stop, true);
-        if (!moved) return;
-        row.classList.remove('pj-moving');
-        if (ev.type!=='pointerup' || !row.offsetWidth){ renderProjects(); return; }   // Esc closed the card meanwhile: nothing changes
-        const ids=rows().map(r=>r.dataset.pjid);
-        // after the click that follows the drop, so it does not open the note
-        setTimeout(()=>{ moved=false; if (row.isConnected && ids.join()!==before){ done(ids); save(); renderProjects(); } }, 0);
-      };
-      window.addEventListener('pointermove', move, true); window.addEventListener('pointerup', stop, true); window.addEventListener('pointercancel', stop, true);
-    });
+  // The project's notes on its card are dragged with the same code as the notes in the ticket info
+  // (nDrag): with a mouse from anywhere on a row, with a finger from its ⠿ grip.
+  function pjNotesDrag(list, task){
+    list.addEventListener('pointerdown', e=>{
+      const row=e.target.closest('.pj-row[data-nid]'), grip=!!e.target.closest('.drag');
+      if (e.button!==0 || !row || (e.pointerType!=='mouse' && !grip)) return;
+      if (grip) e.preventDefault();
+      let sheet=list; while (sheet && !(sheet.scrollHeight>sheet.clientHeight+1 && /auto|scroll/.test(getComputedStyle(sheet).overflowY))) sheet=sheet.parentElement;
+      nDrag={ grid:list, task, nid:row.dataset.nid, startX:e.clientX, startY:e.clientY, lastX:e.clientX, lastY:e.clientY, moved:false,
+              mode:'mouse', sheet, startScroll:0, holdTimer:null, overIndex:null, onCard:true };
+    }, true);
   }
   const pjNextOrder = name => Math.max(0, ...pjNotesOf(name).map(x=>x.projectOrder||0)) + 1000;
   // Right-click on a PJ note row: the conversions out of (and within) the PJ kind live here.
@@ -18979,7 +18951,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         // else on the panel (but its buttons, fields and tickets) moves it.
         if (e.pointerType!=='mouse'){
           const corner=e.target.closest('.proj-resize');
-          if (!edge && !corner && e.target.closest('button, input, textarea, select, a, [contenteditable="true"], .card, .pj-grip')) return;
+          if (!edge && !corner && e.target.closest('button, input, textarea, select, a, [contenteditable="true"], .card, .pj-row .drag')) return;
           e.stopPropagation();
           projPanelGesture(e, panel, proj, corner ? 'rb' : edge ? edge.classList[1] : null, cols, head,
             e.target.closest('.proj-head') ? 'head' : 'body');
@@ -19472,6 +19444,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           const em=document.createElement('div'); em.className='pj-empty'; em.textContent='No project notes yet — “+ Project note” adds one to the project ticket.';
           pl.append(em);
         }
+        if (ownNotes.length>1) pjNotesDrag(pl, pticket);
         for (const n of ownNotes){
           const row=document.createElement('div'); row.className='proj-done-row pj-row';
           if (n.color) row.style.borderLeftColor=noteColorHex(n.color);
@@ -19482,10 +19455,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           row.title=(n.text||'')+'\n\nA note of the project ticket “'+name+'” · click to open it';
           row.addEventListener('pointerdown', e=>e.stopPropagation());
           row.onclick=e=>{ e.stopPropagation(); n.expanded=true; openDetail(pticket); focusDetailNote(n.id); };
-          if (ownNotes.length>1) pjRowDrag(row, n.id, ids=>{
-            const at=x=>{ const i=ids.indexOf(String(x.id)); return i<0 ? ids.length : i; };
-            pticket.notes.sort((a,b)=>at(a)-at(b)); touch(pticket);
-          });
+          if (ownNotes.length>1){
+            row.dataset.nid=n.id;
+            const grip=document.createElement('span'); grip.className='drag'; grip.textContent='⠿'; grip.title='Drag to reorder'; grip.onclick=e=>e.stopPropagation();
+            row.append(grip);
+          }
           pl.append(row);
         }
         for (const n of pjList){
@@ -30906,7 +30880,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // slid a placeholder into the two-column grid on every move, which reflowed the notes under
   // the pointer and made the target jump about.
   function noteDragLift(){
-    const el=nDrag.grid.querySelector('.note[data-nid="'+cssEscape(nDrag.nid)+'"]'); if(!el) return;
+    const el=nDrag.grid.querySelector(':is(.note, .pj-row)[data-nid="'+cssEscape(nDrag.nid)+'"]'); if(!el) return;
     const r=el.getBoundingClientRect();
     nDrag.offX=nDrag.startX-r.left; nDrag.offY=nDrag.startY-r.top;
     const g=el.cloneNode(true); g.classList.add('note-ghost'); g.classList.remove('dragging');
@@ -30914,7 +30888,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const tas=el.querySelectorAll('textarea'), gtas=g.querySelectorAll('textarea');
     tas.forEach((t,i)=>{ if (gtas[i]) gtas[i].value=t.value; });
     g.style.width=r.width+'px'; g.style.height=r.height+'px';
-    document.body.append(g); nDrag.ghost=g; nDrag.node=el;
+    // a card's row is styled by the column it is in, so its ghost stays in there
+    (nDrag.onCard ? nDrag.grid.parentElement : document.body).append(g); nDrag.ghost=g; nDrag.node=el;
     el.classList.add('dragging');
     nDrag.grid.classList.add('note-dragover');
   }
@@ -30928,7 +30903,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!nDrag.ghost) noteDragLift();
     if (nDrag.ghost){ nDrag.ghost.style.left=(x-nDrag.offX)+'px'; nDrag.ghost.style.top=(y-nDrag.offY)+'px'; }
     const grid=nDrag.grid, ins=noteInsEl();
-    const cards=[...grid.querySelectorAll('.note')].filter(c=>c.dataset.nid!==nDrag.nid);
+    const cards=[...grid.querySelectorAll('.note, .pj-row[data-nid]')].filter(c=>c.dataset.nid!==nDrag.nid);
     if (!cards.length){ ins.style.display='none'; nDrag.overIndex=null; return; }
     // the note under the pointer, or failing that the nearest one, decides the slot; which
     // half of it the pointer is on says before or after
@@ -31012,17 +30987,28 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function endNote(cancelled){
     if (!nDrag) return;
     clearTimeout(nDrag.holdTimer);
-    const {task,grid,nid,overIndex,moved,mode}=nDrag;
+    const {task,grid,nid,overIndex,moved,mode,onCard}=nDrag;
+    if (onCard && !grid.offsetWidth) cancelled=true;   // the card was closed (Esc) or drawn again meanwhile
     if (cancelled!==true && moved && overIndex!=null){
       // overIndex counts the notes without the dragged one, which is exactly the list after
       // it has been taken out
       const from=task.notes.findIndex(n=>String(n.id)===nid);
-      if (from>=0){ const [m]=task.notes.splice(from,1); task.notes.splice(Math.min(overIndex,task.notes.length),0,m); }
+      if (from>=0){ const [m]=task.notes.splice(from,1); 
+        // the card does not list empty notes, so count only the ones it shows
+        const next=onCard ? task.notes.filter(n=>!noteEmpty(n))[overIndex] : task.notes[overIndex];
+        task.notes.splice(next ? task.notes.indexOf(next) : task.notes.length,0,m); }
     }
     nDrag.ghost?.remove();
     grid.classList.remove('note-dragover');
     const ins=document.getElementById('note-ins'); if (ins) ins.style.display='none';
     nDrag=null;
+    if (onCard){
+      if (!moved) return;   // a plain click: the row opens its note
+      const eat=ev=>{ ev.preventDefault(); ev.stopPropagation(); };   // the click that follows a drop
+      window.addEventListener('click', eat, true);
+      setTimeout(()=>{ window.removeEventListener('click', eat, true); if (cancelled!==true) touch(task); save(); renderProjects(); }, 0);
+      return;
+    }
     renderNotesInto(grid,task); save();
     if (cancelled!==true && !moved && (mode==='mouse'||mode==='pending')){
       const n=noteById(task,nid); if(n) setNoteExpanded(task,grid,n,true);
