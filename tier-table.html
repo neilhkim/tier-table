@@ -664,11 +664,18 @@
   /* on mobile the search rail drops below the panels instead of squeezing them */
   @media (max-width:700px), (hover:none) and (pointer:coarse){
     #proj{ flex-direction:column; }
-    /* a phone: the page scrolls (the board), not a strip of fixed height inside it, which came out
-       no taller than its content and so could not scroll at all */
+    /* a phone: ONE thing scrolls up and down, the page (the board). The strip is as tall as its
+       cards and scrolls only sideways. A strip that scrolled inside the page stopped a swipe at its
+       own end, with the last card still below the screen, until another swipe moved the page. */
     body.projview #board{ overflow-y:auto; }
     #proj, .proj-main{ flex:0 0 auto; }
-    .proj-strip{ flex:0 0 auto; height:85dvh; }   /* its list scrolls inside; the page scrolls on to the side column */
+    .proj-strip{ flex:0 0 auto; }
+    #proj-cols{ overflow-x:auto; overflow-y:hidden; }
+    #proj .proj-arrow{ display:none; }   /* they sit half-way down the strip, now far off the screen */
+    /* nothing inside a card or the side column catches an up-down swipe either */
+    #proj .proj-panel .proj-note-input{ max-height:none; }
+    #proj .proj-done-list, #proj .proj-side-tl{ max-height:none; overflow-y:visible; }
+    #proj .pg-svg{ touch-action:pan-y; }
     .proj-side{ width:100%; position:static; max-height:none; }
     .proj-side-grip{ display:none; }
     .proj-results{ max-height:40vh; }
@@ -18451,9 +18458,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     };
     // near the strip's edges, carry on scrolling it so far projects can be reached
     const edgeScroll=(x,y)=>{
-      const c=cols.getBoundingClientRect();
+      const c=projSeen(cols);
       if (x < c.left+30) cols.scrollLeft-=12; else if (x > c.right-30) cols.scrollLeft+=12;
-      if (y < c.top+30) cols.scrollTop-=12; else if (y > c.bottom-30) cols.scrollTop+=12;
+      if (y < c.top+30) projScrollY(cols, -12); else if (y > c.bottom-30) projScrollY(cols, 12);
     };
     const move=ev=>{
       st.lx=ev.clientX; st.ly=ev.clientY;
@@ -18598,6 +18605,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Lift a panel to drag it. It follows the pointer; a dashed box shows where it would land; and
   // an empty column waits after the last one. Held near an edge of the strip, the strip scrolls
   // on by itself. drop(true) puts the panel where the box is, drop(false) puts it back.
+  // On a phone the page scrolls up and down, not the strip of cards.
+  const projPageScrolls = cols => getComputedStyle(cols).overflowY==='hidden';
+  // Scroll the cards up or down while one is dragged near an edge. The page stops where the cards end.
+  function projScrollY(cols, dy){
+    if (!projPageScrolls(cols)){ cols.scrollTop+=dy; return; }
+    if (dy<0 || cols.getBoundingClientRect().bottom>innerHeight-80) boardEl.scrollTop+=dy;
+  }
+  // The box whose edges scroll the cards: the strip, or on a phone the screen below the top bar.
+  function projSeen(cols){
+    const c=cols.getBoundingClientRect();
+    if (!projPageScrolls(cols)) return { left:c.left, right:c.right, top:Math.max(c.top, 0), bottom:Math.min(c.bottom, innerHeight) };
+    return { left:c.left, right:c.right, top:Math.max(0, $('#bar-wrap').getBoundingClientRect().bottom), bottom:innerHeight };
+  }
   function freeLift(panel, proj, cols, x0, y0){
     const r=panel.getBoundingClientRect(), EDGE=40, WAIT=250;
     const gap=document.createElement('div'); gap.className='proj-fgap'; gap.style.height=r.height+'px';
@@ -18614,11 +18634,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (gap._col!==col || gap._next!==next){ gap._col=col; gap._next=next; col.insertBefore(gap, next); }
     };
     const tick=t=>{
-      const c=cols.getBoundingClientRect(), dt=Math.min(50, Math.max(0, t-last)); last=t;
+      const c=projSeen(cols), dt=Math.min(50, Math.max(0, t-last)); last=t;
       const dx = x>c.right-EDGE ? 1 : x<c.left+EDGE ? -1 : 0;
-      const dy = y>Math.min(c.bottom, innerHeight)-EDGE ? 1 : y<Math.max(c.top, 0)+EDGE ? -1 : 0;
+      const dy = y>c.bottom-EDGE ? 1 : y<c.top+EDGE ? -1 : 0;
       since = dx||dy ? since||t : 0;
-      if (since && t-since>WAIT){ cols.scrollLeft+=dx*dt*.7; cols.scrollTop+=dy*dt*.7; }
+      if (since && t-since>WAIT){ cols.scrollLeft+=dx*dt*.7; if (dy) projScrollY(cols, dy*dt*.7); }
       aim();
       raf=requestAnimationFrame(tick);
     };
@@ -18741,8 +18761,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // an open project card pop-up is drawn again too; the view itself only while it is shown
     if (pcardOpen()){ drawProjCardPop(); if (view!=='proj') return; }
     // a redraw (folding a panel, dropping one) keeps the strip where it was scrolled to
-    const was=$('#proj-cols'), x=was ? was.scrollLeft : 0, y=was ? was.scrollTop : 0;
+    // (on a phone the page itself is what scrolls)
+    const was=$('#proj-cols'), x=was ? was.scrollLeft : 0, y=was ? was.scrollTop : 0, page=boardEl.scrollTop;
     renderProjectsInto($('#proj'), null);
+    if (page) boardEl.scrollTop=page;
     const is=$('#proj-cols'); if (is && (x || y)){ is.scrollLeft=x; is.scrollTop=y; }
   }
   // only: draw just that project's panel into root (the pop-up card), without the view's top bar
