@@ -4009,7 +4009,13 @@
   #askc .msg{ font-weight:600; font-size:13px; line-height:1.5; white-space:pre-wrap; }
   #askc .sub{ white-space:pre-wrap; }
   #askc .sub{ margin-top:7px; font-weight:500; font-size:11.5px; line-height:1.45; color:var(--muted); }
-  #askc .btns{ margin-top:15px; display:flex; gap:8px; justify-content:flex-end; }
+  #askc .btns{ margin-top:15px; display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; }
+  #askc-see{ margin-right:auto; }
+  #askc .box:has(#askc-view:not([hidden])){ width:min(560px,calc(100vw - 32px)); }
+  #askc-view{ margin-top:10px; max-height:45vh; overflow:auto; padding:9px 11px; border:1px solid var(--line); border-radius:8px;
+    background:var(--surface-2); font-size:12.5px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+  #askc-view .av-meta{ color:var(--muted); font-size:11.5px; margin-bottom:6px; }
+  #askc-view img{ display:block; max-width:100%; max-height:180px; margin-top:8px; border-radius:6px; }
   #askc .btns button{ cursor:pointer; font-weight:800; font-size:12px; line-height:1; border-radius:8px; padding:9px 14px;
     border:1px solid var(--line); background:transparent; color:var(--ink-soft); }
   #askc .btns button:hover{ color:var(--ink); background:rgba(128,128,128,.14); }
@@ -4245,6 +4251,8 @@
   .tk-badge.tk-plan:hover, .tk-badge.tk-plan.today{ background:#f0b429; color:#1b1b1f; }
   .tk-badge.tk-plan.late{ background:var(--tier-S); color:#fff; }
   .tk-add .dt-seg button{ padding:8px 11px; }
+  .pj-grip{ float:left; margin:0 5px 0 -3px; padding:0 3px; color:var(--muted); cursor:grab; touch-action:none; user-select:none; line-height:1.4; }
+  .pj-row.pj-moving{ opacity:.75; outline:2px solid var(--accent); cursor:grabbing; }
   .plan-f{ display:flex; align-items:center; gap:5px; }
   .plan-f > span{ font:700 11px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); white-space:nowrap; }
   .ptl-item.plan .plan-tx{ cursor:pointer; }
@@ -5458,7 +5466,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     <div class="box">
       <div class="msg" id="askc-msg"></div>
       <div class="sub" id="askc-sub"></div>
+      <div id="askc-view" tabindex="0" hidden></div>
       <div class="btns">
+        <button id="askc-see" hidden></button>
         <button id="askc-no">No <span style="opacity:.6">(N)</span></button>
         <button id="askc-yes" class="danger">Yes <span style="opacity:.75">(Y)</span></button>
       </div>
@@ -16740,7 +16750,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     delete p.pjNotes;
   }
-  const projDaysLeft = p => p.emptySince==null ? Infinity : forgetDaysProj - (now()-p.emptySince)/DAY;
+  // only an empty project is forgotten, and not one whose ticket is set to Never forget
+  const projDaysLeft = p => p.emptySince==null || projectTicketOf(p)?.forgetExempt ? Infinity : forgetDaysProj - (now()-p.emptySince)/DAY;
   // ── project due dates ──
   // Stored as 'YYYY-MM-DD' and compared as calendar days, never as instants: "due today" has
   // to stay true all day, and a timestamp subtraction would flip it over at some hour of the
@@ -18291,6 +18302,45 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const projDoneOpen={};
   const projPjOpen={};   // view state only, like projDoneOpen: folded by default when empty
   const projMapOpen={};       // project name → its notes map is shown on its card
+  // Drag a project note's row up or down to reorder it: with a mouse from anywhere on the row,
+  // with a finger from its ⠿ grip (the rest of the row still scrolls). The row moves as you drag.
+  // done(ids) gets the ids of the rows in their new order.
+  function pjRowDrag(row, id, done){
+    row.dataset.pjid=id;
+    const grip=document.createElement('span'); grip.className='pj-grip'; grip.textContent='⠿'; grip.title='Drag to reorder';
+    row.prepend(grip);
+    let moved=false;
+    row.addEventListener('click', e=>{ if (moved || e.target===grip){ moved=false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+    row.addEventListener('dragstart', e=>e.preventDefault());
+    row.addEventListener('pointerdown', e=>{
+      if (e.button!==0 || (e.pointerType!=='mouse' && e.target!==grip)) return;
+      moved=false;
+      const y0=e.clientY, pid=e.pointerId, list=row.parentElement;
+      const rows=()=>[...list.children].filter(r=>r.dataset.pjid);
+      const before=rows().map(r=>r.dataset.pjid).join();
+      let sc=list; while (sc && !(sc.scrollHeight>sc.clientHeight+1 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc=sc.parentElement;
+      const move=ev=>{
+        if (ev.pointerId!==pid) return;
+        if (!moved){ if (Math.abs(ev.clientY-y0)<5) return; moved=true; row.classList.add('pj-moving'); getSelection()?.removeAllRanges(); }
+        ev.preventDefault();
+        if (sc){ const r=sc.getBoundingClientRect(); if (ev.clientY<r.top+30) sc.scrollTop-=12; else if (ev.clientY>r.bottom-30) sc.scrollTop+=12; }
+        const rest=rows().filter(r=>r!==row), next=rest.find(r=>{ const b=r.getBoundingClientRect(); return ev.clientY<b.top+b.height/2; });
+        if (next){ if (row.nextSibling!==next) next.before(row); }
+        else if (row.previousSibling!==rest[rest.length-1]) rest[rest.length-1].after(row);
+      };
+      const stop=ev=>{
+        if (ev.pointerId!==pid) return;
+        window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', stop, true); window.removeEventListener('pointercancel', stop, true);
+        if (!moved) return;
+        row.classList.remove('pj-moving');
+        if (ev.type!=='pointerup' || !row.offsetWidth){ renderProjects(); return; }   // Esc closed the card meanwhile: nothing changes
+        const ids=rows().map(r=>r.dataset.pjid);
+        // after the click that follows the drop, so it does not open the note
+        setTimeout(()=>{ moved=false; if (row.isConnected && ids.join()!==before){ done(ids); save(); renderProjects(); } }, 0);
+      };
+      window.addEventListener('pointermove', move, true); window.addEventListener('pointerup', stop, true); window.addEventListener('pointercancel', stop, true);
+    });
+  }
   const pjNextOrder = name => Math.max(0, ...pjNotesOf(name).map(x=>x.projectOrder||0)) + 1000;
   // Right-click on a PJ note row: the conversions out of (and within) the PJ kind live here.
   function openPJNoteMenu(n, x, y){
@@ -18929,7 +18979,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         // else on the panel (but its buttons, fields and tickets) moves it.
         if (e.pointerType!=='mouse'){
           const corner=e.target.closest('.proj-resize');
-          if (!edge && !corner && e.target.closest('button, input, textarea, select, a, [contenteditable="true"], .card')) return;
+          if (!edge && !corner && e.target.closest('button, input, textarea, select, a, [contenteditable="true"], .card, .pj-grip')) return;
           e.stopPropagation();
           projPanelGesture(e, panel, proj, corner ? 'rb' : edge ? edge.classList[1] : null, cols, head,
             e.target.closest('.proj-head') ? 'head' : 'body');
@@ -19103,6 +19153,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           { label:'Shuffle tickets', fn:()=>shuffleProject(name) },
           { label:'Add tickets…', fn:()=>openProjAdd(name, e.clientX, e.clientY) },
           // the mirror of the ticket menu's "Turn into a project…"
+          { label:'∞ Never forget', active:!!projectTicketOf(proj)?.forgetExempt, fn:()=>{ ensureProjectTickets(); const pt=projectTicketOf(proj); if (pt) setTicketField(pt, 'forgetExempt', !pt.forgetExempt, pt.forgetExempt ? 'May be forgotten' : 'Never forget'); } },
           { label:'Turn back into a ticket…', fn:()=>projectToTicket(name) },
           { label:'Complete project…', fn:()=>completeProject(name) },
           { label:'Delete project', danger:true, fn:()=>deleteProject(name) },
@@ -19431,6 +19482,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           row.title=(n.text||'')+'\n\nA note of the project ticket “'+name+'” · click to open it';
           row.addEventListener('pointerdown', e=>e.stopPropagation());
           row.onclick=e=>{ e.stopPropagation(); n.expanded=true; openDetail(pticket); focusDetailNote(n.id); };
+          if (ownNotes.length>1) pjRowDrag(row, n.id, ids=>{
+            const at=x=>{ const i=ids.indexOf(String(x.id)); return i<0 ? ids.length : i; };
+            pticket.notes.sort((a,b)=>at(a)-at(b)); touch(pticket);
+          });
           pl.append(row);
         }
         for (const n of pjList){
@@ -22001,23 +22056,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       b.onclick=()=>{ quickEffort=(quickEffort===val?null:val); renderQuickEffort(); }; w.append(b);
     }
   }
-  function commitQuick(){
+  // reuse: an old ticket to put here in place of a new one
+  function commitQuick(reuse){
     const v=quickText.value.replace(/\s+$/,''); if (!v.trim()) return;
-    if (blockDuplicateTitle(v)){ quickText.focus(); quickText.select(); return; }
-    const sim = simNorm(v)!==simKeptNew ? similarTitleOf(v, null) : null;
+    const sim = reuse ? null : titleMatchOf(v, null);
     if (sim){
-      // opening a live one leaves the pad first, as the old Open did
-      const leave=()=>{ if (sim.where==='live'){ quickText.value=''; quick._returnToDetailId=null; closeQuickOnly(); } };
-      askSimilarTitle(sim, quickTarget, leave).then(reused=>{
-        if (reused){
-          if (sim.where==='live') return;
-          quickText.value=''; autosizeQuick();
-          quickFeed.textContent=(sim.where==='done'?'↻ Renewed':'↺ Revived')+' "'+firstLine(sim.x.text)+'"'; quickFeed.classList.add('ok');
-          quickText.focus();
-          return; }
+      const pr=quick._subtaskParentId!=null ? findTask(quick._subtaskParentId) : null;
+      askSimilarTitle(sim, quickTarget, pr ? 'the family of “'+firstLine(pr.text)+'”' : '').then(x=>{
+        if (x){ commitQuick(x); return; }
+        if (sim.exact){ quickText.focus(); quickText.select(); return; }
         simKeptNew=simNorm(v); commitQuick(); quickText.focus();
       });
       return;
+    }
+    if (!reuse && blockDuplicateTitle(v)){ quickText.focus(); quickText.select(); return; }
+    if (reuse){   // it may be the very ticket this pad was opened for
+      const kid=quick._newParentForChildId ?? (quick._splitPhase==='parent' ? quick._splitFromId : null), pa=quick._subtaskParentId;
+      if ((kid!=null && !canSetParent(kid, reuse.id)) || (pa!=null && !canSetParent(reuse.id, pa))){ askNotice('That ticket is already in this family, so it cannot go here.'); quickText.focus(); return; }
     }
     simKeptNew='';
     const key=quickTarget;
@@ -22026,7 +22081,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     let cat=quickCat, tc=quickTime;
     if (catFilter && cat!==catFilter) cat=catFilter;
     if (timeFilter.length && !timeFilter.includes(tc)) tc=timeFilter[0];
-    const t=newTask(v.trim(), key==='BL'?null:key, { category:cat, timec:tc, mark:$('#quick-mark').value.trim(), effort:quickEffort, estimate:quickEffort?EFFORT_EST[quickEffort]:null, brain:$('#quick-brain').value });
+    const t=reuse || newTask(v.trim(), key==='BL'?null:key, { category:cat, timec:tc, mark:$('#quick-mark').value.trim(), effort:quickEffort, estimate:quickEffort?EFFORT_EST[quickEffort]:null, brain:$('#quick-brain').value });
+    if (reuse) takePlaceOf(t, { parentId:quick._subtaskParentId, category:cat, timec:tc, mark:$('#quick-mark').value.trim(), effort:quickEffort, estimate:quickEffort?EFFORT_EST[quickEffort]:null, brain:$('#quick-brain').value }, key==='BL'?null:key);
     if (quick._emDefaults){ t.emImportance=quick._emDefaults.emImportance||null; t.emUrgency=quick._emDefaults.emUrgency||null; }
     if (quick._subtaskParentId!=null) t.parentId=quick._subtaskParentId;
     // remember what this pad session made, so the detail panel can flag it on the way back
@@ -22042,7 +22098,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     t.order=orderForInsert(disp, quick._beforeId);
     quick._beforeId=null;
-    tasks.push(t);
+    if (!reuse) tasks.push(t);
     // a ticket born into a family (daughter / split / new-parent) adopts that family's tier
     if (t.parentId!=null){ moveFamilyToTier(t, t.tier); adoptFamilyCategory(t); }
     // split flow: first ticket becomes the parent, then subsequent ones are sisters
@@ -22090,8 +22146,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (e.key==='Enter' && !e.shiftKey){ e.preventDefault(); commitQuick(); }
   });
   $('#quick-x').onclick=closeQuick;
-  $('#quick-add').onclick=commitQuick;
-  $('#quick-add-top').onclick=commitQuick;
+  $('#quick-add').onclick=()=>commitQuick();
+  $('#quick-add-top').onclick=()=>commitQuick();
   $('#quick-split-finish').onclick=finishSplit;
   $('#quick-split-finish-top').onclick=finishSplit;
   $('#quick-done').onclick=closeQuick;
@@ -22826,7 +22882,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Deliberately not native confirm(): that dialog only answers to Enter/Esc, and the
   // requested flow is a literal "Y" keypress.
   const askcEl=$('#askc');
-  let askcResolve=null;
+  let askcResolve=null, askcDismiss=false;   // askcDismiss: the answer that Esc and a click outside give
   // Where the user last acted (a click, a right-click, or the field a key was typed in): the Y/N,
   // notice and text popups open next to it instead of in the middle of the page.
   let lastActPt=null;
@@ -22862,6 +22918,18 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const s=document.createElement('span'); s.style.opacity='.7'; s.textContent='('+k+')'; f.append(s); return f; };
     if (notice) yes.textContent='OK'; else yes.replaceChildren(lbl(opts && opts.yes || 'Yes', 'Y'));
     $('#askc-no').replaceChildren(lbl(opts && opts.no || 'No', 'N'));
+    askcDismiss=!!(opts && opts.dismiss);
+    // opts.view: gives an element to look at inside the popup, before answering
+    const see=$('#askc-see'), vw=$('#askc-view'), mk=opts && opts.view;
+    see.hidden=!mk; vw.hidden=true; vw.replaceChildren();
+    if (mk){
+      see.replaceChildren(lbl('👁 View it', 'V'));
+      see.onclick=()=>{
+        if (!vw.firstChild) vw.append(mk());
+        vw.hidden=!vw.hidden; see.replaceChildren(lbl(vw.hidden ? '👁 View it' : 'Hide it', 'V'));
+        placePopup(askcEl); if (!vw.hidden) vw.focus({ preventScroll:true });
+      };
+    }
     askcEl.hidden=false; placePopup(askcEl);
     yes.focus();
     return new Promise(res=>{ askcResolve=res; });
@@ -22949,13 +23017,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
   $('#askc-yes').onclick=()=>askcClose(true);
   $('#askc-no').onclick=()=>askcClose(false);
-  askcEl.onpointerdown=e=>{ if(e.target===askcEl) askcClose(false); };   // click the backdrop = No
+  askcEl.onpointerdown=e=>{ if(e.target===askcEl) askcClose(askcDismiss); };   // click the backdrop = No, unless the popup says otherwise
   // Capture phase and stopped propagation, so Y/N never leak into the board's own key handling.
   window.addEventListener('keydown', e=>{
     if (askcResolve){
       const k=e.key.toLowerCase();
       if (k==='y' || k==='enter'){ e.preventDefault(); e.stopPropagation(); askcClose(true); }
-      else if (k==='n' || k==='escape'){ e.preventDefault(); e.stopPropagation(); askcClose(false); }
+      else if (k==='n' || k==='escape'){ e.preventDefault(); e.stopPropagation(); askcClose(k==='escape' && askcDismiss); }
+      else if (k==='v' && !e.ctrlKey && !e.metaKey && !$('#askc-see').hidden){ e.preventDefault(); e.stopPropagation(); $('#askc-see').click(); }
       else { e.stopPropagation(); }   // swallow everything else while the popup owns the keyboard
       return;
     }
@@ -27793,18 +27862,21 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // leaves `editing` set, which every caller here treats as "still editing".
     // Only a title that was changed is checked: a ticket that already shares its name with another
     // (from a sync, or made before the rule) must still save its other edits untouched.
-    if (newText.trim() && titleKey(newText)!==titleKey(t.text) && blockDuplicateTitle(newText, t.id)){ detailText.focus(); detailText.select(); return; }
-    // a new ticket whose title is nearly one made before: ask once, then save as asked
-    if (detailIsNew && newText.trim() && simNorm(newText)!==simKeptNew && draftKind==='task'){
-      const sim=similarTitleOf(newText, t.id);
+    // a new ticket whose title is the same as, or nearly, one made before: ask first
+    if (detailIsNew && newText.trim() && draftKind==='task'){
+      const sim=titleMatchOf(newText, t.id);
       if (sim){
-        askSimilarTitle(sim, draftTier, fsugDropDraft).then(reused=>{
-          if (reused) return;
-          simKeptNew=simNorm(newText); if (editing===t) commitDetail();
+        const mother=t.parentId!=null ? findTask(t.parentId) : null;
+        askSimilarTitle(sim, draftTier, draftProject ? 'project “'+draftProject+'”' : mother ? 'the family of “'+firstLine(mother.text)+'”' : TIER_UNIVERSE.includes(draftTier) ? 'Tier '+draftTier : '').then(x=>{
+          if (editing!==t) return;
+          if (x){ useInsteadOfDraft(x, t); return; }
+          if (sim.exact){ detailText.focus(); detailText.select(); return; }
+          simKeptNew=simNorm(newText); commitDetail();
         });
         return;
       }
     }
+    if (newText.trim() && titleKey(newText)!==titleKey(t.text) && blockDuplicateTitle(newText, t.id)){ detailText.focus(); detailText.select(); return; }
     // Named drafts are intent, not scratch: Done commits them rather than discarding them.
     // Runs after the mother's title has cleared its own duplicate check, so a refused save
     // never leaves a batch of daughters hanging off a ticket that was not saved.
@@ -34540,22 +34612,37 @@ const SPRITES = {
     for (const x of someday) test(x, 'live');
     return best;
   }
-  // Asks, and resolves to true when the user chose to reuse the old ticket (already done here:
-  // revived, renewed or opened), false to make the new one anyway.
-  async function askSimilarTitle(m, tierWant, dropDraft){
+  // The ticket to ask about for a new title, or null. One with the very same title counts too
+  // (exact), as two live tickets cannot share a title.
+  function titleMatchOf(text, exceptId){
+    const dup=duplicateTitleOf(text, exceptId);
+    if (dup) return isNote(dup) || isProject(dup) ? null : { x:dup, where:'live', exact:true };
+    return simNorm(text)!==simKeptNew ? similarTitleOf(text, exceptId) : null;
+  }
+  // what the popup shows of the old ticket: where it is, its dates, and all that is written on it
+  function similarView(x){
+    const box=document.createElement('div'), meta=document.createElement('div'); meta.className='av-meta';
+    meta.textContent=[x.tier ? 'Tier '+x.tier : 'Backlog', x.project && 'Project: '+x.project, x.doOn && 'Do on '+ymdLong(x.doOn), x.due && 'Due '+ymdLong(x.due),
+      x.progress && x.progress+'%', x.createdAt && 'made '+dayStamp(x.createdAt)].filter(Boolean).join(' · ');
+    box.append(meta, recText(x));
+    for (const im of cardImages(x)){ const i=document.createElement('img'); i.src=im.src; i.alt=''; box.append(i); }
+    return box;
+  }
+  // Asks, and resolves to the old ticket when the user chose it, live again if it was not, or to
+  // null to go on with the new one. `place`: where the new one was going, e.g. 'project “House”'.
+  async function askSimilarTitle(m, tierWant, place){
     const x=m.x, title=firstLine(x.text)||'(untitled)';
     const when = m.where==='forgot' ? 'You made it before and it was forgotten '+(x.forgottenAt?agoWords(x.forgottenAt):'')+'.'
       : m.where==='done' ? 'You made it before and completed it '+(x.completedAt?agoWords(x.completedAt):'')+'.'
-      : 'It is still on the board'+(inSomeday(x)?' (Someday)':x.tier?' (Tier '+x.tier+')':' (Backlog)')+'.';
-    const verb = m.where==='forgot' ? '↺ Revive it' : m.where==='done' ? '↻ Renew it' : '↗ Open it';
-    const why = m.where==='live' ? 'Open that one instead of writing a second copy?'
-      : m.where==='done' ? 'Renew it instead: a fresh ticket with its notes and brainstorm. The completed one stays in Completed.'
-      : 'Use it again instead of a new one? It keeps its notes, brainstorm and history.';
-    const yes=await askConfirm('A ticket with nearly this title already exists:', '“'+title+'”\n\n'+when+' '+why,
-      { yes:verb, no:'Make a new one', plain:true });
-    if (!yes) return false;
-    if (dropDraft) dropDraft();
-    if (m.where==='live'){ save(); render(); openDetail(x); return true; }
+      : 'It is still on the board'+(inSomeday(x)?' (Someday)':x.tier?' (Tier '+x.tier+')':' (Backlog)')+(x.project ? ', in project “'+x.project+'”' : '')+'.';
+    const verb = m.where==='forgot' ? '↺ Revive it' : m.where==='done' ? '↻ Renew it' : 'Use that one';
+    const why = m.where==='done' ? '“Renew it” makes a fresh ticket with its notes and brainstorm; the completed one stays in Completed.'
+      : '“'+verb.replace(/^\S /, '')+'” keeps its notes, brainstorm and history.';
+    const fresh=await askConfirm(m.exact ? 'A ticket with this title already exists:' : 'A ticket with nearly this title already exists:',
+      '“'+title+'”\n\n'+when+' '+why+(place ? ' It goes to '+place+'.' : ''),
+      { yes:m.exact ? 'Change the title' : 'Make a new one', no:verb, plain:true, dismiss:true, view:()=>similarView(x) });
+    if (fresh) return null;
+    if (m.where==='live') return x;
     if (m.where==='done'){
       // a copy, so the completion stays on record (and in the streak)
       const tier=fsugTier(tierWant, x);
@@ -34564,12 +34651,53 @@ const SPRITES = {
         timec:x.timec||null, tags:[...(x.tags||[])], project:x.project && projectNames().includes(x.project) ? x.project : null,
         notes:(x.notes||[]).map(n=>({ id:noteSeq++, text:n.text, subs:copySubs(n), hl:n.hl||0, color:n.color||null, expanded:false, history:[] })) });
       t.history=[...(t.history||[]), { type:'tag', t:now(), label:'Renewed from the ticket completed '+shortWhen(x.completedAt||now()) }];
-      tasks.push(t); save(); revealRevived(t.id);
-      return true;
+      tasks.push(t);
+      return t;
     }
-    doRestore(forgotten, x, fsugTier(tierWant, x)); save();
-    revealRevived(x.id);
-    return true;
+    doRestore(forgotten, x, fsugTier(tierWant, x));
+    return findTask(x.id);
+  }
+  // Puts the old ticket x where the new one, d, was going: its project, mother, dates and the
+  // like. x keeps its own values where d has none. tier: undefined leaves x in its tier.
+  function takePlaceOf(x, d, tier){
+    if (inSomeday(x) && (d.project || d.parentId!=null || tier!==undefined)) setTicketSomeday(x, false);
+    const mother=d.parentId!=null ? findTask(d.parentId) : null;
+    if (mother && x.parentId!==mother.id){
+      x.parentId=mother.id;
+      x.history.push({ type:'tag', t:now(), label:'Mother set: "'+(firstLine(mother.text)||'untitled')+'"' });
+      if (!isProject(mother)) tier=mother.tier;   // a family shares its tier
+    }
+    if (tier!==undefined) setTicketTier(x, tier);
+    if (d.project && findProject(d.project)){
+      setTicketProject(x, d.project);
+      if (typeof d.projectOrder==='number') x.projectOrder=d.projectOrder;
+    }
+    for (const k of ['doOn','doAt','due','emImportance','emUrgency']) if (d[k]) x[k]=d[k];
+    for (const k of ['category','timec','action','mark','effort','estimate','willing','waitingOn']) if (d[k] && !x[k]) x[k]=d[k];
+    x.special=[...new Set([...(x.special||[]), ...(d.special||[])])];
+    x.tags=[...new Set([...(x.tags||[]), ...(d.tags||[])])];
+    if ((d.brain||'').trim()) x.brain=[x.brain, d.brain].filter(b=>(b||'').trim()).join('\n\n');
+    (x.notes ||= []).push(...(d.notes||[])); (x.imgs ||= []).push(...(d.imgs||[]));
+    touch(x);
+  }
+  // The same for the new ticket t that is open in the sheet: all that points at t points at x
+  // after this, and t itself is dropped.
+  function useInsteadOfDraft(x, t){
+    if (dcMotherId===t.id && dcFilled().length && !dcCreateAll()) return;   // two of its draft daughters share a title: fix that first
+    if (t.parentId!=null && !canSetParent(x.id, t.parentId)){ askNotice('That ticket is the mother here, so it cannot also go under itself.'); return; }
+    closeOtherNoteEdits(t, null);
+    const more=detailContinuous, tier=TIER_UNIVERSE.includes(draftTier) ? draftTier : undefined;
+    takePlaceOf(x, { ...t, project:draftProject, projectOrder:draftProject===t.project ? t.projectOrder : null, category:draftCat, timec:draftTime, action:draftAction,
+      mark:$('#mark-input').value.trim(), brain:$('#brain-input').value, effort:effortOfEst(draftEst), estimate:draftEst, willing:draftWilling, special:draftSpecial, waitingOn:draftWaitingOn,
+      tags:draftTags, emImportance:draftEmImportance, emUrgency:draftEmUrgency }, tier);
+    for (const c of tasks) if (c.parentId===t.id) c.parentId = canSetParent(c.id, x.id) ? x.id : null;
+    for (const p of projects) if (String(p.nextId)===String(t.id)) p.nextId=x.id;
+    for (const c of tasks) if (c.nextChildId!=null && String(c.nextChildId)===String(t.id)) c.nextChildId=x.id;
+    shortlist=[...new Set(shortlist.map(id=>id===t.id ? x.id : id))];
+    for (const tr of liveTracks()) if (trackHas(tr, t.id)){ setTrackLink(tr, x.id, true, true); setTrackLink(tr, t.id, false, true); }
+    fsugDropDraft();
+    save(); render();
+    if (more) createTicketContinuous(more.key, more.toShortlist); else openDetail(x);
   }
   // the text that was already asked about and kept as new, so saving again does not ask twice
   let simKeptNew='';
