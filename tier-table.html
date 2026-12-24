@@ -638,15 +638,32 @@
   .proj-side-grip::after{ content:''; position:absolute; left:5px; top:30%; bottom:30%; width:2px; border-radius:2px; background:var(--line); opacity:0; transition:opacity .15s; }
   .proj-side-grip:hover::after, .proj-side-grip.on::after{ opacity:1; background:var(--accent); }
   .proj-side .proj-results{ flex:0 1 auto; max-height:40%; }
-  .proj-side-pg{ flex:0 0 auto; position:relative; }
-  .proj-side-tl{ flex:1 1 auto; min-height:120px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; }
+  /* every project shown, one row each: its name over a bar on one time axis (drawProjChart) */
+  .proj-ch{ flex:0 0 auto; position:relative; padding-top:18px; }
+  .pch-mon{ position:absolute; top:0; font:700 10px/14px ui-sans-serif,system-ui,sans-serif; color:var(--muted); white-space:nowrap; padding-left:3px; }
+  .pch-line{ position:absolute; top:0; bottom:0; width:1px; background:var(--line); pointer-events:none; }
+  .pch-line.today{ width:2px; margin-left:-1px; background:var(--accent); opacity:.55; }
+  .pch-row{ position:relative; display:block; width:100%; box-sizing:border-box; margin:0; padding:4px 0 5px; border:0; border-radius:6px; background:none; color:var(--ink); text-align:left; cursor:pointer; font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; }
+  .pch-row:hover, .pch-row.on{ background:color-mix(in srgb, var(--ink) 8%, transparent); }
+  .pch-top{ display:flex; align-items:baseline; gap:6px; padding:0 4px; }
+  .pch-nm{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pch-row.on .pch-nm{ font-weight:800; }
+  .pch-late{ flex:0 0 auto; color:var(--danger); font-size:11px; font-weight:700; }
+  .pch-pc{ flex:0 0 auto; color:var(--ink-soft); font:600 11px ui-monospace,monospace; }
+  .pch-track{ display:block; position:relative; height:9px; margin-top:4px; }
+  .pch-bar{ position:absolute; top:0; bottom:0; min-width:5px; border-radius:3px; overflow:hidden; background:color-mix(in srgb, var(--c) 40%, var(--surface)); }
+  .pch-fill{ position:absolute; left:0; top:0; bottom:0; background:var(--c); }
+  .pch-due{ position:absolute; top:-2px; bottom:-2px; width:3px; margin-left:-3px; border-radius:1px; background:var(--ink); }
+  .pch-row.late .pch-due{ background:var(--danger); }
+  .proj-ch-cmp{ align-self:flex-start; }
+  .proj-side-one{ flex:0 0 auto; display:flex; flex-direction:column; gap:8px; }
+  .proj-side-tl{ flex:1 1 auto; min-height:120px; overflow-y:auto; scrollbar-width:thin; display:flex; flex-direction:column; gap:8px; }
   .proj-side-h{ text-transform:none !important; letter-spacing:0 !important; font-size:14px !important; color:var(--ink) !important; margin-top:14px !important; }
   .proj-side-none{ color:var(--ink-soft); font-size:12px; }
   .proj-cols .proj-panel.side-on{ border-top-color:var(--accent); border-right-color:var(--accent); border-bottom-color:var(--accent); }
   .side-fold-h{ cursor:pointer; user-select:none; }
   .side-fold-h:hover{ opacity:.85; }
   .side-car{ display:inline-block; width:1.1em; opacity:.7; }
-  .proj-side h4.proj-side-sub{ margin:8px 0 4px; font-size:10px; }
   .proj-side h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
   #proj-search{ width:100%; padding:9px 11px; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; color:var(--ink); font-size:13px; line-height:1; outline:none; }
   #proj-search:focus{ border-color:var(--accent); }
@@ -675,7 +692,6 @@
     /* nothing inside a card or the side column catches an up-down swipe either */
     #proj .proj-panel .proj-note-input{ max-height:none; }
     #proj .proj-done-list, #proj .proj-side-tl{ max-height:none; overflow-y:visible; }
-    #proj .pg-svg{ touch-action:pan-y; }
     .proj-side{ width:100%; position:static; max-height:none; }
     .proj-side-grip{ display:none; }
     .proj-results{ max-height:40vh; }
@@ -16246,8 +16262,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // The time window a progress chart shows ({ a, b } in ms), or null for all of it. It lasts
   // while one chart stays open, so ticking lanes in Compare keeps the zoom.
   let pgView=null, pgClipN=0;
-  // opt: { w, h } — the drawing's size, e.g. smaller for the Projects side column
-  function progSvg(series, opt={}){
+  function progSvg(series){
     // Whole days: each change is drawn at noon of its day, so one day's changes share one dot,
     // and the dot sits over the day the hover reads. sr.days keeps what happened on each day
     // (day key → lines), for the dot's title and the hover box. e.g. 25% at 9:10 and 50% at
@@ -16269,7 +16284,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     });
     const NS='http://www.w3.org/2000/svg';
     const el=(tag, at, txt)=>{ const e=document.createElementNS(NS,tag); for (const k in at) e.setAttribute(k, at[k]); if (txt!=null) e.textContent=txt; return e; };
-    const W=opt.w||600, H=opt.h||260, L=40, R=14, T=12, B=28, pw=W-L-R, ph=H-T-B;
+    const W=600, H=260, L=40, R=14, T=12, B=28, pw=W-L-R, ph=H-T-B;
     const all=series.flatMap(x=>x.pts);
     const DEnd=all.length ? Math.max(...all.map(x=>x[0])) : now();
     // at least a week wide, so a new ticket's few days do not stretch into repeated dates
@@ -16588,13 +16603,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let pgPicked=null;
   try{ const v=JSON.parse(localStorage.getItem('tier-table-pg-picked')); if (Array.isArray(v)) pgPicked=new Set(v); }catch(_){ }
   const pgSave=()=>{ try{ localStorage.setItem('tier-table-pg-picked', JSON.stringify([...pgPicked])); }catch(_){ } };
-  function openProgressCompare(runners){
+  // all: start with every lane ticked, and leave the kept ticks alone (Projects side column)
+  function openProgressCompare(runners, all){
     const items=runners.map((r,i)=>{
       const t = r.proj ? (projectTicketOf(r.proj) || r.t) : r.t;
       return t ? { key:(r.proj ? 'p:'+r.proj.name : 't:'+t.id), name:r.proj ? r.proj.name : (String(t.text||'').split(String.fromCharCode(10))[0] || '(untitled)'),
         t, p:r.p, color:PG_COLORS[i % PG_COLORS.length] } : null;
     }).filter(Boolean);
     if (!pgPicked) pgPicked=new Set(items.filter(x=>x.p>0).slice(0,6).map(x=>x.key));
+    const picked = all ? new Set(items.map(x=>x.key)) : pgPicked;
     pgView=null;
     const ov=progOverlay('prog-compare');
     ov.querySelector('.pg-t').textContent='Progress — compare';
@@ -16602,23 +16619,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     main.querySelector('.pg-list')?.remove();
     const list=document.createElement('div'); list.className='pg-list';
     const draw=()=>{
-      pgSave();
-      const shown=items.filter(x=>pgPicked.has(x.key));
+      if (!all) pgSave();
+      const shown=items.filter(x=>picked.has(x.key));
       body.replaceChildren(progSvg(shown.map(x=>({ pts:progPoints(x.t).pts, color:x.color, name:x.name }))));
       ov.querySelector('.pg-note').textContent = shown.length ? shown.length+' shown. Point at a line or dot for its name and date.' : 'Tick a lane on the left to show it.';
     };
     const acts=document.createElement('div'); acts.className='pg-acts';
-    const mk=(txt, fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='rl-btn'; b.textContent=txt; b.onclick=()=>{ fn(); list.querySelectorAll('input').forEach(c=>c.checked=pgPicked.has(c.value)); draw(); }; acts.append(b); };
-    mk('All', ()=>items.forEach(x=>pgPicked.add(x.key)));
-    mk('None', ()=>pgPicked.clear());
-    mk('Started', ()=>{ pgPicked.clear(); items.filter(x=>x.p>0).forEach(x=>pgPicked.add(x.key)); });
-    mk('Projects', ()=>{ pgPicked.clear(); items.filter(x=>x.key.startsWith('p:')).forEach(x=>pgPicked.add(x.key)); });
-    mk('Tasks', ()=>{ pgPicked.clear(); items.filter(x=>x.key.startsWith('t:')).forEach(x=>pgPicked.add(x.key)); });
+    const mk=(txt, fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='rl-btn'; b.textContent=txt; b.onclick=()=>{ fn(); list.querySelectorAll('input').forEach(c=>c.checked=picked.has(c.value)); draw(); }; acts.append(b); };
+    mk('All', ()=>items.forEach(x=>picked.add(x.key)));
+    mk('None', ()=>picked.clear());
+    mk('Started', ()=>{ picked.clear(); items.filter(x=>x.p>0).forEach(x=>picked.add(x.key)); });
+    mk('Projects', ()=>{ picked.clear(); items.filter(x=>x.key.startsWith('p:')).forEach(x=>picked.add(x.key)); });
+    mk('Tasks', ()=>{ picked.clear(); items.filter(x=>x.key.startsWith('t:')).forEach(x=>picked.add(x.key)); });
     list.append(acts);
     for (const x of items){
       const lb=document.createElement('label'); lb.className='pg-item';
-      const cb=document.createElement('input'); cb.type='checkbox'; cb.value=x.key; cb.checked=pgPicked.has(x.key);
-      cb.onchange=()=>{ if (cb.checked) pgPicked.add(x.key); else pgPicked.delete(x.key); draw(); };
+      const cb=document.createElement('input'); cb.type='checkbox'; cb.value=x.key; cb.checked=picked.has(x.key);
+      cb.onchange=()=>{ if (cb.checked) picked.add(x.key); else picked.delete(x.key); draw(); };
       const sw=document.createElement('span'); sw.className='pg-sw'; sw.style.background=x.color;
       const nm=document.createElement('span'); nm.className='pg-nm'; nm.textContent=x.name; nm.title=x.name;
       const pc=document.createElement('span'); pc.className='pg-pc'; pc.textContent=x.p+'%';
@@ -17448,15 +17465,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     save(); render(); if (editing && !detail.hidden) renderRelations();
   }
   // Clicking a project in the Family preview: its ticket info, its card in a pop-up, or the Projects view.
+  // scroll to a project's panel in the Projects view and light it up; false when it is not shown
+  function flashProjPanel(name){
+    const el=[...document.querySelectorAll('#proj-cols .proj-panel')].find(e=>e.dataset.project===name);
+    if (!el) return false;
+    // on a phone the page scrolls, under the top bar: stop below it
+    el.style.scrollMarginTop = projPageScrolls(el.closest('.proj-cols')) ? Math.round($('#bar-wrap').getBoundingClientRect().bottom)+8+'px' : '';
+    el.scrollIntoView({ inline:'center', block:'nearest', behavior:'smooth' });
+    el.classList.remove('found-flash'); void el.offsetWidth; el.classList.add('found-flash');
+    setTimeout(()=>el.classList.remove('found-flash'), 1600);
+    return true;
+  }
   function showProjectInProjects(name){
     commitDetail();
     setView('proj');
     const go=()=>{
-      const el=[...document.querySelectorAll('#proj-cols .proj-panel')].find(e=>e.dataset.project===name);
-      if (!el){ openProjectDetail(name); return; }   // filtered or paused out of the columns: its ticket, then
-      el.scrollIntoView({ inline:'center', block:'nearest', behavior:'smooth' });
-      el.classList.remove('found-flash'); void el.offsetWidth; el.classList.add('found-flash');
-      setTimeout(()=>el.classList.remove('found-flash'), 1600);
+      if (!flashProjPanel(name)) openProjectDetail(name);   // filtered or paused out of the columns: its ticket, then
     };
     requestAnimationFrame(()=>requestAnimationFrame(go));
   }
@@ -18151,20 +18175,22 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
   let projQuery='';
   // Right rail: on top, search across every live ticket and drag one straight into a panel
-  // (or drag a project's ticket out onto it); below, the timeline of the project you are
-  // looking at (drawProjSide); then the Short List.
+  // (or drag a project's ticket out onto it); below, a chart of every project shown
+  // (drawProjChart) and the timeline of the one you are looking at (drawProjSide); then the
+  // Short List.
   // the side column can be folded all the way in (kept per device)
   let projSideShut=false;
   try{ projSideShut=localStorage.getItem('tier-table-proj-side-shut')==='1'; }catch(_){ }
   // Projects side column: each part folds on a click of its heading (▾ open, ▸ folded).
-  // The folded ones are kept per device, e.g. {"tickets","progress"}. Existing Tickets and the
-  // Short List start folded; a device that saved its folds under the old key, when they started
-  // open, keeps its other folds and gets these two folded once.
-  let projSideFolds=new Set(['tickets','shortlist']);
+  // The folded ones are kept per device, e.g. {"tickets","chart"}. All but the chart start folded.
+  // Folds saved under the older key, from when the timeline started open, are kept, and the
+  // timeline is folded once.
+  let projSideFolds=new Set(['tickets','shortlist','timeline']);
   try{
-    const v=JSON.parse(localStorage.getItem('tier-table-proj-side-folds2')), old=JSON.parse(localStorage.getItem('tier-table-proj-side-folds'));
-    if (Array.isArray(v)) projSideFolds=new Set(v);
-    else if (Array.isArray(old)) for (const k of old) projSideFolds.add(k);
+    const kept=k=>{ const v=JSON.parse(localStorage.getItem('tier-table-proj-side-'+k)); return Array.isArray(v) ? v : null; };
+    const v=kept('folds3'), v2=kept('folds2');
+    if (v) projSideFolds=new Set(v);
+    else if (v2) projSideFolds=new Set([...v2, 'timeline']);
   }catch(_){ }
   // head: the heading to click; parts: what folds under it
   function sideFold(head, key, parts){
@@ -18174,7 +18200,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     head.addEventListener('click', e=>{
       if (e.target.closest('button,input,a')) return;
       if (projSideFolds.has(key)) projSideFolds.delete(key); else projSideFolds.add(key);
-      try{ localStorage.setItem('tier-table-proj-side-folds2', JSON.stringify([...projSideFolds])); }catch(_){ }
+      try{ localStorage.setItem('tier-table-proj-side-folds3', JSON.stringify([...projSideFolds])); }catch(_){ }
       sync();
     });
     sync();
@@ -18202,10 +18228,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       t.project=null; t.projectOrder=null;
       touch(t); render();
     });
-    // the timeline of the project you are looking at: the panel you last clicked or tapped
+    // the chart of every project shown, then the timeline of the one you are looking at: the
+    // panel you last clicked or tapped. They scroll together.
     const tl=document.createElement('div'); tl.className='proj-side-tl';
-    projSideBody=tl;
-    queueMicrotask(drawProjSide);   // the panels are built after this column; it needs them
+    const chH=document.createElement('h4'); chH.textContent='All projects';
+    chH.title='Each bar runs from the day the project was made to today, or on to its due date. The solid part is how much is done.';
+    const chart=document.createElement('div'); chart.className='proj-ch';
+    const cmp=document.createElement('button'); cmp.type='button'; cmp.className='rl-btn proj-ch-cmp'; cmp.textContent='📈 Compare lines';
+    cmp.title='How the progress of these projects moved over time, on one graph';
+    cmp.onclick=()=>openProgressCompare(projShownNow().map(p=>({ proj:p, p:projProgress(p) })), true);
+    sideFold(chH, 'chart', [chart, cmp]);
+    projSideBody=document.createElement('div'); projSideBody.className='proj-side-one';
+    tl.append(chH, chart, cmp, projSideBody);
+    // the panels are built after this column; both need them
+    queueMicrotask(()=>{ if (chart.isConnected){ drawProjChart(chart); cmp.hidden=!projShownNow().length; } drawProjSide(); });
     if (projSideW) side.style.setProperty('--side-w', projSideW+'px');
     const grip=document.createElement('div'); grip.className='proj-side-grip';
     grip.title='Drag to change the width — double-click to reset (touch: press and hold, then drag)';
@@ -18249,16 +18285,64 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     try{ localStorage.setItem('tier-table-proj-side-name', name); }catch(_){ }
     drawProjSide();
   }
+  // the projects whose panels are drawn, in the panels' order: what the filters and the sort left
+  const projShownNow = () => [...document.querySelectorAll('#proj-cols .proj-panel')].map(el=>findProject(el.dataset.project)).filter(Boolean);
+  // One row per project shown, on one time axis. Its bar runs from the day it was made to today,
+  // or on to its due date; the solid part is its progress. e.g. made Nov 1, due Jan 10, 40%: a
+  // bar from Nov 1 to Jan 10, solid for 40% of its length. A click goes to the project's panel.
+  function drawProjChart(box){
+    box.replaceChildren();
+    const list=projShownNow(), t=now();
+    if (!list.length){ const e=document.createElement('div'); e.className='proj-side-none'; e.textContent='No project to show.'; box.append(e); return; }
+    const rows=list.map(p=>{
+      const due=normYmd(p.due), a=projCreatedAt(p)||t, d=due ? dayKeyToMs(due)+DAY/2 : null;   // from noon to the end of the due day
+      return { p, due, a, d, b:Math.max(t, d||0), late:dueState(due)==='late', pc:projProgress(p) };
+    });
+    let A=Math.min(...rows.map(o=>Math.min(o.a, o.d||o.a))), B=Math.max(...rows.map(o=>o.b));
+    if (B-A<14*DAY) A=B-14*DAY;   // new projects only: still at least two weeks wide
+    const pct=ms=>100*(ms-A)/(B-A);
+    const line=(ms, cls)=>{ const l=document.createElement('span'); l.className='pch-line'+cls; l.style.left=pct(ms)+'%'; box.append(l); return l; };
+    // the first of each month, or of every 2nd, 3rd, 6th or 12th when there are many: at most 5 labels
+    const m0=new Date(A), months=(B-A)/(30*DAY), step=[1,2,3,6,12].find(n=>months/n<=5) || 12*Math.ceil(months/60);
+    for (let i=1;;i++){
+      const d=new Date(m0.getFullYear(), m0.getMonth()+i, 1); if (d.getTime()>=B) break;
+      if ((d.getFullYear()*12+d.getMonth())%step) continue;
+      line(d.getTime(), '');
+      if (pct(d.getTime())>88) continue;   // no room for its name
+      const m=document.createElement('span'); m.className='pch-mon'; m.style.left=pct(d.getTime())+'%';
+      m.textContent=MONTH_NAMES[d.getMonth()]+(d.getMonth()===0 || step>=12 ? " '"+String(d.getFullYear()).slice(2) : '');
+      box.append(m);
+    }
+    line(t, ' today');
+    for (const o of rows){
+      const name=o.p.name, row=document.createElement('button'); row.type='button';
+      row.className='pch-row'+(o.late?' late':''); row.dataset.project=name;
+      row.style.setProperty('--c', projectColorCss(o.p.color)||'var(--accent)');
+      row.title=name+'\n'+o.pc+'% done\nMade '+dayStamp(o.a)+(o.due ? '\nDue '+o.due+' ('+dueWords(o.due)+')' : '\nNo due date')+'\n\nClick to go to its card';
+      const el=(cls, txt)=>{ const x=document.createElement('span'); x.className=cls; if (txt!=null) x.textContent=txt; return x; };
+      const top=el('pch-top'); top.append(el('pch-nm', name));
+      if (o.late) top.append(el('pch-late', dueLabel(o.due)));
+      top.append(el('pch-pc', o.pc+'%'));
+      const track=el('pch-track'), bar=el('pch-bar'), fill=el('pch-fill');
+      bar.style.left=pct(o.a)+'%'; bar.style.width=(pct(o.b)-pct(o.a))+'%'; fill.style.width=o.pc+'%';
+      bar.append(fill); track.append(bar);
+      if (o.d){ const mk=el('pch-due'); mk.style.left=pct(o.d)+'%'; track.append(mk); }
+      row.append(top, track);
+      row.onclick=()=>{ projSideSet(name); flashProjPanel(name); };
+      box.append(row);
+    }
+  }
   function drawProjSide(){
     const box=projSideBody; if (!box || !box.isConnected) return;
     const panels=[...document.querySelectorAll('#proj .proj-cols .proj-panel')];
     if (!panels.some(el=>el.dataset.project===projSideName)) projSideName=panels[0]?.dataset.project || null;
     for (const el of panels) el.classList.toggle('side-on', el.dataset.project===projSideName);
-    const keep=box.scrollTop;
+    for (const el of document.querySelectorAll('#proj .pch-row')) el.classList.toggle('on', el.dataset.project===projSideName);
+    const scr=box.parentNode, keep=scr.scrollTop;
     box.innerHTML='';
     const h=document.createElement('h4'); h.className='proj-side-h';
-    if (!projSideName){ h.textContent='⏱ Timeline'; const e=document.createElement('div'); e.className='proj-side-none'; e.textContent='No project to show.'; box.append(h, e); return; }
-    h.textContent='⏱ '+projSideName; h.title='The timeline of this project. Click or tap another project to see its timeline here.';
+    if (!projSideName) return;
+    h.textContent='⏱ Timeline · '+projSideName; h.title='The timeline of this project. Click or tap another project to see its timeline here.';
     // in the project's colour, as its panel is (the CSS rule sets the plain colour with !important)
     const pcol=projectColorCss(findProject(projSideName)?.color);
     if (pcol) h.style.setProperty('color', pcol, 'important');
@@ -18270,30 +18354,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       return { t:pt, name, at:l.at, kind:'line', ic:DSEC_ICONS.log, x:l, key:'pl'+l.id, head:nl<0?all:all.slice(0,nl), more:nl<0?'':all.slice(nl+1).trim() };
     }) : [];
     for (const t of projPlans(name)) extra.push({ t, name, at:trackPlanAtMs(t), kind:'line', ic:'📅', x:t, key:'pn'+t.id, head:firstLine(t.text)||'(untitled)', more:'' });
-    // progress, as in Race's Compare: the project's own line, and one for each of its tickets
-    // that has moved (each named at its right end)
-    const series=[];
-    if (pt) series.push({ pts:progPoints(pt).pts, color:pcol||'var(--accent)', name });
-    tasks.filter(x=>x.project===name && !isProject(x) && ((x.progHist||[]).length || x.progress>0))
-      .forEach((x,i)=>series.push({ pts:progPoints(x).pts, color:PG_COLORS[i%PG_COLORS.length], name:String(x.text||'').split(String.fromCharCode(10))[0]||'(untitled)' }));
-    const pg=document.createElement('div'); pg.className='proj-side-pg';
-    pgView=null;
-    // drawn at the column's own width, so widening the column makes the chart wider, not taller
-    let pgW=0;
-    const drawPg=()=>{ const w=Math.round(pg.clientWidth); if (!w || Math.abs(w-pgW)<4) return; pgW=w; pg.replaceChildren(progSvg(series, { w:Math.max(240, w), h:190 })); };
-    pg.append(progSvg(series, { w:340, h:190 }));
-    requestAnimationFrame(drawPg);
-    new ResizeObserver(()=>{ if (pg.isConnected) drawPg(); }).observe(pg);
-    const pgH=document.createElement('h4'); pgH.className='proj-side-sub'; pgH.append('Progress');
-    sideFold(pgH, 'progress', [pg]);
-    const tlH=document.createElement('h4'); tlH.className='proj-side-sub'; tlH.append('Timeline');
-    box.append(h, pgH, pg, tlH);
     const tlBody=buildTicketsTimeline(list, { rerender:drawProjSide, close:()=>{}, title:name, extra,
       head:projTlTop(name, drawProjSide, [], true),
       empty:'Nothing yet — lines you add here, and this project’s tickets made, completed, logged or noted, appear here by day.' });
-    sideFold(tlH, 'timeline', [tlBody]);
-    box.append(tlBody);
-    box.scrollTop=keep;
+    sideFold(h, 'timeline', [tlBody]);
+    box.append(h, tlBody);
+    scr.scrollTop=keep;
   }
   function renderProjResults(box){
     box = box || $('#proj-results'); if(!box) return;
@@ -18785,7 +18851,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     else if (projSideShut){
       // the side column folded all the way in: only a thin strip to bring it back
       const tab=document.createElement('button'); tab.type='button'; tab.className='proj-side-tab'; tab.textContent='«';
-      tab.title='Show the side column (existing tickets, the timeline of the project you clicked last, Short List)';
+      tab.title='Show the side column (existing tickets, a chart of all the projects shown, the timeline of the project you clicked last, Short List)';
       tab.onclick=()=>{ projSideShut=false; try{ localStorage.setItem('tier-table-proj-side-shut','0'); }catch(_){ } renderProjects(); };
       root.append(wrap, tab);
     } else root.append(wrap, buildProjSide());
