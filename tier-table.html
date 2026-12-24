@@ -5319,6 +5319,7 @@
 .proj-tl-foot:hover{ border-color:var(--accent); color:var(--accent); }
 .proj-tl-foot .ptl-n{ font:700 12px/1 ui-monospace,monospace; color:var(--muted); }
 .proj-tl-foot.ptl-empty{ opacity:.6; }
+#pcard-pop .card{ cursor:pointer; touch-action:auto; }   /* a finger on a ticket scrolls the column */
 #pcard-pop .sheet{ width:calc(100% - 16px); max-width:none; height:calc(100dvh - 16px); max-height:none; box-sizing:border-box; padding:12px 14px; display:flex; flex-direction:column; }
 /* the bottom bar (z 300) would cover the card's foot: it goes under while the card is open */
 body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
@@ -19684,6 +19685,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       document.body.append(pcardEl);
       pcardEl.addEventListener('pointerdown', e=>{ if (e.target===pcardEl) closeProjCardPop(); });
       pcardEl.addEventListener('contextmenu', cardMenu);
+      // a click on a ticket opens it (the board's own press code does not reach this pop-up)
+      pcardEl.addEventListener('click', e=>{
+        const card=e.target.closest('.card');
+        if (!card || e.defaultPrevented || e.target.closest('button, a, input, .wgrip, .hgrip')) return;
+        const t=findTask(card.dataset.id); if (t) openDetail(t);
+      });
       pcardEl.querySelector('.x').onclick=closeProjCardPop;
       const ttl=pcardEl.querySelector('.pcard-t'); ttl.title='Click to go back to the unfolded card';
       ttl.onclick=()=>projFullToMedium(pcardEl._name);
