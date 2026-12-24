@@ -5757,7 +5757,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div class="field-label">Removability</div>
       <div class="seg" id="perm-row"></div>
       -->
-      <div class="field-label" data-k="type">Task / Note</div>
+      <div class="field-label" data-k="type">Ticket identity</div>
       <div class="seg" id="kind-row"></div>
       <div class="field-label" id="tier-lbl">Tier</div>
       <div class="seg" id="tier-row"></div>
@@ -23320,6 +23320,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // reachable without opening it. Each row toggles: picking the value already set clears it.
   // The open detail sheet keeps its own draft copies, so those are kept in step too, or
   // commitDetail() would write the pre-change value straight back over this one.
+  // A ticket whose willingness is High is set to Never forget. You can still turn that off after.
+  const KEPT_WILLING='Never forget (willingness is High)';
+  function keepWilling(t){
+    if (t.willing!=='high' || t.forgetExempt || isNote(t) || isProject(t)) return false;
+    t.forgetExempt=true; (t.history ||= []).push({ type:'tag', t:now(), label:KEPT_WILLING });
+    return true;
+  }
+  // true once Never forget was set or turned off on this ticket, so loading does not set it again
+  const forgetChosen = t => (t.history||[]).some(h=>h.label===KEPT_WILLING || /^(May be forgotten|Forget-exempt)/.test(h.label||''));
   function setTicketProp(t, prop, value, onAfter){
     const prev=t[prop]||null;
     const next=(prev===value) ? null : value;
@@ -23328,7 +23337,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const NAME={ category:'Category', effort:'Effort', willing:'Willingness', action:'Physical action', noteColor:'Colour', timec:'Time' };
     t.history.push({ type:'tag', t:now(), label:NAME[prop]+': '+(prev||'—')+' → '+(next||'—') });
     if (prop==='category') moveFamilyToCategory(t, next);
+    const kept=prop==='willing' && keepWilling(t);
     if (editing && editing.id===t.id){
+      if (kept){ draftExempt=true; renderForgetRow(); renderForgetNote(); }
       if (prop==='category'){ draftCat=next; renderCatBtns(); }
       else if (prop==='effort'){ draftEffort=next; draftEst=t.estimate; renderEstRow(); }
       else if (prop==='willing'){ draftWilling=next; renderWillingRow(); }
@@ -27845,6 +27856,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     logPropChanges(t, newMark, newBrain);
     t.mark=newMark;
     t.effort=effortOfEst(draftEst);
+    // High, but Never forget was turned off again before saving: remember that choice
+    if (draftWilling==='high' && t.willing!=='high' && !draftExempt) t.history.push({ type:'tag', t:now(), label:'May be forgotten' });
     t.willing=draftWilling;
     t.estimate=draftEst;
     t.brain=newBrain;
@@ -31050,7 +31063,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const val of ['low','medium','high']){
       const on=draftWilling===val; const b=document.createElement('button'); b.className=on?'on':''; b.textContent=WILLING_LABELS[val];
       if (on) b.style.background=WILLING_COLORS[val];
-      b.onclick=()=>{ draftWilling=(draftWilling===val?null:val); renderWillingRow(); }; w.append(b);
+      b.onclick=()=>{ draftWilling=(draftWilling===val?null:val); renderWillingRow();
+        if (draftWilling==='high' && !draftExempt && draftKind!=='project'){ draftExempt=true; renderForgetRow(); renderForgetNote(); dsecMarkSoon(); } }; w.append(b);
     }
   }
   // The box under the brainstorm field exists to make a URL in it clickable while it is being
@@ -36147,6 +36161,9 @@ const SPRITES = {
       // the sizes set on this device: card width and row height, the Backlog's width and height, columns, daughters
       const [w, rh, bw, bh, cw, sw]=here.sizes; setWidth(w); setRowH(rh); setBlW(bw); setBlH(bh); setColW(cw); setSubW(sw);
     }
+    { let kept=0;   // before the sweep, so none of them is forgotten by it
+      for (const t of [...tasks, ...someday]) if (t && !forgetChosen(t) && keepWilling(t)) kept++;
+      if (kept) setTimeout(()=>{ persistNow(); markPushPending(); }, 0); }
     sweep(); renderNoPush(); // caller decides whether this represents a real local change worth pushing
     setTimeout(()=>{ applyBookJelly(); takeInbox(); }, 0);   // what BookJelly and Thought Bubbles left for this copy
   }
@@ -38471,7 +38488,7 @@ const SPRITES = {
   }
   const allHave = (f) => { const l=selTickets(); return l.length && l.every(f); };
   const mark = (f) => allHave(f) ? '  ✓' : (selTickets().some(f) ? '  (some)' : '');
-  function setField(label, key, val){ bulk(label, t=>{ t[key]=val; if (key==='category') moveFamilyToCategory(t, val); }); }
+  function setField(label, key, val){ bulk(label, t=>{ t[key]=val; if (key==='category') moveFamilyToCategory(t, val); if (key==='willing') keepWilling(t); }); }
   function syncSelBar(){
     const bar=$('#selbar'); if (!bar) return;
     // nothing picked (also the case on the very first render, before the helpers below exist)
