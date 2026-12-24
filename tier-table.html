@@ -2600,6 +2600,7 @@
   .sl-item{ display:flex; align-items:center; gap:8px; background:var(--surface-2); border:1px solid var(--line-2); border-left:4px solid var(--tier-BL); border-radius:9px; padding:8px 10px; cursor:grab;
     -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
   .sl-item.dragging{ opacity:.35; }
+  .sl-touchover{ outline:2px solid var(--accent); outline-offset:-2px; }
   .sl-item .n{ flex:0 0 auto; font:800 11px/1 ui-monospace,monospace; color:var(--muted); width:16px; text-align:right; }
   .sl-item .t1{ flex:1; min-width:0; font-size:13px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
   .sl-item .mini{ flex:0 0 auto; cursor:pointer; font-weight:700; font-size:9px; line-height:1; letter-spacing:.05em; text-transform:uppercase; border-radius:5px; padding:5px 6px; border:0; white-space:nowrap; background:rgba(128,128,128,.16); color:var(--ink-soft); }
@@ -10144,6 +10145,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       row.addEventListener('dragstart', e=>{ row.classList.add('dragging'); e.dataTransfer.effectAllowed='copyMove';
         e.dataTransfer.setData('text/sl-reorder', String(id)); e.dataTransfer.setData('text/proj-add', String(id)); });
       row.addEventListener('dragend', ()=>row.classList.remove('dragging'));
+      slTouchHold(row, id, back);
       row.addEventListener('dragover', e=>{ if (![...(e.dataTransfer.types||[])].includes('text/sl-reorder')) return;
         e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect='move'; });
       row.addEventListener('drop', e=>{
@@ -10180,6 +10182,41 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     });
     rail.append(body);
     return rail;
+  }
+  // Touch on a Short List row: hold for its menu, then drag on to move it to another row's place.
+  // e.g. hold row 3, drag it up onto row 1: it becomes row 1.
+  function slTouchHold(row, id, redraw){
+    row._slId=id;
+    row.addEventListener('pointerdown', e=>{
+      if (e.pointerType==='mouse' || !e.isPrimary || e.target.closest('button')) return;
+      row.draggable=false;   // else the browser's own long-press drag takes the finger away
+      const x=e.clientX, y=e.clientY; let mode='pending', over=null;
+      const timer=setTimeout(()=>{ mode='held'; holdLock=true; navigator.vibrate?.(12); holdMenu(row, x, y); }, CARD_HOLD_MS);
+      const mark=el=>{ if (over===el) return; over?.classList.remove('sl-touchover'); over=el; over?.classList.add('sl-touchover'); };
+      const move=ev=>{
+        const far=Math.hypot(ev.clientX-x, ev.clientY-y);
+        if (mode==='pending'){ if (far>8) end(ev); return; }   // a scroll
+        if (mode==='held' && far>HOLD_SLOP){ mode='move'; closeCtx(); row.classList.add('dragging'); }
+        if (mode!=='move') return;
+        ev.preventDefault();
+        let el=document.elementFromPoint(ev.clientX, ev.clientY);
+        while (el && el._slId==null) el=el.parentElement;
+        mark(el && el!==row ? el : null);
+        if (ev.clientY<60) boardEl.scrollTop-=14; else if (ev.clientY>innerHeight-60) boardEl.scrollTop+=14;
+      };
+      function end(ev){
+        clearTimeout(timer); row.draggable=true; row.classList.remove('dragging');
+        for (const [t,f] of [['pointermove',move],['pointerup',end],['pointercancel',end]]) window.removeEventListener(t, f, true);
+        if (mode==='pending') return;
+        holdLock=false; lastDragEnd=now(); swallowClick();
+        const to=over; mark(null);
+        if (mode!=='move' || !to || ev.type!=='pointerup') return;
+        const fi=shortlist.indexOf(id), ti=shortlist.indexOf(to._slId);
+        if (fi<0 || ti<0) return;
+        shortlist.splice(ti, 0, ...shortlist.splice(fi, 1)); save(); redraw();
+      }
+      for (const [t,f] of [['pointermove',move],['pointerup',end],['pointercancel',end]]) window.addEventListener(t, f, true);
+    });
   }
   // "is it in the sequence" is asked from the ticket menu in every view
   const inShortlist = t => shortlist.some(x=>String(x)===String(t.id));
@@ -10318,7 +10355,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         // REMNANT: ▲ / ▼ buttons used to move a row one place up or down (added because touch
         // never fires HTML5 drag-and-drop). Removed on request: dragging a row is the way.
         item.append(n,t1, ttl, dbtn, done, rm);
-        // Single click selects (the brainstorm pane follows it). Double-click or a long press
+        // Single click selects (the brainstorm pane follows it). Double-click or a long mouse press
         // opens the full detail sheet instead, which is where the title can be edited.
         const openFull=()=>{ slSelected=id; openDetail(t); requestAnimationFrame(()=>{ detailText.focus(); detailText.select(); }); };
         item.addEventListener('dblclick', e=>{ e.preventDefault(); e.stopPropagation(); openFull(); });
@@ -10330,7 +10367,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         });
         let slHold=null, slHoldPt=null;
         const cancelHold=()=>{ clearTimeout(slHold); slHold=null; slHoldPt=null; };
+        slTouchHold(item, id, ()=>renderSL());
         item.addEventListener('pointerdown', e=>{
+          if (e.pointerType!=='mouse') return;          // a held finger opens the menu (slTouchHold)
           if (e.target.closest('button')) return;       // Remove has its own job
           if (e.button!==0) return;                     // right-click opens the menu, not the sheet
           slHoldPt={ x:e.clientX, y:e.clientY };
@@ -11163,7 +11202,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   // Touch on a reminder card. A plain drag scrolls the page. Hold still first, then drag:
   // from the corner it resizes every card; from anywhere else (but buttons, notes and a box
-  // you are typing in) it moves this card among the others. The new order is kept (m.rank).
+  // you are typing in) it opens the card's colour menu, and dragging on moves this card among the others. The new order is kept (m.rank).
   function remindTouchPress(e, card){
     if (e.pointerType==='mouse' || e.button!==0) return;
     const t=e.target, corner=t.closest('.rm-resize');
@@ -11176,7 +11215,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (st.mode!=='pending') return;
       navigator.vibrate?.(12); holdLock=true;
       if (corner){ st.mode='resize'; st.rs=remindResizeBegin(card, st.x, st.y); }
-      else { st.mode='held'; card.classList.add('rm-held'); }
+      else { st.mode='held'; card.classList.add('rm-held'); holdMenu(card.querySelector('.rm-text'), st.x, st.y); }
     }, CARD_HOLD_MS);
     const clearMarks=()=>{ for (const el of document.querySelectorAll('#remind-view .rm-before, #remind-view .rm-after')) el.classList.remove('rm-before','rm-after'); };
     // the element that scrolls the cards, so a card can be carried past the screen's edge
@@ -11187,7 +11226,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (st.mode==='pending'){ if (Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>8){ st.mode='none'; end(ev); } return; }
       ev.preventDefault();
       if (st.mode==='resize'){ st.rs.move(ev); return; }
-      if (st.mode==='held' && Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>4){ st.mode='move'; card.classList.remove('rm-held'); card.classList.add('rm-moving'); }
+      if (st.mode==='held' && Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>HOLD_SLOP){ st.mode='move'; closeCtx(); card.classList.remove('rm-held'); card.classList.add('rm-moving'); }
       if (st.mode!=='move') return;
       clearMarks(); st.over=null;
       const over=document.elementFromPoint(ev.clientX, ev.clientY)?.closest('#remind-view .rm-card');
@@ -11204,6 +11243,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       card.classList.remove('rm-held','rm-moving'); clearMarks();
       if (st.mode==='none' || st.mode==='pending') return;
       lastDragEnd=now();
+      if (st.mode==='held') swallowClick();
       if (st.mode==='resize'){ st.rs.end(); return; }
       if (st.mode==='move' && st.over && ev.type==='pointerup'){
         const ids=[...card.parentElement.children].map(c=>c.dataset.id).filter(id=>id!==card.dataset.id);
@@ -14634,23 +14674,25 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const clearJournalDropMarks = () => document.querySelectorAll('.jr-done-list.dragover')
     .forEach(el=>el.classList.remove('dragover'));
 
-  // Touch drag: HTML5 drag-and-drop does not exist on a phone, so a long press picks the row
-  // up and the finger carries it. The same 'jr-done-list' targets accept the drop, found by
+  // Touch drag: HTML5 drag-and-drop does not exist on a phone, so a long press opens the row's
+  // menu, and dragging on from there closes it and the finger carries the row. The same 'jr-done-list' targets accept the drop, found by
   // hit-testing under the finger — which is also why the row is hidden from that test.
   function attachJournalTouchDrag(row, rec){
-    let hold=null, dragging=false, ghost=null, target=null, autoScroll=null;
+    let hold=null, held=false, dragging=false, ghost=null, target=null, autoScroll=null;
     const cleanup=()=>{
+      if (held||dragging) holdLock=false;
       if (hold){ clearTimeout(hold); hold=null; }
       if (ghost){ ghost.remove(); ghost=null; }
       if (autoScroll){ cancelAnimationFrame(autoScroll); autoScroll=null; }
       row.classList.remove('dragging');
       document.body.classList.remove('jr-dragging');
       clearJournalDropMarks();
-      dragging=false; target=null;
+      held=false; dragging=false; target=null;
     };
     row.addEventListener('pointerdown', e=>{
       if (e.pointerType==='mouse') return;              // the mouse uses HTML5 drag instead
       const startX=e.clientX, startY=e.clientY;
+      row.draggable=false;   // else the browser's own long-press drag takes the finger away
       // Capture from the very first touch, not from the moment the long press completes: once
       // the browser has decided the gesture is a scroll it takes the pointer stream away and
       // fires pointercancel, which would kill the drag before it began.
@@ -14675,7 +14717,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         autoScroll=requestAnimationFrame(tick);
       };
       hold=setTimeout(()=>{
-        hold=null; dragging=true;
+        hold=null; held=true; holdLock=true;
+        holdMenu(row, startX, startY);
+        try{ navigator.vibrate?.(12); }catch(_){}
+      }, 380);
+      const lift=()=>{
+        held=false; dragging=true; closeCtx();
         row.classList.add('dragging');
         document.body.classList.add('jr-dragging');
         ghost=row.cloneNode(true); ghost.className='jr-item jr-ghost';
@@ -14683,10 +14730,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         document.body.append(ghost);
         moveGhost(startX, startY);
         autoScroll=requestAnimationFrame(tick);
-        try{ navigator.vibrate?.(12); }catch(_){}
-      }, 380);
+      };
       let lastY=startY, scrolled=false;
       const mv=ev=>{
+        if (held){
+          if (Math.hypot(ev.clientX-startX, ev.clientY-startY)<=HOLD_SLOP) return;
+          lift();
+        }
         if (!dragging){
           // Still deciding. A real scroll cancels the pending long press — but because the row
           // sets touch-action:none (so the drag can't be stolen), the browser will not scroll
@@ -14711,7 +14761,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         row.removeEventListener('pointermove',mv);
         row.removeEventListener('pointerup',up);
         row.removeEventListener('pointercancel',up);
+        row.draggable=true;
         const dropDay = dragging && target ? target.dataset.day : null;
+        if (held || dragging) swallowClick();   // the release must not open the ticket or pick from the menu
         cleanup();
         if (dropDay) moveCompletedToDay(rec.id, dropDay);
       };
@@ -18355,18 +18407,59 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // a held finger must not also open the browser's own menu or select text
   for (const ty of ['contextmenu','selectstart'])
     document.addEventListener(ty, e=>{ if (holdLock && e.isTrusted){ e.preventDefault(); e.stopPropagation(); } }, true);
+  // A finger held still wobbles by a few px. Travel past this after the hold is a real drag.
+  const HOLD_SLOP = 10;
+  // Lifting a finger that opened a menu can still send a click, which would land on the menu
+  // item now under the finger. Drop that one click, and the mouse press before it, which would put
+  // the cursor in a text box and bring up the keyboard. A new press ends the wait.
+  function swallowClick(){
+    const eat=e=>{ if (e.isTrusted){ e.preventDefault(); e.stopImmediatePropagation(); } off(); };
+    const noFocus=e=>{ if (e.isTrusted){ e.preventDefault(); e.stopImmediatePropagation(); } };
+    const off=()=>{ clearTimeout(tm); removeEventListener('click', eat, true); removeEventListener('mousedown', noFocus, true); removeEventListener('pointerdown', off, true); };
+    const tm=setTimeout(off, 350);
+    addEventListener('click', eat, true); addEventListener('mousedown', noFocus, true); addEventListener('pointerdown', off, true);
+  }
+  // Open the menu a right-click on `el` would open. e.g. a finger held on a project's name.
+  const holdMenu = (el, x, y) => { if (el) el.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true, clientX:x, clientY:y })); };
+  // Touch, everywhere else: anything with a right-click menu opens it on a hold, also where the
+  // browser sends no contextmenu of its own (iPhone). It waits longer than the views' own holds
+  // and does nothing if one of them, or the browser, has acted on this press.
+  {
+    let tm=null, at=null;
+    const stop=()=>{ clearTimeout(tm); tm=null; at=null; };
+    addEventListener('pointerdown', e=>{
+      stop(); if (e.pointerType!=='touch' || !e.isPrimary) return;
+      const el=e.target;
+      if (!el.closest || el.closest('input, textarea, select, a, [contenteditable="true"], .CodeMirror, .cm-editor')) return;
+      let n=el; while (n && n!==document.body && !(n instanceof Element && (kbCtxEls.has(n) || n.oncontextmenu))) n=n.parentElement;
+      if (!n || n===document.body || n===boardEl) return;   // the board's own press code has its hold
+      at={ x:e.clientX, y:e.clientY, open:false };
+      tm=setTimeout(()=>{ tm=null;
+        if (!at || !ctx.hidden || holdLock || tState || drag || nDrag || !el.isConnected) return;
+        holdMenu(el, at.x, at.y);
+        if (!ctx.hidden){ at.open=true; navigator.vibrate?.(12); }
+      }, 620);
+    }, true);
+    addEventListener('pointermove', e=>{ if (at && !at.open && Math.hypot(e.clientX-at.x, e.clientY-at.y)>HOLD_SLOP) stop(); }, true);
+    addEventListener('pointerup', ()=>{ if (at && at.open) swallowClick(); stop(); }, true);
+    addEventListener('pointercancel', stop, true);
+    window.addEventListener('contextmenu', e=>{ if (e.isTrusted) clearTimeout(tm); }, true);
+    // a list row dragged on from its menu
+    addEventListener('dragstart', ()=>{ if (!ctx.hidden) closeCtx(); }, true);
+  }
   // One press on a project panel (see renderProjects). `side`: 'l' | 'r' | 'b' for a side strip,
-  // 'rb' for the corner, null for the header or the body (`zone` 'head' | 'body').
+  // 'rb' for the corner, null for the header or the body.
   // Mouse: a side resizes at once. Touch: nothing happens until the hold; a press that travels
-  // first is a scroll. After the hold a side or the corner resizes, and the header or body moves
-  // the panel; the header held and let go without moving opens its menu.
-  function projPanelGesture(e, panel, proj, side, cols, head, zone){
+  // first is a scroll. After the hold a side or the corner resizes. The header or body opens the
+  // menu a right-click there would; dragging on from the hold closes it and moves the panel.
+  // In the full view a hold only opens the menu: there is nowhere to move the panel to.
+  function projPanelGesture(e, panel, proj, side, cols){
     const r=panel.getBoundingClientRect();
     const st={ mode: (side && e.pointerType==='mouse') ? 'resize' : 'pending',
                x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY, w:r.width, h:r.height, timer:null };
     const tgt=e.target; try{ if (e.pointerType==='mouse') tgt.setPointerCapture?.(e.pointerId); }catch(_){ }
     let w=Math.round(r.width);
-    const folded=panel.classList.contains('folded');
+    const folded=panel.classList.contains('folded'), full=panel.classList.contains('proj-full');
     const startResize=()=>{ st.mode='resize'; st.x=st.lx; st.y=st.ly; panel.classList.add('resizing'); };
     if (st.mode==='resize') startResize();
     else st.timer=setTimeout(()=>{
@@ -18377,7 +18470,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const un=()=>{ holdLock=false; lastDragEnd=now(); removeEventListener('pointerup', un, true); removeEventListener('pointercancel', un, true); };
         addEventListener('pointerup', un, true); addEventListener('pointercancel', un, true); return; }
       if (side) startResize();
-      else { st.mode='held'; st.x=st.lx; st.y=st.ly; panel.classList.add('held'); }
+      else {
+        st.mode='held'; st.x=st.lx; st.y=st.ly; if (!full) panel.classList.add('held');
+        if (e.pointerType!=='mouse')
+          holdMenu(tgt, st.lx, st.ly);
+      }
     }, CARD_HOLD_MS);
     const markTarget=(x,y)=>{
       clearColMarks();
@@ -18399,8 +18496,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>8){ clearTimeout(st.timer); st.mode='none'; end(ev); }
         return;
       }
-      if (st.mode==='held' && Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>4){
-        panel.classList.remove('held');
+      if (st.mode==='held' && !full && Math.hypot(ev.clientX-st.x, ev.clientY-st.y)>HOLD_SLOP){
+        panel.classList.remove('held'); closeCtx();
         if (projLayout==='free'){
           st.mode='fmove'; st.lift=freeLift(panel, proj, cols, st.x, st.y);
         } else { st.mode='move'; panel.classList.add('colmoving'); }
@@ -18423,10 +18520,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       clearTimeout(st.timer); off(); holdLock=false;
       panel.classList.remove('colmoving','resizing','held','fdragging');
       if (st.mode==='held'){
-        lastDragEnd=now();   // the release must not also fold the panel
-        // held still on the header and let go: its menu, as a right-click would open
-        if (zone==='head' && ev.type==='pointerup')
-          head.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true, clientX:st.lx, clientY:st.ly }));
+        lastDragEnd=now(); swallowClick();   // the release must not also fold the panel or pick from the menu
       } else if (st.mode==='move'){
         const over=document.querySelector('.proj-panel.colbefore, .proj-panel.colafter');
         const after=!!over && over.classList.contains('colafter');   // read before the marks are cleared
@@ -18943,7 +19037,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       panel.append(grip);
       // By touch a quick drag scrolls the page; press and HOLD first (see projPanelGesture):
       //   corner or side — then drag: resize (every panel together)
-      //   header or body — then drag: move the project; header let go without moving: its menu
+      //   header or body — its menu (a note row: that row's menu); then drag: move the project
+      //   a ticket in the full view — its menu (elsewhere the board's own press code does that)
       // With a mouse a side strip resizes at once, and the header keeps its HTML5 drag.
       for (const side of ['l','r','b']){
         const s=document.createElement('div'); s.className='proj-edge '+side;
@@ -18962,10 +19057,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         // else on the panel (but its buttons, fields and tickets) moves it.
         if (e.pointerType!=='mouse'){
           const corner=e.target.closest('.proj-resize');
-          if (!edge && !corner && e.target.closest('button, input, textarea, select, a, [contenteditable="true"], .card, .pj-row .drag')) return;
+          if (!edge && !corner && e.target.closest('button, input, textarea, select, a, [contenteditable="true"], .pj-row .drag'+(full ? '' : ', .card'))) return;
           e.stopPropagation();
-          projPanelGesture(e, panel, proj, corner ? 'rb' : edge ? edge.classList[1] : null, cols, head,
-            e.target.closest('.proj-head') ? 'head' : 'body');
+          projPanelGesture(e, panel, proj, corner ? 'rb' : edge ? edge.classList[1] : null, cols);
           return;
         }
         // free layout: the name drags too — a press that does not travel is still a click on it
@@ -18977,7 +19071,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (onHead && e.pointerType==='mouse') return; // the mouse keeps the header's HTML5 drag
         e.stopPropagation(); e.preventDefault();
         if (edge && edge.classList.contains('b') && panel.classList.contains('folded')){ projPeekDrag(e, panel, proj); return; }
-        projPanelGesture(e, panel, proj, edge ? edge.classList[1] : null, cols, head);
+        projPanelGesture(e, panel, proj, edge ? edge.classList[1] : null, cols);
       }, true);
       const rk=document.createElement('span'); rk.className='prank'; rk.textContent='#'+rank;
       rk.title='Rank '+rank+' of '+projects.length+' — the leftmost project is the most important';
@@ -19610,7 +19704,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const p=findProject(el.dataset.project); if (!p) return;
       e.stopPropagation(); e.preventDefault();
       if (side==='b' && el.classList.contains('folded')){ projPeekDrag(e, el, p); return; }
-      projPanelGesture(e, el, p, side, cols, el.querySelector('.proj-head'));
+      projPanelGesture(e, el, p, side, cols);
     }, true);
 
     // dropping a header past the last column ranks it last
@@ -20930,6 +21024,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (graphSim.node){
         const p=toWorld(e.clientX,e.clientY);
         const n=graphSim.node.n;
+        // a finger held on a node wobbles: that is not yet a drag
+        if (e.pointerType!=='mouse' && !graphSim.node.moved && Math.hypot(p.x-graphSim.node.x, p.y-graphSim.node.y) <= HOLD_SLOP/graphCam.k) return;
         if (Math.hypot(p.x-graphSim.node.x, p.y-graphSim.node.y) > 3/graphCam.k){
           graphSim.node.moved=true;
           clearTimeout(graphSim.node.hold);
@@ -20983,7 +21079,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         clearTimeout(hold);
         graphSim.node=null;
         // a hold already opened the menu — lifting the finger must not also open the note
-        if (held){ n.fixed=false; }
+        if (held){ n.fixed=false; swallowClick(); }
         // a click that never moved is a click: open the note, and don't pin it — unless it
         // landed on one of the card's pictures, which expands instead
         else if (!moved){
@@ -26210,7 +26306,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       }
       // The hold landed and the finger then travelled: that is the move, and the menu that the
       // hold put on screen steps aside for it.
-      else if (tState.mode==='menu' && Math.hypot(tdx,tdy)>6){ closeCtx(); beginCardDrag(); }
+      else if (tState.mode==='menu' && Math.hypot(tdx,tdy)>HOLD_SLOP){ closeCtx(); beginCardDrag(); }
       return;
     }
     if (press){
@@ -26248,6 +26344,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (selIds.size && SEL_VIEWS.includes(view)) selClick(tState.task, false);
         else openDetail(tState.task);
       }
+      if (tState.mode==='menu') swallowClick();
       tState=null;
     }
     if (drag){
@@ -31023,7 +31120,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     if (nDrag.mode==='pending' && Math.hypot(dx,dy)>8){ clearTimeout(nDrag.holdTimer); nDrag.mode='scroll'; }
     if (nDrag.mode==='scroll' && nDrag.sheet){ nDrag.sheet.scrollTop=nDrag.startScroll-dy; }
-    else if (nDrag.mode==='menu' && Math.hypot(dx,dy)>6){ closeCtx(); nDrag.mode='drag'; nDrag.moved=true; noteDragOverAt(e.clientX,e.clientY); }
+    else if (nDrag.mode==='menu' && Math.hypot(dx,dy)>HOLD_SLOP){ closeCtx(); nDrag.mode='drag'; nDrag.moved=true; noteDragOverAt(e.clientX,e.clientY); }
     else if (nDrag.mode==='drag'){
       nDrag.moved=true; noteDragOverAt(e.clientX,e.clientY);
       // near the sheet's top or bottom edge, scroll it so a note can travel past the fold
@@ -31034,6 +31131,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function endNote(cancelled){
     if (!nDrag) return;
     clearTimeout(nDrag.holdTimer);
+    if (nDrag.mode==='menu') swallowClick();
     const {task,grid,nid,overIndex,moved,mode,onCard}=nDrag;
     if (onCard && !grid.offsetWidth) cancelled=true;   // the card was closed (Esc) or drawn again meanwhile
     if (cancelled!==true && moved && overIndex!=null){
