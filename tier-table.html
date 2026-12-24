@@ -5059,14 +5059,16 @@
   .pg-sec{ margin-top:8px; border-top:1px solid var(--line); padding-top:6px; }
   .pg-sec > summary{ cursor:pointer; user-select:none; font:800 10px/1.6 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
   .pg-cal{ margin-top:6px; }
-  .pg-gantt{ margin-top:6px; font-size:11px; }
+  .pg-gantt{ margin-top:6px; font-size:11px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; }
   .pgg-head{ position:relative; height:28px; border-bottom:1px solid var(--line); }
-  .pgg-mon{ position:absolute; top:0; font-weight:800; color:var(--ink); white-space:nowrap; padding-left:2px; }
+  .pgg-mon{ position:absolute; top:0; overflow:clip; font-weight:800; color:var(--ink); white-space:nowrap; }
+  .pgg-mon > span{ position:sticky; left:2px; padding:0 2px; }   /* stays in view while its month does */
   .pgg-tick{ position:absolute; bottom:2px; transform:translateX(-50%); color:var(--muted); font:600 10px ui-monospace,monospace; }
   .pgg-body{ position:relative; padding:4px 0; background-image:linear-gradient(to right, var(--line) 1px, transparent 1px); }
   .pgg-row{ position:relative; height:22px; margin:3px 0; }
-  .pgg-bar{ position:absolute; top:0; bottom:0; border-radius:5px; min-width:6px; overflow:hidden; cursor:help;
-    color:#111; font-weight:700; line-height:22px; padding:0 6px 0 13px; white-space:nowrap; text-overflow:ellipsis; opacity:.9; }
+  .pgg-bar{ position:absolute; top:0; bottom:0; border-radius:5px; min-width:6px; overflow:clip; cursor:help;
+    color:#111; font-weight:700; line-height:22px; padding:0 6px 0 13px; white-space:nowrap; opacity:.9; }
+  .pgg-bar > span{ position:sticky; left:6px; display:inline-block; max-width:100%; vertical-align:top; overflow:hidden; text-overflow:ellipsis; }
   .pgg-bar:hover{ opacity:1; box-shadow:0 0 0 2px var(--ink); }
   .pgg-bar.open{ border-top-right-radius:0; border-bottom-right-radius:0; }
   .pgg-ev{ position:absolute; top:50%; width:8px; height:8px; margin-top:-4px; border-radius:50%; background:#fff; border:2px solid rgba(0,0,0,.45); box-sizing:border-box; cursor:help; }
@@ -16473,7 +16475,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return box;
   }
   // Gantt-style: one bar per run on a shared day axis, with a line for today.
-  // Hover a bar: "Nov 20 – Dec 4 (15 days)".
+  // Hover a bar: "Nov 20 – Dec 4 (15 days)". Each day keeps a readable width, so a long chart
+  // scrolls sideways; it opens at today.
   function pgGantt(runs){
     const box=document.createElement('div'); box.className='pg-gantt';
     const day0=ms=>{ const d=new Date(ms); d.setHours(0,0,0,0); return d.getTime(); };
@@ -16482,11 +16485,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const pct=ms=>(100*(ms-A)/(B-A))+'%';
     const md=ms=>{ const d=new Date(ms); return MONTH_NAMES[d.getMonth()]+' '+d.getDate(); };
     const head=document.createElement('div'); head.className='pgg-head';
-    // a tick for each day when few, else each Monday; the month name on the 1st
-    const step = days<=31 ? 1 : 7;
-    for (let t=A; t<B; t+=DAY){
-      const d=new Date(t);
-      if (d.getDate()===1 || t===A){ const m=document.createElement('span'); m.className='pgg-mon'; m.style.left=pct(t); m.textContent=MONTH_NAMES[d.getMonth()]+' '+String(d.getFullYear()).slice(2); head.append(m); }
+    // a tick for each day when few, else each Monday; the month name over its days
+    const step = days<=92 ? 1 : 7;
+    const inner=document.createElement('div'); inner.style.minWidth=days*(step===1 ? 26 : 8)+'px';
+    // by date, not by 24 hours: a day is 23 or 25 hours long when the clocks change
+    for (let d=new Date(A); d.getTime()<B; d=new Date(d.getFullYear(), d.getMonth(), d.getDate()+1)){
+      const t=d.getTime();
+      if (d.getDate()===1 || t===A){ const m=document.createElement('span'); m.className='pgg-mon'; m.style.left=pct(t); m.style.right=(100-parseFloat(pct(Math.min(B, new Date(d.getFullYear(), d.getMonth()+1, 1).getTime()))))+'%'; const mt=document.createElement('span'); mt.textContent=MONTH_NAMES[d.getMonth()]+' '+String(d.getFullYear()).slice(2); m.append(mt); head.append(m); }
       if (step===1 || d.getDay()===1){ const k=document.createElement('span'); k.className='pgg-tick'; k.style.left=pct(t+DAY/2); k.textContent=d.getDate(); head.append(k); }
     }
     const body=document.createElement('div'); body.className='pgg-body';
@@ -16514,7 +16519,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       row.append(bar); body.append(row);
     }
     body.append(today);
-    box.append(head, body);
+    inner.append(head, body); box.append(inner);
+    // it has a width only once it is on the page
+    const ro=new ResizeObserver(()=>{ if (box.clientWidth){ box.scrollLeft=box.scrollWidth; ro.disconnect(); } }); ro.observe(box);
     return box;
   }
   function progOverlay(id){
