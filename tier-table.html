@@ -747,6 +747,7 @@
   .pj-tl-top{ display:flex; flex-direction:column; gap:6px; margin:0 0 12px 4px; }
   .pj-tl-top .tk-add .rl-btn, .pj-tl-fold{ font-size:12px; padding:6px 10px; }
   .pj-tl-fold{ align-self:flex-start; }
+  .pj-tl-acts{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
   /* a ticket's timeline: its buttons on one row */
   .pj-tl-top.tt-top{ flex-direction:row; flex-wrap:wrap; align-items:center; }
   .pj-tl-top.tt-top > .rl-btn{ font-size:12px; padding:6px 10px; }
@@ -19825,14 +19826,21 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     ta.onkeydown=e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); commit(); } };
     row.append(kind, ...(plan ? pf.els : [date]), ta, go);
     top.append(row);
+    const acts=document.createElement('div'); acts.className='pj-tl-acts';
     if (keys.length){
       const anyOpen=keys.some(k=>projTlOpen.has(k));
       const fb=document.createElement('button'); fb.className='rl-btn pj-tl-fold';
       fb.textContent=anyOpen ? '▴ Fold all' : '▾ Unfold all';
       fb.onclick=()=>{ for (const k of keys){ if (anyOpen) projTlOpen.delete(k); else projTlOpen.add(k); } rerender(); };
-      top.append(fb);
+      acts.append(fb);
     }
-    if (!noCopy) top.append(tlCopyBtn(()=>top.closest('.ptl'), ()=>'⏱ '+name));
+    if (!noCopy){
+      const ob=document.createElement('button'); ob.className='rl-btn pj-tl-fold'; ob.textContent=(ticketTlNewFirst ? 'Newest first' : 'Oldest first')+' ⇅';
+      ob.title='Order of the timeline — click to switch';
+      ob.onclick=()=>{ ticketTlNewFirst=!ticketTlNewFirst; try{ localStorage.setItem('tier-table-ttl-new-first', ticketTlNewFirst?'1':'0'); }catch(_){ } rerender(); };
+      acts.append(ob, tlCopyBtn(()=>top.closest('.ptl'), ()=>'⏱ '+name));
+    }
+    if (acts.firstChild) top.append(acts);
     trackQueueGrow(ta);
     return top;
   }
@@ -20070,7 +20078,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       e.textContent='Nothing yet — plans, completed tickets and the lines you add appear here, by day.';
       wrap.append(e); return wrap;
     }
-    ev.sort((a,b)=>b.at-a.at);   // newest first, like the Completed list
+    ev.sort((a,b)=>a.at-b.at);   // oldest first, unless switched (the same switch as a ticket's timeline)
+    if (ticketTlNewFirst) ev.reverse();
     const days=[];
     for (const e of ev){ const k=dayStamp(e.at); if (!days.length || days[days.length-1].k!==k) days.push({k, at:e.at, items:[]}); days[days.length-1].items.push(e); }
     const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
