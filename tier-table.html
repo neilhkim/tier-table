@@ -4932,6 +4932,12 @@
   /* each subnote is a small card of its own, so it is clear where one ends and the next starts */
   .n-sub:not(.editing){ position:relative; cursor:text; padding:6px 28px 6px 9px; min-height:22px; border-radius:7px;
     background:color-mix(in srgb, var(--nc, var(--surface)) 8%, var(--surface)); border:1px solid color-mix(in srgb, var(--nc, var(--ink)) 30%, var(--line)); }
+  .n-sub:has(> .n-sub-fold){ padding-left:26px !important; }
+  .n-sub-fold{ position:absolute; left:2px; top:2px; padding:4px 6px; border:0; background:none; cursor:pointer; color:var(--muted); font-size:12px; line-height:1.4; }
+  .n-sub-fold:hover{ color:var(--accent); }
+  .n-sub.shut{ cursor:pointer !important; }
+  .n-sub.shut .n-sub-tx{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .n-sub-foot{ display:flex; gap:10px; }
   .n-sub.scolor{ background:color-mix(in srgb, var(--nc) 20%, var(--surface)); box-shadow:-3px 0 0 var(--nc); }
   .n-sub .nimgs{ margin-top:4px; }
   .n-sub .nimg img{ max-height:160px; }
@@ -29885,7 +29891,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let nDrag=null; // { task, grid, nid, ..., overIndex }
   function notesTaskOf(grid){ return grid===notesGrid ? editing : (grid&&grid._notesTask); }
   function renderColBtns(){ document.querySelectorAll('.note-cols button').forEach(b=>b.classList.toggle('on', +b.dataset.c===noteCols)); }
-  // ── subnotes ── notes under one note: n.subs = [{ id, text, at, imgs, color }], in the order you
+  // ── subnotes ── notes under one note: n.subs = [{ id, text, at, imgs, color, fold }], in the order you
   // drag them to. They are drawn only in a note that is open, never on a shut note, a project card or a ticket card.
   const subFull = s => !!(s.text||'').trim() || (s.imgs||[]).length>0;
   const noteSubs = n => (n.subs||[]).filter(subFull);
@@ -29899,7 +29905,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const box=document.createElement('div'); box.className='n-subs';
     const draw=()=>renderNotesInto(grid, task);
     const tidy=()=>{ n.subs=noteSubs(n); subEdit=null; touch(task); save(); };
-    const start=s=>{ if (subEdit) n.subs=(n.subs||[]).filter(x=>x===s || subFull(x)); subEdit={ id:s.id, text:s.text, imgs:[...(s.imgs||[])], focus:true }; draw(); };
+    // one with more than a line can be folded to its first line
+    const long=s=>{ const t=(s.text||'').trim(); return t.includes('\n') || t.length>90 || (!!t && (s.imgs||[]).length>0); };
+    const fold=(list, on, s)=>{ for (const x of list) x.fold=on; save(); draw(); if (s) grid.querySelector('.n-sub[data-sid="'+cssEscape(String(s.id))+'"]')?.scrollIntoView({ block:'nearest' }); };
+    const start=s=>{ s.fold=false; if (subEdit) n.subs=(n.subs||[]).filter(x=>x===s || subFull(x)); subEdit={ id:s.id, text:s.text, imgs:[...(s.imgs||[])], focus:true }; draw(); };
     const add=()=>{ const s={ id:newId(), text:'', at:now() }; n.subs=[...noteSubs(n), s]; start(s); };
     const del=s=>{ n.subs=n.subs.filter(x=>x!==s); tidy(); draw(); };
     for (const s of (n.subs||[])){
@@ -29929,10 +29938,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         requestAnimationFrame(()=>autoGrow(ta));
         if (subEdit.focus){ delete subEdit.focus; requestAnimationFrame(()=>{ ta.focus({ preventScroll:true }); ta.setSelectionRange(ta.value.length, ta.value.length); row.scrollIntoView({ block:'nearest' }); }); }
       } else {
-        const tx=document.createElement('div'); tx.className='n-sub-tx'; appendLinkedText(tx, (s.text||'').trim());
-        row.title='Written '+shortWhenDay(s.at)+' · click to edit, right-click for more';
+        const shut=!!s.fold && long(s), pics=(s.imgs||[]).length;
+        const tx=document.createElement('div'); tx.className='n-sub-tx'; appendLinkedText(tx, shut ? firstLine(s.text)+(pics ? '  🖼 '+pics : '') : (s.text||'').trim());
+        row.title='Written '+shortWhenDay(s.at)+' · click to '+(shut ? 'unfold' : 'edit')+', right-click for more';
+        if (long(s)){
+          const b=document.createElement('button'); b.type='button'; b.className='n-sub-fold'; b.textContent=shut ? '▸' : '▾'; b.title=shut ? 'Unfold' : 'Fold to its first line';
+          b.setAttribute('aria-expanded', String(!shut)); b.onclick=ev=>{ ev.stopPropagation(); fold([s], !shut, s); };
+          row.append(b);
+        }
+        row.classList.toggle('shut', shut);
         if (tx.textContent) row.append(tx);
-        renderImageStrip(row, s, false, ()=>{});
+        if (!shut) renderImageStrip(row, s, false, ()=>{});
         const grip=document.createElement('span'); grip.className='n-sub-grip'; grip.textContent='⠿'; grip.title='Drag to reorder, or onto another note';
         grip.addEventListener('pointerdown', ev=>subDrag(ev, grid, row, (nid, before)=>{
           const to=noteById(task, nid); if (!to) return;
@@ -29942,7 +29958,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         }));
         grip.onclick=ev=>ev.stopPropagation();
         row.append(grip);
-        row.onclick=ev=>{ if (!ev.target.closest('a,.hashtag')) start(s); };
+        row.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; if (shut) fold([s], false, s); else start(s); };
         row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
           { label:'Edit', fn:()=>start(s) },
           { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(s.text.trim()); }catch(_){} } },
@@ -29953,7 +29969,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     if (!(n.subs||[]).some(s=>subEdit && subEdit.id===s.id)){
       const b=document.createElement('button'); b.type='button'; b.className='n-sub-add'; b.textContent='+ Subnote'; b.title='Add a note under this note';
-      b.onclick=add; box.append(b);
+      b.onclick=add;
+      const foot=document.createElement('div'); foot.className='n-sub-foot'; foot.append(b);
+      const ls=noteSubs(n).filter(long);
+      if (ls.length>1){
+        const open=ls.some(s=>!s.fold), all=document.createElement('button'); all.type='button'; all.className='n-sub-add'; all.textContent=open ? 'Fold all' : 'Unfold all';
+        all.title=open ? 'Fold the subnotes of this note to their first lines' : 'Unfold the subnotes of this note'; all.onclick=()=>fold(ls, open); foot.append(all);
+      }
+      box.append(foot);
     }
     return box;
   }
@@ -30751,6 +30774,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Bring one note of the open ticket to the middle of the info panel, and light it up a moment
   // (how a project note clicked in its project's panel is shown in the project ticket).
   function focusDetailNote(nid, sid){   // sid: one of its subnotes
+    const sub=sid!=null && editing && (noteById(editing, String(nid))?.subs||[]).find(x=>String(x.id)===String(sid));
+    if (sub && sub.fold){ sub.fold=false; renderNotes(); }
     const go=()=>{
       const note=document.querySelector('#notes-grid .note[data-nid="'+cssEscape(String(nid))+'"]');
       const el=(sid!=null && note && note.querySelector('.n-sub[data-sid="'+cssEscape(String(sid))+'"]')) || note;
