@@ -18157,9 +18157,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let projSideShut=false;
   try{ projSideShut=localStorage.getItem('tier-table-proj-side-shut')==='1'; }catch(_){ }
   // Projects side column: each part folds on a click of its heading (▾ open, ▸ folded).
-  // The folded ones are kept per device, e.g. {"tickets","progress"}.
-  let projSideFolds=new Set();
-  try{ const v=JSON.parse(localStorage.getItem('tier-table-proj-side-folds')); if (Array.isArray(v)) projSideFolds=new Set(v); }catch(_){ }
+  // The folded ones are kept per device, e.g. {"tickets","progress"}. Existing Tickets and the
+  // Short List start folded; a device that saved its folds under the old key, when they started
+  // open, keeps its other folds and gets these two folded once.
+  let projSideFolds=new Set(['tickets','shortlist']);
+  try{
+    const v=JSON.parse(localStorage.getItem('tier-table-proj-side-folds2')), old=JSON.parse(localStorage.getItem('tier-table-proj-side-folds'));
+    if (Array.isArray(v)) projSideFolds=new Set(v);
+    else if (Array.isArray(old)) for (const k of old) projSideFolds.add(k);
+  }catch(_){ }
   // head: the heading to click; parts: what folds under it
   function sideFold(head, key, parts){
     const car=document.createElement('span'); car.className='side-car';
@@ -18168,7 +18174,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     head.addEventListener('click', e=>{
       if (e.target.closest('button,input,a')) return;
       if (projSideFolds.has(key)) projSideFolds.delete(key); else projSideFolds.add(key);
-      try{ localStorage.setItem('tier-table-proj-side-folds', JSON.stringify([...projSideFolds])); }catch(_){ }
+      try{ localStorage.setItem('tier-table-proj-side-folds2', JSON.stringify([...projSideFolds])); }catch(_){ }
       sync();
     });
     sync();
