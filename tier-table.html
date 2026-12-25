@@ -150,7 +150,7 @@
   #roam-view.in-land .rm-keys{ padding:10px 12px; margin:-10px -12px; border-radius:12px; background:color-mix(in srgb, var(--bg) 72%, transparent); }
   #roam-view.big-map .rm-stick, #roam-view.big-map .rm-pad, #roam-view.big-map .rm-cap, #roam-view.big-map .rm-hint, #roam-view.big-map .rm-keys, #roam-view.big-map .rm-place{ visibility:hidden; }
   #roam-view .rm-place{ position:absolute; left:16px; right:16px; top:17%; text-align:center; pointer-events:none; opacity:0; transform:translateY(-6px); transition:opacity .5s, transform .5s; color:var(--ink); text-shadow:0 0 1px var(--bg), 0 1px 10px var(--bg), 0 0 22px var(--bg); }
-  #roam-view .rm-place.on{ opacity:1; transform:none; }
+  #roam-view .rm-place.on{ opacity:1; transform:none; } #roam-view:not(.in-land) .rm-place{ display:none; }
   #roam-view .rm-place b{ display:block; font:600 30px/1.15 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; } #roam-view .rm-place span{ display:block; margin-top:5px; font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); }
   #roam-view .rm-cap-n{ margin-top:4px; font-size:12px; line-height:1.4; color:var(--ink-soft); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; } #roam-view .rm-cap-n:empty{ display:none; }
   #roam-view.squat .rm-bar{ left:150px !important; }
@@ -11087,7 +11087,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const pl=mk('div','rm-place'); pl.setAttribute('role','status'); pl.append(mk('b',''), mk('span',''));
       root.append(gl, cv, pl, bar, mk('div','rm-hint'), keys, cap, em, probe);
       rmPads(root, mk); ldPointer(cv); rmPointer(cv); if (inLand() && !ldGLOk()) rmMode='rooms'; rmHints();
-      new ResizeObserver(()=>{ rmSize(); rmKick(); }).observe(cv);
+      new ResizeObserver(()=>{ rmSize(); rmKick(); }).observe(cv); new ResizeObserver(()=>{ rmSize(); rmKick(); }).observe(bar);
       new ResizeObserver(()=>rmTop()).observe($('#bar-wrap'));
       const recolour=()=>{ rmPal.clear(); LG.pkey=''; rmKick(); };
       new MutationObserver(recolour).observe(document.documentElement, { attributes:true, attributeFilter:['data-theme','style'] });
@@ -11102,6 +11102,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const cv=$('#roam-view .rm-cv'), d=Math.min(2, devicePixelRatio||1), w=cv.clientWidth, h=cv.clientHeight;
     if (!w || !h) return;
     rm.W=w; rm.H=h; rm.d=d; rm.cy = w<620 && rmTouch() ? Math.max(h*.34, (h-158)/2) : h/2;
+    const root=$('#roam-view'), bar=root.querySelector('.rm-bar'); root.classList.toggle('squat', h<230 && w>=620 && rmTouch()); rm.bl=bar.offsetLeft; rm.bb=bar.offsetTop+bar.offsetHeight;
     if (cv.width!==Math.round(w*d) || cv.height!==Math.round(h*d)){ cv.width=Math.round(w*d); cv.height=Math.round(h*d); }
   }
   // the loop runs only while something moves; at rest nothing is drawn at all
@@ -11179,6 +11180,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const w = at.x>r.x-20 && at.x<r.x+r.w+20 && at.y>r.y-20 && at.y<r.y+r.h+20 ? 1 : 0;
       if (Math.abs(r.on-w)>.01){ r.on+=(w-r.on)*ease(5); busy=true; } else r.on=w;
     }
+    const band=rm.rings.find(r=>Math.hypot(me.x,me.y)<r.r);
+    for (const r of rm.rings){ const [x,y]=rmRing(r), m=rmMap(), w = r===band && (x<rm.bl+80 || x>rm.W-85 || y<rm.bb+16 || y>rm.H-30 || (!m.off && x+80>m.x && y+12>m.y && y-12<m.y+m.h)) ? 1 : 0; r.on ||= 0; if (Math.abs(r.on-w)>.01){ r.on+=(w-r.on)*ease(5); busy=true; } else r.on=w; }
     if (near!==rm.near || rm.capFor!==rmCapKey(near)){ rm.near=near; rmCaption(); }
     const live=rm.nodes.size; let seen=0; for (const id of rm.nodes.keys()) if (rm.seen.has(id)) seen++;
     const st=live ? 'Seen '+seen+' of '+live : ''; if (rm.seenTx!==st) $('#roam-view .rm-seen').textContent=rm.seenTx=st;
@@ -11214,6 +11217,23 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return out;
   }
   const RM_R={ S:9, A:8.2, B:7.5, C:7, D:6.5, E:6, BL:6 };
+  // a ring's name sits on the ring on your side of it (at the top while you are in the middle)
+  function rmRing(r){ const { me, cam }=rm, ux=me.x, uy=me.y-120*Math.exp(-Math.hypot(me.x,me.y)/150), l=Math.hypot(ux,uy)||1; return [(ux/l*r.r-cam.x)*rmZoom+rm.W/2, (uy/l*r.r-cam.y)*rmZoom+rm.cy]; }
+  // the name of the room you are in is always in sight: in its corner, or pinned under the buttons
+  // while that corner is out of view (x, y: the top left of the text in its own place; pin: always pinned)
+  function rmName(g, r, x, y, fs, room, color, font, pin){
+    const a=r.on, m=rmMap(), F=fs+(Math.max(13.5,fs)-fs)*a, L=rm.bl+10, t0=Math.min(rm.bb+14, rm.H-F-12), top=pin ? t0 : Math.max(y, t0), near=(v,p)=>p+Math.max(-60, Math.min(60, v-p))*(1-a), py=near(y,top);   // it slides in from close by, however far its corner is
+    let right=!m.off && py+F+8>m.y && py-8<m.y+m.h ? m.x-8 : rm.W-12;   // short of the map, the thumb buttons and you
+    if (rmTouch() && rm.W>=620 && py+F+8>rm.H-150) right=Math.min(right, rm.W-212);
+    if (py+F+8>rm.cy-14 && py-8<rm.cy+14) right=Math.min(right, Math.max(L+90, (rm.me.x-rm.cam.x)*rmZoom+rm.W/2-16));
+    const bg=rmCol('var(--bg)');
+    g.textAlign='left'; g.textBaseline='alphabetic'; g.font='600 '+(F-1.5)+'px '+font; const nw=g.measureText(r.n).width+7; g.font='800 '+F+'px '+font;
+    const full=g.measureText(r.label).width, max=Math.max(40, room+(right-L-10-nw-room)*a); let s=r.label; if (full>max){ while (s.length>1 && g.measureText(s+'…').width>max) s=s.slice(0,-1); s+='…'; }
+    const tw=g.measureText(s).width, left=pin ? L : Math.max(L, Math.min(x, right-10-tw-nw)), px=near(x,left), off=Math.hypot(left-x,top-y), fade=off>85 ? a : 1, pill=a*Math.min(1, full>room ? 1 : off/12);
+    if (pill>.01){ g.beginPath(); g.roundRect(px-10,py-7,tw+nw+20,F+13,9); g.globalAlpha=.92*pill; g.fillStyle=bg; g.fill(); g.globalAlpha=.5*pill; g.strokeStyle=color; g.lineWidth=1; g.stroke(); }
+    g.globalAlpha=(.75+.25*a)*fade; g.fillStyle=color; g.fillText(s, px, py+F*.8);
+    g.globalAlpha=(.5+.2*a)*fade; g.fillStyle=rmCol('var(--ink-soft)'); g.font='600 '+(F-1.5)+'px '+font; g.fillText(r.n, px+tw+7, py+F*.8);
+  }
   function rmDraw(){
     const { W, H, me, cam }=rm; if (!W) return;
     if (inLand()){ landDraw(); return; }
@@ -11230,17 +11250,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const c=rmCol(r.color);
       g.beginPath(); g.roundRect(x,y,w,h,Math.min(28*k,h/2)); g.fillStyle=c; g.globalAlpha=.06+.05*r.on; g.fill();
       g.strokeStyle=c; g.lineWidth=1; g.globalAlpha=.2+.35*r.on; g.stroke();
-      const fs=Math.max(10.5, 13*Math.min(1.15,k)); g.font='800 '+fs+'px '+FONT; g.textAlign='left'; g.textBaseline='alphabetic';
-      let s=r.label; const room=w-32*k-30; if (g.measureText(s).width>room){ while (s.length>1 && g.measureText(s+'…').width>room) s=s.slice(0,-1); s+='…'; }
-      g.globalAlpha=.75+.25*r.on; g.fillText(s, x+22*k, y+18*k+fs*.8);
-      const tw=g.measureText(s).width; g.globalAlpha=.5; g.fillStyle=soft; g.font='600 '+(fs-1.5)+'px '+FONT; g.fillText(r.n, x+22*k+tw+7, y+18*k+fs*.8);
+      if (r.on<=.01) rmName(g, r, x+22*k, y+18*k, Math.max(10.5, 13*Math.min(1.15,k)), w-32*k-30, c, FONT);
     }
     for (const r of rm.rings){
       g.beginPath(); g.arc(X(0),Y(0),r.r*k,0,6.2832); g.strokeStyle=soft; g.lineWidth=1; g.globalAlpha=.22; g.stroke();
       const fs=Math.max(10.5, 12*Math.min(1.1,k)); g.font='700 '+fs+'px '+FONT; g.textAlign='center'; g.textBaseline='middle';
       const s=r.label+'  '+r.n, w=g.measureText(s).width+16;
-      // the name sits on the ring on your side of it (at the top while you are in the middle)
-      const ux=me.x, uy=me.y-120*Math.exp(-Math.hypot(me.x,me.y)/150), ul=Math.hypot(ux,uy)||1, x=X(ux/ul*r.r), y=Y(uy/ul*r.r);
+      const [x,y]=rmRing(r); if (r.on>.01) continue;   // pinned instead, below
       g.globalAlpha=1; g.fillStyle=bg; g.fillRect(x-w/2,y-9,w,18); g.globalAlpha=.8; g.fillStyle=soft; g.fillText(s, x, y);
     }
     // your way here, then a thin line to the ticket beside you
@@ -11270,6 +11286,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     { const q=Math.max(-.2, Math.min(.2, (Math.abs(me.vx)-Math.abs(me.vy))/4200)), w=20*(1+q), h=20*(1-q);
       g.globalAlpha=1; g.beginPath(); g.roundRect(X(me.x)-w/2,Y(me.y)-h/2,w,h,4.5); g.fillStyle=ink; g.fill(); g.lineWidth=3; g.strokeStyle=bg; g.stroke(); }
     if (rm.carry) dot(rm.carry);   // held in front of you
+    for (const r of rm.rooms) if (r.on>.01) rmName(g, r, X(r.x)+22*k, Y(r.y)+18*k, Math.max(10.5, 13*Math.min(1.15,k)), r.w*k-32*k-30, rmCol(r.color), FONT);
+    for (const r of rm.rings) if (r.on>.01){ const [x,y]=rmRing(r); rmName(g, r, x-40, y-6, 12, 400, soft, FONT, true); }
     // the map: where the rooms are, and you among them
     g.globalAlpha=1; const m=rmMap(); if (m.off) return; g.globalAlpha=.9; g.fillStyle=rmCol('var(--surface)'); g.beginPath(); g.roundRect(m.x,m.y,m.w,m.h,10); g.fill(); g.globalAlpha=1; g.strokeStyle=rmCol('var(--line)'); g.lineWidth=1; g.stroke();
     const mx=x=>m.ox+(x-rm.box.x0)*m.s, my=y=>m.oy+(y-rm.box.y0)*m.s;
@@ -11280,8 +11298,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     g.globalAlpha=1;
   }
   function rmMap(){
-    const touch=rmTouch(), small=rm.W<620 || touch, w=small?104:168, h=small?78:118, b=rm.box, bw=b.x1-b.x0, bh=b.y1-b.y0, s=Math.min((w-14)/bw,(h-14)/bh);
-    const x=rm.W-w-12, y=!small ? rm.H-h-14 : rm.W<620 ? 92 : 48;   // clear of the thumbs; none where there is no room for it
+    const touch=rmTouch(), slim=rm.W<620, small=slim || touch, w=slim?88:small?104:168, h=slim?66:small?78:118, b=rm.box, bw=b.x1-b.x0, bh=b.y1-b.y0, s=Math.min((w-14)/bw,(h-14)/bh);
+    const x=rm.W-w-12, y=!small ? rm.H-h-14 : slim ? rm.bb+8 : 48;   // clear of the thumbs; none where there is no room for it
     return { x, y, w, h, s, ox:x+(w-bw*s)/2, oy:y+(h-bh*s)/2, off:touch && y+h+160>rm.H };
   }
   // the ticket under a point: its dot, or its title when that shows
@@ -11913,7 +11931,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       if (document.pointerLockElement){ g.globalAlpha=.6; g.fillStyle=ink; g.beginPath(); g.arc(W/2,rm.cy,2,0,6.2832); g.fill(); }
     }
     // the map: only what you have uncovered
-    const m=ldMapAt(); $('#roam-view').classList.toggle('big-map', !!rm.big); $('#roam-view').classList.toggle('squat', H<230 && W>=620 && rmTouch()); if (!m.off){
+    const m=ldMapAt(); $('#roam-view').classList.toggle('big-map', !!rm.big); if (!m.off){
       g.globalAlpha=m.big?.97:.9; g.fillStyle=rmCol('var(--surface)'); g.beginPath(); g.roundRect(m.x,m.y,m.w,m.h,10); g.fill(); g.globalAlpha=1; g.strokeStyle=rmCol('var(--line)'); g.lineWidth=1; g.stroke();
       const p=6, s=(m.w-2*p)/land.N, X=x=>m.x+p+x/LT*s, Y=y=>m.y+p+y/LT*s; g.drawImage(land.mini,m.x+p,m.y+p,m.w-2*p,m.h-2*p);
       const r=m.big?3:1.3; for (const n of rm.nodes.values()) if (land.met.has(String(n.t.id))){ g.fillStyle=rmCol(tierVar(n.t.tier ? displayKeyFor(n.t.tier) : 'BL')); g.beginPath(); g.arc(X(n.x),Y(n.y),r,0,6.2832); g.fill(); }
