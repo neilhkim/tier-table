@@ -639,13 +639,16 @@
   .proj-side-grip:hover::after, .proj-side-grip.on::after{ opacity:1; background:var(--accent); }
   .proj-side .proj-results{ flex:0 1 auto; max-height:40%; }
   /* every project shown, one row each: its name over a bar on one time axis (drawProjChart) */
-  .proj-ch{ flex:0 0 auto; position:relative; padding-top:18px; overflow-x:clip; }
+  .proj-ch{ flex:0 0 auto; container-type:inline-size; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:thin; }
+  .pch-in{ position:relative; min-width:100%; padding-top:18px; overflow-x:clip; }
+  .pch-in.days{ padding-top:32px; }
+  .pch-tick{ position:absolute; top:16px; transform:translateX(-50%); font:600 10px/12px ui-monospace,monospace; color:var(--muted); }
   .pch-mon{ position:absolute; top:0; font:700 10px/14px ui-sans-serif,system-ui,sans-serif; color:var(--muted); white-space:nowrap; padding-left:3px; }
   .pch-line{ position:absolute; top:0; bottom:0; width:1px; background:var(--line); pointer-events:none; }
   .pch-line.today{ width:2px; margin-left:-1px; background:var(--accent); opacity:.55; }
   .pch-row{ position:relative; display:block; width:100%; box-sizing:border-box; margin:0; padding:4px 0 5px; border:0; border-radius:6px; background:none; color:var(--ink); text-align:left; cursor:pointer; font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; }
   .pch-row:hover, .pch-row.on{ background:color-mix(in srgb, var(--ink) 8%, transparent); }
-  .pch-top{ display:flex; align-items:baseline; gap:6px; padding:0 4px; }
+  .pch-top{ display:flex; align-items:baseline; gap:6px; padding:0 4px; box-sizing:border-box; position:sticky; left:0; width:100cqw; }   /* the name and the % stay in view while the bars scroll */
   .pch-nm{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pch-row.on .pch-nm{ font-weight:800; }
   .pch-late{ flex:0 0 auto; color:var(--danger); font-size:11px; font-weight:700; }
@@ -655,7 +658,12 @@
   .pch-fill{ position:absolute; left:0; top:0; bottom:0; background:var(--c); }
   .pch-due{ position:absolute; top:-2px; bottom:-2px; width:3px; margin-left:-3px; border-radius:1px; background:var(--ink); }
   .pch-row.late .pch-due{ background:var(--danger); }
-  .proj-ch-cmp{ align-self:flex-start; }
+  .pch-acts{ display:flex; flex-wrap:wrap; gap:6px; }
+  .proj-ch, .proj-side, .proj-side *, .bk-cplist{ scrollbar-color:color-mix(in srgb, var(--muted) 60%, transparent) transparent; }   /* no white bar */
+  #proj-chart .sheet{ width:min(1400px, calc(100vw - 32px)); max-width:none; }
+  @media (max-width:720px){ #proj-chart .pg-body{ width:100%; } .st-top .nv-head{ flex-wrap:wrap; padding-right:34px; } .st-top .nv-head h4{ white-space:nowrap; } }
+  #proj-chart .pch-acts{ margin-bottom:8px; }
+  #proj-chart .pch-row{ font-size:14px; } #proj-chart .pch-track{ height:14px; }
   .proj-side-one{ flex:0 0 auto; display:flex; flex-direction:column; gap:8px; }
   .proj-side-tl{ flex:1 1 auto; min-height:120px; overflow-y:auto; scrollbar-width:thin; display:flex; flex-direction:column; gap:8px; }
   .proj-side-h{ text-transform:none !important; letter-spacing:0 !important; font-size:14px !important; color:var(--ink) !important; margin-top:14px !important; }
@@ -4423,6 +4431,8 @@
   .bk-cplist input{ flex:0 0 auto; width:auto; margin:3px 0 0; accent-color:var(--accent); }
   .bk-cplist .bk-cpg{ font-weight:800; margin-top:4px; }
   .bk-cplist .bk-cpb{ padding-left:26px; }
+  .cp-det label{ display:flex; align-items:flex-start; gap:8px; padding:10px 4px 0; margin-top:6px; border-top:1px solid var(--line); cursor:pointer; font:600 13px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--ink); }
+  .cp-det input{ flex:0 0 auto; width:auto; margin:2px 0 0; accent-color:var(--accent); }
   .bk-prow{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .bk-pchip{ cursor:pointer; border:1px solid var(--line); background:transparent; color:var(--ink-soft); border-radius:999px;
     padding:3px 10px; font:600 12px/1.4 ui-sans-serif,system-ui,sans-serif; }
@@ -5635,6 +5645,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     <button id="b-done" class="tbtn key" title="Completed — choose tickets or projects">Completed ▾ <span class="n" id="n-done">0</span></button>
     <button id="b-created" class="tbtn" title="Created — every ticket by the day it was made (live, completed and forgotten)">Created</button>
     <button id="b-someday" class="tbtn" title="Someday / Distant — kept forever, never shown or counted elsewhere">Someday</button>
+    <button id="b-copylists" class="tbtn" title="Copy lists as plain text: any tier, all active tickets, Someday, Forgotten, Completed, projects, notes…">⧉ Copy</button>
     <!-- REMNANT: <button id="b-update" class="tbtn">Forget</button> — the sweep runs on its own every minute -->
     <!-- REMNANT: Save / Load / Clear all buttons — Save and Load now live in Settings ▸ Data; Clear all is gone -->
     <button id="streak" class="tbtn cold"><span id="streak-ico" aria-hidden="true">🔥</span><span id="streak-n">0</span><span id="streak-left"></span></button>
@@ -7246,6 +7257,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // is gone.
       lt.textContent=labelText;
       label.append(lt);
+      label.title='Click to add a ticket · right-click (or hold) to copy this '+(blClass ? 'list' : 'tier');
+      label.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); press=null; const g=cpTierRow(key); openCtxMenu(e.clientX, e.clientY, cpMenuItems(g.name, g.items)); });
       // action buttons — vertical column next to the label
       const acts=document.createElement('div'); acts.className='row-actions';
       const mkBtn=(text,title,fn)=>{ const b=document.createElement('button'); b.className='rl-btn'; b.textContent=text; b.title=title; b.onclick=ev=>{ ev.stopPropagation(); fn(); }; return b; };
@@ -8190,6 +8203,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const left=document.createElement('span'); left.textContent=title;
       const right=document.createElement('span'); right.className='n'; right.textContent=list.length;
       head.append(left,right);
+      head.title='Right-click (or hold) to copy this box';
+      head.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openCtxMenu(e.clientX, e.clientY, cpMenuItems(title, cpRecs(list.filter(hasTitle)))); });
       const body=document.createElement('div'); body.className='em-body';
       if (!list.length){ body.classList.add('empty'); const e=document.createElement('div'); e.className='em-empty'; e.textContent=emptyMsg||'Nothing here'; body.append(e); }
       else for (const t of list) body.append(cardEl(t));
@@ -10276,7 +10291,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     addMany.onclick=()=>createTicketContinuous(null, true);
     const reset=document.createElement('button'); reset.className='rl-btn'; reset.textContent='Reset'; reset.title='Clear the short list — tickets themselves are untouched';
     reset.onclick=async ()=>{ if(!shortlist.length) return; if(!(await askConfirm('Clear the short list? Tickets stay where they are — only the sequence is emptied.'))) return; shortlist=[]; slSelected=null; save(); renderSL(); };
-    const rgroup=document.createElement('div'); rgroup.style.cssText='display:flex;gap:8px;align-items:center;'; rgroup.append(addBtn,addMany,reset);
+    const rgroup=document.createElement('div'); rgroup.style.cssText='display:flex;gap:8px;align-items:center;'; rgroup.append(addBtn,addMany,cpListBtn(()=>({ name:'Short List', items:cpRecs(shortlist.map(findTask).filter(Boolean)) })),reset);
     // the level switch: Simple · More · Full
     const lv=document.createElement('span'); lv.className='seg sl-level';
     for (const [n,l,tt] of [[1,'Simple','Just the list — nothing else on screen'],[2,'More','The list plus the selected ticket\'s brainstorm and notes'],[3,'Full','Everything: list, brainstorm and notes, search, and the full toolbar']]){
@@ -11290,6 +11305,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       reminders.unshift(m); remindQuery=''; save(); renderRemindView();
       requestAnimationFrame(()=>{ const el=root.querySelector('.rm-card[data-id="'+m.id+'"] .rm-text'); if(el) el.focus(); });
     };
+    if (live.length) head.append(cpListBtn(()=>({ name:'Reminders', items:cpShown(root, '.rm-card', id=>live.find(m=>String(m.id)===id)).map(cpRemind) })));
     head.append(add);
     main.append(head);
 
@@ -11482,6 +11498,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       };
       head.append(fold);
     }
+    if (recurring.length) head.append(cpListBtn(()=>({ name:'Recurring', items:recurring.map(cpRecur) })));
     head.append(add);
     main.append(head);
 
@@ -11680,7 +11697,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     // the title row and the sort keys stay at the top while the list scrolls
     const top=document.createElement('div'); top.className='st-top'; main.append(top);
-    head.append(h,cnt,q,fs); top.append(head);
+    head.append(h,cnt,q,fs,cpListBtn(()=>({ name:'Tickets by '+def.label, items:cpRecs(cpShown(main, '.nv-body .nv-item', findTask)) }))); top.append(head);
 
     const keys=document.createElement('div'); keys.className='st-keys';
     for (const d of SORT_KEYS){
@@ -11842,7 +11859,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const tlBtn=document.createElement('button'); tlBtn.className='nv-toggle'; tlBtn.textContent='⏱ Timeline';
     tlBtn.title='The timeline of the Reference notes in this category: made, notes, log entries and edits, by day';
     tlBtn.onclick=()=>openCatTimelinePop(refCatFilter!=null ? refCatFilter : notesUnfiled ? null : undefined, true);
-    tools.append(catSel, azBtn, tlBtn, markBtn, starBtn, sortSel, addBtn, memBtn);
+    tools.append(catSel, azBtn, tlBtn, markBtn, starBtn, sortSel, cpListBtn(()=>({ name:'Reference notes', items:cpRecs(cpShown(main, '.nv-item', findTask)) })), addBtn, memBtn);
     head.append(h,cnt);
     main.append(head);
     if (notesMemorize){
@@ -17233,7 +17250,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const cnt=document.createElement('div'); cnt.className='dt-count';
     cnt.textContent = datesDay ? items.length+' on this day'
       : [past.length?past.length+' overdue':'', now0.length+' today', next.length+' coming up'].filter(Boolean).join(' · ');
-    head.append(h, seg, nav, cnt); wrap.append(head);
+    head.append(h, seg, nav, cpListBtn(()=>({ name:'Upcoming'+(datesDay ? ' — '+ymdLong(datesDay) : ''), items:[...past, ...now0, ...next].map(x=>cpRec(x.t, [x.day, x.at, x.moved ? 'moved' : x.done ? 'done' : x.kind==='due' ? 'due' : 'do on'].filter(Boolean).join(' '))) })), cnt); wrap.append(head);
     const cols=document.createElement('div'); cols.className='dt-cols';
     const main=document.createElement('div'); main.className='dt-main';
     cols.append(main, datesCalendar(today)); wrap.append(cols);
@@ -18325,14 +18342,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const chH=document.createElement('h4'); chH.textContent='All projects';
     chH.title='Each bar runs from the day the project was made to today, or on to its due date. The solid part is how much is done.';
     const chart=document.createElement('div'); chart.className='proj-ch';
-    const cmp=document.createElement('button'); cmp.type='button'; cmp.className='rl-btn proj-ch-cmp'; cmp.textContent='📈 Compare lines';
-    cmp.title='How the progress of these projects moved over time, on one graph';
-    cmp.onclick=()=>openProgressCompare(projShownNow().map(p=>({ proj:p, p:projProgress(p) })), true);
-    sideFold(chH, 'chart', [chart, cmp]);
+    const acts=projChartActs(chart, 'side');
+    sideFold(chH, 'chart', [chart, acts]);
     projSideBody=document.createElement('div'); projSideBody.className='proj-side-one';
-    tl.append(chH, chart, cmp, projSideBody);
+    tl.append(chH, chart, acts, projSideBody);
     // the panels are built after this column; both need them
-    queueMicrotask(()=>{ if (chart.isConnected){ drawProjChart(chart); cmp.hidden=!projShownNow().length; } drawProjSide(); });
+    queueMicrotask(()=>{ if (chart.isConnected) drawProjChart(chart, 'side'); drawProjSide(); });
     if (projSideW) side.style.setProperty('--side-w', projSideW+'px');
     const grip=document.createElement('div'); grip.className='proj-side-grip';
     grip.title='Drag to change the width — double-click to reset (touch: press and hold, then drag)';
@@ -18381,8 +18396,31 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // One row per project shown, on one time axis. Its bar runs from the day it was made to today,
   // or on to its due date; the solid part is its progress. e.g. made Nov 1, due Jan 10, 40%: a
   // bar from Nov 1 to Jan 10, solid for 40% of its length. A click goes to the project's panel.
-  function drawProjChart(box){
-    box.replaceChildren();
+  // Zoomed in, it scrolls sideways and opens at today. where: 'side' (the side column) or 'pop'.
+  // The zoom is px per day, 0 = all of it in the width there is; kept per device.
+  const PCH_ZOOM=[0,4,8,12,18,26,40], pchZoom={ side:8, pop:18 }, pchAt={};   // pchAt: the time in the middle, to come back to
+  for (const k in pchZoom) try{ const v=localStorage.getItem('tier-table-pch-zoom-'+k); if (v!=null && PCH_ZOOM.includes(+v)) pchZoom[k]=+v; }catch(_){ }
+  function projChartActs(box, where){
+    const acts=document.createElement('div'); acts.className='pch-acts';
+    const mk=(txt, title, fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='rl-btn'; b.textContent=txt; b.title=title; b.onclick=fn; acts.append(b); return b; };
+    const sync=()=>{ out.disabled=!pchZoom[where]; inn.disabled=pchZoom[where]===PCH_ZOOM.at(-1); };
+    const zoom=d=>{ pchZoom[where]=PCH_ZOOM[Math.max(0, Math.min(PCH_ZOOM.length-1, PCH_ZOOM.indexOf(pchZoom[where])+d))];
+      try{ localStorage.setItem('tier-table-pch-zoom-'+where, pchZoom[where]); }catch(_){ }
+      drawProjChart(box, where); sync(); };
+    const out=mk('−', 'Zoom out, until everything fits the width', ()=>zoom(-1)), inn=mk('+', 'Zoom in: wider days; scroll sideways', ()=>zoom(1));
+    mk('Today', 'Scroll to today', ()=>{ pchAt[where]=null; drawProjChart(box, where); });
+    if (where==='side') mk('⛶ Wide', 'Open this chart in a wide pop-up', openProjChartPop);
+    mk('📈 Compare lines', 'How the progress of these projects moved over time, on one graph', ()=>openProgressCompare(projShownNow().map(p=>({ proj:p, p:projProgress(p) })), true));
+    sync(); return acts;
+  }
+  function openProjChartPop(){
+    const ov=progOverlay('proj-chart'), box=document.createElement('div'); box.className='proj-ch';
+    ov.querySelector('.pg-t').textContent='All projects';
+    ov.querySelector('.pg-body').replaceChildren(projChartActs(box, 'pop'), box);
+    pchAt.pop=null; ov.hidden=false; ov.focus(); drawProjChart(box, 'pop');
+  }
+  function drawProjChart(host, where){
+    const box=document.createElement('div'); box.className='pch-in'; host.onscroll=null; host.replaceChildren(box);
     const list=projShownNow(), t=now();
     if (!list.length){ const e=document.createElement('div'); e.className='proj-side-none'; e.textContent='No project to show.'; box.append(e); return; }
     const rows=list.map(p=>{
@@ -18391,15 +18429,25 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     });
     let A=Math.min(...rows.map(o=>Math.min(o.a, o.d||o.a))), B=Math.max(...rows.map(o=>o.b));
     if (B-A<14*DAY) A=B-14*DAY;   // new projects only: still at least two weeks wide
-    const pct=ms=>100*(ms-A)/(B-A);
+    const z=pchZoom[where], pct=ms=>100*(ms-A)/(B-A);
+    if (z) box.style.width=Math.round((B-A)/DAY*z)+'px';
+    // zoomed in enough: the day under the month's name, every day or each Monday
+    if (z>=8){
+      box.classList.add('days');
+      for (const d=new Date(A); d.getTime()<B; d.setDate(d.getDate()+1)){
+        d.setHours(12,0,0,0); if (z<18 && d.getDay()!==1) continue;
+        const p=pct(d.getTime()); if (p<1 || p>99) continue;
+        const k=document.createElement('span'); k.className='pch-tick'; k.style.left=p+'%'; k.textContent=d.getDate(); box.append(k);
+      }
+    }
     const line=(ms, cls)=>{ const l=document.createElement('span'); l.className='pch-line'+cls; l.style.left=pct(ms)+'%'; box.append(l); return l; };
     // the first of each month, or of every 2nd, 3rd, 6th or 12th when there are many: at most 5 labels
-    const m0=new Date(A), months=(B-A)/(30*DAY), step=[1,2,3,6,12].find(n=>months/n<=5) || 12*Math.ceil(months/60);
+    const m0=new Date(A), months=(B-A)/(30*DAY), step=z>=4 ? 1 : [1,2,3,6,12].find(n=>months/n<=5) || 12*Math.ceil(months/60);
     for (let i=1;;i++){
       const d=new Date(m0.getFullYear(), m0.getMonth()+i, 1); if (d.getTime()>=B) break;
       if ((d.getFullYear()*12+d.getMonth())%step) continue;
       line(d.getTime(), '');
-      if (pct(d.getTime())>88) continue;   // no room for its name
+      if ((100-pct(d.getTime()))*(z ? (B-A)/DAY*z : 280)<3400) continue;   // no room for its name
       const m=document.createElement('span'); m.className='pch-mon'; m.style.left=pct(d.getTime())+'%';
       m.textContent=MONTH_NAMES[d.getMonth()]+(d.getMonth()===0 || step>=12 ? " '"+String(d.getFullYear()).slice(2) : '');
       box.append(m);
@@ -18419,9 +18467,18 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       bar.append(fill); track.append(bar);
       if (o.d){ const mk=el('pch-due'); mk.style.left=pct(o.d)+'%'; track.append(mk); }
       row.append(top, track);
-      row.onclick=()=>{ projSideSet(name); flashProjPanel(name); };
+      row.onclick=()=>{ const ov=host.closest('.overlay'); if (ov) ov.hidden=true; projSideSet(name); flashProjPanel(name); };
+      row.classList.toggle('on', name===projSideName);
       box.append(row);
     }
+    // Put today two thirds along, or go back to where it was scrolled. It has a width only once it
+    // is on the page and unfolded.
+    const place=()=>{ const w=host.clientWidth; if (!w) return false;
+      const at=pchAt[where];
+      host.scrollLeft = box.offsetWidth*pct(at??t)/100 - w*(at==null ? .66 : .5);
+      host.onscroll=()=>{ if (host.clientWidth) pchAt[where]=A+(B-A)*(host.scrollLeft+host.clientWidth/2)/box.offsetWidth; };
+      return true; };
+    if (!place()){ const ro=new ResizeObserver(()=>{ if (!box.isConnected || place()) ro.disconnect(); }); ro.observe(host); }
   }
   function drawProjSide(){
     const box=projSideBody; if (!box || !box.isConnected) return;
@@ -20301,6 +20358,124 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (const e of ev) out.push(...llmItem('- '+day(e.at)+'  ', e.s, 'history entry of '+day(e.at)));
     }
     return out.join(NL);
+  }
+  // ── copy a list of tickets as plain text ──
+  // An item is { pre, title, full(seen) }: pre a date in front, full() the lines under the title
+  // when the copy is "with details" (its fields, brainstorm, notes and log lines).
+  function cpRec(r, pre, extra){
+    return { pre, title:(firstLine(r.text)||'(untitled)')+(r.project && !isProject(r) ? ' ['+r.project+']' : '')+(r.notDone ? ' (failed / no-go)' : ''),
+      full:seen=>{
+        const cat=allCats().find(c=>c.key===r.category), m=[isNote(r) || isProject(r) ? recKind(r) : r.tier==null ? 'Backlog' : 'Tier '+r.tier];
+        for (const k of (r.special||[])) if (SPECIALS[k]) m.push(SPECIALS[k].name+(k==='waiting' && (r.waitingOn||'').trim() ? ' on '+r.waitingOn.trim() : ''));
+        if (cat) m.push(cat.label);
+        if (r.doOn) m.push('do on '+r.doOn);
+        if (r.due) m.push('due '+r.due);
+        if (r.progress>0) m.push(r.progress+'%');
+        if ((r.tags||[]).length) m.push(r.tags.map(g=>'#'+g).join(' '));
+        if (r.createdAt) m.push('created '+dayStamp(r.createdAt));
+        if (r.completedAt) m.push((r.notDone ? 'closed ' : 'completed ')+dayStamp(r.completedAt));
+        if (r.forgottenAt) m.push('forgotten '+dayStamp(r.forgottenAt));
+        if (extra) m.push(extra);
+        return [m.join(' · '), ...((r.doneNote||'').trim() ? ['Comment: '+r.doneNote.trim()] : []), ...deepText(r, seen, { noKids:true })];
+      } };
+  }
+  const cpRecs = (list, pre) => list.map(r=>cpRec(r, pre && pre(r)));
+  // a project: the open ones in full as Copy for LLM gives them, a closed one's kept record
+  function cpProj(p){
+    const at=p.completedAt||p.forgottenAt;
+    return { pre:at ? dayStamp(at) : '', title:p.name+(at ? '' : ' — '+projProgress(p)+'%'+(p.due ? ' · due '+p.due : '')),
+      full:seen=> at ? [...((p.dod||'').trim() ? ['Done when: '+p.dod.trim()] : []), ...((p.note||'').trim() ? [p.note.trim()] : []),
+          ...(p.ticket ? deepText(p.ticket, seen, { noKids:true }) : []), ...(p.pjNotes||[]).filter(n=>(n.text||'').trim()).map(n=>'- [note] '+n.text.trim())]
+        : projLLMText(p, seen).split('\n').slice(1) };
+  }
+  const cpRemind = m => ({ title:firstLine(m.text)||'(untitled)', full:()=>[...llmLines(String(m.text||'').trim().slice(firstLine(m.text).length), 'reminder', ''),
+    ...(m.notes||[]).filter(noteFull).flatMap(n=>llmItem('- [note] ', noteFull(n), 'note')), ...remLog(m).map(l=>'- ['+l.day+'] '+l.text.trim())] });
+  const cpRecur = q => cpRec(q, '', 'every '+(+q.every>1 ? q.every+' '+q.unit+'s' : q.unit)+(q.paused ? ' · paused' : ''));
+  // "## Tier S (2)", then one line per item, or one block each with details
+  function cpListText(name, items, full){
+    const seen=new Set(); seen.left=Infinity;   // these are what was asked for: never cut short
+    return '## '+name+' ('+items.length+')\n\n'+(items.map(x=>'- '+(x.pre ? x.pre+'  ' : '')+x.title
+      +(full ? x.full(seen).flatMap(l=>l.split('\n')).map(l=>l.trim() ? '\n    '+l : '\n').join('') : '')).join(full ? '\n\n' : '\n')||'(empty)');
+  }
+  function cpLists(lists, full){
+    const n=lists.reduce((a,l)=>a+l.items.length, 0);
+    return navigator.clipboard.writeText(lists.map(l=>cpListText(l.name, l.items, full)).join('\n\n\n'))
+      .then(()=>selToast('Copied '+n+' item'+(n===1?'':'s')), ()=>selToast('Could not copy'));
+  }
+  // The choices for one list: titles, or all that is on each. more: a second, larger list, e.g.
+  // every completed ticket while one month is shown.
+  function cpMenuItems(name, items, more){
+    const two=(nm, its, tag)=>[
+      { label:'⧉ '+tag+'titles only ('+its.length+')', fn:()=>cpLists([{ name:nm, items:its }], false) },
+      { label:'⧉ '+tag+'with details and notes ('+its.length+')', fn:()=>cpLists([{ name:nm, items:its }], true) } ];
+    return [...two(name, items, more ? 'Shown: ' : 'Copy '), ...(more ? two(more.name, more.items, 'All: ') : []),
+      { label:'Copy other lists…', fn:()=>openCopyLists() }];
+  }
+  // a button that offers them; get() → { name, items, more } as shown at that moment
+  function cpListBtn(get, cls){
+    const b=document.createElement('button'); b.type='button'; b.className=cls||'rl-btn'; b.textContent='⧉ Copy';
+    b.title='Copy this list to the clipboard as plain text, as it is shown now: titles only, or with details';
+    b.addEventListener('pointerdown', e=>e.stopPropagation());
+    b.onclick=e=>{ e.stopPropagation(); const r=b.getBoundingClientRect(), g=get(); openCtxMenu(r.left, r.bottom+4, cpMenuItems(g.name, g.items, g.more)); };
+    return b;
+  }
+  // the records behind the rows on screen, in their order
+  const cpShown = (root, sel, find) => [...root.querySelectorAll(sel)].filter(el=>!el.hidden && el.offsetParent).map(el=>find(el.dataset.id)).filter(Boolean);
+  // what a board row shows, as the row shows it
+  const cpTierRow = key => ({ name:key==='BL' ? 'Backlog' : 'Tier '+key, items:cpRecs(tasks.filter(t=>boardKeyFor(t.tier)===key && passesFilter(t) && hasTitle(t)).sort((a,b)=>a.order-b.order)) });
+  const cpCompleted = () => ({ name:'Completed', items:cpRecs([...completed].filter(hasTitle).sort((a,b)=>(b.completedAt||0)-(a.completedAt||0)), x=>dayStamp(x.completedAt||0)) });
+  const cpForgotten = () => ({ name:'Forgotten', items:cpRecs([...forgotten].filter(hasTitle).sort((a,b)=>(b.forgottenAt||0)-(a.forgottenAt||0)), x=>x.forgottenAt ? dayStamp(x.forgottenAt) : '') });
+  const cpSomeday = () => ({ name:'Someday', items:cpRecs(someday.filter(hasTitle).reverse()) });
+  // Every list there is, whole: the toolbar's filters are left out of it.
+  function cpAllLists(){
+    const live=tasks.filter(t=>hasTitle(t) && !isNote(t) && !isProject(t)), byOrder=(a,b)=>a.order-b.order, flag=k=>live.filter(t=>(t.special||[]).includes(k));
+    const L=(name, list, pre)=>({ name, items:cpRecs(list, pre) });
+    const dated=tasks.filter(t=>hasTitle(t) && !isNote(t)).flatMap(t=>[t.doOn && { t, d:t.doOn, w:'do on' }, ticketDue(t) && { t, d:ticketDue(t), w:'due' }]).filter(Boolean).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);
+    return [
+      ['Active tickets', [...TIER_UNIVERSE.map(k=>L('Tier '+k, live.filter(t=>t.tier===k).sort(byOrder))), L('Backlog', live.filter(t=>!TIER_UNIVERSE.includes(t.tier)).sort(byOrder))]],
+      ['Picked from the active tickets', [L('Short List', shortlist.map(findTask).filter(Boolean)), ...Object.keys(SPECIALS).map(k=>L(SPECIALS[k].name, flag(k))),
+        { name:'Upcoming', items:dated.map(x=>cpRec(x.t, x.d+' '+x.w)) }, { name:'About to forget', items:live.filter(t=>!t.forgetExempt && daysLeft(t)<=WARN_DAYS).sort((a,b)=>daysLeft(a)-daysLeft(b)).map(t=>cpRec(t, 'forgets '+dayStamp(now()+daysLeft(t)*DAY))) },
+        L('Action defined', live.filter(t=>t.action==='defined')), L('Action undefined', live.filter(t=>t.action==='undefined'))]],
+      ['Put away', [cpSomeday(), cpForgotten(), cpCompleted()]],
+      ['Every ticket ever made', [{ name:'Created', items:createdItems().filter(hasTitle).sort((a,b)=>b.createdAt-a.createdAt).map(x=>cpRec(x, dayStamp(x.createdAt), createdStatus(x))) }]],
+      ['Projects', [{ name:'Open projects', items:projects.map(cpProj) }, { name:'Completed projects', items:completedProjects.map(cpProj) }, { name:'Forgotten projects', items:forgottenProjects.map(cpProj) }]],
+      ['Notes and routines', [L('Reference notes', tasks.filter(t=>isPerm(t) && hasTitle(t))), L('Project notes', tasks.filter(t=>isPJ(t) && hasTitle(t))),
+        L('Temp notes', tasks.filter(t=>t.kind==='note' && hasTitle(t))), { name:'Reminders', items:liveReminders().map(cpRemind) }, { name:'Recurring', items:recurring.map(cpRecur) }]],
+    ].map(([g, ls])=>[g, ls.filter(l=>l.items.length)]).filter(g=>g[1].length);
+  }
+  // Tick any lists and copy them as one text. It opens with every active ticket ticked.
+  let cpFull=false;
+  try{ cpFull=localStorage.getItem('tier-table-copy-full')==='1'; }catch(_){ }
+  function openCopyLists(){
+    const groups=cpAllLists(), ov=document.createElement('div'); ov.className='overlay bk-cpick cp-lists';
+    const sh=document.createElement('div'); sh.className='sheet'; ov.append(sh);
+    const h=document.createElement('h3'); h.innerHTML='<span>Copy lists</span><span class="x">×</span>';
+    const list=document.createElement('div'); list.className='bk-cplist';
+    const line=(host, label, cls)=>{ const l=document.createElement('label'); l.className=cls; const c=document.createElement('input'); c.type='checkbox';
+      const t=document.createElement('span'); t.textContent=label; l.append(c, t); host.append(l); return c; };
+    const rows=groups.flatMap(([g, ls], i)=>{
+      const gc=line(list, g, 'bk-cpg'), mine=ls.map(l=>{ const c=line(list, l.name+' ('+l.items.length+')', 'bk-cpb'); c.checked=i===0 && g==='Active tickets'; return { c, l }; });
+      gc.onchange=()=>{ for (const x of mine) x.c.checked=gc.checked; };
+      mine.head=gc; groups[i].rows=mine; return mine;
+    });
+    const det=document.createElement('div'); det.className='cp-det';
+    const full=line(det, 'With details: dates, status, brainstorm, notes and log. Off: titles only', 'bk-cpb0'); full.checked=cpFull;
+    const go=document.createElement('button'); go.className='btn primary';
+    const cancel=document.createElement('button'); cancel.className='btn'; cancel.textContent='Cancel';
+    const sync=()=>{
+      for (const g of groups){ const n=g.rows.filter(x=>x.c.checked).length; g.rows.head.checked=n===g.rows.length; g.rows.head.indeterminate=n>0 && n<g.rows.length; }
+      const n=rows.reduce((a,x)=>a+(x.c.checked ? x.l.items.length : 0), 0); go.textContent='⧉ Copy '+n+' item'+(n===1?'':'s'); go.disabled=!n;
+    };
+    sh.addEventListener('change', sync);
+    const close=()=>{ ov.remove(); removeEventListener('keydown', key, true); };
+    // Esc closes; no other key reaches the app's shortcuts while this is open
+    const key=e=>{ e.stopImmediatePropagation(); if (e.key==='Escape'){ e.preventDefault(); close(); } };
+    go.onclick=()=>{ cpFull=full.checked; try{ localStorage.setItem('tier-table-copy-full', cpFull?'1':'0'); }catch(_){ }
+      cpLists(rows.filter(x=>x.c.checked).map(x=>x.l), cpFull).then(close); };
+    cancel.onclick=close; h.querySelector('.x').onclick=close; ov.onclick=e=>{ if (e.target===ov) close(); };
+    const acts=document.createElement('div'); acts.className='actions'; acts.append(go, cancel);
+    sh.append(h, list, det, acts); document.body.append(ov); sync();
+    addEventListener('keydown', key, true); go.focus();
   }
   function buildProjTimeline(name, opt={}){
     const rerender=opt.rerender||renderProjects;
@@ -33743,7 +33918,7 @@ const SPRITES = {
   // by an index of -1.
   const actTierRank = v => { const i=TIER_UNIVERSE.indexOf(displayKeyFor(v)); return i<0 ? TIER_UNIVERSE.length : i; };
   const DRAWER_TITLE={ created:'Created', backlog:'Backlog', fading:'About to forget', 'action-defined':'Action defined', 'action-undefined':'Action undefined', forgotten:'Forgotten', completed:'Completed', tier:'Tier', 'forgotten-projects':'Forgotten projects', 'completed-projects':'Completed projects' };
-  let drawerTier=null;
+  let drawerTier=null, drawerShown=[];   // drawerShown: what the open list shows, for ⧉ Copy
   function openTierList(key){ drawerTier=key; openDrawer('tier'); }
   function openDrawer(m){
     listCur=-1;
@@ -34056,12 +34231,16 @@ const SPRITES = {
           renderDrawerActions(); renderList();
         }, 'Flip the order: oldest first or newest first');
       if (drawerTimeline){
-        const cb=mk('⧉ Copy text', null, ()=>copyNoteText(cb, timelineText($('#list'), '⏱ '+drawerMode.charAt(0).toUpperCase()+drawerMode.slice(1)) || '(empty)'),
+        const cb=mk('⧉ Copy timeline', null, ()=>copyNoteText(cb, timelineText($('#list'), '⏱ '+drawerMode.charAt(0).toUpperCase()+drawerMode.slice(1)) || '(empty)'),
           'Copy this timeline to the clipboard as plain text, as it is shown now (filters included)');
         mk('⤓ .txt', null, ()=>downloadText(drawerMode, timelineText($('#list'), '⏱ '+drawerMode.charAt(0).toUpperCase()+drawerMode.slice(1)) || '(empty)'),
           'Save the same text as a .txt file');
       }
     }
+    w.append(cpListBtn(()=>{
+      const all={ completed:cpCompleted, forgotten:cpForgotten }[drawerMode]?.();
+      return { name:$('#drawer-title').textContent.replace(' — list',''), items:drawerShown, more:all && all.items.length!==drawerShown.length ? all : null };
+    }, 'cp-list'));
     if (drawerMode==='created'){ mkShuffle(); return; }
     if (drawerMode==='backlog'){
       mk('+ Add to backlog','accent',()=>{ drawer.hidden=true; createTicketAt('BL'); });
@@ -34267,6 +34446,7 @@ const SPRITES = {
         calPanelInit(doneCal, newestB||null, 'Created', { heat:heatFor(src, x=>x.createdAt, 'added') });
         src=withListGraph(src, x=>x.createdAt, 'Added to backlog');
       }
+      drawerShown=cpRecs(src, drawerMode==='backlog' ? x=>dayStamp(x.createdAt||0) : null);
       if (!src.length){ listEl.insertAdjacentHTML('beforeend','<div class="list-empty">'+(drawerMode==='tier'?'No tickets in this tier.':listSel?'Nothing added here.':'Backlog is empty.')+'</div>'); return; }
       if (drawerMode==='backlog' && drawerTimeline){ listEl.append(renderTimeline(src, x=>x.createdAt, x=>openDetailFromDrawer(x), x=>x.category||'')); return; }
       for (const x of src){
@@ -34327,7 +34507,7 @@ const SPRITES = {
       let src=applyShuffle(fadingTasks().filter(x=>!q||fuzzyHas(x.text, q)));
       const soonest=src.reduce((m,x)=>Math.min(m, forgetsOn(x)), Infinity);
       calPanelInit(doneCal, Number.isFinite(soonest)?soonest:null, 'Forgets on', { heat:heatFor(src, forgetsOn, 'to forget') });
-      src=withListGraph(src, forgetsOn, 'To forget', true);
+      src=withListGraph(src, forgetsOn, 'To forget', true); drawerShown=cpRecs(src);
       if (!src.length){ listEl.insertAdjacentHTML('beforeend','<div class="list-empty">Nothing '+(listSel?'forgets here':'is about to be forgotten')+'.</div>'); return; }
       if (drawerTimeline){
         listEl.append(renderTimeline(src, x=>now()+daysLeft(x)*DAY, x=>openDetailFromDrawer(x), x=>(x.tier?'Tier '+x.tier:'Backlog')+' · forgets'));
@@ -34362,7 +34542,7 @@ const SPRITES = {
     // question it is sorted by, so a ticket can be judged from here without opening it.
     if (drawerMode==='action-defined' || drawerMode==='action-undefined'){
       const which=drawerMode.slice(7);
-      const src=applyShuffle(actionTasks(which).filter(x=>!q||fuzzyHas(x.text, q)));
+      const src=applyShuffle(actionTasks(which).filter(x=>!q||fuzzyHas(x.text, q))); drawerShown=cpRecs(src);
       const newest=src.reduce((m,x)=>Math.max(m, x.lastTouched||x.createdAt||0), 0);
       calPanelInit(doneCal, newest||null, 'Last touched');
       if (!src.length){
@@ -34410,6 +34590,7 @@ const SPRITES = {
       const src=applyShuffle(completedInRange()
         .filter(x=>!q||fuzzyHas(x.text, q)||fuzzyHas(x.doneNote, q))
         .sort((a,b)=>(b.completedAt||0)-(a.completedAt||0)));
+      drawerShown=cpRecs(src, x=>dayStamp(x.completedAt||0));
       // calendar (rail) and graph (top of the list) are both always on; they drive the list
       calPanels.delete(doneCal);
       const filtered=completedFiltered();
@@ -34520,6 +34701,7 @@ const SPRITES = {
     }
     if (drawerMode==='completed-projects'){
       const src=completedProjects.filter(p=>!q||fuzzyHas(p.name, q)||fuzzyHas(p.note, q)||(p.pjNotes||[]).some(n=>fuzzyHas(n.text, q)));
+      drawerShown=src.map(cpProj);
       const newestCP=src.reduce((m,p)=>Math.max(m, p.completedAt||0), 0);
       // ticked records draw their runs; the calendar opens on the month the last-ticked one began
       const cpCal=()=>{
@@ -34585,7 +34767,7 @@ const SPRITES = {
       return;
     }
     if (drawerMode==='forgotten-projects'){
-      const src=forgottenProjects.filter(p=>!q||fuzzyHas(p.name, q)||fuzzyHas(p.note, q));
+      const src=forgottenProjects.filter(p=>!q||fuzzyHas(p.name, q)||fuzzyHas(p.note, q)); drawerShown=src.map(cpProj);
       const newestFP=src.reduce((m,p)=>Math.max(m, p.forgottenAt||0), 0);
       calPanelInit(doneCal, newestFP||null, 'Forgotten');
       if (!src.length){ listEl.innerHTML='<div class="list-empty">No forgotten projects.</div>'; return; }
@@ -34617,7 +34799,7 @@ const SPRITES = {
     if (drawerMode==='created'){
       let src=applyShuffle(createdItems().filter(x=>!q||fuzzyHas(x.text, q)).sort((a,b)=>b.createdAt-a.createdAt));
       calPanelInit(doneCal, src.length?src[0].createdAt:null, 'Created', { heat:heatFor(src, x=>x.createdAt, 'created') });
-      src=withListGraph(src, x=>x.createdAt, 'Created');
+      src=withListGraph(src, x=>x.createdAt, 'Created'); drawerShown=src.map(x=>cpRec(x, dayStamp(x.createdAt), createdStatus(x)));
       const openIt=x=>{ const st=createdStatus(x); if (st==='live'||st==='someday') openDetailFromDrawer(x); else openDetailFromDrawer(x,{readonly:true}); };
       if (!src.length){ listEl.insertAdjacentHTML('beforeend','<div class="list-empty">No tickets match.</div>'); return; }
       if (drawerTimeline){ listEl.append(renderTimeline(src, x=>x.createdAt, openIt, createdStatus)); return; }
@@ -34656,6 +34838,7 @@ const SPRITES = {
       heat: dk=>{ const n=perDay.get(dk)||0; return { lvl:heatLevel(n,maxDay), title:dayLabel(dk)+' — '+(n?n+' forgotten':'nothing forgotten') }; },
     } : null);
     if (drawerMode==='forgotten') src=withListGraph(src, x=>x.forgottenAt, 'Forgotten');
+    drawerShown=cpRecs(src, x=>x.forgottenAt ? dayStamp(x.forgottenAt) : '');
     if (!src.length){ listEl.insertAdjacentHTML('beforeend', `<div class="list-empty">Nothing ${drawerMode} ${listSel?'here':'yet'}.</div>`); return; }
     if (drawerTimeline && drawerMode==='forgotten'){
       listEl.append(renderTimeline(src, x=>x.forgottenAt, x=>openDetailFromDrawer(x,{readonly:true}), x=>x.tier?'Tier '+x.tier:'Backlog', forgottenMenu));
@@ -35103,6 +35286,7 @@ const SPRITES = {
   // REMNANT: $('#b-deleted').onclick=()=>openDrawer('deleted');  and  $('#b-doing').onclick=()=>openDrawer('doing');
   $('#b-done').onclick=e=>drawerPick(e.currentTarget, [['Tickets', doneCount(), 'completed'], ['Projects', completedProjects.length, 'completed-projects']]);
   $('#b-created').onclick=()=>openDrawer('created');
+  $('#b-copylists').onclick=()=>openCopyLists();
   // ── the toolbar handle ──
   // Draggable, and wherever it ends up the toolbar lays itself out around it rather than
   // underneath it. Its home is the top-right corner; a double-click puts it back there.
@@ -37430,6 +37614,7 @@ const SPRITES = {
       item.append(it,del); box.append(item);
     }
   }
+  $('#sd-add-top').after(cpListBtn(cpSomeday, 'btn'));
   $('#b-someday').onclick=()=>{ $('#someday').hidden=false; renderSomeday(); };
   $('#sd-x').onclick=()=>{ $('#someday').hidden=true; };
   $('#sd-add-top').onclick=()=>{ const t=newTask('',null); someday.push(t); openSomedayTicket(t,{isNew:true}); requestAnimationFrame(()=>detailText.focus()); };
@@ -38916,6 +39101,7 @@ const SPRITES = {
     if (vMode){ const m=document.createElement('span'); m.className='sb-mode'; m.textContent=vMode==='v'?'-- VISUAL --':'-- VISUAL ROWS --'; m.title='h j k l / arrows move · G gg first/last · 0 $ row ends · Space toggle one · o swap ends · v V or Esc to finish'; bar.append(m); }
     if (!n) return;
     sep();
+    b('⧉ Copy ▾','Copy them as plain text', x=>selMenu(x, cpMenuItems('Selected tickets', cpRecs(selTickets()))));
     b('Tier ▾','Move them all to one tier', x=>selMenu(x, [
       ...TIER_UNIVERSE.filter(k=>activeTiers.includes(k)).map(k=>({ label:'Tier '+k+mark(t=>t.tier===k), key:k.toLowerCase(), fn:()=>bulk('Tier '+k, t=>{ if (t.tier===k) return false; t.tier=k; t.order=orderForInsert(displayKeyFor(k),null); moveFamilyToTier(t,k); }) })),
       { label:'Backlog'+mark(t=>t.tier==null), key:'b', fn:()=>bulk('Backlog', t=>{ if (t.tier==null) return false; t.tier=null; t.order=orderForInsert('BL',null); moveFamilyToTier(t,null); }) },
