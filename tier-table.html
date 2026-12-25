@@ -1929,6 +1929,8 @@
     border-radius:8px; padding:7px 9px; }
   .jr-input:focus{ border-color:var(--accent); }
   .camo-wrap{ position:relative; }
+  .jr-parts{ display:flex; flex-direction:column; gap:7px; min-width:0; }   /* one box for each entry of a field (jrTextBoxes) */
+  .jr-only-part + .jr-only-part{ margin-top:7px; padding-top:7px; border-top:1px solid var(--line); }
   /* Its own slot in the corner stack (pin at 2px, focus ◎ at 22px, Vim at 42px), styled like
      them. REMNANT: it sat alone at right:6px, faint, and the keep-short pin (z-index 6) landed
      right on top of it whenever a box was tall enough to be offered one — so long boxes, a
@@ -8938,8 +8940,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       trackQueueGrow(ta);
       requestAnimationFrame(()=>ta.focus());
     } else if ((e.text||'').trim()){
-      const tx=document.createElement('div'); tx.className='tk-text bk-text';
-      appendLinkedText(tx, e.text.trim()); linkifyHashtags(tx);
+      const tx=document.createElement('div'); tx.className='tk-text bk-text'; const ps=splitParts(e.text);
+      if (ps.length<2) appendLinkedText(tx, e.text.trim());
+      else for (const x of ps){ const one=document.createElement('div'); one.className='jr-only-part'; appendLinkedText(one, x); tx.append(one); }
+      linkifyHashtags(tx);
       // a click edits; a drag that selects a passage (to mark it with ❝) does not
       if (!e.camo && !all){ tx.title='Click to edit · select a passage and press ❝ to mark it as a quote';
         tx.onclick=ev=>{ if (ev.target.closest('a,.hashtag') || String(getSelection()||'').trim()) return; bkEditDay=e.day; renderBooksView(); }; }
@@ -12556,7 +12560,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
             const commit=()=>{
               const dv=recurDayToMs(di.value);
               if (dv==null){ di.focus(); return; }
-              l.w ||= l.t; l.day=dayStamp(dv); setLogText(l, ti.value.trim()); l.t=now(); m.updatedAt=now(); save(); rerender();
+              l.w ||= l.t; l.day=dayStamp(dv); const was=l.text; setLogText(l, ti.value.trim()); splitRemLog(m, l, was); l.t=now(); m.updatedAt=now(); save(); rerender();
             };
             ok.onclick=commit; no.onclick=rerender;
             ti.onkeydown=ev=>{ if (ev.key==='Enter' && !ev.shiftKey && !ev.isComposing){ ev.preventDefault(); commit(); } else if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); if (rtVimOver(ti)) commit(); else rerender(); } };
@@ -12569,7 +12573,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
             l.deleted=true; l.text=''; l.t=now(); m.updatedAt=now(); save(); rerender();
           };
           const rec=()=>reminders.find(x=>sameId(x.id, m.id))||m;
-          it._ff=()=>tlFocus({ label:'Reminder log', text:l.text, was:l.text, mark:true, get:()=>(rec().log||[]).find(x=>sameId(x.id, l.id) && !x.deleted), saved:x=>{ x.w ||= x.t; x.t=now(); rec().updatedAt=now(); save(); }, end:rerender });
+          const l0=l.text;
+          it._ff=()=>tlFocus({ label:'Reminder log', text:l.text, was:l.text, mark:true, get:()=>(rec().log||[]).find(x=>sameId(x.id, l.id) && !x.deleted), saved:x=>{ x.w ||= x.t; x.t=now(); rec().updatedAt=now(); save(); }, end:(changed, x)=>{ if (changed){ splitRemLog(rec(), x, l0); save(); } rerender(); } });
           line.append(ed); tlFullBtn(it, line); line.append(del);
         }
         it.append(line); { const m=editedMark(e.l, e.t); if (m) it.append(m); }
@@ -12818,7 +12823,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         if (!txt){ lt.focus(); return; }
         if (dv==null){ ld.focus(); return; }
         if (!Array.isArray(m.log)) m.log=[];
-        m.log.push({ id:newId(), day:dayStamp(dv), text:txt, t:now(), deleted:false });
+        const parts=splitParts(txt), t0=now(); (parts.length>1 ? parts : [txt]).forEach((x,k)=>m.log.push({ id:newId(), day:dayStamp(dv), text:x, t:t0+k, deleted:false })); splitSay(parts.length, 'entries');
         m.updatedAt=now(); save(); renderRemindView();
         requestAnimationFrame(()=>$('#remind-view .rm-card[data-id="'+m.id+'"] .rm-logtext')?.focus());
       };
@@ -14531,8 +14536,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const ch=(n.chapter||'').trim();
       return text || ch ? (books.find(b=>String(b.id)===String(n.id))?.title||'(untitled book)')+(ch ? ' ('+ch+')' : '')+(text ? ': '+text : '') : '';
     }));
-    return String(camoText(e, f, e[f])||'').trim();
+    return entriesText(camoText(e, f, e[f]));
   }
+  const entriesText = v => { const p=splitParts(v); return p.length>1 ? p.join('\n\n') : String(v||'').trim(); };   // several entries: an empty line between them
   // "People: Ann: lunch", or the label on a line of its own when the text has several
   const jrTextBlock = (label, text) => !text ? '' : label+':'+(text.includes('\n') ? '\n' : ' ')+text;
   // Everything on one day, in the order the Journal shows it; '' when there is nothing.
@@ -14554,7 +14560,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   // and weeks inside it, then every day that has something, oldest first.
   function jrPeriodText(scope, key){
     if (scope==='day') return '# '+dayLabel(key)+'\n\n'+(jrDayText(key)||'(nothing on this day)');
-    const own=(sc, k)=>{ const e=periodEntry(sc, k, false); return [(e.title||'').trim(), String(camoText(e, 'note', e.note)||'').trim()].filter(Boolean).join('\n'); };
+    const own=(sc, k)=>{ const e=periodEntry(sc, k, false); return [(e.title||'').trim(), entriesText(camoText(e, 'note', e.note))].filter(Boolean).join('\n'); };
     const out=['# '+periodLabel(scope, key), own(scope, key)];
     const months=scope==='year' ? childKeys('year', key) : [];
     const weeks=scope==='year' ? [...new Set(months.flatMap(m=>childKeys('month', m)))] : scope==='month' ? childKeys('month', key) : [];
@@ -14648,7 +14654,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         v.append(one);
       }
     } else {
-      appendLinkedText(v, camoText(e, field, e[field]));
+      const txt=camoText(e, field, e[field]), p=splitParts(txt);
+      if (p.length<2) appendLinkedText(v, txt);
+      else for (const x of p){ const one=document.createElement('div'); one.className='jr-only-part'; appendLinkedText(one, x); v.append(one); }
     }
   }
 
@@ -15443,15 +15451,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     title.onblur=()=>{ prunePeriods(); save(); };
     col.append(title);
 
-    const ta=document.createElement('textarea'); ta.className='jr-input jr-period-note'; ta.rows=6;
-    ta.placeholder='What was this '+scope+'? What changed, what mattered, what to carry forward…';
-    ta.value=e.note||'';
-    ta.dataset.jrKey=scope+':'+key; ta.dataset.jrField='note';
-    ta.oninput=()=>{ periodEntry(scope,key,true).note=ta.value; persist(); growJournalInput(ta); };
-    ta.onblur=()=>{ prunePeriods(); save(); };
-    ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
-    queueGrow(ta);
-    col.append(camouflage(ta, c=>periodEntry(scope,key,c), 'note', ()=>periodEntry(scope,key,false).note));
+    col.append(jrTextBoxes({ key:scope+':'+key, field:'note', cls:'jr-input jr-period-note', rows:6, ph:'What was this '+scope+'? What changed, what mattered, what to carry forward…',
+      get:()=>periodEntry(scope,key,false).note, set:v=>{ periodEntry(scope,key,true).note=v; }, own:c=>periodEntry(scope,key,c), ck:'note', leave:()=>{ prunePeriods(); save(); } }));
 
     col.append(journalDigest(scope,key));
     return col;
@@ -15479,15 +15480,15 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         for (const rec of completedOn(dk)) doneTickets.push({ dk, rec });
         const e=journal[dk]; if(!e) continue;
         const stamp=DAY_NAMES[new Date(dayKeyToMs(dk)).getDay()].slice(0,3);
-        if ((e.donework||'').trim()) bag.donework.push([stamp, camoText(e,'donework',e.donework).trim()]);
-        if ((e.done||'').trim())    bag.done.push([stamp, camoText(e,'done',e.done).trim()]);
+        if ((e.donework||'').trim()) for (const x of splitParts(camoText(e,'donework',e.donework))) bag.donework.push([stamp, x]);
+        if ((e.done||'').trim())    for (const x of splitParts(camoText(e,'done',e.done))) bag.done.push([stamp, x]);
         if ((e.fieldlogs||'').trim()) bag.fieldlogs.push([stamp, camoText(e,'fieldlogs',e.fieldlogs).trim()]);
-        if ((e.work||'').trim())    bag.work.push([stamp, camoText(e,'work',e.work).trim()]);
-        if ((e.elsewhere||'').trim()) bag.elsewhere.push([stamp, camoText(e,'elsewhere',e.elsewhere).trim()]);
-        if ((e.etc||'').trim())     bag.etc.push([stamp, camoText(e,'etc',e.etc).trim()]);
-        { const w=[camoText(e,'okFeeling',e.okFeeling), camoText(e,'okWhy',e.okWhy)].map(x=>(x||'').trim()).filter(Boolean);
+        if ((e.work||'').trim())    for (const x of splitParts(camoText(e,'work',e.work))) bag.work.push([stamp, x]);
+        if ((e.elsewhere||'').trim()) for (const x of splitParts(camoText(e,'elsewhere',e.elsewhere))) bag.elsewhere.push([stamp, x]);
+        if ((e.etc||'').trim())     for (const x of splitParts(camoText(e,'etc',e.etc))) bag.etc.push([stamp, x]);
+        { const w=moodNoteOf(e);
           if (w.length) bag.okwhy.push([stamp, (e.mood!=null?MOOD_LABELS[e.mood]+' \u2014 ':'')+w.join(' \u00b7 ')]); }
-        if ((e.others||'').trim())  bag.others.push([stamp, camoText(e,'others',e.others).trim()]);
+        if ((e.others||'').trim())  for (const x of splitParts(camoText(e,'others',e.others))) bag.others.push([stamp, x]);
         for (const l of (e.letters||[])) if ((l.text||'').trim())
           bag.letters.push([stamp, ((l.to||'').trim()?'Dear '+l.to.trim()+' — ':'')+camoText(e,'letters:'+l.lid,l.text).trim()]);
         // both references and plain lines read the same in a digest — it is the thought that
@@ -15530,7 +15531,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
                                      : MONTH_NAMES[new Date(periodKeyToMs('month',ck)).getMonth()];
         const bits=[];
         if ((pe.title||'').trim()) bits.push(pe.title.trim());
-        if ((pe.note ||'').trim()) bits.push(camoText(pe,'note',pe.note).trim());
+        bits.push(...splitParts(camoText(pe,'note',pe.note)));
         if (bits.length) rows.push([stamp, bits.join(' — ')]);
       }
       if (rows.length){ wrote=true; wrap.append(digestGroup(child==='week'?'Weekly notes':'Monthly notes', rows)); }
@@ -15641,7 +15642,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const el=e.target;
     if (!e.isTrusted || !el.closest || !el.closest('#journal, #daypop') || !(el.tagName==='TEXTAREA' || el.tagName==='INPUT')) return;
     const day=el.closest('[data-day]')?.dataset.day; if (!day) return;
-    let f=el.dataset.jrField;
+    let f=el.dataset.jrField?.replace(/#\d+$/, '');   // one of several entries of a field
     if (!f){
       const lbl=el.closest('.jr-sec')?.querySelector(':scope > .jr-lbl')?.firstChild?.textContent;
       if (!lbl) return;
@@ -15803,7 +15804,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     for (const f of Object.keys(ed)){
       if (f.startsWith('fieldlogs')) continue;   // listed line by line above
       const label=f.startsWith('list:') ? f.slice(5) : onlyLabel(f);
-      const body=f.startsWith('list:') ? '' : String((journalEntry(key,false)[f])||'').trim();
+      const body=f.startsWith('list:') ? '' : entriesText(journalEntry(key,false)[f]);
       const head=body ? label+': '+body.split(nl)[0] : label;
       const more=body && (body.includes(nl) || body.length>90) ? body : '';
       for (const t of ed[f]) evs.push({ at:t, ic:'✎', text:label, head, more, note:'typed in' });
@@ -15847,7 +15848,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const card=document.createElement('div'); card.className='ptl-card';
       const it=document.createElement('div'); it.className='ptl-item'+(x.done?' jdt-done':''); it._more=x.more||''; it._rec=x.rec; it._re=()=>openDayTimeline(key);
       if (x.n){ const n=x.n, was=n.text||''; it._text=was;
-        it._ff=()=>tlFocus({ label:'Track note', text:was, was, mark:true, get:()=>trackById(x.tr.id)?.notes.find(y=>sameId(y.id, n.id) && !y.off), saved:y=>{ y.ed=now(); save(); }, end:changed=>{ if (changed) openDayTimeline(key); } }); }
+        it._ff=()=>tlFocus({ label:'Track note', text:was, was, mark:true, get:()=>trackById(x.tr.id)?.notes.find(y=>sameId(y.id, n.id) && !y.off), saved:y=>{ y.ed=now(); save(); }, end:(changed, y)=>{ if (!changed) return; splitTrackNote(y, was); save(); openDayTimeline(key); } }); }
       if (x.log) it._ff=()=>focusTimeLog(key, x.li, changed=>{ if (!changed) return; if (view==='journal') renderJournal(); openDayTimeline(key); });
       const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent=x.more ? '▸' : '';
       const ic=document.createElement('span'); ic.className='ptl-ic'; tlIcon(ic, x.ic);
@@ -16492,23 +16493,113 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       });
     });
   }
+  // ── "---" ── a line of three or more dashes (nothing else on it) ends one entry and starts the next:
+  // when the box is left or saved, what was written becomes several notes, log entries or journal
+  // entries. E.g. "call Ann\n---\npay rent" → "call Ann" and "pay rent". Phones turn -- into —, so
+  // a run of long dashes counts too.
+  const ENTRY_RE=/^[ \t]*(?:-{3,}|[—–][—–-]+)[ \t]*$/m, ENTRY_SEP='\n---\n';
+  const splitParts = v => String(v||'').split(new RegExp(ENTRY_RE.source, 'gm')).map(x=>x.trim()).filter(Boolean);
+  const sepCount = v => (String(v||'').match(new RegExp(ENTRY_RE.source, 'gm'))||[]).length;
+  // for an edit: only a line of dashes added just now splits, so old text that has one is left alone
+  const splitAdded = (was, v) => { const p=splitParts(v); return p.length>1 && sepCount(v)>sepCount(was) ? p : [v]; };
+  const splitSay = (n, what) => { if (n>1) selToast('Saved as '+n+' '+what); };
+  // ticket or reminder t, note n just edited: the parts after the first become notes of their own below it
+  function splitNote(t, n, was){
+    const p=splitAdded(was, n.text); if (p.length<2) return;
+    n.text=p[0]; t.notes.splice(t.notes.indexOf(n)+1, 0, ...p.slice(1).map(text=>({ id:noteSeq++, text, hl:0, color:n.color||null, expanded:true, history:[], at:now() })));
+    splitSay(p.length, 'notes');
+  }
+  // the subnote being written in note n
+  function splitSub(n){
+    const s=subEdit && (n.subs||[]).find(x=>x.id===subEdit.id), p=s ? splitAdded(subEdit.text, s.text) : []; if (p.length<2) return;
+    s.text=p[0]; n.subs.splice(n.subs.indexOf(s)+1, 0, ...p.slice(1).map((text,k)=>({ id:newId(), text, at:(s.at||now())+k+1, ...(s.color ? { color:s.color } : {}) })));
+    splitSay(p.length, 'subnotes');
+  }
+  // log line l of ticket t; the new lines stand right after it, a thousandth of a second apart
+  function splitLog(t, l, was){
+    const p=splitAdded(was, l.text); if (p.length<2) return;
+    l.text=p[0]; const log=t.log||[], at=log.indexOf(l);
+    t.log=[...log.slice(0, at+1), ...p.slice(1).map((text,k)=>({ id:newId(), at:l.at+k+1, text, ...(l.jday ? { jday:l.jday } : {}) })), ...log.slice(at+1)];
+    splitSay(p.length, 'entries');
+  }
+  // line l of reminder m's log, on the same day
+  function splitRemLog(m, l, was){
+    const p=splitAdded(was, l.text); if (p.length<2) return;
+    l.text=p[0]; p.slice(1).forEach((text,k)=>m.log.push({ id:newId(), day:l.day, text, t:now()+k+1, w:(l.w||l.t)+k+1, deleted:false }));
+    splitSay(p.length, 'entries');
+  }
+  // a track's note, or a note under one, or a line of a project shown on the track
+  function splitTrackNote(n, was){
+    const p=splitAdded(was, n.text); if (p.length<2) return;
+    if (n.proj){
+      const g=trackProjOf(n.proj); if (!g || !g.live) return; const at=n.at;
+      n.text=p[0]; p.slice(1).forEach((text,k)=>projLogAdd(g.p.name, { id:newId(), text, at:at+k+1 }));
+    } else {
+      const tr=tracks.find(t=>(t.notes||[]).includes(n)); if (!tr) return;
+      const sub=n.sub!=null ? trackSubs(tr).find(s=>String(s.id)===String(n.sub))||null : null;
+      // the track's hashtags stand at the end of a note: each part gets them if this one had them
+      const own=tagsInText(trackTagged(tr, sub, '')).map(x=>x.toLowerCase()), has=n.parent==null && own.length>0 && tagsInText(n.text).some(x=>own.includes(x.toLowerCase())), tag=x=>has ? trackTagged(tr, sub, x) : x;
+      const only=x=>!x.replace(/#[\w-]+/g, '').trim(), q=p.filter((x,i)=>!(has && i && only(x)));   // nothing but the tags after the last line
+      n.text=tag(q[0]); n.ed=now();
+      q.slice(1).forEach((text,k)=>tr.notes.push({ id:newId(), day:n.day, text:tag(text), at:n.at+k+1, ed:now(), off:null, jday:n.jday||null, imgs:[], ...(n.parent!=null ? { parent:n.parent } : {}), sub:n.sub??null }));
+      p.length=q.length;
+    }
+    splitSay(p.length, 'entries');
+  }
+  // after ta is really left: not for a trip to another window, to its full screen or to its Vim editor
+  function afterLeaving(ta, fn){
+    setTimeout(()=>{ if (!document.hasFocus() || ffSrc===ta || (rtCur && rtCur.ta===ta) || document.activeElement===ta) return; fn(); }, 200);
+  }
+  // A row of a journal list (Capture, Look out, People, Letters, Mantras): the parts become rows after it.
+  // own: finds the row; idKey: the name of its id.
+  function splitJrRow(ta, key, field, idKey, own){
+    if (ta.readOnly || splitParts(ta.value).length<2) return;
+    afterLeaving(ta, ()=>{
+      const list=journalEntry(key,true)[field]||[], i=list.findIndex(x=>x && typeof x==='object' && own(x)), p=i<0 ? [] : splitParts(list[i].text); if (p.length<2) return;
+      list[i].text=p[0]; list.splice(i+1, 0, ...p.slice(1).map(text=>({ ...list[i], text, [idKey]:newId() })));
+      save(); splitSay(p.length, 'entries'); if (view==='journal') renderJournal(); if (dayPopKey) renderDayPop();
+    });
+  }
+  // One text field that can hold several entries. It is saved as one text with "---" lines between
+  // them, and shown as one box for each. A box left empty goes.
+  // o: { key, field, get(), set(v), own(create), ck, leave(), pics(), rows, ph, cls } — own and ck as in camouflage()
+  function jrTextBoxes(o){
+    const box=document.createElement('div'); box.className='jr-parts'; let parts=[];
+    const read=()=>{ const v=o.get()||''; if (isCamo(o.own(false), o.ck)) return [v]; const p=splitParts(v); return p.length>1 ? p : [v]; };
+    const boxes=()=>[...box.querySelectorAll('textarea')];
+    const one=i=>{
+      const ta=document.createElement('textarea'); ta.className=o.cls||'jr-input'; ta.rows=o.rows; ta.placeholder=o.ph; ta.value=parts[i];
+      ta.dataset.jrKey=o.key; ta.dataset.jrField=o.field+(i ? '#'+i : '');
+      ta.oninput=()=>{ parts[i]=ta.value; o.set(parts.length>1 ? parts.filter(p=>p.trim()).join(ENTRY_SEP) : parts[0]); persist(); growJournalInput(ta); };
+      ta.onblur=()=>{ o.leave(); afterLeaving(ta, ()=>{
+        if (!box.isConnected || (rtCur && box.contains(rtCur.ta))) return;
+        const next=read(); if (next.length===parts.length && next.every((p,k)=>p.trim()===parts[k].trim())) return;
+        const more=next.length-parts.length, a=document.activeElement, at=boxes().indexOf(a), sel=at<0 ? null : [a.selectionStart, a.selectionEnd];
+        if (more>0) splitSay(next.length, 'entries');
+        draw(); const to=at<0 ? null : boxes()[at>i ? at+more : at]; if (to){ to.focus({ preventScroll:true }); to.setSelectionRange(...sel); }
+      }); };
+      ta.addEventListener('pointerdown', e=>e.stopPropagation());
+      // after layout, so scrollHeight is the real one rather than a pre-styled guess, and
+      // batched with every other field this render built
+      queueGrow(ta);
+      // Pasted pictures are kept per field — a photo that belongs to 育兒 is not a photo that
+      // belongs to Essay — under `imgs.<field>` on the day's entry.
+      const drawn=()=>{ save(); renderJournal(); };
+      if (o.pics) bindImagePaste(ta, o.pics, drawn);
+      const w=camouflage(ta, o.own, o.ck, ()=>parts[i]);
+      w.querySelector(':scope > .camo-btn').addEventListener('click', ()=>draw());   // hidden, the whole field is one box
+      if (o.pics && !i) w.append(imgPickBtn(o.pics, drawn, 'in-box'));
+      return w;
+    };
+    const draw=()=>{
+      parts=read(); box.classList.toggle('many', parts.length>1); box.replaceChildren(...parts.map((_,i)=>one(i)));
+      if (box.isConnected) setTimeout(()=>{ for (const ta of boxes()) if (document.activeElement!==ta) showFmtPreview(ta); }, 0);
+    };
+    draw(); return box;
+  }
   function journalTextarea(key, field, placeholder, rows){
-    const ta=document.createElement('textarea');
-    ta.className='jr-input'; ta.rows=rows||2; ta.placeholder=placeholder;
-    ta.value=journalEntry(key,false)[field]||'';
-    ta.dataset.jrKey=key; ta.dataset.jrField=field;
-    ta.oninput=()=>{ journalEntry(key,true)[field]=ta.value; persist(); growJournalInput(ta); };
-    ta.onblur=()=>{ pruneJournal(); save(); };
-    ta.addEventListener('pointerdown', e=>e.stopPropagation());
-    // after layout, so scrollHeight is the real one rather than a pre-styled guess, and
-    // batched with every other field this render built
-    queueGrow(ta);
-    // Pasted pictures are kept per field — a photo that belongs to 育兒 is not a photo that
-    // belongs to Essay — under `imgs.<field>` on the day's entry.
-    bindImagePaste(ta, ()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); });
-    const w=camouflage(ta, c=>journalEntry(key,c), field, ()=>journalEntry(key,false)[field]);
-    w.append(imgPickBtn(()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); }, 'in-box'));
-    return w;
+    return jrTextBoxes({ key, field, rows:rows||2, ph:placeholder, get:()=>journalEntry(key,false)[field], set:v=>{ journalEntry(key,true)[field]=v; },
+      own:c=>journalEntry(key,c), ck:field, leave:()=>{ pruneJournal(); save(); }, pics:()=>journalFieldImgs(key, field) });
   }
   // Camouflage: a faint button in the box's top-right corner swaps the real text for a decoy,
   // so a sensitive line is not on screen for anyone glancing over. The real text stays saved;
@@ -16573,21 +16664,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   function journalOkBlock(key){
     const box=document.createElement('div'); box.className='jr-okblock';
     box.append(journalOkScale(key));
-    const mk=(field, ph)=>{
-      const ta=document.createElement('textarea');
-      ta.className='jr-input'; ta.rows=2; ta.placeholder=ph;
-      ta.value=journalEntry(key,false)[field]||'';
-      ta.dataset.jrKey=key; ta.dataset.jrField=field;
-      ta.oninput=()=>{ journalEntry(key,true)[field]=ta.value; persist(); growJournalInput(ta); };
-      ta.onblur=()=>{ pruneJournal(); save(); };
-      ta.addEventListener('pointerdown', e=>e.stopPropagation());
-      queueGrow(ta);
-      bindImagePaste(ta, ()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); });
-      const w=camouflage(ta, c=>journalEntry(key,c), field, ()=>journalEntry(key,false)[field]);
-      w.append(imgPickBtn(()=>journalFieldImgs(key, field), ()=>{ save(); renderJournal(); }, 'in-box'));
-      return w;
-    };
-    box.append(mk('okFeeling', 'What happened, and how did it feel? e.g. “Demo slipped again — tense, then relieved when Sam took it”'));
+    box.append(journalTextarea(key, 'okFeeling', 'What happened, and how did it feel? e.g. “Demo slipped again — tense, then relieved when Sam took it”'));
     renderImageStrip(box, journalFieldImgsRO(key, 'okFeeling'), true, ()=>{ pruneJournal(); save(); renderJournal(); });
     return box;
   }
@@ -16661,7 +16738,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       };
       ta.dataset.jrKey=key; ta.dataset.jrField='mantras:'+mid+':text';
       ta.oninput=()=>{ const r=find(); if(r){ r.text=ta.value; persist(); } growJournalInput(ta); };
-      ta.onblur=()=>{ pruneJournal(); save(); };
+      ta.onblur=()=>{ pruneJournal(); save(); splitJrRow(ta, key, 'mantras', 'mid', x=>x.mid===mid); };
       ta.addEventListener('pointerdown', e=>e.stopPropagation());
       queueGrow(ta);
 
@@ -16743,7 +16820,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       ta.value=text0||'';
       ta.dataset.jrKey=key; ta.dataset.jrField='letters:'+lid+':text';
       ta.oninput=()=>{ const r=find(); if(r){ r.text=ta.value; persist(); } growJournalInput(ta); };
-      ta.onblur=()=>{ pruneJournal(); save(); };
+      ta.onblur=()=>{ pruneJournal(); save(); splitJrRow(ta, key, 'letters', 'lid', x=>x.lid===lid); };
       ta.addEventListener('pointerdown', e=>e.stopPropagation());
       queueGrow(ta);
       w.append(camouflage(ta, c=>journalEntry(key,c), 'letters:'+lid, ()=>find()?.text));
@@ -16834,15 +16911,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       }
 
       const row=bookNoteFor(key, b.id, false);
-      const ta=document.createElement('textarea'); ta.className='jr-input'; ta.rows=2;
-      ta.placeholder='What today’s reading was — a thought, a passage, where it went…';
-      ta.value=(row&&row.text)||'';
-      ta.dataset.jrKey=key; ta.dataset.jrField='book:'+b.id+':text';
-      ta.oninput=()=>{ bookNoteFor(key, b.id, true).text=ta.value; persist(); growJournalInput(ta); };
-      ta.onblur=()=>{ pruneJournal(); save(); };
-      ta.addEventListener('pointerdown', e=>e.stopPropagation());
-      queueGrow(ta);
-      card.append(camouflage(ta, c=>journalEntry(key,c), 'book:'+b.id, ()=>bookNoteFor(key, b.id, false)?.text));
+      card.append(jrTextBoxes({ key, field:'book:'+b.id+':text', rows:2, ph:'What today’s reading was — a thought, a passage, where it went…', get:()=>bookNoteFor(key, b.id, false)?.text,
+        set:v=>{ bookNoteFor(key, b.id, true).text=v; }, own:c=>journalEntry(key,c), ck:'book:'+b.id, leave:()=>{ pruneJournal(); save(); } }));
       // quotes marked on this day's entry; a click opens it in the Books view
       const qs=(row && !isCamo(journalEntry(key,false), 'book:'+b.id) && Array.isArray(row.quotes)) ? row.quotes : [];
       if (qs.length){
@@ -16998,7 +17068,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     tlFocus({ label:'Time log · '+dayLabel(key), text:was, was, get:()=>slot, end,
       saved:()=>{
         const ls=jrLogLines(key), at=ls[i]===now1[0] ? i : ls.indexOf(now1[0]);   // a sync may have moved it
-        const next=slot.text.split('\n').map(l=>l.trim()).filter(Boolean).map((l,k)=>k && tm && !JR_LOG_RE.test(l) ? tm+' '+l : l);
+        const next=slot.text.split('\n').map(l=>l.trim()).filter(l=>l && !ENTRY_RE.test(l)).map((l,k)=>k && tm && !JR_LOG_RE.test(l) ? tm+' '+l : l);
         if (at<0) ls.push(...next); else ls.splice(at, now1.length, ...next);
         now1=next; journalEntry(key,true).fieldlogs=ls.join('\n'); save();
       } });
@@ -17344,7 +17414,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         }
         persist(); grow();
       };
-      ta.onblur=()=>{ pruneJournal(); save(); };
+      ta.onblur=()=>{ pruneJournal(); save(); splitJrRow(ta, key, field, 'rid', x=>rid!==null && x.rid===rid); };
       ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
       queueGrow(ta);
       row.append(ta);
@@ -17477,7 +17547,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       ta.value=person.text||'';
       ta.dataset.jrKey=key; ta.dataset.jrField='people:'+person.pid+':text';
       ta.oninput=()=>{ const row=rowOf(); if(row) row.text=ta.value; persist(); growJournalInput(ta); };
-      ta.onblur=()=>{ pruneJournal(); save(); };
+      ta.onblur=()=>{ pruneJournal(); save(); splitJrRow(ta, key, 'people', 'pid', x=>x.pid===pid); };
       ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
       queueGrow(ta);
       card.append(ph, camouflage(ta, c=>journalEntry(key,c), 'people:'+pid, ()=>rowOf()?.text));
@@ -17528,7 +17598,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         }
         persist(); growJournalInput(ta);
       };
-      ta.onblur=()=>{ pruneJournal(); save(); };
+      ta.onblur=()=>{ pruneJournal(); save(); splitJrRow(ta, key, 'people', 'pid', x=>pid!==null && x.pid===pid); };
       ta.addEventListener('pointerdown', ev=>ev.stopPropagation());
       card.append(head,ta);
       return card;
@@ -21492,15 +21562,15 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   }
   const sameId = (a, b) => String(a)===String(b);
   function tlFocusLog(t, l, rerender, text, pos){
-    l.id ??= newId(); const own=()=>findTask(t.id)||t;
+    l.id ??= newId(); const own=()=>findTask(t.id)||t, was=l.text;
     tlFocus({ label:'Timeline entry', text:text ?? l.text, pos, was:l.text, mark:true, get:()=>(own().log||[]).find(x=>sameId(x.id, l.id)),
-      saved:()=>{ touch(own()); save(); }, end:()=>{ rerender(); if (editing && sameId(editing.id, t.id) && !detail.hidden) renderLog(); } });
+      saved:()=>{ touch(own()); save(); }, end:(changed, e)=>{ if (changed){ splitLog(own(), e, was); save(); } rerender(); if (editing && sameId(editing.id, t.id) && !detail.hidden) renderLog(); } });
   }
   // a note of ticket t, from the timeline: kept in the note's versions and in History, as when edited there
   function tlFocusNote(t, n, rerender){
     const own=()=>findTask(t.id)||t, was=n.text||'';
     tlFocus({ label:'Note', text:was, was, get:()=>(own().notes||[]).find(x=>sameId(x.id, n.id)), saved:()=>{ touch(own()); save(); },
-      end:(changed, e)=>{ if (changed){ (e.history ||= []).unshift({ t:now(), text:was }); logNoteEdit(own(), was, e.text); save(); } rerender(); if (editing && sameId(editing.id, t.id) && !detail.hidden) renderNotes(); } });
+      end:(changed, e)=>{ if (changed){ splitNote(own(), e, was); (e.history ||= []).unshift({ t:now(), text:was }); logNoteEdit(own(), was, e.text); save(); } rerender(); if (editing && sameId(editing.id, t.id) && !detail.hidden) renderNotes(); } });
   }
   // an open ticket that stands on a timeline: its own text
   function tlFocusTicket(t, rerender){
@@ -21533,7 +21603,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     }
     const st=tlEditing, box=document.createElement('div'), ta=document.createElement('textarea'), acts=document.createElement('div'); box.className='tl-box'; acts.className='tl-box-acts';
     const redraw=()=>{ rerender(); if (editing===t && !detail.hidden) renderLog(); };
-    const save1=()=>{ const v=ta.value.trim(); if (!v && !(l.imgs||[]).length && !l.imgLink){ ta.focus(); return; } tlEditing=null; if (setLogText(l, v)){ touch(t); save(); } redraw(); };
+    const save1=()=>{ const v=ta.value.trim(); if (!v && !(l.imgs||[]).length && !l.imgLink){ ta.focus(); return; } tlEditing=null; const was=l.text; if (setLogText(l, v)){ splitLog(t, l, was); touch(t); save(); } redraw(); };
     const btn=(txt, title, fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='rl-btn'; b.textContent=txt; b.title=title; b.onclick=e=>{ e.stopPropagation(); fn(); }; acts.append(b); };
     ta.value=st.text; ta.setAttribute('aria-label', 'Text of this entry'); ta.oninput=()=>{ st.text=ta.value; };
     ta.onkeydown=e=>{ if (e.key==='Escape' || (e.key==='Enter' && (e.ctrlKey||e.metaKey))){ e.preventDefault(); e.stopPropagation(); save1(); } };   // Esc keeps the change, as in the Log
@@ -21578,8 +21648,10 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const text=(ta.value||'').trim(); if (!text){ ta.focus(); return; }
       if (plan){
         const pl=pf.read(); if (!pl) return;
-        const t=addPlanTicket(text, pl, { project:name, category:findProject(name)?.category||null, projectOrder:projOrderForInsert(name, null, null) });
-        t.order=orderForInsert(displayKeyFor(t.tier), null);
+        const parts=splitParts(text);
+        for (const x of parts.length>1 ? parts : [text]){ const t=addPlanTicket(x, pl, { project:name, category:findProject(name)?.category||null, projectOrder:projOrderForInsert(name, null, null) });
+          t.order=orderForInsert(displayKeyFor(t.tier), null); }
+        splitSay(parts.length, 'plans');
         delete projTlDraft[name];
         urgentPush=true; save(); render(); rerender(); refocus();
         return;
@@ -21589,7 +21661,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       // the chosen day, at the current clock time
       const c=new Date(), d=/^\d{4}-\d{2}-\d{2}$/.test(date.value||'') ? new Date(dayKeyToMs(date.value)) : new Date(c);
       d.setHours(c.getHours(), c.getMinutes(), c.getSeconds(), 0);
-      pt.log=[...(pt.log||[]), { id:newId(), text, at:d.getTime() }];
+      const parts=splitParts(text); pt.log=[...(pt.log||[]), ...(parts.length>1 ? parts : [text]).map((x,k)=>({ id:newId(), text:x, at:d.getTime()+k }))]; splitSay(parts.length, 'entries');
       touch(pt);
       delete projTlDraft[name];
       save(); rerender();
@@ -27015,7 +27087,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         const pl=pf.read(); if (!pl) return;
         const day=pl.doOn||pl.due;
         delete trackDraft[tr.id]; delete trackDraftImgs[tr.id];
-        addTrackPlan(tr, text, pl, dImgs.imgs, trackSubs(tr).find(s=>String(s.id)===subPick.value)||null);
+        const parts=splitParts(text), on=trackSubs(tr).find(s=>String(s.id)===subPick.value)||null;
+        (parts.length>1 ? parts : [text]).forEach((x,k)=>addTrackPlan(tr, x, pl, k ? [] : dImgs.imgs, on)); splitSay(parts.length, 'plans');
         // after the redraw's own scroll corrections, which take two frames
         setTimeout(()=>{
           $('#track-view .tk-tl > .ptl-day[data-day="'+day+'"]')?.scrollIntoView({ block:'nearest' });
@@ -27027,9 +27100,11 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       // the track's (and subtrack's) name as hashtags on a line of their own, added once here,
       // e.g. "Hospital visits" → #Hospital-visits. A name with no usable letters gets none.
       const sub=trackSubs(tr).find(s=>String(s.id)===subPick.value)||null;
-      const full=trackTagged(tr, sub, text), g=sub && trackProjOf(sub);
-      if (g && g.live) projLogAdd(g.p.name, { id:newId(), text, at:dayAtClock(day, n), ...(dImgs.imgs.length ? { imgs:dImgs.imgs } : {}) });
-      else tr.notes.push({ id:newId(), day, text:full, at:n, ed:n, off:null, jday:null, imgs:dImgs.imgs, sub:sub ? sub.id : null });
+      const g=sub && trackProjOf(sub), parts=splitParts(text);
+      (parts.length>1 ? parts : [text]).forEach((x,k)=>{ const imgs=k ? [] : dImgs.imgs;
+        if (g && g.live) projLogAdd(g.p.name, { id:newId(), text:x, at:dayAtClock(day, n)+k, ...(imgs.length ? { imgs } : {}) });
+        else tr.notes.push({ id:newId(), day, text:trackTagged(tr, sub, x), at:n+k, ed:n, off:null, jday:null, imgs, sub:sub ? sub.id : null }); });
+      splitSay(parts.length, 'entries');
       delete trackDraft[tr.id]; delete trackDraftImgs[tr.id];
       trackScrollEnd=true;
       trackSave(); renderTrackView();
@@ -27354,7 +27429,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const v=ta.value.trim(), was=(n.text||'').trim(), pic=!!(n.imgs && n.imgs.length);
       if (!was && !pic && (cancelled || !v)){ n.off=now(); n.ed=n.off; trackSave(); }        // never written
       else if (!cancelled && v!==was){
-        if (v || pic){ n.text=v; n.ed=now(); if (was) n.te=now(); } else { n.off=now(); n.ed=n.off; }
+        if (v || pic){ n.text=v; n.ed=now(); if (was) n.te=now(); splitTrackNote(n, was); } else { n.off=now(); n.ed=n.off; }
         trackSave();
       }
       if (next && v && !cancelled) opt.next(); else renderTrackView();
@@ -27867,7 +27942,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   const moodOf = e => !e ? null
     : (e.mood!=null && e.mood!=='' && MOOD_SCALE.includes(+e.mood)) ? +e.mood
     : (e.ok!=null && e.ok!=='' && [1,2,3,4,5].includes(+e.ok)) ? 3-(+e.ok) : null;
-  const moodNoteOf = e => [camoText(e,'okFeeling',e.okFeeling), camoText(e,'okWhy',e.okWhy)].map(x=>(x||'').trim()).filter(Boolean);
+  const moodNoteOf = e => [camoText(e,'okFeeling',e.okFeeling), camoText(e,'okWhy',e.okWhy)].flatMap(splitParts);
   const p2 = n => String(n).padStart(2,'0');
   const dayKeyOf = ms => { const d=new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`; };
   const todayKey = () => dayKeyOf(now());
@@ -28461,7 +28536,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const v=qnoteText.value.trim();
     if (v && qnoteTask){
       qnoteTask.notes = qnoteTask.notes||[];
-      qnoteTask.notes.unshift({id:noteSeq++, text:v, hl:0, color:null, expanded:false, history:[], at:now()});
+      const parts=splitParts(v); qnoteTask.notes.unshift(...(parts.length>1 ? parts : [v]).map(text=>({id:noteSeq++, text, hl:0, color:null, expanded:false, history:[], at:now()}))); splitSay(parts.length, 'notes');
       touch(qnoteTask);
       const wasEditing = editing && editing.id===qnoteTask.id;
       closeQuickNote(); render();
@@ -29947,6 +30022,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     ['[these words](https://example.com)', 'a link on the words — the address stays out of sight'],
     ['#tag',                'a tag — click it to see everything tagged the same'],
     ['\\*not a mark\\*',    'a backslash keeps the next character as itself'],
+    ['---',                 'three dashes or more on a line of their own: what is above and below is saved as separate notes, log entries or journal entries'],
   ];
   // The "Aa" button on the journal header, and anywhere else that wants to explain the marks:
   // open Settings on the manual rather than keeping a second copy of it somewhere.
@@ -30392,6 +30468,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const input = !detailIsNew || changed || (t.imgs||[]).length>0 || dcFilled().length>0 || scFilled().length>0;
       if (input && !(isProject(t) && detailIsNew)){ confirmBlankDiscard(t); return; }
     }
+    const noteParts=splitAdded(t.text, newText);   // used further down, for notes only
     if (t.text && newText!==t.text) t.history.push({type:'text',t:now(),text:t.text});
     t.text=newText;
     if (draftKind==='pjnote' && !(draftProject && findProject(draftProject))) draftKind='note';   // its project is gone
@@ -30443,8 +30520,13 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     // is not a note: it keeps every one of them. A Reference note is the one exception that keeps
     // its brainstorm — thoughts on the thing you keep re-reading are worth holding onto.
     if (isNote(t)){ t.special=[]; t.notes=[]; if (!isPerm(t)) t.brain=''; t.effort=null; t.estimate=null; t.willing=null; t.emImportance=null; t.emUrgency=null; t.forgetExempt=false; t.progress=0; }
+    if (isNote(t) && noteParts.length>1 && tasks.includes(t)){   // "---": several notes of the same kind
+      t.text=noteParts[0];
+      for (const x of noteParts.slice(1)){ const n=newTask(x, t.tier, { kind:t.kind, category:t.category, tags:[...t.tags], project:t.project, noteColor:t.noteColor, ...(t.project ? { projectOrder:projOrderForInsert(t.project, null, null) } : {}) }); if (isPerm(n)) initPerm(n); tasks.push(n); }
+      splitSay(noteParts.length, 'notes');
+    }
     if (isProject(t)){ t.project=null; t.projectOrder=null; pushProjectFields(t); }
-    for (const n of (t.notes||[])){ if (n.edit){ if(!n._new && n.text!==n._orig){ n.history=n.history||[]; n.history.unshift({t:now(),text:n._orig||''}); logNoteEdit(t, n._orig, n.text); } delete n._orig; delete n._new; delete n._focus; n.edit=false; } }
+    for (const n of [...(t.notes||[])]){ splitSub(n); if (n.edit){ splitNote(t, n, n._new ? '' : n._orig); if(!n._new && n.text!==n._orig){ n.history=n.history||[]; n.history.unshift({t:now(),text:n._orig||''}); logNoteEdit(t, n._orig, n.text); } delete n._orig; delete n._new; delete n._focus; n.edit=false; } }
     t.notes=(t.notes||[]).filter(n=>!noteEmpty(n));
     for (const n of t.notes) if (n.subs) n.subs=noteSubs(n);
     subEdit=null;
@@ -32401,7 +32483,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   function noteSubsEl(task, grid, n){
     const box=document.createElement('div'); box.className='n-subs';
     const draw=()=>renderNotesInto(grid, task);
-    const tidy=()=>{ n.subs=noteSubs(n); subEdit=null; touch(task); save(); };
+    const tidy=()=>{ splitSub(n); n.subs=noteSubs(n); subEdit=null; touch(task); save(); };
     // one with more than a line can be folded to its first line
     const long=s=>{ const t=(s.text||'').trim(); return t.includes('\n') || t.length>90 || (!!t && (s.imgs||[]).length>0); };
     const fold=(list, on, s)=>{ for (const x of list) x.fold=on; save(); draw(); if (s) grid.querySelector('.n-sub[data-sid="'+cssEscape(String(s.id))+'"]')?.scrollIntoView({ block:'nearest' }); };
@@ -33178,7 +33260,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         const ta=document.createElement('textarea'); ta.className='brain-input'; ta.value=e.text; tx.replaceWith(ta); ta.focus();
         // a picture pasted while editing joins this entry (the text is saved first, as on blur)
         bindImagePaste(ta, ()=>{ const v=ta.value.trim(); if (v) setLogText(e, v); return e; }, ()=>{ touch(t); save(); renderLog(); });
-        ta.onblur=()=>{ const v=ta.value.trim(); if (!v && !(e.imgs||[]).length && !e.imgLink) t.log=t.log.filter(x=>x!==e); else setLogText(e, v); touch(t); save(); renderLog(); };
+        ta.onblur=()=>{ const v=ta.value.trim(); if (!v && !(e.imgs||[]).length && !e.imgLink) t.log=t.log.filter(x=>x!==e); else { const was=e.text; setLogText(e, v); splitLog(t, e, was); } touch(t); save(); renderLog(); };
         ta.onkeydown=ev=>{ if (ev.key==='Escape' || (ev.key==='Enter' && ev.ctrlKey)){ ev.preventDefault(); ev.stopPropagation(); ta.blur(); } };
       };
       const body=document.createElement('div'); body.className='log-body'; body.append(tx);
@@ -33215,7 +33297,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const ta=$('#log-input'), v=ta.value.trim(); if (!editing) return;
     const imgs=logDraftFor().imgs;
     if (!v && !imgs.length) return;
-    (editing.log ||= []).push(Object.assign({ id:newId(), at:now(), text:v }, imgs.length ? { imgs } : {}));
+    const parts=splitParts(v), at=now(); (parts.length>1 ? parts : [v]).forEach((text,k)=>(editing.log ||= []).push(Object.assign({ id:newId(), at:at+k, text }, imgs.length && !k ? { imgs } : {}))); splitSay(parts.length, 'entries');
     logDraft={ tid:editing.id, imgs:[] };
     // the sheet's draft is what Done writes, so the log's 1% goes there
     if (!isNote(editing) && !isProject(editing)){ draftProgress=selfStep(draftProgress); draftProgByLog=true; renderProgressInput(); }
@@ -33247,6 +33329,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   function okNote(task,grid,n){
     // an image with no caption is still a note worth keeping
     if (noteEmpty(n)){ task.notes=task.notes.filter(x=>x!==n); renderNotesInto(grid,task); save(); return; }
+    splitNote(task, n, n._new ? '' : n._orig);
     if (!n._new && n.text!==n._orig){ n.history=n.history||[]; n.history.unshift({t:now(), text:n._orig||''}); logNoteEdit(task, n._orig, n.text); }
     delete n._orig; delete n._new; n.edit=false; n.expanded=true; renderNotesInto(grid,task); save();
   }
@@ -33267,6 +33350,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       if (x===keep || !x.edit) continue;
       any=true;
       if (noteEmpty(x)){ task.notes=task.notes.filter(y=>y!==x); continue; }
+      splitNote(task, x, x._new ? '' : x._orig);
       if (!x._new && x.text!==x._orig){ x.history=x.history||[]; x.history.unshift({t:now(), text:x._orig||''}); logNoteEdit(task, x._orig, x.text); }
       delete x._orig; delete x._new; x.edit=false; x.expanded=true;
     }
@@ -34148,7 +34232,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   let ffOver=null;
   let ffEditable=false;
   const ffRender=$('#ff-render');
-  const FF_EDIT_HINT='<kbd>Ctrl+Alt+Shift+V</kbd> Vim on / off · <kbd>Alt+R</kbd> to render · <kbd>Esc</kbd> or <kbd>Alt+F</kbd> to return — what you write is saved · <kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> or Ctrl+wheel for size';
+  const FF_EDIT_HINT='<kbd>Ctrl+Alt+Shift+V</kbd> Vim on / off · <kbd>Alt+R</kbd> to render · <kbd>Esc</kbd> or <kbd>Alt+F</kbd> to return — what you write is saved · <kbd>---</kbd> on a line of its own starts a new entry · <kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> or Ctrl+wheel for size';
   // read-only text shown as the app renders it elsewhere: emphasis, links, tag chips
   function ffShowRich(text){
     ffRead.textContent='';
