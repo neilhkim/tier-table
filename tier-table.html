@@ -852,6 +852,16 @@
   .pj-tl .ptl-line.more{ cursor:pointer; }
   .pj-tl .ptl-line.more:hover .ptl-tx{ color:var(--accent); }
   .pj-tl .ptl-tx{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* ✎ on a written entry, the box it opens, and "edited" with its time under the text */
+  .tl-edit-btn{ flex:0 0 auto; align-self:flex-start; margin:-2px -3px -2px 0; padding:3px 6px; border:0; border-radius:5px; background:transparent; color:var(--ink-soft); font-size:13px; line-height:1.2; cursor:pointer; opacity:.7; }
+  .tl-edit-btn:hover, .tl-edit-btn:focus-visible{ opacity:1; color:var(--accent); background:var(--surface); }
+  @media (pointer:coarse){ .tl-edit-btn{ padding:7px 9px; margin:-5px -5px -5px 0; } }
+  .tl-ed{ margin:3px 0 1px 16px; font:italic 600 10.5px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
+  .tk-item > .tl-ed{ margin-left:22px; } .log-body > .tl-ed, .tk-sub .tl-ed{ margin-left:0; } .tk-sub .tl-ed{ display:block; }
+  .tl-box{ display:flex; flex-direction:column; gap:6px; padding:3px 0; cursor:auto; }
+  .tl-box textarea{ width:100%; box-sizing:border-box; min-height:60px; max-height:50vh; field-sizing:content; resize:vertical; padding:7px 9px; border:1px solid var(--accent); border-radius:6px; background:var(--surface); color:var(--ink); font:14px/1.5 ui-sans-serif,system-ui,sans-serif; }
+  @media (pointer:coarse){ .tl-box textarea{ font-size:16px; } }
+  .tl-box-acts{ display:flex; gap:6px; } .tl-box-acts .rl-btn{ font-size:12px; padding:6px 12px; }
   /* an entry too long for its line: a click shows all of it (tlCut) */
   .pj-tl .ptl-item:is(.open, .tl-full) > .ptl-line > .ptl-tx{ white-space:pre-wrap; overflow:visible; }
   .ptl-item.tl-cut > .ptl-line, .ptl-item.tl-cut > .ptl-line > .ptl-fold{ cursor:pointer; }
@@ -8865,7 +8875,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function bkEntryEl(e, all, pickBook){
     const b=e.b;
     const it=document.createElement('div'); it.className='ptl-item tk-item tk-note bk-entry';
-    it.dataset.day=e.day; it.dataset.book=b.id;
+    it.dataset.day=e.day; it.dataset.book=b.id; it._text=[e.chapter && '📖 '+e.chapter, e.text].filter(Boolean).join('\n');
     it.style.setProperty('--tcol', b.color); it.style.borderLeftColor=b.color;
     const line=document.createElement('div'); line.className='ptl-line bk-line';
     if (all){
@@ -12429,7 +12439,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       updatedAt:(typeof m.updatedAt==='number')?m.updatedAt:0,
       deleted:!!m.deleted,
       log:(Array.isArray(m.log)?m.log:[]).filter(l=>l && l.id!=null && /^\d{4}-\d{2}-\d{2}$/.test(l.day||'')).map(l=>({
-        id:l.id, day:l.day, text:String(l.text||''), t:(typeof l.t==='number')?l.t:0, deleted:!!l.deleted })),
+        id:l.id, day:l.day, text:String(l.text||''), t:(typeof l.t==='number')?l.t:0, deleted:!!l.deleted,
+        ...(typeof l.w==='number' ? { w:l.w } : {}), ...(typeof l.te==='number' ? { te:l.te } : {}) })),
       made:(Array.isArray(m.made)?m.made:[]).filter(x=>x && typeof x.at==='number').map(x=>({ at:x.at, id:x.id??null })),
       rank:(typeof m.rank==='number')?m.rank:null,   // place in the grid once a card was moved by hand
     };
@@ -12489,7 +12500,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const tk = x.id!=null ? (findTask(x.id) || completed.find(c=>c.id===x.id)) : null;
       ev.push({ day:dayStamp(x.at), t:x.at, kind:'prog', ic:'→', head:'Made a ticket'+(tk && completed.includes(tk) ? ' (completed)' : tk ? '' : ' (gone)'), open:tk||null });
     }
-    for (const l of remLog(m)) ev.push({ day:l.day, t:l.t, kind:'line', ic:DSEC_ICONS.log, head:l.text||'(empty)', l });
+    for (const l of remLog(m)) ev.push({ day:l.day, t:l.w||l.t, kind:'line', ic:DSEC_ICONS.log, head:l.text||'(empty)', l });
     // by day, then within a day by when it was written
     ev.sort((a,b)=> a.day<b.day ? -1 : a.day>b.day ? 1 : (a.t-b.t));
     if (ticketTlNewFirst) ev.reverse();
@@ -12533,7 +12544,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
             const commit=()=>{
               const dv=recurDayToMs(di.value);
               if (dv==null){ di.focus(); return; }
-              l.day=dayStamp(dv); l.text=ti.value.trim(); l.t=now(); m.updatedAt=now(); save(); rerender();
+              l.w ||= l.t; l.day=dayStamp(dv); setLogText(l, ti.value.trim()); l.t=now(); m.updatedAt=now(); save(); rerender();
             };
             ok.onclick=commit; no.onclick=rerender;
             ti.onkeydown=ev=>{ if (ev.key==='Enter' && !ev.shiftKey && !ev.isComposing){ ev.preventDefault(); commit(); } else if (ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); if (rtVimOver(ti)) commit(); else rerender(); } };
@@ -12547,7 +12558,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           };
           line.append(ed, del);
         }
-        it.append(line);
+        it.append(line); { const m=editedMark(e.l, e.t); if (m) it.append(m); }
         card.append(it);
       }
       day.append(dot, card);
@@ -21360,6 +21371,25 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     if (it.matches('.tl-full')){ if (fold || !(it.matches('.tt-jump, .proj-tlb-row, .tl-card') || e.target.closest('.plan-tx'))){ stop(); tlSetFull(it, false); } return; }
     if (tlIsCut(it)){ stop(); tlSetFull(it, true); }
   }, true);
+  // Right-click (or long press) on an entry of any timeline: its menu starts with "Copy this entry".
+  // An entry that has no menu of its own gets one, with Edit when it can be edited.
+  const TL_ENTRY='.ptl-item, .proj-tlb-row, .tl-card';
+  let tlCtx=null;   // the copy item for the right-click under way, until a menu takes it
+  function tlEntryText(it){
+    if (it._text) return it._text; if (it._rec) return String(it._rec.text||''); if (it._all) return it._all;
+    const x=tlText(it)?.cloneNode(true); x?.querySelectorAll('.ctl-tk, .tl-ed').forEach(e=>e.remove());
+    const head=(x?.textContent||'').trim(), more=String(it._more||'').trim(); return more && more!==head ? head+'\n'+more : head;
+  }
+  const tlCopyItem = it => ({ label:'⧉ Copy this entry', fn:()=>navigator.clipboard.writeText(tlEntryText(it).trim()).then(()=>selToast('Copied'), ()=>selToast('Could not copy')) });
+  window.addEventListener('contextmenu', e=>{
+    const it=e.target.closest?.(TL_ENTRY); if (!it) return;   // a card passes its right-click on to its head: the item stays
+    tlCtx=null; if (e.target.closest('textarea, input') || !tlEntryText(it).trim()) return;
+    tlCtx=tlCopyItem(it); setTimeout(()=>{ tlCtx=null; }, 0);
+  }, true);
+  window.addEventListener('contextmenu', e=>{
+    if (!tlCtx || e.defaultPrevented) return; const pen=e.target.closest(TL_ENTRY)?.querySelector('.tl-edit-btn');
+    e.preventDefault(); openCtxMenu(e.clientX, e.clientY, pen ? [{ label:'Edit', fn:()=>pen.click() }] : []);
+  });
   const projTlDraft={};           // project name → the line being typed, so a redraw keeps it
   let projTlDay=null;             // the day the next line goes under (null = today)
   let projTlKind='line';          // what the add box makes: 'line', or 'plan' (a ticket of the project, see planFields)
@@ -21367,6 +21397,38 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   const projPlans = name => projectMembers(name).filter(t=>!isNote(t) && planDayOf(t));
   const hhmm = ms => clockOf(ms);
   const hhmmDay = ms => WDAY3[new Date(ms).getDay()]+' '+hhmm(ms);
+  // ── editing an entry where it stands ──
+  // te: when the text of an entry (a log line, a track's note, a reminder's log line) was last changed.
+  // It is shown under the entry, e.g. "edited 3:12p", or "edited Dec 27, 3:12p" when on another day.
+  function editedMark(o, at){
+    if (!o || !o.te) return null;
+    const d=new Date(o.te), m=document.createElement('div'); m.className='tl-ed'; m.title='Edited '+shortWhenDay(o.te);
+    m.textContent='edited '+(at && dayKeyOf(at)===dayKeyOf(o.te) ? '' : MONTH_NAMES[d.getMonth()]+' '+d.getDate()+(d.getFullYear()===new Date().getFullYear() ? '' : ', '+d.getFullYear())+', ')+hhmm(o.te);
+    return m;
+  }
+  const setLogText = (l, v) => { if (v===String(l.text||'').trim()) return false; if (String(l.text||'').trim()) l.te=now(); l.text=v; return true; };
+  let tlEditing=null;   // { id, text }: the log line being edited in a timeline; a redraw keeps the box and what was typed
+  const tlEditStart = (l, rerender) => { l.id ??= newId(); tlEditing={ id:l.id, text:String(l.text||''), focus:true }; rerender(); };
+  // Finish the timeline row `it` of log line l, which belongs to ticket t.
+  function tlLogRow(it, t, l, rerender, where){
+    it._text=String(l.text||''); it._key=where+':'+t.id+':'+l.id;   // stays opened up when its text changes
+    const mark=editedMark(l, l.at); if (mark) it.append(mark);
+    if (l.done!=null || !tasks.includes(t)) return;   // a completion's text is the ticket's own; a completed ticket is read-only
+    if (!tlEditing || String(tlEditing.id)!==String(l.id)){
+      const b=document.createElement('button'); b.type='button'; b.className='tl-edit-btn'; b.textContent='✎'; b.title='Edit this entry'; b.setAttribute('aria-label', 'Edit this entry');
+      b.onclick=e=>{ e.stopPropagation(); tlEditStart(l, rerender); }; it.querySelector('.ptl-line').append(b); return;
+    }
+    const st=tlEditing, box=document.createElement('div'), ta=document.createElement('textarea'), acts=document.createElement('div'); box.className='tl-box'; acts.className='tl-box-acts';
+    const redraw=()=>{ rerender(); if (editing===t && !detail.hidden) renderLog(); };
+    const save1=()=>{ const v=ta.value.trim(); if (!v && !(l.imgs||[]).length && !l.imgLink){ ta.focus(); return; } tlEditing=null; if (setLogText(l, v)){ touch(t); save(); } redraw(); };
+    const btn=(txt, title, fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='rl-btn'; b.textContent=txt; b.title=title; b.onclick=e=>{ e.stopPropagation(); fn(); }; acts.append(b); };
+    ta.value=st.text; ta.setAttribute('aria-label', 'Text of this entry'); ta.oninput=()=>{ st.text=ta.value; };
+    ta.onkeydown=e=>{ if (e.key==='Escape' || (e.key==='Enter' && (e.ctrlKey||e.metaKey))){ e.preventDefault(); e.stopPropagation(); save1(); } };   // Esc keeps the change, as in the Log
+    bindImagePaste(ta, ()=>l, ()=>{ st.text=ta.value; touch(t); save(); redraw(); });
+    btn('Save', 'Save (Ctrl+Enter or Esc)', save1); btn('Cancel', 'Leave it as it was', ()=>{ tlEditing=null; rerender(); });
+    box.append(ta, acts); box.addEventListener('contextmenu', e=>e.stopPropagation()); it.title=''; it.replaceChildren(box);
+    if (st.focus) requestAnimationFrame(()=>{ if (!ta.isConnected || !ta.getClientRects().length || !st.focus) return; st.focus=false; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); box.scrollIntoView({ block:'nearest' }); });
+  }
   // A project's timeline is its project ticket's Log: lines typed in, and a ✓ line for each
   // completed member (see logDone).
   const projTlLog = name => { const pt=projectTicketOf(findProject(name)); return pt ? (pt.log||[]) : []; };
@@ -22217,7 +22279,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':''); it._more=e.more||''; if (e.kind!=='line') it._rec=e.x;
         // ▸ / ▾ when there is more to see; an empty slot otherwise, so the rows line up
         const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
-        const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=e.kind==='plan' && !(e.x.doOn && e.x.doAt) ? '' : hhmmDay(e.at);
+        const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=e.kind==='plan' && !(e.x.doOn && e.x.doAt) ? '' : hhmm(e.at);
         const tx=document.createElement('span'); tx.className='ptl-tx';
         const picOnly=e.kind==='line' && !e.head && picTitle(tx, e.x);
         if (!picOnly) tx.textContent=e.head||linkTitle(e.x)||'(untitled)';
@@ -22237,6 +22299,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=e.more; it.append(m); }
         }
         if (e.kind==='line' && !picOnly){ renderImageStrip(it, e.x, false, ()=>{}); renderLinkedImgs(it, e.x); }
+        if (e.kind==='line') tlLogRow(it, projectTicketOf(findProject(name)), e.x, rerender, 'p');
         if (e.kind==='done'){
           it.style.borderLeftColor=tierVar(e.x.tier);
           it.title=(e.x.text||'(untitled)')+'\n\nCompleted '+shortWhen(e.at)+' ('+agoWords(e.at)+'). Right-click to delete it for good.';
@@ -22245,9 +22308,10 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           it.style.borderLeftColor=tierVar(e.x.tier);
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openTicketMenu(e.x, ev2.clientX, ev2.clientY, rerender); });
         } else {
-          it.title='Added for '+shortWhenDay(e.at)+' — right-click to delete';
+          it.title='Added for '+shortWhenDay(e.at)+' — right-click to edit, move or delete'; if (it.querySelector('.tl-box')) it.title='';
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation();
             openCtxMenu(ev2.clientX, ev2.clientY, [
+              ...(e.x.done==null ? [{ label:'Edit', key:'e', fn:()=>tlEditStart(e.x, rerender) }] : []),
               ...entryTransferItems({ text:e.x.text||'', at:e.x.at, subs:[], ticket:projectTicketOf(findProject(name)),
                 imgs:e.x.imgs, imgLink:e.x.imgLink, link:{ pid:projectTicketOf(findProject(name))?.id, lid:e.x.id },
                 remove:()=>deleteProjTlLine(name, e.x) }, ev2.clientX, ev2.clientY),
@@ -22361,7 +22425,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const card=document.createElement('div'); card.className='ptl-card';
       for (const e of d.items){
         const it=document.createElement('div'); it.className='ptl-item tt-'+e.kind;
-        const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmmDay(e.at);
+        const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmm(e.at);
         const ic=document.createElement('span'); ic.className='ptl-ic'; tlIcon(ic, e.ic||'·');
         const tx=document.createElement('span'); tx.className='ptl-tx';
         const line=document.createElement('div'); line.className='ptl-line';
@@ -22369,7 +22433,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           // one faint line: what changed, without the details
           const g=e.group||[e.self];
           tx.textContent=g.map(x=>x.head).join(' · ');
-          tx.title=g.map(x=>hhmmDay(x.at)+'  '+x.head).join('\n');
+          tx.title=g.map(x=>hhmm(x.at)+'  '+x.head).join('\n');
           const j=g.find(x=>x.jump);
           if (j && g.length===1){ it.classList.add('tt-jump'); line.onclick=ev2=>{ ev2.stopPropagation(); ticketTlJump(t, ...j.jump); }; const fold=document.createElement('span'); fold.className='ptl-fold'; line.append(fold, tm, ic, tx); }
           else {
@@ -22402,6 +22466,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           line.onclick=ev2=>{ ev2.stopPropagation(); ticketTlJump(t, ...e.jump); };
         }
         if (e.kind==='line' && !picOnly){ renderImageStrip(it, e.x, false, ()=>{}); renderLinkedImgs(it, e.x); }
+        if (e.kind==='line') tlLogRow(it, t, e.x, rerender, 't');
         card.append(it);
       }
       day.append(dot,card);
@@ -22517,7 +22582,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         const it=document.createElement('div'); it.className='ptl-item tt-jump tt-'+(e.kind==='made'||e.kind==='done'?'prog':e.kind)+(open?' open':''); if (e.x && e.x.done!=null) it._rec=findDone(e.x.done);
         it.style.borderLeftColor = isPerm(e.t) ? '' : tierVar(e.t.tier);
         const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
-        const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmmDay(e.at);
+        const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=hhmm(e.at);
         const ic=document.createElement('span'); ic.className='ptl-ic'; tlIcon(ic, e.ic);
         const tx=document.createElement('span'); tx.className='ptl-tx';
         const tk=document.createElement('b'); tk.className='ctl-tk'; tk.textContent=e.name;
@@ -22538,6 +22603,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=e.more; it.append(m); }
         }
         if (e.kind==='line' && !picOnly){ renderImageStrip(it, e.x, false, ()=>{}); renderLinkedImgs(it, e.x); }
+        if (e.kind==='line' && (e.t.log||[]).includes(e.x)) tlLogRow(it, e.t, e.x, rerender, 'c');   // not a plan: that is a ticket
         card.append(it);
       }
       day.append(dot,card); wrap.append(day);
@@ -24986,6 +25052,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       return;
     }
     ctxNextPos=null;
+    if (tlCtx){ if (!items.some(i=>i.label==='Copy text')) items=[tlCtx, ...items]; tlCtx=null; }
     closeCtxSub();
     ctxMainKeys=openCtxPanel(ctx, x, y, items);
   }
@@ -26034,7 +26101,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       get text(){ return l.text||''; }, set text(v){ put(x=>{ x.text=v; }); },
       get imgs(){ return l.imgs; }, set imgs(v){ put(x=>{ x.imgs=v; }); }, get imgLink(){ return l.imgLink; },
       get jday(){ return l.jday||null; }, set jday(v){ put(x=>{ if (v) x.jday=v; else delete x.jday; }); },
-      get ed(){ return l.at; }, set ed(v){ put(()=>{}); },
+      get te(){ return l.te; }, set te(v){ put(x=>{ x.te=v; }); }, get ed(){ return l.at; }, set ed(v){ put(()=>{}); },
       get off(){ return null; }, set off(v){ if (v) put((x, pt)=>{ if (pt) pt.log=pt.log.filter(y=>y!==x); }); } };
   }
   // completed tickets by id, kept until that list or the data changes
@@ -26997,7 +27064,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const subs=trackSubsOf(tr, n);
       const editing = trackEditNote===n.id || subs.some(x=>x.id===trackEditNote);
       if (editing) open=true;
-      tm.textContent = dayKeyOf(n.at)===n.day ? hhmmDay(n.at) : '';
+      tm.textContent = dayKeyOf(n.at)===n.day ? hhmm(n.at) : '';
       ic.hidden=true;   // no mark before a note's title: ✎ read as "edit", which a click here is not
       it.style.borderLeftColor=esub ? esub.color : tr.color;
       const all=String(n.text||'').trim(), title=firstLine(all), rest=all.slice(title.length).trim();
@@ -27025,7 +27092,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     } else {
       const r=e.rec, l=e.l, [glyph, stWord]=TRACK_STATE[e.state]||['•',''], word=e.plan ? 'Planned' : stWord;
       it.dataset.tid=r.id; it._rec=r;
-      tm.textContent=e.plan && !r.doAt ? '' : hhmmDay(e.at);
+      tm.textContent=e.plan && !r.doAt ? '' : hhmm(e.at);
       // a project is completed from its card, and a Someday ticket is not on the board yet
       const canDone=e.state==='open' && !isProject(r) && tasks.includes(r);
       if (canDone){
@@ -27120,6 +27187,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     j.onclick=ev=>{ ev.stopPropagation(); goToJournalDay(jday); };
     line.append(j);
     it.append(line);
+    if (e.kind==='note'){ const m=editedMark(e.n, e.n.at); if (m) it.append(m); }
     if (open) it.append(body);
     else if (preview) it.append(preview);
     return it;
@@ -27167,7 +27235,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const v=ta.value.trim(), was=(n.text||'').trim(), pic=!!(n.imgs && n.imgs.length);
       if (!was && !pic && (cancelled || !v)){ n.off=now(); n.ed=n.off; trackSave(); }        // never written
       else if (!cancelled && v!==was){
-        if (v || pic){ n.text=v; n.ed=now(); } else { n.off=now(); n.ed=n.off; }
+        if (v || pic){ n.text=v; n.ed=now(); if (was) n.te=now(); } else { n.off=now(); n.ed=n.off; }
         trackSave();
       }
       if (next && v && !cancelled) opt.next(); else renderTrackView();
@@ -27199,7 +27267,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const row=document.createElement('div'); row.className='tk-sub';
       const tm=document.createElement('span'); tm.className='tk-sub-time';
       const sd=dayKeyOf(s.at);
-      tm.textContent = sd===n.day ? hhmmDay(s.at) : shortDay(sd)+' '+hhmmDay(s.at);
+      tm.textContent = sd===n.day ? hhmm(s.at) : shortDay(sd)+' '+hhmmDay(s.at);
       tm.title='Written '+shortWhenDay(s.at);
       if (trackEditNote===s.id){
         row.classList.add('editing');
@@ -27211,6 +27279,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         if (!picOnly) appendLinkedText(tx, s.text||linkTitle(s));
         row.append(tm, tx);
         if (!picOnly){ renderImageStrip(row, s, false, ()=>{}); renderLinkedImgs(row, s); }
+        { const m=editedMark(s, s.at); if (m) tx.append(m); }
         row.title='Click to edit · right-click for more';
         row.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; ev.stopPropagation(); trackEditNote=s.id; trackEditDraft=null; renderTrackView(); };
         row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
@@ -27448,7 +27517,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       subs:(Array.isArray(t.subs) ? t.subs : []).filter(s=>s && typeof s==='object' && s.id!=null)
         .map(s=>({ id:s.id, name:str(s.name), color:str(s.color)||TRACK_COLORS[0], off:num(s.off)||null, ed:num(s.ed), ...(s.pid!=null ? { pid:s.pid } : {}) })),
       notes:(Array.isArray(t.notes) ? t.notes : []).filter(n=>n && typeof n==='object' && n.id!=null && DK.test(n.day||''))
-        .map(n=>({ id:n.id, day:n.day, text:str(n.text), at:num(n.at), ed:num(n.ed), off:num(n.off)||null, jday:dk(n.jday),
+        .map(n=>({ id:n.id, day:n.day, text:str(n.text), at:num(n.at), ed:num(n.ed), ...(num(n.te) ? { te:num(n.te) } : {}), off:num(n.off)||null, jday:dk(n.jday),
                    parent: n.parent!=null ? n.parent : null, sub: n.sub!=null ? n.sub : null,
                    imgs: Array.isArray(n.imgs) && n.imgs.length ? n.imgs.filter(isCleanImg).map(cleanImg) : [],
                    ...(cleanImgLink(n.imgLink) ? { imgLink:cleanImgLink(n.imgLink) } : {}) })),
@@ -32986,8 +33055,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       tx.onclick=()=>{
         const ta=document.createElement('textarea'); ta.className='brain-input'; ta.value=e.text; tx.replaceWith(ta); ta.focus();
         // a picture pasted while editing joins this entry (the text is saved first, as on blur)
-        bindImagePaste(ta, ()=>{ const v=ta.value.trim(); if (v) e.text=v; return e; }, ()=>{ touch(t); save(); renderLog(); });
-        ta.onblur=()=>{ const v=ta.value.trim(); if (!v && !(e.imgs||[]).length && !e.imgLink) t.log=t.log.filter(x=>x!==e); else e.text=v; touch(t); save(); renderLog(); };
+        bindImagePaste(ta, ()=>{ const v=ta.value.trim(); if (v) setLogText(e, v); return e; }, ()=>{ touch(t); save(); renderLog(); });
+        ta.onblur=()=>{ const v=ta.value.trim(); if (!v && !(e.imgs||[]).length && !e.imgLink) t.log=t.log.filter(x=>x!==e); else setLogText(e, v); touch(t); save(); renderLog(); };
         ta.onkeydown=ev=>{ if (ev.key==='Escape' || (ev.key==='Enter' && ev.ctrlKey)){ ev.preventDefault(); ev.stopPropagation(); ta.blur(); } };
       };
       const body=document.createElement('div'); body.className='log-body'; body.append(tx);
@@ -32995,6 +33064,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         renderImageStrip(body, e, !detailReadonly, ()=>{ if (!e.imgs.length) delete e.imgs; touch(t); save(); renderLog(); });
         renderLinkedImgs(body, e);
       }
+      { const m=editedMark(e, e.at); if (m) body.append(m); }
       const del=document.createElement('button'); del.className='log-del'; del.textContent='✕'; del.title='Delete this entry';
       del.onclick=()=>{ t.log=t.log.filter(x=>x!==e); touch(t); save(); renderLog(); };
       row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation();
