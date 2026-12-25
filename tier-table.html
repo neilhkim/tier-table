@@ -14294,7 +14294,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     for (const s of JOURNAL_DONE_FIELDS) out.push(jrTextBlock(s.label, jrFieldText(k, s.key)));
     const doing=doingOn(k);
     if (doing.length) out.push("I've been doing:\n"+doing.map(x=>'- '+first(x.t.text)).join('\n'));
-    const tr=liveTracks().flatMap(t=>(t.notes||[]).filter(n=>!n.off && (n.day||dayKeyOf(n.at))===k && String(n.text||'').trim()).map(n=>'- '+(t.name||'(untitled)')+': '+String(n.text).trim()));
+    const tr=liveTracks().flatMap(t=>[...(t.notes||[]), ...trackProjLines(t)].filter(n=>!n.off && (n.day||dayKeyOf(n.at))===k && String(n.text||'').trim()).map(n=>'- '+(t.name||'(untitled)')+': '+String(n.text).trim()));
     if (tr.length) out.push('Track notes:\n'+tr.join('\n'));
     for (const s of [...JOURNAL_LEFT_SECTIONS, ...JOURNAL_SECTIONS]) out.push(jrTextBlock(s.label, jrFieldText(k, s.key)));
     return out.filter(Boolean).join('\n\n');
@@ -15667,7 +15667,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   // doing. Click one to go to its track. Left out when there is none.
   function journalTrackList(key){
     const list=[];
-    for (const tr of liveTracks()) for (const n of tr.notes||[])
+    for (const tr of liveTracks()) for (const n of [...(tr.notes||[]), ...trackProjLines(tr)])
       if (!n.off && (n.day||dayKeyOf(n.at))===key && String(n.text||'').trim()) list.push({ tr, n });
     if (!list.length) return null;
     const wrap=document.createElement('div'); wrap.className='jr-sec jr-tracks';
@@ -19128,6 +19128,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   }
   function removeProject(name){
     const p=findProject(name);
+    trackKeepProject(projectTicketOf(p), name);
     projects=projects.filter(x=>x.name!==name);
     // a PJ note has no home once its project is gone, so it is released as an ordinary temp note
     for (const t of tasks) if (isPJ(t) && (t.project||null)===name){ t.kind='note'; t.history.push({type:'tag',t:now(),label:'Project "'+name+'" deleted — turned into a Temp note (TN)'}); }
@@ -20646,6 +20647,12 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         c.title='No category — click to set one'; head.append(c);
         chipMenu(c, ()=>allCats().map(x=>({ label:(x.glyph?x.glyph+' ':'')+x.label, fn:()=>setProjectCategory(proj, x.key) })));
       }
+      for (const tr of tracksOfProject(name)){
+        const c=document.createElement('button'); c.type='button'; c.className='pchip pclick'; c.textContent='⟿ '+(tr.name||'(untitled)');
+        c.style.color=tr.color; c.style.borderColor='color-mix(in srgb, '+tr.color+' 55%, transparent)';
+        c.title='A subtrack of “'+(tr.name||'(untitled)')+'” — click to change or go there'; head.append(c);
+        chipMenu(c, ()=>projTrackItems(name));
+      }
       if (waiting){
         const c=document.createElement('span'); c.className='pchip pwait'; c.textContent='⏳ '+flagAbbr(waitT,'waiting').replace('WAIT','Waiting');
         c.title=flagTitle(waitT,'waiting')+' — click to change'; head.append(c);
@@ -20714,6 +20721,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           { label:'⧉ Copy for LLM (plain text)', fn:()=>{ try{ navigator.clipboard.writeText(projLLMCopy([proj])); }catch(_){ } } },
           { label:'Rename project…', fn:()=>renameProject(name) },
           { label:'Colour…', fn:()=>openProjectColorMenu(proj, e.clientX, e.clientY) },
+          { label:projTrackLabel(name), icon:'⟿', submenu:true, fn:()=>openCtxMenu(null, null, projTrackItems(name)) },
           { label:'Move to front (most important)', fn:()=>moveProject(name, -projects.length) },
           { label:'Move to back (least important)', fn:()=>moveProject(name, projects.length) },
           { label:'Shuffle tickets', fn:()=>shuffleProject(name) },
@@ -21303,7 +21311,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       ov=document.createElement('div'); ov.id='ptl-pop'; ov.className='overlay';
       ov.innerHTML='<div class="sheet"><h3><span class="ptl-pop-t"></span><span class="x" title="Close (Esc)">×</span></h3><div class="ptl-pop-body"></div></div>';
       document.body.append(ov);
-      const close=()=>{ ov.hidden=true; ov._name=null; renderProjects(); };
+      const close=()=>{ ov.hidden=true; ov._name=null; if (view==='track') renderTrackView(); else renderProjects(); };
       ov.addEventListener('pointerdown', e=>{ if (e.target===ov) close(); });
       ov.querySelector('.x').onclick=close;
       ov.addEventListener('keydown', e=>{ if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); } });
@@ -21404,7 +21412,11 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const ob=document.createElement('button'); ob.className='rl-btn pj-tl-fold'; ob.textContent=(ticketTlNewFirst ? 'Newest first' : 'Oldest first')+' ⇅';
       ob.title='Order of the timeline — click to switch';
       ob.onclick=()=>{ ticketTlNewFirst=!ticketTlNewFirst; try{ localStorage.setItem('tier-table-ttl-new-first', ticketTlNewFirst?'1':'0'); }catch(_){ } rerender(); };
-      acts.append(ob, tlCopyBtn(()=>top.closest('.ptl'), ()=>'⏱ '+name));
+      const on=tracksOfProject(name), tb=document.createElement('button'); tb.className='rl-btn pj-tl-fold'; tb.type='button';
+      tb.textContent='⟿ '+(on.length ? on.map(t=>t.name||'(untitled)').join(', ') : 'Track…'); if (on.length===1) tb.style.color=on[0].color;
+      tb.title=on.length ? 'This timeline is also a subtrack there — click to change or go there' : 'Make this project a subtrack of a track, sharing this timeline';
+      tb.onclick=()=>{ const b=tb.getBoundingClientRect(); openCtxMenu(b.left, b.bottom+4, projTrackItems(name, rerender)); };
+      acts.append(ob, tb, tlCopyBtn(()=>top.closest('.ptl'), ()=>'⏱ '+name));
     }
     if (acts.firstChild) top.append(acts);
     trackQueueGrow(ta);
@@ -21996,7 +22008,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       d ||= ymdToday();
       const here=()=>liveTracks().find(t=>tk(t.name)===tk(nm)), subOf=t=>trackSubs(t).find(s=>tk(s.name)===tk(sn)), tr=here();
       const key='k:'+tk(nm)+'|'+d+'|'+text;
-      if (ctx.seen.has(key) || (tr && tr.notes.some(n=>!n.off && n.day===d && (n.text||'').trim().startsWith(text)))) return fail(nm+': '+text, 'this entry is already on the track');
+      if (ctx.seen.has(key) || (tr && [...tr.notes, ...trackProjLines(tr)].some(n=>!n.off && n.day===d && (n.text||'').trim().startsWith(text)))) return fail(nm+': '+text, 'this entry is already on the track');
       ctx.seen.add(key); sub.push(d, tr || ctx.seen.has('tr:'+tk(nm)) ? '' : 'a new track will be made', sn && 'subtrack '+sn+(tr && subOf(tr) ? '' : ' (will be made)')); ctx.seen.add('tr:'+tk(nm));
       return done(nm+': '+text, U=>{
         const n=now(); let t=here();
@@ -22004,6 +22016,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         let s=sn ? subOf(t) : null;
         if (sn && !s){ const c=new Set([t.color, ...trackSubs(t).map(x=>x.color)]); s={ id:newId(), name:sn, color:TRACK_COLORS.find(x=>!c.has(x))||TRACK_COLORS[0], off:null, ed:n }; (t.subs ||= []).push(s);
           const sid=s.id, tid=t.id; U.push(()=>{ const x=(tracks.find(y=>y.id===tid)?.subs||[]).find(y=>y.id===sid); if (x) x.off=x.ed=now(); }); }
+        const g=s && trackProjOf(s);
+        if (g && g.live){ const lid=newId(), pid=g.pt.id; projLogAdd(g.p.name, { id:lid, text, at:dayAtClock(d, n) });
+          U.push(()=>{ const pt=findTask(pid); if (!pt || !(pt.log||[]).some(l=>l.id===lid)) return false; pt.log=pt.log.filter(l=>l.id!==lid); touch(pt); }); return; }
         const e={ id:newId(), day:d, text:trackTagged(t, s, text), at:n, ed:n, off:null, jday:null, imgs:[], sub:s ? s.id : null }; t.notes.push(e);
         const tid=t.id; U.push(()=>{ const x=tracks.find(y=>y.id===tid)?.notes.find(y=>y.id===e.id); if (!x) return false; x.off=x.ed=now(); });
       });
@@ -25242,7 +25257,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       active: !!t.due && dueDaysAway(t.due)<=0,
       fn:()=>trackPickDay(x, y, t.due||ymdToday(), v=>{ if (setDue(t, v)){ save(); render(); } if (onAfter) onAfter(); }) });
     items.push({ mid:'project', label:t.project?('Assign project: '+t.project+' ▸'):'Assign project ▸', fn:()=>openProjectMenu(t,null,null,onAfter) });
-    items.push({ mid:'track', label:trackMenuLabel(t), submenu:true, fn:()=>openTrackLinkMenu(t, onAfter) });
+    { const p=isProject(t) ? projectOf(t) : null;   // a project goes on a track with all it does, as a subtrack
+      items.push({ mid:'track', label:p ? projTrackLabel(p.name) : trackMenuLabel(t), submenu:true, fn:()=>p ? openCtxMenu(null, null, projTrackItems(p.name, onAfter)) : openTrackLinkMenu(t, onAfter) }); }
     // GTD: in a project with several actions, any of them can be named the next one
     if (t.project && !isNote(t) && findProject(t.project)){
       const p=findProject(t.project), next=isNextAction(t);
@@ -25806,6 +25822,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   //   ed / off  every link and note carries when it last changed and, once removed, when —
   //             the newer record wins on a merge, so an unlink or delete travels too
   //   jday      a journal day the entry points at, when it is not its own day
+  //   subs      subtracks { id, name, color, off, ed, pid }. With a pid, the subtrack is a project
+  //             (pid = its project ticket): its entries are not copied, they are read from and
+  //             written to the project's own log, so the two timelines are always the same
   let tracks = [];
   let trackSel = null;          // a track id, TRACK_ALL, or null (= the first track)
   // timeline order: oldest first, latest at the bottom (as the JList reads), unless flipped.
@@ -25900,6 +25919,11 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     return t;
   }
   function addTrackPlan(tr, text, pl, imgs, sub){
+    const g=sub && trackProjOf(sub);
+    if (g && g.live){
+      const t=addPlanTicket(text, pl, { imgs, project:g.p.name, category:g.p.category||null, projectOrder:projOrderForInsert(g.p.name, null, null) });
+      t.order=orderForInsert(displayKeyFor(t.tier), null); trackSave(); render(); return;
+    }
     const t=addPlanTicket(text, pl, { imgs });
     setTrackLink(tr, t.id, true, true);
     trackLinkOf(tr, t.id).sub=sub ? sub.id : null;
@@ -25951,7 +25975,131 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   const trackSubs = tr => (tr.subs||[]).filter(s=>!s.off);
   function trackSubOf(tr, e){
     const id = e.kind==='note' ? e.n.sub : e.l.sub;
+    if (!id && e.psub) return trackSubs(tr).includes(e.psub) ? e.psub : null;
     return id ? trackSubs(tr).find(s=>String(s.id)===String(id)) || null : null;
+  }
+  // ── a project as a subtrack ──
+  // Where the project of a subtrack is now: { p, pt, live }. pt holds the log. A completed or
+  // forgotten project still shows what it did; only a live one takes new entries.
+  function trackProjOf(s){
+    if (!s || s.pid==null) return null;
+    const k=String(s.pid), of=p=>({ p, pt:projectTicketOf(p), live:true });
+    let p=projects.find(p=>String(p.ticketId)===k); if (p && projectTicketOf(p)) return of(p);
+    p=[...completedProjects, ...forgottenProjects].find(p=>p.ticket && String(p.ticket.id)===k); if (p) return { p, pt:p.ticket, live:false };
+    const got=trackRecOf(s.pid); if (got) return { p:null, pt:got.rec, live:false };   // turned back into a ticket
+    p=findProject(s.name); return p && projectTicketOf(p) ? of(p) : null;               // its ticket was made anew
+  }
+  const subGlyph = s => s.pid!=null ? '▤ ' : '◐ ';
+  const subClosed = s => s.pid!=null && !trackProjOf(s)?.live;
+  const projSubOf = (tr, pid) => trackSubs(tr).find(s=>s.pid!=null && String(s.pid)===String(pid)) || null;
+  const tracksOfProject = name => { const p=findProject(name); return p && p.ticketId!=null ? liveTracks().filter(tr=>projSubOf(tr, p.ticketId)) : []; };
+  // a day (YYYY-MM-DD) at the clock time of ms
+  const dayAtClock = (day, ms) => { const [y,m,d]=day.split('-').map(Number), c=new Date(ms||0); return new Date(y, m-1, d, c.getHours(), c.getMinutes(), c.getSeconds()).getTime(); };
+  let trackProjEdit=false;   // a project's log was changed from a track: other views are out of date
+  function projLogAdd(name, line){
+    ensureProjectTickets(); const pt=projectTicketOf(findProject(name)); if (!pt) return false;
+    pt.log=[...(pt.log||[]), line]; touch(pt); trackProjEdit=true; return true;
+  }
+  // A line of a project's log in the shape of a track note. What is set on it (its text, day,
+  // pictures, or off = deleted) goes to the line itself, so every tool for notes works on it.
+  function trackProjNote(s, l){
+    l.id ??= newId();
+    const put=fn=>{ const pt=trackProjOf(s)?.pt; if (!pt) return; const log=pt.log||[], x=log.includes(l) ? l : log.find(y=>String(y.id)===String(l.id));
+      if (x){ fn(x, pt); if (x!==l) fn(l, null); touch(pt); trackProjEdit=true; } };
+    return { id:l.id, proj:s, parent:null, sub:s.id,
+      get at(){ return l.at; }, get day(){ return dayKeyOf(l.at); }, set day(v){ const at=dayAtClock(v, l.at); put(x=>{ x.at=at; }); },
+      get text(){ return l.text||''; }, set text(v){ put(x=>{ x.text=v; }); },
+      get imgs(){ return l.imgs; }, set imgs(v){ put(x=>{ x.imgs=v; }); }, get imgLink(){ return l.imgLink; },
+      get jday(){ return l.jday||null; }, set jday(v){ put(x=>{ if (v) x.jday=v; else delete x.jday; }); },
+      get ed(){ return l.at; }, set ed(v){ put(()=>{}); },
+      get off(){ return null; }, set off(v){ if (v) put((x, pt)=>{ if (pt) pt.log=pt.log.filter(y=>y!==x); }); } };
+  }
+  // completed tickets by id, kept until that list or the data changes
+  let doneById=null;
+  function trackDoneIdx(){
+    const c=doneById; if (c && c.arr===completed && c.len===completed.length && c.ver===dataVer) return c.map;
+    const map=new Map(completed.map(x=>[String(x.id), x])); doneById={ arr:completed, len:completed.length, ver:dataVer, map }; return map;
+  }
+  // the written lines of a track's projects, as notes (a completion is a ticket, not a line)
+  function trackProjLines(tr){
+    const out=[]; for (const s of trackSubs(tr)){ const pt=trackProjOf(s)?.pt; if (!pt) continue;
+      for (const l of pt.log||[]) if (l.done==null || !trackDoneIdx().has(String(l.done))) out.push(trackProjNote(s, l)); }
+    return out;
+  }
+  // the project's entries on a track: its log lines, its completions and its planned tickets
+  function trackProjEvents(tr, ev){
+    const linked=new Map(ev.filter(e=>e.kind==='tk').map(e=>[String(e.rec.id), e]));
+    for (const s of trackSubs(tr)){
+      const g=trackProjOf(s); if (!g) continue;
+      const name=g.p ? g.p.name : null; if (name) s.name=name;
+      // a ticket that is also linked to the track by itself shows once, on the project's subtrack
+      if (name) for (const e of linked.values()) if (!e.psub && (e.rec.project||null)===name) e.psub=s;
+      const tk=(rec, state, at, x)=>{
+        const had=linked.get(String(rec.id)); if (had){ had.psub ||= s; return; }
+        const e={ kind:'tk', tr, rec, state, at, day:dayKeyOf(at), psub:s, ...x };
+        e.l={ tid:rec.id, at, ed:0, off:null, jday:null, title:'', sub:null, virt:e }; linked.set(String(rec.id), e); ev.push(e);
+      };
+      for (const l of g.pt.log||[]){
+        const rec=l.done!=null ? trackDoneIdx().get(String(l.done)) : null;
+        if (rec) tk(rec, 'done', rec.completedAt||l.at);
+        else { const n=trackProjNote(s, l); ev.push({ kind:'note', tr, n, at:n.at, day:n.day, psub:s }); }
+      }
+      if (g.live) for (const t of projPlans(name)) tk(t, 'open', trackPlanAtMs(t), { plan:true, day:planDayOf(t) });
+    }
+    return ev;
+  }
+  // An entry that comes from the project has no link of its own on the track; it gets one when
+  // something is set on it there (a title, a journal day, another subtrack).
+  function trackOwnLink(e){
+    if (!e.l.virt) return e.l;
+    setTrackLink(e.tr, e.l.tid, true, true); e.l=trackLinkOf(e.tr, e.l.tid); return e.l;
+  }
+  // Put a project on a track as a subtrack, or take it off. The id is made from the project's, so
+  // two devices that do the same end up with one subtrack.
+  function setProjSub(tr, name, on, onAfter){
+    ensureProjectTickets(); const p=findProject(name), pt=projectTicketOf(p); if (!pt) return;
+    const n=now(); let s=(tr.subs||[]).find(s=>s.pid!=null && String(s.pid)===String(pt.id));
+    if (on){
+      if (!s){ const used=new Set([tr.color, ...trackSubs(tr).map(s=>s.color)]);
+        s={ id:'pj'+pt.id, pid:pt.id, name, color:projectColorCss(p.color)||TRACK_COLORS.find(c=>!used.has(c))||TRACK_COLORS[0], off:null, ed:n };
+        const old=(tr.subs ||= []).findIndex(x=>String(x.id)===s.id); if (old<0) tr.subs.push(s); else s=Object.assign(tr.subs[old], s); }
+      s.off=null; s.name=name; s.ed=n;
+      if ((trackSubShow[tr.id]||[]).length && !trackSubShow[tr.id].includes(String(s.id))){ trackSubShow[tr.id].push(String(s.id)); saveSubShow(); }   // not hidden by a filter
+    } else if (s){ s.off=n; s.ed=n; }
+    trackSave(); render(); if (onAfter) onAfter();
+    selToast(on ? '“'+name+'” is now a subtrack of “'+(tr.name||'(untitled)')+'”' : '“'+name+'” is off “'+(tr.name||'(untitled)')+'”. The project keeps its timeline');
+  }
+  // from the project's side: tick the tracks it is on
+  const projTrackLabel = name => { const on=tracksOfProject(name); return on.length ? 'Subtrack of: '+on.map(t=>t.name||'(untitled)').join(', ')+' ▸' : 'Make it a subtrack of ▸'; };
+  function projTrackItems(name, onAfter){
+    const p=findProject(name), pid=p ? p.ticketId : null, on=tr=>pid!=null && !!projSubOf(tr, pid);
+    return [
+      ...liveTracks().map(tr=>({ label:tr.name||'(untitled track)', swatch:tr.color, active:on(tr), fn:()=>setProjSub(tr, name, !on(tr), onAfter) })),
+      { label:'+ New track…', fn:async ()=>{ const tr=await askNewTrack(); if (tr) setProjSub(tr, name, true, onAfter); } },
+      ...liveTracks().filter(on).map(tr=>({ label:'Go to track “'+(tr.name||'(untitled)')+'”', fn:()=>{ xferClose(); closeProjCardPop(); trackSel=tr.id; setView('track'); } })),
+    ];
+  }
+  // from the track's side: tick the projects on it
+  function openProjSubPick(tr, x, y){
+    if (!projects.length){ askNotice('There are no projects yet — create one in the Projects view first.'); return; }
+    ensureProjectTickets();
+    openCtxMenu(x, y, projects.map(p=>{ const on=!!projSubOf(tr, p.ticketId); return { label:p.name, swatch:projectColorCss(p.color)||null, active:on, fn:()=>setProjSub(tr, p.name, !on) }; }));
+  }
+  // A project about to be deleted for good leaves its entries on its tracks, as ordinary ones, on
+  // a subtrack of the same name.
+  function trackKeepProject(pt, name){
+    if (!pt) return;
+    for (const tr of liveTracks()){
+      const s=projSubOf(tr, pt.id); if (!s) continue;
+      const n=now(), keep=id=>{ setTrackLink(tr, id, true, true); const l=trackLinkOf(tr, id); if (!l.sub){ l.sub=s.id; l.ed=n; } };
+      for (const l of pt.log||[]){
+        if (l.done!=null && trackDoneIdx().has(String(l.done))){ keep(trackDoneIdx().get(String(l.done)).id); continue; }
+        const id='p'+l.id; if (tr.notes.some(x=>String(x.id)===id)) continue;
+        tr.notes.push({ id, day:dayKeyOf(l.at), text:l.text||'', at:l.at, ed:n, off:null, jday:l.jday||null, parent:null, sub:s.id, imgs:l.imgs||[], ...(l.imgLink ? { imgLink:l.imgLink } : {}) });
+      }
+      if (name) for (const t of projPlans(name)) keep(t.id);
+      delete s.pid; s.ed=n;
+    }
   }
   // which subtracks each track shows (view state, kept on this device): track id → ['main', subId…];
   // none or empty = show everything
@@ -25964,9 +26112,23 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const s=trackSubOf(tr, e);
     return sel.includes(s ? String(s.id) : 'main');
   }
-  function setEntrySub(e, sub){
-    const rec = e.kind==='note' ? e.n : e.l;
-    rec.sub = sub ? sub.id : null; rec.ed=now();
+  async function setEntrySub(e, sub){
+    const g=sub && sub.pid!=null ? trackProjOf(sub) : null;
+    if (e.kind==='note' && (g || e.n.proj)){
+      // into a project, or out of one: the entry itself moves, as its timeline is the project's
+      if (e.n.proj && e.n.proj===sub) return;
+      const src=trackNoteSrc(e); src.moving=true;
+      if (g) entryPutProject(g.p.name, src); else entryPutTrack(e.tr, src, sub);
+      src.remove(); trackProjEdit=true;
+    } else if (e.kind==='note'){ e.n.sub=sub ? sub.id : null; e.n.ed=now(); }
+    else {
+      const r=e.rec, name=g && !isProject(r) && e.state!=='forgot' ? g.p.name : null;
+      if (name && (r.project||null)!==name){
+        if (r.project && !await askConfirm('Move “'+firstLine(r.text).slice(0,60)+'” to the project “'+name+'”?', 'It is in the project “'+r.project+'” now.')) return;
+        if (completed.includes(r)){ r.project=name; logDone(g.pt, r); } else setTicketProject(r, name);
+      }
+      const l=trackOwnLink(e); l.sub=sub ? sub.id : e.psub ? 'main' : null; l.ed=now();
+    }
     trackSave(); renderTrackView();
   }
   function trackSubMenuItem(e){
@@ -25974,7 +26136,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const cur=trackSubOf(e.tr, e);
       openCtxMenu(null, null, [
         { label:'Main track', active:!cur, fn:()=>setEntrySub(e, null) },
-        ...trackSubs(e.tr).map(s=>({ label:s.name||'(untitled)', swatch:s.color, active:cur===s, fn:()=>setEntrySub(e, s) })),
+        ...trackSubs(e.tr).filter(s=>cur===s || !subClosed(s)).map(s=>({ label:(s.pid!=null ? '▤ ' : '')+(s.name||'(untitled)')+(s.pid!=null && cur!==s ? '  (puts it in the project)' : ''), swatch:s.color, active:cur===s, fn:()=>{ if (cur!==s) setEntrySub(e, s); } })),
         { label:'+ New subtrack…', fn:async ()=>{ const s=await askNewSub(e.tr); if (s) setEntrySub(e, s); } },
       ]);
     } };
@@ -26011,12 +26173,20 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   }
   function openSubMenu(tr, s, x, y){
     const set=c=>{ s.color=c; s.ed=now(); trackSave(); renderTrackView(); };
+    const g=trackProjOf(s), colour={ label:'Colour ▸', fn:()=>openCtxMenu(x, y, [...TRACK_COLORS.map(c=>({ label:'■■■', swatch:c, active:s.color===c, fn:()=>set(c) })),
+        { label:'Custom hex…', fn:()=>openHexPopup(x, y, s.color, set) }]) };
+    if (s.pid!=null){ openCtxMenu(x, y, [
+      ...(g && g.live ? [{ label:'Open the project', icon:'▤', fn:()=>openProjCardPop(g.p.name) }, { label:'Open its timeline', icon:'⏱', fn:()=>openProjTimelinePop(g.p.name) }] : []),
+      { label:'⧉ Copy its entries as text', fn:()=>navigator.clipboard.writeText(trackSubText(tr, s)).then(()=>selToast('Copied “'+(s.name||'(untitled)')+'”'), ()=>selToast('Could not copy')) },
+      colour,
+      ...(g && g.live ? [{ label:'Rename project…', fn:()=>renameProject(g.p.name) }] : []),
+      { label:'Take the project off this track', danger:true, fn:()=>{ s.off=now(); s.ed=s.off; trackSave(); renderTrackView(); selToast('“'+(s.name||'(untitled)')+'” is off this track. The project keeps its timeline'); } },
+    ]); return; }
     openCtxMenu(x, y, [
       { label:'⧉ Copy its entries as text', fn:()=>navigator.clipboard.writeText(trackSubText(tr, s)).then(()=>selToast('Copied “'+(s.name||'(untitled)')+'”'), ()=>selToast('Could not copy')) },
       { label:'Rename…', fn:async ()=>{ const nm=await askText('Rename subtrack', '', { value:s.name, ok:'Rename' });
         if (!nm || !nm.trim()) return; s.name=nm.trim(); s.ed=now(); trackSave(); renderTrackView(); } },
-      { label:'Colour ▸', fn:()=>openCtxMenu(x, y, [...TRACK_COLORS.map(c=>({ label:'■■■', swatch:c, active:s.color===c, fn:()=>set(c) })),
-        { label:'Custom hex…', fn:()=>openHexPopup(x, y, s.color, set) }]) },
+      colour,
       { label:'Delete subtrack…', danger:true, fn:async ()=>{
         if (!await askConfirm('Delete the subtrack “'+(s.name||'(untitled)')+'”?', 'Its entries stay on the track, on the main track.')) return;
         s.off=now(); s.ed=s.off; trackSave(); renderTrackView(); } },
@@ -26070,7 +26240,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       if (n.off || n.parent!=null) continue;   // a subnote is drawn under its note (trackSubsEl)
       ev.push({ kind:'note', tr, n, at:trackNoteAt(n), day:n.day });
     }
-    return ev;
+    return trackProjEvents(tr, ev);
   }
   // Which days have a completion in the journal: one pass over the completed list, kept until
   // that list or the data changes. Asked once per timeline day and once per entry, the old
@@ -26178,6 +26348,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         if (!nm) return; tr.name=nm; tr.editedAt=now(); trackSave(); render(); } },
       { label:'Colour ▸', fn:()=>openTrackColorMenu(tr, null, null) },
       { label:'Link a ticket…', icon:'⟿', iconColor:'#4fb3a9', fn:()=>openTrackPicker(tr) },
+      { label:'Projects as subtracks ▸', icon:'▤', fn:()=>openProjSubPick(tr, null, null) },
       ...(i>0 ? [{ label:'Move up', fn:()=>moveTrack(tr,-1) }] : []),
       ...(i>=0 && i<live.length-1 ? [{ label:'Move down', fn:()=>moveTrack(tr,1) }] : []),
       tr.hidden
@@ -26243,7 +26414,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   // ── a track's timeline in a pop-up, over any view ──
   let tkPopEl=null;
   const trackPopOpen = () => !!tkPopEl && !tkPopEl.hidden;
-  function closeTrackPop(){ if (tkPopEl){ tkPopEl.hidden=true; tkPopEl._id=null; trackEditNote=null; trackEditDraft=null; } }
+  function closeTrackPop(){ if (tkPopEl){ tkPopEl.hidden=true; tkPopEl._id=null; trackEditNote=null; trackEditDraft=null; } if (trackProjEdit){ trackProjEdit=false; if (view!=='track') setTimeout(render); } }
   // tid: the ticket whose entry is scrolled to and lit up
   function openTrackPop(id, tid){
     if (!trackById(id)) return;
@@ -26537,14 +26708,19 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         chip('All', null, null, 'Show every entry');
         chip('Main', tr.color, 'main', 'Entries on the main track (no subtrack). Click to show or hide them');
         for (const s of subs){
-          const c=chip(s.name||'(untitled)', s.color, String(s.id), 'Click to show or hide its entries. Right-click to copy, rename, recolour or delete it');
+          const c=chip((s.pid!=null ? '▤ ' : '')+(s.name||'(untitled)'), s.color, String(s.id), s.pid!=null
+            ? 'A project'+(subClosed(s) ? ' (closed)' : '')+': its timeline is this subtrack. Click to show or hide its entries. Right-click to open it, recolour it or take it off the track'
+            : 'Click to show or hide its entries. Right-click to copy, rename, recolour or delete it');
           c.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openSubMenu(tr, s, ev.clientX, ev.clientY); });
         }
       }
       const add=document.createElement('button'); add.type='button'; add.className='tk-subchip tk-subadd'; add.textContent='+ Subtrack';
       add.title='Add a subtrack: a named, coloured part of this track';
       add.onclick=()=>askNewSub(tr);
-      row.append(add);
+      const addP=document.createElement('button'); addP.type='button'; addP.className='tk-subchip tk-subadd'; addP.textContent='+ Project';
+      addP.title='Make a project a subtrack: what it completes and logs shows here, and what you add here goes to its timeline';
+      addP.onclick=()=>{ const b=addP.getBoundingClientRect(); openProjSubPick(tr, b.left, b.bottom+4); };
+      row.append(add, addP);
       top.append(row);
     }
     top.classList.toggle('shut', trackTopShut);
@@ -26643,8 +26819,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       // the track's (and subtrack's) name as hashtags on a line of their own, added once here,
       // e.g. "Hospital visits" → #Hospital-visits. A name with no usable letters gets none.
       const sub=trackSubs(tr).find(s=>String(s.id)===subPick.value)||null;
-      const full=trackTagged(tr, sub, text);
-      tr.notes.push({ id:newId(), day, text:full, at:n, ed:n, off:null, jday:null, imgs:dImgs.imgs, sub:sub ? sub.id : null });
+      const full=trackTagged(tr, sub, text), g=sub && trackProjOf(sub);
+      if (g && g.live) projLogAdd(g.p.name, { id:newId(), text, at:dayAtClock(day, n), ...(dImgs.imgs.length ? { imgs:dImgs.imgs } : {}) });
+      else tr.notes.push({ id:newId(), day, text:full, at:n, ed:n, off:null, jday:null, imgs:dImgs.imgs, sub:sub ? sub.id : null });
       delete trackDraft[tr.id]; delete trackDraftImgs[tr.id];
       trackScrollEnd=true;
       trackSave(); renderTrackView();
@@ -26658,7 +26835,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     { const subs=trackSubs(tr), sel=(trackSubShow[tr.id]||[]).filter(k=>subs.some(s=>String(s.id)===k));
       const want = trackSubPick[tr.id]!==undefined ? trackSubPick[tr.id] : (sel.length===1 ? sel[0] : '');
       const o=document.createElement('option'); o.value=''; o.textContent='Main track'; subPick.append(o);
-      for (const s of subs){ const x=document.createElement('option'); x.value=String(s.id); x.textContent='◐ '+(s.name||'(untitled)');
+      for (const s of subs){ if (subClosed(s)) continue; const x=document.createElement('option'); x.value=String(s.id); x.textContent=subGlyph(s)+(s.name||'(untitled)');
         x.style.color=s.color; x.style.fontWeight='700'; subPick.append(x); }
       const nw=document.createElement('option'); nw.value='*new*'; nw.textContent='+ New subtrack…'; subPick.append(nw);
       subPick.value = [...subPick.options].some(x=>x.value===String(want)) ? String(want) : ''; }
@@ -26789,8 +26966,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const esub=trackSubOf(tr, e);
     if (esub){
       it.classList.add('tk-onsub'); it.style.setProperty('--scol', esub.color);
-      const b=document.createElement('span'); b.className='tk-badge tk-subtag'; b.textContent='◐ '+(esub.name||'(untitled)');
-      b.title='On the subtrack “'+(esub.name||'(untitled)')+'” — right-click the entry → Subtrack to move it'; marks.append(b);
+      const b=document.createElement('span'); b.className='tk-badge tk-subtag'; b.textContent=subGlyph(esub)+(esub.name||'(untitled)');
+      b.title=(esub.pid!=null ? 'From the project “' : 'On the subtrack “')+(esub.name||'(untitled)')+'” — right-click the entry → Subtrack to move it'; marks.append(b);
     }
     if (e.kind==='note'){
       const n=e.n;
@@ -26816,7 +26993,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         else if (rest){ const t=textEl(rest); t.title='Click to edit'; t.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; trackEditNote=n.id; trackEditDraft=null; renderTrackView(); }; body.append(t); }
         renderImageStrip(body, n, trackEditNote===n.id, ()=>{ n.ed=now(); trackSave(); renderTrackView(); });
         renderLinkedImgs(body, n);
-        sec(subs.length ? 'Notes' : '', trackSubsEl(tr, n));   // no header over a lone "+ note"
+        if (!n.proj) sec(subs.length ? 'Notes' : '', trackSubsEl(tr, n));   // no header over a lone "+ note"
       }
       const edit=full=>{ trackOpen.add(key); trackEditNote=n.id; trackEditDraft=null; trackEditFull=!!full; renderTrackView(); };
       cbtn('✎', 'Edit this note', ()=>edit(false));
@@ -26930,6 +27107,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       'Shown on the timeline above the ticket’s own title. Leave it empty for none.',
       { value:l.title||'', placeholder:'e.g. Filed the 2025 return', ok:'Save' });
     if (v==null) return;
+    if (l.virt) l=trackOwnLink(l.virt);
     l.title=v; l.ed=now(); trackSave(); render();
   }
   // linking a completed ticket offers a title for it on the track straight away
@@ -27028,12 +27206,12 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     return box;
   }
   function trackJournalItems(e, x, y){
-    const target = e.kind==='note' ? e.n : e.l;
+    const target = e.kind==='note' ? e.n : e.l, own=()=>e.kind==='note' ? e.n : trackOwnLink(e);
     const jday=target.jday||e.day;
     return [
       { label:'Open '+shortDay(jday)+' in the Journal', icon:'📓', fn:()=>goToJournalDay(jday) },
       { label:target.jday ? 'Journal day: '+shortDay(target.jday)+' — change…' : 'Link a different journal day…', icon:'📓',
-        fn:()=>trackPickDay(x, y, jday, v=>{ target.jday = v===e.day ? null : v; target.ed=now(); trackSave(); render(); }) },
+        fn:()=>trackPickDay(x, y, jday, v=>{ const o=own(); o.jday = v===e.day ? null : v; o.ed=now(); trackSave(); render(); }) },
       ...(target.jday ? [{ label:'Clear the journal day (back to '+shortDay(e.day)+')', fn:()=>{ target.jday=null; target.ed=now(); trackSave(); render(); } }] : []),
     ];
   }
@@ -27060,9 +27238,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     else dst.imgs=entryImgs(own);
     return dst;
   }
-  function entryPutTrack(tr, p){
+  function entryPutTrack(tr, p, sub){
     const t=now(), id=newId(), day=p.day || dayKeyOf(p.at);
-    tr.notes.push(entryPics({ id, day, text:p.text, at:p.rawAt||p.at, ed:t, off:null, jday:null }, p));
+    tr.notes.push(entryPics({ id, day, text:p.text, at:p.rawAt||p.at, ed:t, off:null, jday:null, ...(sub ? { sub:sub.id } : {}) }, p));
     for (const x of (p.subs||[]))
       tr.notes.push(entryPics({ id:newId(), parent:id, day, text:x.text, at:x.at, ed:t, off:null, jday:null }, { ...x, moving:p.moving }));
   }
@@ -27181,6 +27359,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   }
   function trackNoteSrc(e){
     const n=e.n, tr=e.tr;
+    if (n.proj){ const pt=trackProjOf(n.proj)?.pt;
+      return { text:n.text, at:n.at, day:n.day, imgs:n.imgs, imgLink:n.imgLink, link:{ pid:pt?.id, lid:n.id }, ticket:pt, track:tr, subs:[], remove:()=>{ n.off=now(); } }; }
     return { text:n.text||'', at:trackNoteAt(n), rawAt:n.at, day:n.day, imgs:n.imgs, imgLink:n.imgLink, link:{ trk:tr.id, nid:n.id }, track:tr,
       subs:trackSubsOf(tr, n).map(s=>({ text:s.text||'', at:s.at, imgs:s.imgs, imgLink:s.imgLink, link:{ trk:tr.id, nid:s.id } })),
       remove:()=>{ const t=now(); for (const x of tr.notes) if (!x.off && (x===n || String(x.parent)===String(n.id))){ x.off=t; x.ed=t; } } };
@@ -27191,7 +27371,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const n=e.n;
     openCtxMenu(x, y, [
       { label:'Edit', fn:()=>{ trackEditNote=n.id; trackEditDraft=null; renderTrackView(); } },
-      { label:'Add a note', fn:()=>{ trackOpen.add(trackEntryKey(e)); trackAddSub(e.tr, n); } },
+      ...(n.proj ? projEntryItem(e) : [{ label:'Add a note', fn:()=>{ trackOpen.add(trackEntryKey(e)); trackAddSub(e.tr, n); } }]),
       { label:'Change the date… ('+shortDay(n.day)+')', icon:'◷', iconColor:'#5b9fd0',
         fn:()=>trackPickDay(x, y, n.day, v=>{ n.day=v; n.ed=now(); trackSave(); render(); }) },
       trackSubMenuItem(e),
@@ -27199,10 +27379,12 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       ...entryTransferItems(trackNoteSrc(e), x, y),
       { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(trackNoteText(e.tr, n)); }catch(_){} } },
       { label:'Delete note', danger:true, fn:async ()=>{
-        if (!await askConfirm('Delete this note from “'+(e.tr.name||'(untitled)')+'”?', (n.text||'').slice(0,120))) return;
+        if (!await askConfirm(n.proj ? 'Delete this line of the project “'+(n.proj.name||'(untitled)')+'”?' : 'Delete this note from “'+(e.tr.name||'(untitled)')+'”?', (n.proj ? 'It goes from the project’s timeline too.\n\n' : '')+(n.text||'').slice(0,120))) return;
         n.off=now(); n.ed=n.off; trackSave(); render(); } },
     ]);
   }
+  // an entry that comes from a project: the way to that project's timeline
+  const projEntryItem = e => { const g=trackProjOf(e.psub || e.n?.proj); return g && g.live ? [{ label:'Open the timeline of “'+g.p.name+'”', icon:'⏱', fn:()=>openProjTimelinePop(g.p.name) }] : []; };
   function openTrackTicketMenu(e, x, y){
     const r=e.rec, ro = e.state==='done' || e.state==='forgot';
     openCtxMenu(x, y, [
@@ -27214,8 +27396,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       { label:(e.l.title||'').trim() ? 'Title on this track: “'+e.l.title.trim().slice(0,40)+'” — change…' : 'Give it a title on this track…', fn:()=>askTrackTitle(e.tr, e.l) },
       { label:'Track ▸', fn:()=>openTrackLinkMenu(r) },
       trackSubMenuItem(e),
-      moveTrackItem(e),
-      { label:'Remove from “'+(e.tr.name||'(untitled)')+'”', fn:()=>{ setTrackLink(e.tr, r.id, false); render(); } },
+      // one that comes with its project cannot leave the track by itself
+      ...(e.psub ? projEntryItem(e) : [moveTrackItem(e),
+        { label:'Remove from “'+(e.tr.name||'(untitled)')+'”', fn:()=>{ setTrackLink(e.tr, r.id, false); render(); } }]),
     ]);
   }
   // ── loading and merging tracks ──
@@ -27240,7 +27423,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       createdAt:num(t.createdAt)||now(), editedAt:num(t.editedAt), deletedAt:num(t.deletedAt)||null,
       links:[...links.values()],
       subs:(Array.isArray(t.subs) ? t.subs : []).filter(s=>s && typeof s==='object' && s.id!=null)
-        .map(s=>({ id:s.id, name:str(s.name), color:str(s.color)||TRACK_COLORS[0], off:num(s.off)||null, ed:num(s.ed) })),
+        .map(s=>({ id:s.id, name:str(s.name), color:str(s.color)||TRACK_COLORS[0], off:num(s.off)||null, ed:num(s.ed), ...(s.pid!=null ? { pid:s.pid } : {}) })),
       notes:(Array.isArray(t.notes) ? t.notes : []).filter(n=>n && typeof n==='object' && n.id!=null && DK.test(n.day||''))
         .map(n=>({ id:n.id, day:n.day, text:str(n.text), at:num(n.at), ed:num(n.ed), off:num(n.off)||null, jday:dk(n.jday),
                    parent: n.parent!=null ? n.parent : null, sub: n.sub!=null ? n.sub : null,
@@ -27270,7 +27453,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       }
       for (const rs of rt.subs){
         const ls=(lt.subs ||= []).find(x=>String(x.id)===String(rs.id));
-        if (!ls){ lt.subs.push(rs); n++; } else if (rs.ed>ls.ed){ Object.assign(ls, rs); n++; }
+        if (!ls){ lt.subs.push(rs); n++; } else if (rs.ed>ls.ed || (rs.ed===ls.ed && rs.pid!=null && ls.pid==null)){ if (rs.pid==null) delete ls.pid; Object.assign(ls, rs); n++; }
       }
       for (const rn of rt.notes){
         const ln=lt.notes.find(x=>String(x.id)===String(rn.id));
@@ -30184,7 +30367,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const out=[]; if (!t) return out;
     const pn = project===undefined ? (t.project||null) : project;
     if (pn && findProject(pn)) out.push({ kind:'proj', name:pn, color:projectColorOf(pn) });
-    for (const tr of tracksOfTicket(t.id)) out.push({ kind:'track', name:tr.name||'(untitled track)', color:tr.color });
+    for (const tr of new Set([...tracksOfTicket(t.id), ...(pn ? tracksOfProject(pn) : [])])) out.push({ kind:'track', name:tr.name||'(untitled track)', color:tr.color });
     return out;
   }
   const destWords = ds => ds.map(d=>(d.kind==='proj' ? '⏱ '+d.name+' timeline' : '⟿ '+d.name)).join(' · ');
@@ -35071,14 +35254,14 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       mk('Remove all','danger',async ()=>{
         if (!completedProjects.length){ askNotice('No completed projects.'); return; }
         if (!(await askConfirm(`Remove all ${completedProjects.length} completed project record(s)? Their notes (project notes included) are lost — this cannot be undone.\n\nThe tickets they completed are not affected.`))) return;
-        completedProjects=[]; save(); renderList(); render();
+        for (const p of completedProjects) trackKeepProject(p.ticket); completedProjects=[]; save(); renderList(); render();
       },'Delete every completed-project record, permanently');
     }
     else if (drawerMode==='forgotten-projects'){
       mk('Remove all','danger',async ()=>{
         if (!forgottenProjects.length){ askNotice('No forgotten projects.'); return; }
         if (!(await askConfirm(`Remove all ${forgottenProjects.length} forgotten project(s)? Their notes are lost — this cannot be undone.`))) return;
-        forgottenProjects=[]; save(); renderList(); render();
+        for (const p of forgottenProjects) trackKeepProject(p.ticket); forgottenProjects=[]; save(); renderList(); render();
       },'Delete every forgotten project, permanently');
     }
     else if (drawerMode==='forgotten'){
@@ -35554,7 +35737,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         kill.title='Delete this completed project record for good';
         kill.onclick=async ()=>{
           if (!(await askConfirm('Delete the record of completed project "'+p.name+'" for good? Its note, definition of done'+((p.pjNotes||[]).length?' and '+(p.pjNotes||[]).length+' project note(s)':'')+' are lost — this cannot be undone.\n\nThe tickets it completed are not affected.'))) return;
-          completedProjects=completedProjects.filter(x=>x!==p); save(); renderList(); render();
+          trackKeepProject(p.ticket); completedProjects=completedProjects.filter(x=>x!==p); save(); renderList(); render();
         };
         const btns=document.createElement('div'); btns.className='item-btns'; btns.append(reopen,kill);
         const pick=document.createElement('input'); pick.type='checkbox'; pick.className='cp-pick';
@@ -35589,7 +35772,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         kill.title='Delete this forgotten project for good';
         kill.onclick=async ()=>{
           if (!(await askConfirm('Delete forgotten project "'+p.name+'" for good? Its note is lost — this cannot be undone.'))) return;
-          forgottenProjects=forgottenProjects.filter(x=>x!==p); save(); renderList(); render();
+          trackKeepProject(p.ticket); forgottenProjects=forgottenProjects.filter(x=>x!==p); save(); renderList(); render();
         };
         const btns=document.createElement('div'); btns.className='item-btns'; btns.append(revive,kill);
         item.append(dot,it,btns);
