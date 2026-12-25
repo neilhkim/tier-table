@@ -16351,7 +16351,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // The time window a progress chart shows ({ a, b } in ms), or null for all of it. It lasts
   // while one chart stays open, so ticking lanes in Compare keeps the zoom.
   let pgView=null, pgClipN=0;
-  function progSvg(series){
+  // noCal: without the calendar under it. With several lanes at once it was only a stack of stripes.
+  function progSvg(series, noCal){
     // Whole days: each change is drawn at noon of its day, so one day's changes share one dot,
     // and the dot sits over the day the hover reads. sr.days keeps what happened on each day
     // (day key → lines), for the dot's title and the hover box. e.g. 25% at 9:10 and 50% at
@@ -16570,7 +16571,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     svg.addEventListener('pointerleave', hideHover);
     wrap.append(svg, tip, zb);
     const runs=progRuns(series);
-    if (runs.length) wrap.append(pgFoldSec('cal', '📅 Calendar', ()=>pgRunCal(runs)), pgFoldSec('gantt', '▤ Timeline bars', ()=>pgGantt(runs)));
+    if (runs.length && !noCal) wrap.append(pgFoldSec('cal', '📅 Calendar', ()=>pgRunCal(runs)));
+    if (runs.length) wrap.append(pgFoldSec('gantt', '▤ Timeline bars', ()=>pgGantt(runs)));
     return wrap;
   }
   // Each line of a progress chart as a run: from its first point (made / started) to its end
@@ -16710,7 +16712,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const draw=()=>{
       if (!all) pgSave();
       const shown=items.filter(x=>picked.has(x.key));
-      body.replaceChildren(progSvg(shown.map(x=>({ pts:progPoints(x.t).pts, color:x.color, name:x.name }))));
+      body.replaceChildren(progSvg(shown.map(x=>({ pts:progPoints(x.t).pts, color:x.color, name:x.name })), true));
       ov.querySelector('.pg-note').textContent = shown.length ? shown.length+' shown. Point at a line or dot for its name and date.' : 'Tick a lane on the left to show it.';
     };
     const acts=document.createElement('div'); acts.className='pg-acts';
