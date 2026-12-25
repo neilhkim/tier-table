@@ -1211,12 +1211,17 @@
   /* ── field focus ── one text box in a large window of its own, in the middle of the screen. It looks
      like the box it came from: openFieldFocus copies that box's type and background (--ff-*). */
   #field-focus{ z-index:95; }
-  .sheet.ff-box{ width:min(1100px, calc(100% - 16px)); max-width:none; height:min(88vh, calc(100dvh - 16px)); max-height:none; box-sizing:border-box;
-    display:flex; flex-direction:column; gap:10px; padding:14px 16px 12px; overflow:hidden; }
+  .sheet.ff-box{ position:relative; width:min(var(--ff-w, 700px), calc(100% - 16px)); max-width:none; height:min(88vh, calc(100dvh - 16px)); max-height:none; box-sizing:border-box;
+    display:flex; flex-direction:column; gap:10px; padding:14px 16px 12px; overflow:visible; min-width:0; }
   .sheet.ff-box > h3{ margin:0; flex:0 0 auto; }
   #ff-kicker{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.4; }
-  #ff-size{ display:flex; gap:4px; }
-  #ff-size .hdr-btn{ padding:0 9px; }
+  #ff-size, #ff-width{ display:flex; gap:4px; }
+  #ff-size .hdr-btn, #ff-width .hdr-btn{ padding:0 9px; }
+  @media (max-width:560px){ #ff-width, .ff-grip{ display:none; } #ff-size .hdr-btn{ padding:0 6px; } }   /* a phone has no width to spare */
+  /* the left and right edge: drag to set the width */
+  .ff-grip{ position:absolute; top:0; bottom:0; width:14px; cursor:col-resize; touch-action:none; z-index:4; }
+  .ff-grip.l{ left:-7px; } .ff-grip.r{ right:-7px; }
+  .ff-grip:hover, .ff-grip:active{ background:linear-gradient(90deg,transparent 6px,var(--accent) 6px,var(--accent) 8px,transparent 8px); }
   .ff-box > .ta-wrap{ flex:1 1 auto; min-height:0; align-self:stretch; }
   #ff-edit, #ff-read{ width:100%; box-sizing:border-box; min-height:0; margin:0; overflow:auto; outline:none; resize:none;
     background:var(--ff-bg, var(--surface-2)); border:1px solid var(--line); border-radius:10px; color:var(--ink); text-align:left; white-space:pre-wrap; overflow-wrap:break-word;
@@ -5712,10 +5717,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     <div class="sheet ff-box">
       <h3><span id="ff-kicker"></span><span class="hdr-right">
         <button id="ff-render" class="hdr-btn" type="button" title="Show this field rendered (tags, links, emphasis)  (Alt+R)" hidden>Render</button>
+        <span id="ff-width"><button type="button" class="hdr-btn" title="Narrower (or drag the left or right edge)">→←</button><button type="button" class="hdr-btn" title="Wider (or drag the left or right edge)">←→</button></span>
         <span id="ff-size"><button type="button" class="hdr-btn" title="Smaller text (Ctrl −)">A−</button><button type="button" class="hdr-btn" title="The same size as the box it came from (Ctrl 0)">A</button><button type="button" class="hdr-btn" title="Bigger text (Ctrl +)">A+</button></span>
         <button type="button" class="hdr-btn hdr-done" id="ff-done" title="Save and go back (Esc)">Done</button></span></h3>
       <textarea id="ff-edit" class="fx-off" data-user-sized="1" hidden></textarea>
       <div id="ff-read" tabindex="-1" hidden></div>
+      <div class="ff-grip l" title="Drag to set the width, double-click for the usual one"></div><div class="ff-grip r" title="Drag to set the width, double-click for the usual one"></div>
       <div class="ff-foot"><span id="ff-hint"></span>
         <span id="ff-comp-bar" hidden><button type="button" class="hdr-btn hdr-done" id="ff-comp" title="Complete this ticket (C when rendered)">✓ Complete</button><button type="button" class="hdr-btn" id="ff-comp-more" title="More ways to complete: with a comment, on a past date, no big deal, failed / no-go">Options ▾</button></span></div>
     </div>
@@ -34232,7 +34239,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   let ffOver=null;
   let ffEditable=false;
   const ffRender=$('#ff-render');
-  const FF_EDIT_HINT='<kbd>Ctrl+Alt+Shift+V</kbd> Vim on / off · <kbd>Alt+R</kbd> to render · <kbd>Esc</kbd> or <kbd>Alt+F</kbd> to return — what you write is saved · <kbd>---</kbd> on a line of its own starts a new entry · <kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> or Ctrl+wheel for size';
+  const FF_EDIT_HINT='<kbd>Esc</kbd> to save and return · <kbd>Alt+R</kbd> to render · <kbd>---</kbd> starts a new entry · <kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> size · <kbd>Ctrl+Alt+Shift+V</kbd> Vim';
   // read-only text shown as the app renders it elsewhere: emphasis, links, tag chips
   function ffShowRich(text){
     ffRead.textContent='';
@@ -34254,6 +34261,28 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   [()=>ffStep(-1), ()=>setFfScale(1), ()=>ffStep(1)].forEach((fn,i)=>{ $('#ff-size').children[i].onclick=fn; });
   focusSizeKeys(ffEl, ffStep, ()=>setFfScale(1));
   ffEl.addEventListener('wheel', e=>{ if (e.ctrlKey||e.metaKey){ e.preventDefault(); ffStep(e.deltaY<0?1:-1); } }, { passive:false });
+  // width of the window in px, kept for this browser; never wider than the screen
+  const FF_W=700; let ffWide=FF_W;
+  try{ const v=parseFloat(localStorage.getItem('tier-table-ff-width')); if (v>=440 && v<=2400) ffWide=v; }catch(_){ }
+  ffEl.style.setProperty('--ff-w', ffWide+'px');
+  function setFfWide(v){
+    ffWide=Math.round(clamp(v, 440, Math.max(440, Math.min(2400, innerWidth-16))));
+    ffEl.style.setProperty('--ff-w', ffWide+'px');
+    try{ localStorage.setItem('tier-table-ff-width', String(ffWide)); }catch(_){ }
+    rtResize(ffEdit);
+  }
+  const ffWideNow=()=>ffEl.querySelector('.ff-box').getBoundingClientRect().width;
+  $('#ff-width').addEventListener('mousedown', e=>e.preventDefault());
+  [-100, 100].forEach((d,i)=>{ $('#ff-width').children[i].onclick=()=>{ setFfWide(ffWideNow()+d); focusKeep(ffEdit); }; });
+  for (const g of ffEl.querySelectorAll('.ff-grip')){
+    g.onpointerdown=e=>{
+      e.preventDefault(); g.setPointerCapture(e.pointerId);
+      const x0=e.clientX, w0=ffWideNow(), k=g.classList.contains('l') ? -2 : 2;   // it stays centred, so both edges move
+      g.onpointermove=ev=>setFfWide(w0+k*(ev.clientX-x0));
+      g.onpointerup=g.onpointercancel=()=>{ g.onpointermove=g.onpointerup=g.onpointercancel=null; };
+    };
+    g.ondblclick=()=>setFfWide(FF_W);
+  }
   function ffSetRendered(on){
     if (on && rtCur && rtCur.ta===ffEdit) rtEnd(rtCur);
     if (on) ffShowRich(ffEdit.value.trim() || '(empty)');
