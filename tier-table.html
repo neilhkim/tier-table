@@ -181,7 +181,9 @@
   #roam-view .rm-cap.on{ opacity:1; pointer-events:auto; transform:translate(-50%,0); }
   #roam-view .rm-cap-tx{ flex:1 1 auto; min-width:0; }
   #roam-view .rm-cap-t{ font-weight:700; font-size:14px; line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
-  #roam-view .rm-cap-m{ margin-top:2px; font-size:11.5px; color:var(--ink-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #roam-view .rm-cap-r{ display:flex; align-items:center; gap:8px; margin-top:4px; }
+  #roam-view .rm-cap-p{ flex:0 1 auto; min-width:64px; max-width:62%; box-sizing:border-box; padding:2px 7px; border:1px solid var(--pc); border-radius:5px; background:color-mix(in srgb, var(--pc) 26%, transparent); font-weight:700; font-size:12px; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } #roam-view .rm-cap-p[hidden]{ display:none; }
+  #roam-view .rm-cap-m{ flex:0 1 auto; min-width:0; font-size:11.5px; color:var(--ink-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #roam-view .rm-cap button{ flex:0 0 auto; }
   #roam-view kbd, #cat-undo kbd{ display:inline-block; box-sizing:border-box; min-width:17px; padding:0 4px; border:1px solid var(--line); border-radius:4px; background:var(--surface-2); color:var(--ink-soft); font:700 10px/15px ui-sans-serif,system-ui,sans-serif; text-align:center; }
   #roam-view .rm-cap kbd, #cat-undo kbd{ margin-left:6px; border-color:currentColor; background:none; color:inherit; opacity:.55; }
@@ -850,6 +852,12 @@
   .pj-tl .ptl-line.more{ cursor:pointer; }
   .pj-tl .ptl-line.more:hover .ptl-tx{ color:var(--accent); }
   .pj-tl .ptl-tx{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* an entry too long for its line: a click shows all of it (tlCut) */
+  .pj-tl .ptl-item:is(.open, .tl-full) > .ptl-line > .ptl-tx{ white-space:pre-wrap; overflow:visible; }
+  .ptl-item.tl-cut > .ptl-line, .ptl-item.tl-cut > .ptl-line > .ptl-fold{ cursor:pointer; }
+  .tl-cut .ptl-fold:empty::before{ content:'▸'; } .tl-full .ptl-fold:empty::before{ content:'▾'; }
+  .proj-tlb-row.tl-full .t{ white-space:pre-wrap; overflow:visible; overflow-wrap:anywhere; }
+  .tl-card.tl-full .tx{ display:block; -webkit-line-clamp:unset; }
   .ptl-fold{ flex:0 0 10px; font-size:10px; color:var(--muted); }
   .pj-tl .ptl-more{ margin:4px 0 2px 16px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; color:var(--ink-soft); }
   .pj-tl-top{ display:flex; flex-direction:column; gap:6px; margin:0 0 12px 4px; }
@@ -11071,7 +11079,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const hid=mk('button','rm-shuf rm-hid',''); hid.title='Bring back every ticket hidden from Explore'; hid.onclick=()=>{ hid.blur(); if (rm.undo?.hide) rm.undo=null; document.getElementById('cat-undo')?.remove(); rmBack([...rm.gone.values()]); };
       const nw=mk('button','rm-shuf rm-new','New island'); nw.title='Start over on another island, with every ticket hidden again'; nw.onclick=()=>{ nw.blur(); ldNew(); };
       bar.append(md, lay, sh, wa, tm, gap, nw, hid, mk('span','rm-seen'));
-      const cap=mk('div','rm-cap'), tx=mk('div','rm-cap-tx'), ti=mk('div','rm-cap-t'), me=mk('div','rm-cap-m'); tx.append(ti, me, mk('div','rm-cap-n'));
+      const cap=mk('div','rm-cap'), tx=mk('div','rm-cap-tx'), ti=mk('div','rm-cap-t'), me=mk('div','rm-cap-m'); { const row=mk('div','rm-cap-r'); row.append(mk('span','rm-cap-p'), me); tx.append(ti, row, mk('div','rm-cap-n')); }
       tx.setAttribute('aria-live','polite');
       const cb=(cls,txt,key,title,fn)=>{ const b=mk('button','btn'+cls,txt); b.title=title+'  ( '+key+' )'; b.setAttribute('aria-label', title); b.append(mk('kbd','',key==='Enter'?'↵':key)); b.onclick=()=>{ b.blur(); fn(); }; return b; };
       const pk=cb(' rm-pick','Pick up','F','Pick this ticket up and carry it, or put it down',rmCarry), op=cb(' primary','Open','Enter','Open this ticket',()=>rmOpen(rm.near)), hd=cb('','Hide','Q','Hide this ticket from Explore only; it is not deleted',rmHide), dn=cb('','✓','C','Complete this ticket',()=>rmAct('done')), dl=cb(' rm-del','✕','X','Delete this ticket',()=>rmAct('del'));
@@ -11186,7 +11194,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (rm.walked) $('#roam-view .rm-hint').classList.add('off');
     return busy;
   }
-  const rmCapKey = n => n && n.t.id+n.s+(n===rm.carry ? '|'+(rm.rooms.length ? rmRoomAt(n.x,n.y)?.key : '*') : '');
+  const rmCapKey = n => n && n.t.id+n.s+'|'+(n.t.project||'')+(n===rm.carry ? '|'+(rm.rooms.length ? rmRoomAt(n.x,n.y)?.key : '*') : '');
   function rmCaption(){
     const n=rm.near, cap=$('#roam-view .rm-cap'); rm.capFor=rmCapKey(n);
     cap.classList.toggle('held', !!n && n===rm.carry);
@@ -11196,7 +11204,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const t=n.t, k=t.tier ? displayKeyFor(t.tier) : 'BL', days=Math.floor((now()-(t.lastTouched||now()))/864e5);
     cap.style.setProperty('--tier', tierVar(k));
     cap.querySelector('.rm-cap-t').textContent=n.s;
-    cap.querySelector('.rm-cap-m').textContent=[k==='BL'?'Backlog':'Tier '+k, t.category&&catLabel(t.category), t.project, days<1?'touched today':days===1?'touched yesterday':'untouched for '+days+' days'].filter(Boolean).join(' · ');
+    { const p=cap.querySelector('.rm-cap-p'); p.hidden=!t.project; p.textContent=t.project ? '▤ '+t.project : ''; p.title=t.project ? 'Project: '+t.project : ''; p.style.setProperty('--pc', rmProjCol(t)); }
+    cap.querySelector('.rm-cap-m').textContent=[k==='BL'?'Backlog':'Tier '+k, t.category&&catLabel(t.category), days<1?'touched today':days===1?'touched yesterday':'untouched for '+days+' days'].filter(Boolean).join(' · ');
     cap.querySelector('.rm-cap-n').textContent = inLand() ? (String(t.text).trim().split('\n').slice(1).join(' ').trim() || String((t.notes||[]).find(x=>String(x.text||'').trim())?.text||'').trim()).slice(0,180) : '';
     const pk=cap.querySelector('.rm-pick'), on=n===rm.carry; pk.firstChild.nodeValue=on ? 'Put down' : 'Pick up';
     if (on){ const q=rm.rooms.length ? rmRoomAt(n.x,n.y) : null;
@@ -11213,6 +11222,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       out.push(rest.slice(0,lo).trimEnd()); rest=rest.slice(lo).trimStart();
     }
     return out;
+  }
+  // the project a ticket belongs to: a small label in the project's colour, centred on x with its top at y
+  const rmProjCol = t => projectColorCss(findProject(t.project)?.color) || 'var(--ink-soft)';
+  function rmTag(g, n, x, y, a){
+    const s=n.t.project; if (!s || a<.02) return;
+    g.save(); g.font='700 11px '+SK_F; if (n.pk!==s){ n.pk=s; n.ps='▤ '+(skWrap(g, s, 140, 1)[0]||''); n.pw=g.measureText(n.ps).width+14; }
+    const c=rmCol(rmProjCol(n.t)), X=x-n.pw/2; g.beginPath(); g.roundRect(X,y,n.pw,18,5); g.globalAlpha=a; g.fillStyle=rmCol('var(--bg)'); g.fill(); g.globalAlpha=a*.28; g.fillStyle=c; g.fill(); g.globalAlpha=a; g.strokeStyle=c; g.lineWidth=1.25; g.stroke();
+    g.fillStyle=rmCol('var(--ink)'); g.textAlign='left'; g.textBaseline='middle'; g.fillText(n.ps, X+7, y+9.5); g.restore();
   }
   const RM_R={ S:9, A:8.2, B:7.5, C:7, D:6.5, E:6, BL:6 };
   // a ring's name sits on the ring on your side of it (at the top while you are in the middle)
@@ -11274,6 +11291,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         g.font='600 12.5px '+FONT; if (!n.lines) n.lines=rmLines(g,n);
         g.globalAlpha=n.lab*n.a; g.fillStyle = n===rm.near || n===rm.hover ? ink : soft;
         n.lines.forEach((s,i)=>g.fillText(s, x, y+r+8+i*15.5));
+        // where the tickets lie close together, only the one you are at says its project
+        if (rmLayout!=='proj' && (n===rm.near || n===rm.hover || rmGap*k>=1.05)) rmTag(g, n, x, y+r+9+n.lines.length*15.5, n.lab*n.a);
       }
     };
     for (const n of rm.nodes.values()) if (n!==rm.carry) dot(n);
@@ -11919,7 +11938,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         g.globalAlpha=n.a; g.beginPath(); g.arc(x,y,r+2.2,0,6.2832); g.fillStyle=bg; g.fill(); g.beginPath(); g.arc(x,y,r,0,6.2832); if (met){ g.fillStyle=c; g.fill(); } else { g.strokeStyle=c; g.lineWidth=2.4*zr; g.stroke(); }
         if (n===rm.near){ g.globalAlpha=.85; g.strokeStyle=c; g.lineWidth=1.5; g.beginPath(); g.arc(x,y,r+6,0,6.2832); g.stroke(); }
         if (n.d<130 && Math.abs(me.y-n.y)>8) n.up=me.y>n.y;   // the title keeps to the side you are not on
-        if (n.lab>.02) lines(n).forEach((s,i,l)=>text(s,x,(n.up ? y-r-8-l.length*15.5 : y+r+8)+i*15.5,n===rm.near||n===rm.hover?ink:soft,n.lab*n.a));
+        if (n.lab>.02) { const l=lines(n), p=n.t.project ? 20 : 0, y0=n.up ? y-r-8-p-l.length*15.5 : y+r+8; l.forEach((s,i)=>text(s,x,y0+i*15.5,n===rm.near||n===rm.hover?ink:soft,n.lab*n.a)); rmTag(g,n,x,y0+l.length*15.5+1,n.lab*n.a); }
       };
       for (const n of rm.nodes.values()) if (n!==rm.carry) dot(n);
       for (const p of rm.puffs){ const q=P(p.x,p.y), v=lclamp((rm.now-p.t)/420,0,1), e=1-(1-v)*(1-v), c=rmCol(p.c); g.globalAlpha=1-v; if (p.ring){ g.strokeStyle=c; g.lineWidth=2; g.beginPath(); g.arc(q[0],q[1],(10+26*e)*zr,0,6.2832); g.stroke(); } else { g.fillStyle=c; for (let i=0;i<8;i++){ const a=i*.7854+.3, d=(6+26*e)*zr, z=(4.5-3*v)*zr; g.fillRect(q[0]+Math.cos(a)*d-z/2,q[1]+Math.sin(a)*d-z/2,z,z); } } }
@@ -11927,7 +11946,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       if (rm.carry) dot(rm.carry);
     } else if (rm.tilt>=1){
       for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>b.d-a.d)){
-        if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; const L=lines(n), y0=Math.max(64,q[1]-L.length*15.5-6); L.forEach((s,i)=>text(s,q[0],y0+i*15.5,n===rm.near?ink:soft,n.lab)); }
+        if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; const L=lines(n), y0=Math.max(64,q[1]-L.length*15.5-6-(n.t.project?20:0)); L.forEach((s,i)=>text(s,q[0],y0+i*15.5,n===rm.near?ink:soft,n.lab)); rmTag(g,n,q[0],y0+L.length*15.5+1,n.lab); }
       if (document.pointerLockElement){ g.globalAlpha=.6; g.fillStyle=ink; g.beginPath(); g.arc(W/2,rm.cy,2,0,6.2832); g.fill(); }
     }
     // the map: only what you have uncovered
@@ -12054,7 +12073,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const more=String(t.text).trim().split('\n').slice(1).join(' ').trim() || String(t.brain||'').trim() || String((t.notes||[]).find(x=>String(x.text||'').trim())?.text||'').trim();
     const f={ key:k }; g.font='700 19px '+SK_F; f.title=skWrap(g, n.s, w, 4); g.font='500 13px '+SK_F; f.sub=more ? skWrap(g, more, w, f.title.length>3 ? 2 : 3) : [];
     g.font='700 11.5px '+SK_F; f.tier=k==='BL' ? 'Backlog' : 'Tier '+k; const tw=g.measureText(f.tier).width; f.tw=tw;
-    g.font='600 11.5px '+SK_F; f.meta=skWrap(g, [t.category&&catLabel(t.category), t.project].filter(Boolean).join(' · '), w-tw-12, 1)[0]||'';
+    g.font='700 13px '+SK_F; f.proj=t.project ? '▤ '+(skWrap(g, t.project, w-tw-46, 1)[0]||'') : ''; f.pc=rmProjCol(t); f.pw=f.proj ? g.measureText(f.proj).width+16 : 0;
+    g.font='600 11.5px '+SK_F; { const left=w-tw-12-(f.pw ? f.pw+10 : 0), c=t.category ? catLabel(t.category) : ''; f.meta=c && left>=Math.min(60, g.measureText(c).width) ? skWrap(g, c, left, 1)[0]||'' : ''; }
     f.due=t.due ? 'Due '+dueLabel(t.due) : ''; f.late=dueState(t.due)==='late'; f.dw=f.due ? g.measureText(f.due).width+10 : 0;
     f.foot=skWrap(g, [days<1?'touched today':days===1?'touched yesterday':'untouched for '+days+' days', nn && nn+(nn>1?' notes':' note')].filter(Boolean).join(' · '), w-f.dw, 1)[0]||'';
     f.h=48+f.title.length*24+(f.sub.length ? 8+f.sub.length*18 : 0)+38; return n.face=f;
@@ -12065,12 +12085,13 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   const skInk=new Map(); let skNew=0;
   function skText(n, f, V, s){
     const lv=s>V.s*.55 ? 0 : s>V.s*.28 ? 1 : 2;
-    const q=V.s*rm.d, ink=rmCol('var(--ink)'), soft=rmCol('var(--ink-soft)'), col=rmCol(tierVar(f.key)), sig=[q.toFixed(3),ink,soft,col,f.tier,f.meta,...f.title,'|',...f.sub,f.due,f.late,f.foot].join('~'), id=n.t.id; let o=skInk.get(id);
+    const q=V.s*rm.d, ink=rmCol('var(--ink)'), soft=rmCol('var(--ink-soft)'), col=rmCol(tierVar(f.key)), sig=[q.toFixed(3),ink,soft,col,f.tier,f.proj,rmCol(f.pc),f.meta,...f.title,'|',...f.sub,f.due,f.late,f.foot].join('~'), id=n.t.id; let o=skInk.get(id);
     if (o && o.sig===sig){ skInk.delete(id); skInk.set(id,o); return o.cv[lv]; }
     if (skNew>=2 && n.t.id!==sk.at){ sk.more=true; return null; }   // two a frame: a flight is never held up
     skNew++; const all=o ? o.cv : skInk.size>=36 ? (()=>{ const [k,v]=skInk.entries().next().value; skInk.delete(k); return v.cv; })() : [0,1,2].map(()=>document.createElement('canvas')), cv=all[0]; cv.width=Math.ceil(SK_W*q); cv.height=Math.ceil(f.h*q);
     const g=cv.getContext('2d'); g.scale(q,q); g.textAlign='left'; g.textBaseline='alphabetic'; let v=30;
-    g.fillStyle=col; g.font='700 11.5px '+SK_F; g.fillText(f.tier,22,v); g.fillStyle=soft; g.font='600 11.5px '+SK_F; if (f.meta) g.fillText(f.meta,22+f.tw+10,v);
+    g.fillStyle=col; g.font='700 11.5px '+SK_F; g.fillText(f.tier,22,v); g.fillStyle=soft; g.font='600 11.5px '+SK_F; if (f.meta) g.fillText(f.meta,22+f.tw+10+(f.pw ? f.pw+10 : 0),v);
+    if (f.proj){ const c=rmCol(f.pc), x=22+f.tw+10; g.beginPath(); g.roundRect(x,v-16,f.pw,23,6); g.globalAlpha=.3; g.fillStyle=c; g.fill(); g.globalAlpha=1; g.strokeStyle=c; g.lineWidth=1.4; g.stroke(); g.fillStyle=ink; g.font='700 13px '+SK_F; g.fillText(f.proj,x+8,v+.5); }
     g.fillStyle=ink; g.font='700 19px '+SK_F; v+=8; for (const l of f.title) g.fillText(l,22,v+=24);
     if (f.sub.length){ g.fillStyle=soft; g.font='500 13px '+SK_F; v+=6; for (const l of f.sub) g.fillText(l,22,v+=18); }
     g.font='600 11.5px '+SK_F; if (f.due){ g.fillStyle=f.late ? '#e0605f' : ink; g.fillText(f.due,22,f.h-18); } g.fillStyle=soft; g.globalAlpha=.85; g.fillText(f.foot,22+f.dw,f.h-18);
@@ -15814,7 +15835,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           it.classList.toggle('open', open);
           fold.textContent=open ? '▾' : '▸';
           it.querySelector('.ptl-more')?.remove();
-          if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=x.more; it.append(m); }
+          if (open && x.more){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=x.more; it.append(m); }
         };
         line.onclick=()=>{ set(!it.classList.contains('open')); syncAll(); };
         folds.push({ it, set });
@@ -15827,7 +15848,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     ov._setSize(jdtSize);
     ov.hidden=false; ov.focus();
     // a line the width cuts off can be unfolded to show all of it
-    ov._recheck=()=>{ for (const c of cuts) if (!c.x.more && c.tx.scrollWidth > c.tx.clientWidth+1){ c.x.more=c.x.head || c.x.text; c.enable(); } syncAll(); };
+    ov._recheck=()=>{ for (const c of cuts) if (!c.x.cut && c.tx.scrollWidth > c.tx.clientWidth+1){ c.x.cut=true; c.enable(); } syncAll(); };
     ov._recheck();
   }
   // Open tickets flagged Doing at some point of a day (Waiting and the rest do not count).
@@ -17786,14 +17807,15 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const rgb=x=>{ pgProbe.style.color=''; pgProbe.style.color=x; const s=getComputedStyle(pgProbe).color, m=(s.match(/[\d.]+/g)||[128,128,128]).slice(0,3).map(Number); return /^color\(/.test(s) ? m.map(k=>k*255) : m; };
     const a=rgb(c), b=rgb('var(--surface)'), [r,g,l]=a.map((k,i)=>b[i]+(k-b[i])*v/100); return .299*r+.587*g+.114*l>140 ? '#15151a' : '#fff';
   }
-  // Fill a bar that spans a…b: a stretch of colour from each change to the next, up to `to`, and a line
-  // at each change. nums: the percent is written in each stretch that has room for it.
+  // Fill a bar that spans a…b: a stretch of colour from each change to the next, the last one to the end
+  // of the bar, also past today: progress made is not lost. A line at each change, none later than `to`
+  // (today). nums: the percent is written in each stretch that has room for it.
   function pgFill(bar, color, steps, a, b, to, nums){
     const mk=c=>{ const e=document.createElement('span'); e.className=c; return e; }, pc=ms=>100*(Math.max(a, Math.min(b, ms))-a)/(b-a||1), box=mk('pb-segs'); let t=a, v=0;
     const seg=end=>{ if (end>t && v){ const s=mk('pb-seg'); s.style.left=pc(t)+'%'; s.style.width=(pc(end)-pc(t))+'%'; s.style.background='color-mix(in srgb, '+color+' '+v+'%, var(--surface))';
       if (nums){ const n=document.createElement('b'); n.textContent=v+'%'; n.style.color=pgInk(color, v); s.append(n); } box.append(s); } };
     for (const s of steps){ const ms=Math.max(a, Math.min(to, s.ms)); seg(ms); t=ms; v=s.v; }
-    seg(to); bar.style.setProperty('--c', color); bar.append(box);
+    seg(b); bar.style.setProperty('--c', color); bar.append(box);
     for (const s of steps){ const m=mk('pb-mk'); m.style.left=pc(Math.min(to, s.ms))+'%'; bar.append(m); }
   }
   // The bars on one day axis, with a line for today. series = [{ pts, color, name, end }]; end: when it
@@ -19563,7 +19585,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     // panel you last clicked or tapped. They scroll together.
     const tl=document.createElement('div'); tl.className='proj-side-tl';
     const chH=document.createElement('h4'); chH.textContent='All projects';
-    chH.title='Each bar runs from the day the project was made to today, or on to its due date. Its colour is how far along it was: empty at 0%, full at 100%. Each line across it is a change.';
+    chH.title='Each bar runs from the day the project was made to today, or on to its due date. Its colour is how far along it was: empty at 0%, full at 100%. After today it stays as it is now. Each line across it is a change.';
     const chart=document.createElement('div'); chart.className='proj-ch';
     const acts=projChartActs(chart, 'side');
     sideFold(chH, 'chart', [chart, acts]);
@@ -19618,7 +19640,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   const projShownNow = () => [...document.querySelectorAll('#proj-cols .proj-panel')].map(el=>findProject(el.dataset.project)).filter(Boolean);
   // One row per project shown, on one time axis. Its bar runs from the day it was made to today,
   // or on to its due date; its colour is its progress at each moment, as in pgBars. e.g. made Nov 1, due Jan 10, 40% since Dec 1: a
-  // bar from Nov 1 to Jan 10, empty until Dec 1, 40% strong from then to today, empty after that.
+  // bar from Nov 1 to Jan 10, empty until Dec 1, 40% strong from then to its end.
   // A click goes to the project's panel.
   // Zoomed in, it scrolls sideways and opens at today. where: 'side' (the side column) or 'pop'.
   // The zoom is px per day, 0 = all of it in the width there is; kept per device.
@@ -21174,14 +21196,14 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     for (const l of [...plans, ...ls.slice(0,4)]){
       const row=document.createElement('div'); row.className='proj-tlb-row';
       const d=document.createElement('span'); d.className='d'; d.textContent=dayStamp(l.at).slice(5);
-      const t=document.createElement('span'); t.className='t'; t.textContent=l.t.split('\n')[0]||'(image)';
-      row.append(d,t); row.title=dayStamp(l.at)+'  '+l.t+'\n\nClick to open the timeline';
+      const t=document.createElement('span'); t.className='t'; t.textContent=l.t.split('\n')[0]||'(image)'; if (l.t.includes('\n')) row._all=l.t;
+      const fold=document.createElement('span'); fold.className='ptl-fold'; row._key='b:'+name+'|'+l.at+'|'+l.t; row.append(fold,d,t); row.title=dayStamp(l.at)+'  '+l.t+'\n\nClick to show all of it, then to open the timeline';
       row.addEventListener('pointerdown', e=>e.stopPropagation());
       row.onclick=e=>{ e.stopPropagation(); openProjTimelinePop(name); };
       box.append(row);
     }
     if (!ls.length && !plans.length){ const e=document.createElement('div'); e.className='pj-empty'; e.textContent='Nothing yet'; box.append(e); }
-    return box;
+    return tlCut(box);
   }
   // Reference and temp notes of a project: filed in it, or hung under its ticket or one of its tickets.
   function projOtherNotes(name, pticket){
@@ -21301,6 +21323,43 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   // one project: the task tickets it completed and the lines typed into the timeline, by day.
   // Each entry shows one line; when it holds more, a click unfolds the rest below that line.
   const projTlOpen=new Set();     // keys of unfolded entries — view state only
+  // ── entries cut off by the width ──
+  // In every timeline, a click on an entry that is not shown in full opens it up first. The next click
+  // does what the entry does (go to the ticket), or folds it when it does nothing else; ▾ always folds.
+  // tlFull keeps which are open while the timeline is drawn again. tlCut(root) watches a timeline and
+  // marks its cut entries, so that they show ▸.
+  const tlFull=new Set(), TL_ROW='.pj-tl .ptl-item, .proj-tlb-row, .tl-card';
+  const tlText = it => it.querySelector(':scope > .ptl-line > .ptl-tx, :scope > .t, :scope > .tx');
+  const tlKey = it => it._key || (it.closest('.ptl-day')?.querySelector('.ptl-dot')?.textContent||'')+'|'+(it.querySelector('.ptl-time')?.textContent||'')+'|'+(tlText(it)?.textContent||'');
+  const tlIsCut = it => { const x=tlText(it); return !!x && x.clientWidth>0 && (!!it._all || x.scrollWidth>x.clientWidth+1 || (it.matches('.tl-card') && x.scrollHeight>x.clientHeight+1)); };
+  function tlSetFull(it, on){
+    const k=tlKey(it); it._key=k; if (on) tlFull.add(k); else tlFull.delete(k);
+    it.classList.toggle('tl-full', on); if (on) it.classList.add('tl-cut');
+    if (it._all) tlText(it).textContent=on ? it._all : it._all.split('\n')[0];
+  }
+  const tlCutObs=new ResizeObserver(es=>{
+    for (const { target:w } of es){
+      if (!w.isConnected){ tlCutObs.unobserve(w); continue; }
+      const its=[...w.querySelectorAll('.ptl-item, .proj-tlb-row')].filter(it=>!it.matches('.open, .tl-full')), cut=its.map(tlIsCut);   // measure all, then mark
+      its.forEach((it,i)=>it.classList.toggle('tl-cut', cut[i]));
+    }
+  });
+  function tlCut(root){
+    if (tlFull.size) for (const it of root.querySelectorAll('.ptl-item, .proj-tlb-row')) if (!it.matches('.open') && tlFull.has(tlKey(it))) tlSetFull(it, true);
+    tlCutObs.observe(root); return root;
+  }
+  document.addEventListener('click', e=>{
+    const it=e.target.closest?.(TL_ROW); if (!it || it.closest('#jr-daytl') || (it.matches('.ptl-item') && !e.target.closest('.ptl-line'))) return;   // a day's own timeline does this itself
+    const fold=e.target.closest('.ptl-fold'); if (!fold && e.target.closest('a, button, input, .hashtag')) return;
+    const own=it.querySelector(':scope > .ptl-line > .ptl-fold'), more=!!(own && own.textContent), stop=()=>{ e.preventDefault(); e.stopPropagation(); };
+    if (more){   // it has more lines, with a fold of its own
+      if (fold || it.matches('.open')) return;
+      if (it.matches('.tt-jump') || tlIsCut(it)){ stop(); own.click(); }
+      return;
+    }
+    if (it.matches('.tl-full')){ if (fold || !(it.matches('.tt-jump, .proj-tlb-row, .tl-card') || e.target.closest('.plan-tx'))){ stop(); tlSetFull(it, false); } return; }
+    if (tlIsCut(it)){ stop(); tlSetFull(it, true); }
+  }, true);
   const projTlDraft={};           // project name → the line being typed, so a redraw keeps it
   let projTlDay=null;             // the day the next line goes under (null = today)
   let projTlKind='line';          // what the add box makes: 'line', or 'plan' (a ticket of the project, see planFields)
@@ -22199,7 +22258,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       day.append(dot,card);
       wrap.append(day);
     });
-    return wrap;
+    return tlCut(wrap);
   }
   // ── a task ticket's timeline ──
   // One ticket's story, by day, newest first. Log entries, notes added, progress, made and
@@ -22312,7 +22371,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           tx.textContent=g.map(x=>x.head).join(' · ');
           tx.title=g.map(x=>hhmmDay(x.at)+'  '+x.head).join('\n');
           const j=g.find(x=>x.jump);
-          if (j && g.length===1){ it.classList.add('tt-jump'); line.onclick=ev2=>{ ev2.stopPropagation(); ticketTlJump(t, ...j.jump); }; line.append(tm, ic, tx); }
+          if (j && g.length===1){ it.classList.add('tt-jump'); line.onclick=ev2=>{ ev2.stopPropagation(); ticketTlJump(t, ...j.jump); }; const fold=document.createElement('span'); fold.className='ptl-fold'; line.append(fold, tm, ic, tx); }
           else {
             // a click shows each change on its own line, with its time; another click folds it
             const key=keyOf(e), open=projTlOpen.has(key);
@@ -22348,7 +22407,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       day.append(dot,card);
       wrap.append(day);
     });
-    return wrap;
+    return tlCut(wrap);
   }
   function openTicketTimelinePop(t){
     let ov=document.getElementById('ttl-pop');
@@ -22483,7 +22542,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       }
       day.append(dot,card); wrap.append(day);
     });
-    return wrap;
+    return tlCut(wrap);
   }
   function openCatTimelinePop(key, refs){
     let ov=document.getElementById('ctl-pop');
