@@ -12780,6 +12780,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // is what you picked, but arriving from the Tags view you came to read one particular field,
   // and focusing a different box both scrolls it back out of sight and puts the cursor
   // somewhere you did not ask for.
+  let jrSnapRun=0;   // the jump now settling; a newer one, or the reader, ends it
   function scrollJournalToDay(key, opts){
     // The stack only builds a window of the days it knows about, so a jump to an older one
     // has to widen the window and rebuild before the section exists to scroll to.
@@ -12792,16 +12793,26 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // otherwise measure mid-settle and mark a neighbouring day instead
     scrollBoardTo(boardEl.scrollTop + sec.getBoundingClientRect().top - boardTop - journalTopInset(), key);
     // Days far off screen carry only an estimated height (content-visibility), so once the
-    // ones around the target are really laid out it can drift from the top. Re-snap for a few
-    // frames — and give up the moment the reader scrolls on their own.
-    let tries=0, setTop=boardEl.scrollTop;
+    // ones around the target are really laid out it can drift from the top, by a whole screen when
+    // the days above are short. The browser moves the scroll too as they settle, so that is no sign
+    // of the reader: hold the day in place until it has been still for a while, and stop at once on
+    // a wheel, touch, key or press. noFocus: a caller scrolls on to a field, so it only nudges.
+    const run=++jrSnapRun, t0=performance.now(), soft=!!(opts && opts.noFocus);
+    let still=0, tries=0, setTop=boardEl.scrollTop;
+    const stop=()=>{ if (run===jrSnapRun) jrSnapRun++; for (const ev of evs) window.removeEventListener(ev, stop, true); };
+    const evs=['wheel','touchstart','pointerdown','keydown'];
+    // added a moment later, so the press that opened the journal is not taken for one
+    const arm=()=>{ if (run===jrSnapRun) for (const ev of evs) window.addEventListener(ev, stop, { capture:true, passive:true }); };
     const resnap=()=>{
-      if (!sec.isConnected || Math.abs(boardEl.scrollTop-setTop)>2) return;
-      const off=sec.getBoundingClientRect().top - boardEl.getBoundingClientRect().top - journalTopInset();
-      if (Math.abs(off)>2){ scrollBoardTo(boardEl.scrollTop+off, key); setTop=boardEl.scrollTop; }
-      if (++tries<6) requestAnimationFrame(resnap);
+      if (run!==jrSnapRun) return;
+      const el=sec.isConnected ? sec : document.querySelector('#journal .jr-day[data-day="'+cssEscape(key)+'"]');   // a sync may have redrawn it
+      if (!el || !el.offsetParent || (soft && (Math.abs(boardEl.scrollTop-setTop)>2 || ++tries>6))){ stop(); return; }
+      const off=el.getBoundingClientRect().top - boardEl.getBoundingClientRect().top - journalTopInset();
+      const max=boardEl.scrollHeight-boardEl.clientHeight;
+      if (Math.abs(off)>2 && !(off>0 && boardEl.scrollTop>=max-1)){ scrollBoardTo(boardEl.scrollTop+off, key); setTop=boardEl.scrollTop; still=0; } else still++;
+      if (still<20 && performance.now()-t0<1500) requestAnimationFrame(resnap); else stop();
     };
-    requestAnimationFrame(resnap);
+    requestAnimationFrame(()=>{ arm(); resnap(); });
     sec.classList.remove('flash'); void sec.offsetWidth; sec.classList.add('flash');
     // REMNANT: selecting a day used to put the caret in "Letter to myself"; no field is focused now.
     return true;
