@@ -3950,6 +3950,11 @@
     border:1px solid var(--line); border-radius:5px; padding:3px 5px; }
   #ctx button.ctx-customize{ margin-top:3px; border-top:1px solid var(--line); border-radius:0 0 6px 6px; color:var(--muted); font-weight:500; font-size:11px; }
   /* Categories manager: one folding group per category, its live tickets listed compactly */
+  #viewfilter .vf-del{ padding-left:7px; padding-right:7px; color:var(--muted); }
+  #viewfilter .vf-del:hover, #viewfilter .vf-del:focus-visible{ color:#e0605f; border-color:color-mix(in srgb, #e0605f 55%, transparent); }
+  #cat-undo{ position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:1200; display:flex; align-items:center; gap:12px; width:max-content; max-width:calc(100vw - 24px); box-sizing:border-box;
+    padding:8px 8px 8px 14px; border:1px solid var(--line-2); border-radius:10px; background:var(--surface-2); color:var(--ink); font-size:13px; }
+  #cat-undo button{ flex:0 0 auto; }
   #viewfilter .vf-edit{ opacity:.6; }
   #viewfilter .vf-edit:hover{ opacity:1; }
   #catman .sheet{ width:min(520px, calc(100% - 16px)); display:flex; flex-direction:column; }
@@ -35919,14 +35924,22 @@ const SPRITES = {
       const b=document.createElement('button');
       b.dataset.c=c.key;
       b.textContent=c.glyph || c.label;
-      b.title=c.label+' only'+(catBarHidden.includes(c.key)?' (normally in the ▾ list)':'')+'\nRight-click for its timeline, or to edit categories';
+      b.title=c.label+' only'+(catBarHidden.includes(c.key)?' (normally in the ▾ list)':'')+'\nRight-click for its timeline, or to edit'+(c.builtin?' categories':' or delete it');
       b.onclick=()=>{ setBarCat(c.key); afterFilterChange(); };
       catDraggable(b, c.key, false);
       b.addEventListener('contextmenu', e=>{ e.preventDefault();
         openCtxMenu(e.clientX, e.clientY, [
           { label:'⏱ Timeline of '+c.label, fn:()=>openCatTimelinePop(c.key, refs) },
-          { label:'Edit categories…', icon:'✎', iconColor:'#9782d6', fn:()=>openCatManager(c.key) } ]); });
+          { label:'Edit categories…', icon:'✎', iconColor:'#9782d6', fn:()=>openCatManager(c.key) },
+          ...(c.builtin ? [] : [{ label:'Delete “'+c.label+'”'+(catFiledText(catFiled(c.key)) ? '…' : ' (empty)'), danger:true, fn:()=>askDeleteCategory(c.key, e.clientX, e.clientY) }]) ]); });
       box.append(b);
+      // the picked one carries its own delete: one click when it is empty, a choice when it is not
+      if (cur===c.key && !c.builtin){
+        const x=document.createElement('button'); x.className='vf-del'; x.textContent='✕';
+        x.title='Delete “'+c.label+'” — at once if nothing is in it, otherwise asks first'; x.setAttribute('aria-label', 'Delete category '+c.label);
+        x.onclick=()=>{ const r=x.getBoundingClientRect(); askDeleteCategory(c.key, r.left, r.bottom+4); };
+        box.append(x);
+      }
     }
     if (hiddenCats.length){
       const more=document.createElement('button'); more.className='vf-more'; more.textContent='▾';
@@ -35965,6 +35978,52 @@ const SPRITES = {
     save(); renderCatFilterButtons(); render();
     if (editing && typeof renderCatBtns==='function') renderCatBtns();
     renderCatManager();
+  }
+  // Everything live that is filed under a category: tickets, Someday, recurring rules and projects
+  // (a project's own ticket is not counted next to its project). Completed and forgotten records
+  // are not: they keep the name either way.
+  function catFiled(key){
+    return { items:[...tasks.filter(t=>!isProject(t)), ...someday, ...recurring].filter(x=>(x.category||null)===key),
+             projs:projects.filter(p=>(p.category||null)===key), ptix:tasks.filter(t=>isProject(t) && (t.category||null)===key) };
+  }
+  const catFiledText = f => [[f.items.length,'ticket'],[f.projs.length,'project']].filter(([n])=>n).map(([n,w])=>n+' '+w+(n===1?'':'s')).join(' and ');
+  // Delete a category, with an Undo that stays on screen for a while. unfile: what is filed under
+  // it loses the category too; otherwise it keeps the old name and can be restored.
+  function deleteCategory(key, unfile){
+    const c=userCats.find(x=>x.key===key); if (!c) return;
+    const at=userCats.indexOf(c), hid=catBarHidden.includes(key), was=catFilter===key, wasRef=refCatFilter===key;
+    const f=catFiled(key), moved = unfile ? [...f.items, ...f.projs, ...f.ptix] : [];
+    const log=(x,label)=>{ if (Array.isArray(x.history)) x.history.push({ type:'tag', t:now(), label }); if (x.id!=null && !recurring.includes(x)) touch(x); };
+    for (const x of moved){ x.category=null; log(x, 'Category: '+c.label+' → — (category deleted)'); }
+    removeCategory(key); catOpen.delete(key); afterCatChange();
+    showCatUndo('Deleted “'+c.label+'”'+(moved.length ? ' and unfiled '+catFiledText(f) : ''), ()=>{
+      if (!catByKey(key)) userCats.splice(Math.min(at,userCats.length),0,c);
+      if (hid && !catBarHidden.includes(key)) catBarHidden=[...catBarHidden, key];
+      // only what still has no category: one picked since then stays
+      for (const x of moved) if (!x.category){ x.category=key; log(x, 'Category: — → '+c.label+' (delete undone)'); }
+      if (was && catFilter==null) catFilter=key;
+      if (wasRef && refCatFilter==null) refCatFilter=key;
+      afterCatChange();
+    });
+  }
+  function showCatUndo(msg, undo){
+    document.getElementById('cat-undo')?.remove();
+    const el=document.createElement('div'); el.id='cat-undo'; el.setAttribute('role','status');
+    const tx=document.createElement('span'); tx.textContent=msg;
+    const b=document.createElement('button'); b.className='btn'; b.textContent='↶ Undo';
+    b.onclick=()=>{ el.remove(); undo(); };
+    el.append(tx, b); document.body.append(el);
+    setTimeout(()=>el.remove(), 10000);
+  }
+  // Nothing filed under it: gone in one click. Otherwise ask what happens to what is.
+  function askDeleteCategory(key, x, y){
+    const c=userCats.find(k=>k.key===key); if (!c) return;
+    const f=catFiled(key), what=catFiledText(f);
+    if (!what){ deleteCategory(key, true); return; }
+    openCtxMenu(x, y, [
+      { label:'Delete, unfile '+what, title:'Delete “'+c.label+'”; what is filed under it is left without a category', danger:true, fn:()=>deleteCategory(key, true) },
+      { label:'Delete, they keep it (restorable)', icon:'✕', iconColor:'#e0605f', fn:()=>deleteCategory(key, false) },
+      { label:'Cancel', icon:'↩', fn:()=>{} } ]);
   }
   function openCatManager(focusKey){
     let ov=document.getElementById('catman');
@@ -36095,18 +36154,7 @@ const SPRITES = {
       head.append(n);
       if (c && !c.builtin){
         const del=document.createElement('button'); del.className='catman-del'; del.textContent='✕'; del.title='Delete this category';
-        del.onclick=e=>{
-          const r=del.getBoundingClientRect();
-          const opts=[];
-          if (items.length) opts.push(
-            { label:'Delete, and unfile its '+items.length+' ticket'+(items.length===1?'':'s'), danger:true, fn:()=>{
-                for (const t of items){ t.category=null; t.history.push({ type:'tag', t:now(), label:'Category: '+c.label+' → — (category deleted)' }); touch(t); }
-                removeCategory(c.key); catOpen.delete(c.key); afterCatChange(); } },
-            { label:'Delete, tickets keep it (restorable)', icon:'✕', iconColor:'#e0605f', fn:()=>{ removeCategory(c.key); afterCatChange(); } });
-          else opts.push({ label:'Delete “'+c.label+'”', danger:true, fn:()=>{ removeCategory(c.key); catOpen.delete(c.key); afterCatChange(); } });
-          opts.push({ label:'Cancel', icon:'↩', fn:()=>{} });
-          openCtxMenu(r.left, r.bottom+4, opts);
-        };
+        del.onclick=()=>{ const r=del.getBoundingClientRect(); askDeleteCategory(c.key, r.left, r.bottom+4); };
         head.append(del);
       }
       if (orphan){
