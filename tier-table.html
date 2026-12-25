@@ -1314,6 +1314,9 @@
     background:var(--accent); color:var(--on-accent); border:1px solid var(--accent); border-radius:7px; opacity:1;
     box-shadow:0 1px 4px rgba(0,0,0,.25); }
   .proj-pj .pj-add:hover{ filter:brightness(1.12); }
+  .pj-all, .pa-all{ flex:0 0 auto; padding:4px 9px; font-weight:800; }
+  .pa-addrow{ display:flex; align-items:center; gap:6px; }
+  .pa-addrow .pa-add{ flex:1 1 auto; min-width:0; }
   .proj-pj .proj-done-row{ border-left-color:var(--sp); cursor:pointer; align-items:flex-start; }
   /* a note is not a finished ticket: no strike-through */
   .proj-pj .pj-t1{ text-decoration:none; white-space:normal; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden; }
@@ -18918,7 +18921,14 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       if (!e.shiftKey) setProjectNext(p, t);
       else { if (keep) p.nextId=keep.id; save(); render(); }
     };
-    box.append(inp);
+    const row=document.createElement('div'); row.className='pa-addrow'; row.append(inp);
+    if (acts.length || projectTicketOf(p)?.bin?.length || projOwnNotes(name).length){
+      const all=document.createElement('button'); all.type='button'; all.className='rl-btn pa-all'; all.textContent='⋯';
+      all.title='All next actions or notes at once: copy, move, delete, revive';
+      all.onclick=()=>{ const b=all.getBoundingClientRect(); openCtxMenu(b.left, b.bottom+4, projBulkItems(name, b.left, b.bottom+4)); };
+      row.append(all);
+    }
+    box.append(row);
     return box;
   }
   // ── next action among daughters ──
@@ -19186,8 +19196,146 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     ensureProjectTickets();   // the project's own ticket is titled with the name it just lost
     save(); render();   // tickets carry the name too, so the whole board must redraw
   }
+  // ── all of a project's next action tickets (the ones to pick its next action from: every ticket in
+  // it that is not a note), or all of its notes, at once ──
+  // Copy or move them into the other kind, or delete them. What a move or a delete takes away is
+  // kept whole on the project ticket, so it can be revived later, on any device:
+  //   pt.bin = [{ id, at, what:'deleted'|'moved', tasks:[tickets], notes:[{ i, n }], kids:[[daughter, mother]],
+  //               sl:[ids that were on the Short List], next:<id of the next action>, made:[{ k:'n'|'t', id, sig }] }]   newest first
+  // i is a note's place in the list; made is what a move wrote in its place (reviving takes it out again).
+  const BIN_MAX=10;
+  const projTix = name => projectMembers(name).filter(t=>!isNote(t)).sort(byProjOrder);
+  const projOwnNotes = name => (projectTicketOf(findProject(name))?.notes||[]).filter(n=>!noteEmpty(n));
+  const countOf = (n, w) => n+' '+w+(n===1 ? '' : 's');
+  const picCopies = arr => arr.flatMap(o=>o.imgs||[]).map(im=>({ ...im, id:noteSeq++ }));
+  // one ticket as a project note: title, brainstorm, dates and tags; its notes and its Log become subnotes
+  function noteFromTicket(t){
+    const have=tagsInText([t.text, t.brain].join('\n')).map(x=>x.toLowerCase());
+    const text=[(t.text||'').trim(), (t.brain||'').trim(),
+      [t.doOn && 'Do on '+t.doOn+(t.doAt ? ' '+t.doAt : ''), t.due && 'Due '+t.due].filter(Boolean).join(' · '),
+      (t.tags||[]).filter(x=>!have.includes(String(x).toLowerCase())).map(x=>'#'+x).join(' ')].filter(Boolean).join('\n\n');
+    const subs=(t.notes||[]).filter(n=>!noteEmpty(n)).map(n=>({ id:newId(), text:noteFull(n), at:n.at||now(), color:n.color||null, imgs:picCopies([n, ...noteSubs(n)]) }));
+    const log=(t.log||[]).filter(l=>(l.text||'').trim() || (l.imgs||[]).length);
+    if (log.length) subs.push({ id:newId(), text:'Log\n'+log.map(l=>dayKeyOf(l.at)+' '+(l.text||'').trim()).join('\n'), at:now(), color:null, imgs:picCopies(log) });
+    return { id:noteSeq++, text, hl:t.highlight ? 1 : 0, color:normNoteColor(t.noteColor)||null, expanded:false, history:[], at:now(), imgs:picCopies([t]), ...(subs.length ? { subs } : {}) };
+  }
+  // the first line of a note is a title, the rest its body; a first line as long as a paragraph is body
+  function noteTitleBody(text){
+    const lines=text.split('\n'), title=lines[0].trim();
+    return title.length>90 ? [title.slice(0,80).replace(/\s+\S*$/,'')+'…', text] : [title, lines.slice(1).join('\n').trim()];
+  }
+  // one project note as a task ticket: its first line, the rest as brainstorm; its subnotes become notes
+  function ticketFromNote(n, p){
+    const [title, brain]=noteTitleBody((n.text||'').trim());
+    return newTask(uniqueTitle(title||'(picture)'), null, { brain, project:p.name, category:p.category||null, projectOrder:projOrderForInsert(p.name, null, null),
+      highlight:n.hl ? 1 : 0, noteColor:n.color||null, imgs:picCopies([n]),
+      notes:noteSubs(n).map(x=>({ id:noteSeq++, text:x.text||'', hl:0, color:x.color||null, expanded:false, history:[], at:x.at||now(), imgs:picCopies([x]) })) });
+  }
+  // a short mark of what was written, to tell later whether it was edited
+  const madeSig = o => { let h=7; for (const c of JSON.stringify([o.text, o.brain||'', (o.notes||o.subs||[]).map(x=>x.text), (o.log||[]).length, o.tier||null, o.doOn||null, o.due||null, o.progress||0])) h=(h*31+c.charCodeAt(0))|0; return h; };
+  const madeOf = (k, arr) => arr.map(o=>({ k, id:o.id, sig:madeSig(o) }));
+  // take out what a copy or move wrote; anything edited since stays. Returns how many stayed.
+  function unmake(pt, made){
+    let kept=0; const goN=new Set(), goT=new Set();
+    for (const m of made||[]){
+      const o=m.k==='n' ? (pt.notes||[]).find(n=>String(n.id)===String(m.id)) : findTask(m.id);
+      if (!o) continue;
+      if (madeSig(o)!==m.sig){ kept++; continue; }
+      (m.k==='n' ? goN : goT).add(String(m.id));
+    }
+    if (goN.size) pt.notes=pt.notes.filter(n=>!goN.has(String(n.id)));
+    dropTickets(tasks.filter(t=>goT.has(String(t.id))));
+    return kept;
+  }
+  function dropTickets(list){
+    if (!list.length) return;
+    const ids=new Set(list.map(t=>String(t.id)));
+    for (const t of list){ detachChildrenOf(t.id); tombstone(t.id,'gone'); }
+    tasks=tasks.filter(t=>!ids.has(String(t.id)));
+    shortlist=shortlist.filter(id=>!ids.has(String(id)));
+    if (editing && ids.has(String(editing.id))){ detail.hidden=true; editing=null; }
+  }
+  // Take tickets and notes off a project and keep them on its ticket. Returns the record kept.
+  function binPut(pt, what, tix, notes, made){
+    const ids=new Set(tix.map(t=>String(t.id))), all=pt.notes||[], next=projectOf(pt)?.nextId;
+    const rec={ id:newId(), at:now(), what, tasks:tix, notes:notes.map(n=>({ i:all.indexOf(n), n })),
+      kids:tasks.filter(t=>t.parentId!=null && (ids.has(String(t.parentId)) || ids.has(String(t.id)))).map(t=>[t.id, t.parentId]),
+      sl:shortlist.filter(id=>ids.has(String(id))), made:made||[], ...(ids.has(String(next)) ? { next } : {}) };
+    dropTickets(tix);
+    if (notes.length) pt.notes=all.filter(n=>!notes.includes(n));
+    pt.bin=[rec, ...(pt.bin||[])].slice(0, BIN_MAX);
+    return rec;
+  }
+  const binWhat = rec => [rec.tasks.length && countOf(rec.tasks.length, 'next action ticket'), rec.notes.length && countOf(rec.notes.length, 'project note')].filter(Boolean).join(' and ');
+  function binRevive(pid, recId){
+    const p=projects.find(x=>String(x.ticketId)===String(pid)), pt=projectTicketOf(p), rec=(pt?.bin||[]).find(x=>x.id===recId);
+    if (!rec) return;
+    if (editing===pt) commitDetail();
+    const kept=unmake(pt, rec.made);
+    for (const t of rec.tasks){
+      if (findTask(t.id) || findDone(t.id)) continue;   // it came back some other way
+      t.project=p.name; t.lastTouched=now(); tombstone(t.id,'tasks'); tasks.push(t);
+      (t.history ||= []).push({ type:'tag', t:now(), label:'Revived in project "'+p.name+'"' });
+    }
+    for (const [kid, mom] of rec.kids||[]){ const c=findTask(kid); if (c && c.parentId==null && findTask(mom)){ c.parentId=mom; c.lastTouched=now(); } }
+    for (const t of rec.tasks) if (t.parentId!=null && !findTask(t.parentId) && !findDone(t.parentId)) t.parentId=null;   // its mother is gone
+    if (rec.next!=null && findTask(rec.next) && !projectNextAction(p)) p.nextId=rec.next;
+    for (const id of rec.sl||[]) if (findTask(id) && !shortlist.some(x=>String(x)===String(id))) shortlist.push(id);
+    const list=(pt.notes||[]).slice(), used=new Set(list.map(n=>String(n.id)));
+    for (const { i, n } of [...rec.notes].sort((a,b)=>a.i-b.i)){
+      noteSeq=Math.max(noteSeq, (+n.id||0)+1); if (used.has(String(n.id))) n.id=noteSeq++;
+      list.splice(Math.max(0, Math.min(i, list.length)), 0, n);
+    }
+    pt.notes=list; pt.bin=pt.bin.filter(x=>x!==rec); if (rec.notes.length) projPjOpen[p.name]=true;
+    binDone(pt, 'Revived '+binWhat(rec));
+    selToast('Revived '+binWhat(rec)+(kept ? '. '+kept+' edited since the move '+(kept===1 ? 'was' : 'were')+' kept too' : ''));
+  }
+  function binDone(pt, label){
+    (pt.history ||= []).push({ type:'tag', t:now(), label }); touch(pt); save(); render();
+  }
+  // the menu's "Leave out the NEXT one", kept on this device: the project's next action is not touched
+  let bulkKeepNext=false; try{ bulkKeepNext=localStorage.getItem('tier-table-bulk-keep-next')==='1'; }catch(_){ }
+  // what: 'copy' | 'move' | 'delete'; from: 'tix' | 'notes' | 'both' ('both' only for delete); keepNext: leave out the next action
+  async function projBulk(name, what, from, keepNext){
+    ensureProjectTickets(); foldPjNotes();
+    const p=findProject(name), pt=projectTicketOf(p); if (!pt) return;
+    const nx=keepNext && from!=='notes' ? projectNextAction(p) : null;
+    const get=()=>[from==='notes' ? [] : projTix(name).filter(t=>t!==nx), from==='tix' ? [] : projOwnNotes(name)];
+    let [tix, notes]=get(); const words=binWhat({ tasks:tix, notes }); if (!words) return;
+    if (what==='delete'){
+      if (!(await askConfirm('Delete '+words+' of “'+name+'”?\n\nThe project stays, and they can be revived later from its ⋯ menu.'+(nx ? ' The next action “'+firstLine(nx.text)+'” stays too.' : '')))) return;
+      [tix, notes]=get(); const rec=binPut(pt, 'deleted', tix, notes);
+      binDone(pt, 'Deleted '+words); showCatUndo('Deleted '+words+' of '+name, ()=>binRevive(pt.id, rec.id)); return;
+    }
+    let made;
+    if (from==='tix'){ const ns=tix.map(noteFromTicket); pt.notes=[...(pt.notes||[]), ...ns]; made=madeOf('n', ns); projPjOpen[name]=true; }
+    else { made=[]; for (const n of notes){ const t=ticketFromNote(n, p); t.history.push({ type:'tag', t:now(), label:'Made from a note of project "'+name+'"' }); tasks.push(t); made.push(...madeOf('t', [t])); } }
+    const rec=what==='move' ? binPut(pt, 'moved', tix, notes, made) : null;
+    const msg=(rec ? 'Moved ' : 'Copied ')+words+(from==='tix' ? ' to project notes' : ' to next action tickets');
+    binDone(pt, msg);
+    showCatUndo(msg, ()=>{ if (rec) return binRevive(pt.id, rec.id); const kept=unmake(pt, made); binDone(pt, 'Undid: '+msg); if (kept) selToast(kept+' edited since '+(kept===1 ? 'was' : 'were')+' kept'); });
+  }
+  // x, y: where the menu is, to open it again there when its check mark is clicked
+  function projBulkItems(name, x, y){
+    const p=findProject(name), pt=projectTicketOf(p), nx=projectNextAction(p), keep=bulkKeepNext && !!nx, bin=pt?.bin||[], out=[];
+    const nT=projTix(name).length-(keep ? 1 : 0), nN=projOwnNotes(name).length+pjNotesOf(name).length;
+    const add=(n, w, from, to)=>{ if (!n) return; const all=w+' ('+n+'): ', go=what=>()=>projBulk(name, what, from, keep);
+      out.push({ label:all+'copy to '+to, icon:'⧉', fn:go('copy') }, { label:all+'move to '+to, icon:'➜', fn:go('move') }, { label:all+'delete', icon:'✕', danger:true, fn:go('delete') }); };
+    add(nT, keep ? 'All but NEXT' : 'Next actions', 'tix', 'notes');
+    if (nx) out.push({ label:'Leave out the NEXT one', icon:keep ? '☑' : '☐', title:'The next action “'+firstLine(nx.text)+'” is not copied, moved or deleted', fn:()=>{
+      bulkKeepNext=!keep; try{ localStorage.setItem('tier-table-bulk-keep-next', bulkKeepNext ? '1' : '0'); }catch(_){ }
+      openCtxMenu(x, y, projBulkItems(name, x, y)); } });
+    add(nN, 'Notes', 'notes', 'next actions');
+    const one=rec=>({ label:'Revive '+binWhat(rec).replace(/next action ticket/, 'next action').replace(/project note/, 'note')+' ('+rec.what+' '+agoWords(rec.at)+')', icon:'↺', iconColor:'#79b874', fn:()=>binRevive(pt.id, rec.id) });
+    if (bin.length===1) out.push(one(bin[0]));
+    else if (bin.length) out.push({ label:'Revive… ('+bin.length+')', icon:'↺', iconColor:'#79b874', submenu:true, fn:()=>openCtxMenu(null, null, bin.map(one)) });
+    if (bin.length) out.push({ label:'Clear the revive list', icon:'✕', fn:async ()=>{
+      if (await askConfirm('Clear the revive list of “'+name+'”?\n\n'+bin.map(x=>binWhat(x)+', '+x.what+' '+agoWords(x.at)).join('\n')+'\n\nThey cannot be brought back after this.')){ pt.bin=[]; binDone(pt, 'Revive list cleared'); } } });
+    if (!out.length) out.push({ label:'Nothing here yet', icon:'·', fn:()=>{} });
+    return out;
+  }
   // Asks what to do with the project's task tickets and notes (a menu at the spot you clicked),
-  // then confirms with the counts. The first three keep the project, to see the effect first.
+  // then confirms with the counts. The first three keep the project (see projBulk), to see the effect first.
   async function deleteProject(name){
     const p=findProject(name), pt=projectTicketOf(p);
     const nT=projectMembers(name).length;
@@ -19199,9 +19347,10 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const at=lastActPt||{ x:innerWidth/2, y:innerHeight/3 };
     const items=[];
     const add=(label, mode, danger)=>items.push({ label, danger, fn:()=>confirmProjectDelete(name, mode, nT, nN) });
-    if (nT) add('Delete only its task tickets ('+nT+') — keep the project', 'tickets');
-    if (nN) add('Delete only its notes ('+nN+') — keep the project', 'notes');
-    if (nT && nN) add('Delete its task tickets and notes — keep the project', 'both');
+    const nTix=projTix(name).length, only=(label, from)=>items.push({ label, fn:()=>projBulk(name, 'delete', from) });
+    if (nTix) only('Delete only its next action tickets ('+nTix+') — keep the project', 'tix');
+    if (nN) only('Delete only its notes ('+nN+') — keep the project', 'notes');
+    if (nTix && nN) only('Delete its next action tickets and notes — keep the project', 'both');
     add('Delete the project only'+(nT ? ' — tickets stay on the board' : ''), 'project', true);
     if (nT) add('Delete the project and its task tickets', 'project+tickets', true);
     if (nT && nN) add('Delete the project, its task tickets and notes', 'project+all', true);
@@ -19211,9 +19360,6 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const cnt=(n, w)=>n+' '+w+(n===1?'':'s');
     const tix=cnt(nT,'task ticket'), nts=cnt(nN,'note');
     const msg={
-      tickets: 'Delete the '+tix+' of "'+name+'"?\n\nThe project and its notes stay. You can undo this once.',
-      notes: 'Delete the '+nts+' of "'+name+'"?\n\nThe project and its tickets stay. This cannot be undone.',
-      both: 'Delete the '+tix+' and '+nts+' of "'+name+'"?\n\nThe project itself stays. The notes cannot be brought back.',
       project: 'Delete project "'+name+'"?\n\nIts '+tix+' stay on the board with the project cleared. Its notes go with it.',
       'project+tickets': 'Delete project "'+name+'" and its '+tix+'?\n\nIts notes go with the project. This cannot be undone.',
       'project+all': 'Delete project "'+name+'", its '+tix+' and '+nts+'?\n\nThis cannot be undone.',
@@ -19225,14 +19371,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       for (const n of pjNotesOf(name)) deleteTicketNow(n);
       if (pt && (pt.notes||[]).length){ pt.notes=[]; (pt.history ||= []).push({type:'tag',t:now(),label:'Project notes deleted'}); pt.lastTouched=now(); }
     };
-    if (mode==='tickets') withUndo('Delete tickets of '+name, delTix);
-    else if (mode==='notes'){ delNotes(); save(); render(); }
-    else if (mode==='both'){ delTix(); delNotes(); save(); render(); }
-    else {
-      if (mode!=='project') delTix();
-      if (mode==='project+all') delNotes();
-      removeProject(name);
-    }
+    if (mode!=='project') delTix();
+    if (mode==='project+all') delNotes();
+    removeProject(name);
   }
   function removeProject(name){
     const p=findProject(name);
@@ -20848,6 +20989,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           { label:'Move to back (least important)', fn:()=>moveProject(name, projects.length) },
           { label:'Shuffle tickets', fn:()=>shuffleProject(name) },
           { label:'Add tickets…', fn:()=>openProjAdd(name, e.clientX, e.clientY) },
+          { label:'All next actions / notes: copy, move, delete, revive', icon:'⇄', submenu:true, fn:()=>{ const { x, y }=ctxNextPos||{ x:e.clientX, y:e.clientY }; openCtxMenu(null, null, projBulkItems(name, x, y)); } },
           // the mirror of the ticket menu's "Turn into a project…"
           { label:'∞ Never forget', active:!!projectTicketOf(proj)?.forgetExempt, fn:()=>{ ensureProjectTickets(); const pt=projectTicketOf(proj); if (pt) setTicketField(pt, 'forgetExempt', !pt.forgetExempt, pt.forgetExempt ? 'May be forgotten' : 'Never forget'); } },
           { label:'Turn back into a ticket…', fn:()=>projectToTicket(name) },
@@ -21135,7 +21277,12 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       pjMap.title='Show all notes and subnotes of this project as a map'; pjMap.hidden=!ownNotes.length;
       pjMap.addEventListener('pointerdown', e=>e.stopPropagation());
       pjMap.onclick=e=>{ e.stopPropagation(); projMapOpen[name]=!projMapOpen[name]; projPjOpen[name]=true; renderProjects(); };
-      pjLbl.append(pjFold,pjTxt,pjMap,pjAdd);
+      const pjAll=document.createElement('button'); pjAll.className='rl-btn pj-all'; pjAll.textContent='⋯';
+      pjAll.title='All next actions or notes at once: copy, move, delete, revive';
+      pjAll.addEventListener('pointerdown', e=>e.stopPropagation());
+      pjAll.onclick=e=>{ e.stopPropagation(); const b=pjAll.getBoundingClientRect(); openCtxMenu(b.left, b.bottom+4, projBulkItems(name, b.left, b.bottom+4)); };
+      pjLbl.append(pjFold,pjTxt,pjMap,pjAdd,pjAll);
+      pjLbl.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openCtxMenu(e.clientX, e.clientY, projBulkItems(name, e.clientX, e.clientY)); });
       pjLbl.title='Notes kept with this project — click to show/hide';
       pjLbl.addEventListener('pointerdown', e=>e.stopPropagation());
       pjLbl.onclick=e=>{ e.stopPropagation(); projPjOpen[name]=!pjOpen; renderProjects(); };
@@ -33462,15 +33609,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   async function promoteNoteToTicket(task, grid, n, kind){
     const text=(n.text||'').trim();
     if (!text){ askNotice('This note is empty — there is nothing to turn into a note ticket.'); return; }
-    const lines=text.split('\n');
-    let title=lines[0].trim();
-    let rest=lines.slice(1).join('\n').trim();
-    // a first line long enough to be a paragraph is a body, not a title: keep the whole text
-    // as the brainstorm and cut a short title off the front of it
-    if (title.length>90){
-      rest=text;
-      title=title.slice(0,80).replace(/\s+\S*$/,'')+'…';
-    }
+    const [title, rest]=noteTitleBody(text);
     const label = kind==='perm' ? 'Reference note (RN)' : 'Temp note (TN)';
     if (!(await askConfirm('Turn this note into a separate '+label+'?\n\n"'+title.slice(0,60)+'"\n\nIt is removed from "'+(task.text||'this ticket').slice(0,40)+'" and becomes a note of its own.'))) return;
     const nt=newTask(uniqueTitle(title), null, { kind, brain:[rest, ...noteSubs(n).map(s=>s.text.trim())].filter(Boolean).join('\n\n'),
