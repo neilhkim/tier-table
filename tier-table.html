@@ -639,7 +639,7 @@
   .proj-side-grip:hover::after, .proj-side-grip.on::after{ opacity:1; background:var(--accent); }
   .proj-side .proj-results{ flex:0 1 auto; max-height:40%; }
   /* every project shown, one row each: its name over a bar on one time axis (drawProjChart) */
-  .proj-ch{ flex:0 0 auto; position:relative; padding-top:18px; }
+  .proj-ch{ flex:0 0 auto; position:relative; padding-top:18px; overflow-x:clip; }
   .pch-mon{ position:absolute; top:0; font:700 10px/14px ui-sans-serif,system-ui,sans-serif; color:var(--muted); white-space:nowrap; padding-left:3px; }
   .pch-line{ position:absolute; top:0; bottom:0; width:1px; background:var(--line); pointer-events:none; }
   .pch-line.today{ width:2px; margin-left:-1px; background:var(--accent); opacity:.55; }
@@ -846,10 +846,8 @@
   .proj-panel.held{ box-shadow:0 0 0 2px var(--accent), 0 6px 18px rgba(0,0,0,.35); }
   @media (hover:none) and (pointer:coarse){ .proj-resize{ width:28px; height:28px; } }   /* finger-sized corner */
   .proj-cols .proj-panel.dragover{ border-color:var(--accent) !important; background:color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-  /* the column being dragged to a new position, and the gap it would land in */
+  /* the card being dragged to a new position; a line across (#note-ins) marks where it would land */
   .proj-panel.colmoving{ opacity:.35; }
-  .proj-panel.colbefore{ box-shadow:inset 3px 0 0 var(--accent); }
-  .proj-panel.colafter{ box-shadow:inset -3px 0 0 var(--accent); }
   /* rank stripe: the leftmost column is the most important, so say so in the chrome */
   .proj-head{ display:flex; align-items:center; gap:6px; padding:8px 9px 6px; user-select:none;
     cursor:grab; border-bottom:1px solid var(--line-2); }
@@ -1587,6 +1585,7 @@
   .rl-btn.jr-tl-btn{ background:#6f97f0; border-color:#6f97f0; color:#1b1b1f; font-weight:800; box-shadow:0 1px 4px rgba(0,0,0,.18); }
   .rl-btn.jr-tl-btn:hover{ background:color-mix(in srgb, #6f97f0 85%, #000); border-color:color-mix(in srgb, #6f97f0 85%, #000); color:#fff; }
   .jr-tl-btn.empty{ opacity:.6; }
+  .rl-btn.jr-copy{ min-width:64px; }   /* keeps its width while it says ✓ */
   #jr-daytl .sheet{ max-width:520px; }
   .jdt-body{ max-height:68vh; overflow:auto; }
   .jdt-all{ margin-left:auto; }
@@ -5513,6 +5512,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div class="daypop-head">
         <span class="daypop-title" id="daypop-title">Day</span>
         <span class="hdr-right">
+          <button class="hdr-btn" id="daypop-copy" title="Copy this day to the clipboard as plain text">⧉ Copy</button>
           <button class="hdr-btn" id="daypop-prev" title="Previous day in this period">‹</button>
           <button class="hdr-btn" id="daypop-next" title="Next day in this period">›</button>
           <button class="hdr-btn hdr-done" id="daypop-x" title="Close (Esc)">Done</button>
@@ -12647,7 +12647,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const today=document.createElement('button'); today.className='rl-btn jr-today'; today.textContent='● Today';
       today.title='Jump to today in Daily view (t)';
       today.onclick=()=>{ journalScope='day'; journalAnchor=null; journalOnly=null; persist(); renderJournal(); scrollJournalToDay(todayKey()); };
-      nav.append(prev,next,cur,today);
+      nav.append(prev,next,cur,today,jrCopyBtn('Copy '+journalScope,
+        'Copy this '+journalScope+' to the clipboard as plain text: its note, and everything on its days', ()=>jrPeriodText(journalScope, key)));
       const lbl=document.createElement('span'); lbl.className='jr-scope-label'; lbl.textContent=periodLabel(journalScope,key);
       const rel=relPeriodLabel(journalScope,key);
       if (rel){ const r=document.createElement('span'); r.className='jr-rel'; r.textContent=rel; lbl.append(r); }
@@ -12954,7 +12955,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const fsMinus=document.createElement('button'); fsMinus.textContent='A−'; fsMinus.title='Smaller text'; fsMinus.onclick=()=>setFs(jrOnlyFontPct-10);
     const fsPlus=document.createElement('button'); fsPlus.textContent='A+'; fsPlus.title='Bigger text'; fsPlus.onclick=()=>setFs(jrOnlyFontPct+10);
     fs.append(fsMinus,fsVal,fsPlus);
-    bar.append(fs);
+    const what=journalOnly===ONLY_ALL ? 'every filled field' : '“'+onlyLabel(journalOnly)+'”'+(journalOnlyPerson ? ' ('+journalOnlyPerson+')' : '');
+    bar.append(jrCopyBtn('Copy', 'Copy '+what+' of every day to the clipboard as plain text', ()=>jrOnlyText(journalOnly)), fs);
     // display:contents so the sticky bar is positioned against the whole column, not this wrapper
     const wrap=document.createElement('div'); wrap.style.display='contents'; wrap.append(bar);
     return wrap;
@@ -13025,6 +13027,81 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
          : field==='mantra' ? mantrasOf(e).length>0
          : !!(e[field]||'').trim();
   }
+  const onlyFilledOf = k => ONLY_FIELDS.filter(f=>onlyFieldFilled(journal[k], f));   // the fields All filled shows
+  // ── the journal as plain text, for the clipboard ──
+  // It copies what is shown, so a camouflaged field gives its decoy.
+  // One field of one day; '' when it is empty. person: that person's lines only.
+  function jrFieldText(k, f, person){
+    const e=journal[k]; if (!e) return '';
+    const lines=a=>a.map(x=>String(x||'').trim()).filter(Boolean).join('\n');
+    const said=(who, t)=>[who, String(t||'').trim()].filter(Boolean);
+    if (f==='mood' || f==='ok'){
+      const n=moodOf(e);
+      return [n!=null ? moodText(n)+' '+MOOD_LABELS[n] : '', moodNoteOf(e).join(' · ')].filter(Boolean).join(' — ');
+    }
+    if (f==='people') return lines((e.people||[]).filter(p=>p && (!person || (p.name||'').trim()===person))
+      .map(p=>said((p.name||'').trim(), camoText(e, 'people:'+p.pid, p.text)).join(': ')));
+    if (f==='letters') return lines((e.letters||[]).filter(Boolean)
+      .map(l=>said((l.to||'').trim() && 'Dear '+l.to.trim(), camoText(e, 'letters:'+l.lid, l.text)).join(' — ')));
+    if (f==='mantra') return lines(mantrasOf(e).map(m=>camoText(e, 'mantras:'+m.mid, m.text)));
+    if (f==='remember' || f==='lookout') return lines((e[f]||[]).map(it=>{ const x=resolveRef(it); return !x ? '' : x.kind==='text' ? x.text : x.task.text; }));
+    if (f==='books') return lines((e.books||[]).filter(Boolean).map(n=>{
+      const text=lines([camoText(e, 'book:'+n.id, n.text), ...(isCamo(e, 'book:'+n.id) ? [] : (n.quotes||[]).map(q=>q && [q.text && '“'+q.text+'”', q.comment].filter(Boolean).join(' — ')))]);
+      const ch=(n.chapter||'').trim();
+      return text || ch ? (books.find(b=>String(b.id)===String(n.id))?.title||'(untitled book)')+(ch ? ' ('+ch+')' : '')+(text ? ': '+text : '') : '';
+    }));
+    return String(camoText(e, f, e[f])||'').trim();
+  }
+  // "People: Ann: lunch", or the label on a line of its own when the text has several
+  const jrTextBlock = (label, text) => !text ? '' : label+':'+(text.includes('\n') ? '\n' : ' ')+text;
+  // Everything on one day, in the order the Journal shows it; '' when there is nothing.
+  function jrDayText(k){
+    const first=t=>String(t||'').trim().split('\n')[0]||'(untitled)', out=[];
+    const done=[...projectsCompletedOn(k).map(p=>({ at:p.completedAt, t:'🏁 Project: '+p.name })),
+      ...completedOn(k).map(x=>({ at:x.completedAt, t:first(x.text)+(x.project ? ' ['+x.project+']' : '')
+        +(x.notDone ? ' (failed / no-go'+((x.doneNote||'').trim() ? ': '+x.doneNote.trim() : '')+')' : '') }))].sort((a,b)=>a.at-b.at);
+    if (done.length) out.push("I've done:\n"+done.map(x=>'- '+clockOf(x.at)+' '+x.t).join('\n'));
+    for (const s of JOURNAL_DONE_FIELDS) out.push(jrTextBlock(s.label, jrFieldText(k, s.key)));
+    const doing=doingOn(k);
+    if (doing.length) out.push("I've been doing:\n"+doing.map(x=>'- '+first(x.t.text)).join('\n'));
+    const tr=liveTracks().flatMap(t=>(t.notes||[]).filter(n=>!n.off && (n.day||dayKeyOf(n.at))===k && String(n.text||'').trim()).map(n=>'- '+(t.name||'(untitled)')+': '+String(n.text).trim()));
+    if (tr.length) out.push('Track notes:\n'+tr.join('\n'));
+    for (const s of [...JOURNAL_LEFT_SECTIONS, ...JOURNAL_SECTIONS]) out.push(jrTextBlock(s.label, jrFieldText(k, s.key)));
+    return out.filter(Boolean).join('\n\n');
+  }
+  // A day, week, month or year in full: its title and note, the titles and notes of the months
+  // and weeks inside it, then every day that has something, oldest first.
+  function jrPeriodText(scope, key){
+    if (scope==='day') return '# '+dayLabel(key)+'\n\n'+(jrDayText(key)||'(nothing on this day)');
+    const own=(sc, k)=>{ const e=periodEntry(sc, k, false); return [(e.title||'').trim(), String(camoText(e, 'note', e.note)||'').trim()].filter(Boolean).join('\n'); };
+    const out=['# '+periodLabel(scope, key), own(scope, key)];
+    const months=scope==='year' ? childKeys('year', key) : [];
+    const weeks=scope==='year' ? [...new Set(months.flatMap(m=>childKeys('month', m)))] : scope==='month' ? childKeys('month', key) : [];
+    for (const [sc, ks, h] of [['month', months, 'Monthly notes'], ['week', weeks, 'Weekly notes']]){
+      const got=ks.map(k=>jrTextBlock(periodLabel(sc, k), own(sc, k))).filter(Boolean);
+      if (got.length) out.push('## '+h+'\n\n'+got.join('\n\n'));
+    }
+    const [a,b]=periodRange(scope, key), days=[];
+    for (const d=new Date(a); d.getTime()<b; d.setDate(d.getDate()+1)){
+      const k=dayKeyOf(d.getTime()), t=jrDayText(k);
+      if (t) days.push('## '+dayLabel(k)+'\n\n'+t);
+    }
+    out.push(...(days.length ? days : ['(nothing on its days)']));
+    return out.filter(Boolean).join('\n\n');
+  }
+  // What JList is showing: one field down every day, or every filled field of every day.
+  function jrOnlyText(field){
+    const all=field===ONLY_ALL, who=journalOnlyPerson, keys=Object.keys(journal).sort().filter(k=>journal[k] && (all ? onlyFilledOf(k).length : onlyFieldFilled(journal[k], field)));
+    const days=keys.map(k=>dayLabel(k)+'\n'+(all ? onlyFilledOf(k).map(f=>jrTextBlock(onlyLabel(f), jrFieldText(k, f, who))).join('\n')
+      : jrFieldText(k, field, who)));
+    return '# '+onlyLabel(field)+(who ? ' — '+who : '')+'\n\n'+(days.join('\n\n')||'(nothing written)');
+  }
+  const jrCopyBtn = (label, title, text) => {
+    const b=document.createElement('button'); b.type='button'; b.className='rl-btn jr-copy'; b.textContent='⧉ '+label; b.title=title;
+    b.addEventListener('pointerdown', e=>e.stopPropagation());
+    b.onclick=e=>{ e.stopPropagation(); if (!b.classList.contains('copied')) copyNoteText(b, text()); };
+    return b;
+  };
   // Fills `v` with day `k`'s value for `field`. `swatch` is the colour the Ok pill takes: in
   // the thread each day has its own, in the all-filled stack the whole day shares one.
   function onlyFieldValue(v, k, field, swatch){
@@ -13210,11 +13287,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     wrap.append(journalOnlyBar());
     addWidthGrip(wrap);
 
-    // score and note share one line here, since each already shows the other
-    const filledOf = k => { const f=ONLY_FIELDS.filter(f=>onlyFieldFilled(journal[k], f));
-      return f.includes('mood') ? f.filter(x=>x!=='okFeeling') : f; };
     // a day counts only if something in it survives the filter — with a person picked, most days do not
-    const keys=Object.keys(journal).filter(k=>journal[k] && filledOf(k).length).sort();
+    const keys=Object.keys(journal).filter(k=>journal[k] && onlyFilledOf(k).length).sort();
     const colors=onlyColorMap('all', keys);
 
     const count=document.createElement('span'); count.className='jr-only-count';
@@ -13242,7 +13316,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       d.title='Open '+dayLabel(k);
       d.onclick=()=>{ journalOnly=null; persist(); renderJournal(); scrollJournalToDay(k); };
       day.append(d);
-      for (const f of filledOf(k)){
+      for (const f of onlyFilledOf(k)){
         const row=document.createElement('div'); row.className='jr-all-row';
         const lbl=document.createElement('div'); lbl.className='jr-all-lbl'; jrTint(lbl, f);
         lbl.textContent=onlyLabel(f);
@@ -13862,6 +13936,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           prunePeriods(); save(); renderJournal();
         } });
       }
+      items.push({ label:'⧉ Copy this '+child, fn:()=>navigator.clipboard.writeText(jrPeriodText(child, ck))
+        .then(()=>selToast('Copied '+periodLabel(child, ck)), ()=>selToast('Could not copy')) });
       openCtxMenu(e.clientX, e.clientY, items);
     });
     return card;
@@ -14035,6 +14111,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     dayPopKey=dayPopSiblings[j];
     renderDayPop();
   }
+  $('#daypop-copy').onclick=e=>{ const b=e.currentTarget; if (dayPopKey && !b.classList.contains('copied')) copyNoteText(b, jrPeriodText('day', dayPopKey)); };
   $('#daypop-prev').onclick=()=>stepDayPop(-1);
   $('#daypop-next').onclick=()=>stepDayPop(1);
   $('#daypop-x').onclick=closeDayPop;
@@ -14322,7 +14399,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // A completed ticket leaves `tasks`, so it moves to I've done on its own.
   // Returns [{ t, now }] — now: still flagged Doing (today only); those come first.
   function doingOn(key){
-    const onDay=ms=>!!ms && dayKeyOf(ms)===key, isToday=key===todayKey(), out=[];
+    const [a0,b0]=periodRange('day', key), onDay=ms=>ms>=a0 && ms<b0, isToday=key===todayKey(), out=[];
     for (const t of tasks){
       if (isNote(t) || isProject(t) || isPJ(t) || isPerm(t)) continue;
       const nowDoing = isToday && (t.special||[]).includes('doing');
@@ -14403,7 +14480,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       tl.title='This day, hour by hour: what you finished (stressed), and what you made, changed or typed in';
       tl.addEventListener('pointerdown', e=>e.stopPropagation());
       tl.onclick=e=>{ e.stopPropagation(); openDayTimeline(key); };
-      dh.append(tl);
+      dh.append(tl, jrCopyBtn('Copy', 'Copy this day to the clipboard as plain text', ()=>jrPeriodText('day', key)));
     }
     // Each day carries its own ‹ › — the toolbar's pair scrolls out of reach the moment you
     // move, so the controls have to travel with the thing they move between.
@@ -18324,7 +18401,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (o.late) top.append(el('pch-late', dueLabel(o.due)));
       top.append(el('pch-pc', o.pc+'%'));
       const track=el('pch-track'), bar=el('pch-bar'), fill=el('pch-fill');
-      bar.style.left=pct(o.a)+'%'; bar.style.width=(pct(o.b)-pct(o.a))+'%'; fill.style.width=o.pc+'%';
+      bar.style.left='min('+pct(o.a)+'%, calc(100% - 5px))'; bar.style.width=(pct(o.b)-pct(o.a))+'%'; fill.style.width=o.pc+'%';
       bar.append(fill); track.append(bar);
       if (o.d){ const mk=el('pch-due'); mk.style.left=pct(o.d)+'%'; track.append(mk); }
       row.append(top, track);
@@ -18440,9 +18517,44 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const projectCompleted = name => completed
     .filter(x=>x.completedAt && (x.project||null)===name)
     .sort((a,b)=>(b.completedAt||0)-(a.completedAt||0));
-  // Clearing the column-reorder hints is needed from several handlers, so it is its own thing.
-  const clearColMarks = () => document.querySelectorAll('.proj-panel.colbefore,.proj-panel.colafter')
-    .forEach(el=>el.classList.remove('colbefore','colafter'));
+  // Where a dragged project card would land (grid layout), marked as project notes are: a line
+  // across, above or below the card nearest the pointer. projDrop: null = it would stay where it
+  // is, else { before: the project it goes in front of in the ranks, null = last }.
+  // With several columns the cards fill row by row, so a line between two cards of one column
+  // means that place in the grid: the dropped card takes it and the rest shift by one.
+  // e.g. 3 columns, A B C / D E F: A dropped on the line above E gives B C D / E A F.
+  let projDrop=null, projMoving=null;   // projMoving: the card a mouse is dragging, by name
+  function clearProjDrop(){ projDrop=null; noteInsEl().style.display='none'; }
+  function projDropAt(name, cols, x, y){
+    clearProjDrop();
+    const panels=[...cols.querySelectorAll('.proj-panel')], from=panels.findIndex(el=>el.dataset.project===name);
+    if (from<0 || panels.length<2) return;
+    const seen=projSeen(cols);
+    if (x<seen.left || x>seen.right || y<seen.top-30 || y>seen.bottom+30) return;
+    let i=0, box=null, bestD=Infinity;
+    panels.forEach((el,k)=>{
+      const b=el.getBoundingClientRect();
+      const dx=x<b.left?b.left-x:x>b.right?x-b.right:0, dy=y<b.top?b.top-y:y>b.bottom?y-b.bottom:0, d=dx*dx+dy*dy;
+      if (d<bestD){ bestD=d; box=b; i=k; }
+    });
+    const end=panels.length-1, nc=getComputedStyle(cols).gridTemplateColumns.trim().split(/\s+/).length;
+    // below its middle, or in the empty space after the last card
+    const after = y>box.top+box.height/2 || (i===end && x>box.right);
+    let before;
+    if (nc>1){
+      const slot=Math.min(end, i+(after ? nc : 0)); if (slot===from) return;
+      before=panels[slot<from ? slot : slot+1];
+    } else {
+      const g=i+(after ? 1 : 0); if (g===from || g===from+1) return;
+      before=panels[g];
+    }
+    // after the last card shown: in front of the project ranked next, which a filter may hide
+    const lastAt=projects.findIndex(p=>p.name===panels[end].dataset.project);
+    projDrop={ before: before ? before.dataset.project : projects.slice(lastAt+1).find(p=>p.name!==name)?.name ?? null };
+    const ins=noteInsEl(), l=Math.max(box.left, seen.left), w=Math.min(box.right, seen.right)-l;
+    Object.assign(ins.style, { display:'block', left:l+4+'px', width:Math.max(16, w-8)+'px', height:'3px',
+      top:Math.max(seen.top, Math.min(seen.bottom-3, after ? box.bottom+2 : box.top-5))+'px' });
+  }
   // ── touch: hold first, then drag ──
   // In Projects and Reminders a plain drag by finger scrolls the page. Only a press held
   // still for CARD_HOLD_MS grabs the card; from then on the page does not scroll, and the drag
@@ -18521,13 +18633,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           holdMenu(tgt, st.lx, st.ly);
       }
     }, CARD_HOLD_MS);
-    const markTarget=(x,y)=>{
-      clearColMarks();
-      const over=document.elementFromPoint(x,y)?.closest('.proj-panel');
-      if (!over || over===panel) return;
-      const b=over.getBoundingClientRect();
-      over.classList.add(x < b.left+b.width/2 ? 'colbefore' : 'colafter');
-    };
     // near the strip's edges, carry on scrolling it so far projects can be reached
     const edgeScroll=(x,y)=>{
       const c=projSeen(cols);
@@ -18547,7 +18652,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           st.mode='fmove'; st.lift=freeLift(panel, proj, cols, st.x, st.y);
         } else { st.mode='move'; panel.classList.add('colmoving'); }
       }
-      if (st.mode==='move'){ ev.preventDefault(); markTarget(ev.clientX, ev.clientY); edgeScroll(ev.clientX, ev.clientY); }
+      if (st.mode==='move'){ ev.preventDefault(); edgeScroll(ev.clientX, ev.clientY); projDropAt(proj.name, cols, ev.clientX, ev.clientY); }
       else if (st.mode==='fmove'){
         ev.preventDefault(); st.lift.move(ev.clientX, ev.clientY);
       }
@@ -18567,14 +18672,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (st.mode==='held'){
         lastDragEnd=now(); swallowClick();   // the release must not also fold the panel or pick from the menu
       } else if (st.mode==='move'){
-        const over=document.querySelector('.proj-panel.colbefore, .proj-panel.colafter');
-        const after=!!over && over.classList.contains('colafter');   // read before the marks are cleared
-        clearColMarks();
-        if (over && ev.type==='pointerup'){
-          const i=projects.findIndex(p=>p.name===over.dataset.project);
-          const beforeName = after ? (projects[i+1] ? projects[i+1].name : null) : over.dataset.project;
-          if (beforeName!==proj.name) reorderProjectBefore(proj.name, beforeName);
-        }
+        const drop=projDrop; clearProjDrop();
+        if (drop && ev.type==='pointerup') reorderProjectBefore(proj.name, drop.before);
         lastDragEnd=now();   // the release must not also count as a click on what is under it
       } else if (st.mode==='fmove'){
         st.lift.drop(ev.type==='pointerup');
@@ -19268,9 +19367,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       head.addEventListener('dragstart', e=>{
         e.dataTransfer.effectAllowed='move';
         e.dataTransfer.setData('text/proj-move', name);
-        panel.classList.add('colmoving');
+        projMoving=name; panel.classList.add('colmoving');
       });
-      head.addEventListener('dragend', ()=>{ panel.classList.remove('colmoving'); clearColMarks(); });
+      head.addEventListener('dragend', ()=>{ projMoving=null; panel.classList.remove('colmoving'); clearProjDrop(); });
       // the head's menu also opens from a right-click on the panel's empty space, not just its head
       panel.addEventListener('contextmenu', e=>{
         if (e.defaultPrevented || e.target.closest('.proj-head, .card, input, textarea, select, a, [contenteditable]')) return;
@@ -19448,32 +19547,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 
       // ── the ticket column ──
       const body=document.createElement('div'); body.className='proj-body addable'; body.dataset.project=name;
-      // HTML5 drops land here from two sources: a ticket dragged out of the search rail, and a
-      // column header dragged from another panel. They are told apart by the data type.
+      // a ticket dragged out of the search rail lands here; a dragged card is the strip's (below)
       panel.addEventListener('dragover', e=>{
         const types=e.dataTransfer.types||[];
-        if ([...types].includes('text/proj-move')){
-          e.preventDefault(); e.dataTransfer.dropEffect='move';
-          clearColMarks();
-          const r=panel.getBoundingClientRect();
-          panel.classList.add(e.clientX < r.left+r.width/2 ? 'colbefore' : 'colafter');
-          return;
-        }
         if ([...types].includes('text/proj-add')){ e.preventDefault(); e.dataTransfer.dropEffect='copy'; panel.classList.add('dragover'); }
       });
-      panel.addEventListener('dragleave', e=>{ if(!panel.contains(e.relatedTarget)){ panel.classList.remove('dragover','colbefore','colafter'); } });
+      panel.addEventListener('dragleave', e=>{ if(!panel.contains(e.relatedTarget)){ panel.classList.remove('dragover'); } });
       panel.addEventListener('drop', e=>{
         e.preventDefault();
-        const dropRight=panel.classList.contains('colafter');
-        panel.classList.remove('dragover','colbefore','colafter');
-        const moving=e.dataTransfer.getData('text/proj-move');
-        if (moving){
-          // landing on the right half means "after this one", i.e. before whatever follows it
-          const i=projects.findIndex(p=>p.name===name);
-          const beforeName = dropRight ? (projects[i+1] ? projects[i+1].name : null) : name;
-          reorderProjectBefore(moving, beforeName);
-          return;
-        }
+        panel.classList.remove('dragover');
         const id=e.dataTransfer.getData('text/proj-add'); if(!id) return;
         const t=findTask(id); if(!t || isProject(t) || isPerm(t) || isPJ(t)) return;   // a project, or a note, cannot be filed in one (a short-list row can carry one)
         t.project=name;
@@ -19767,16 +19849,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       projPanelGesture(e, el, p, side, cols);
     }, true);
 
-    // dropping a header past the last column ranks it last
+    // a card dragged by its header with the mouse
     cols.addEventListener('dragover', e=>{
-      if (e.target!==cols || free) return;
-      if (![...(e.dataTransfer.types||[])].includes('text/proj-move')) return;
-      e.preventDefault(); e.dataTransfer.dropEffect='move'; clearColMarks();
+      if (free || !projMoving || ![...(e.dataTransfer.types||[])].includes('text/proj-move')) return;
+      e.preventDefault(); e.dataTransfer.dropEffect='move'; projDropAt(projMoving, cols, e.clientX, e.clientY);
     });
+    cols.addEventListener('dragleave', e=>{ if (projMoving && !cols.contains(e.relatedTarget)) clearProjDrop(); });
     cols.addEventListener('drop', e=>{
-      if (e.target!==cols) return;
       const moving=e.dataTransfer.getData('text/proj-move'); if(!moving) return;
-      e.preventDefault(); reorderProjectBefore(moving, null);
+      e.preventDefault(); const drop=projDrop; clearProjDrop(); projMoving=null;
+      if (drop) reorderProjectBefore(moving, drop.before);
     });
   }
   // The next plans and the last few timeline lines, for the medium view. A click opens the whole timeline.
