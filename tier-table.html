@@ -853,9 +853,9 @@
   .pj-tl .ptl-line.more:hover .ptl-tx{ color:var(--accent); }
   .pj-tl .ptl-tx{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   /* ✎ on a written entry, the box it opens, and "edited" with its time under the text */
-  .tl-edit-btn{ flex:0 0 auto; align-self:flex-start; margin:-2px -3px -2px 0; padding:3px 6px; border:0; border-radius:5px; background:transparent; color:var(--ink-soft); font-size:13px; line-height:1.2; cursor:pointer; opacity:.7; }
-  .tl-edit-btn:hover, .tl-edit-btn:focus-visible{ opacity:1; color:var(--accent); background:var(--surface); }
-  @media (pointer:coarse){ .tl-edit-btn{ padding:7px 9px; margin:-5px -5px -5px 0; } }
+  .tl-edit-btn, .tl-ff-btn{ flex:0 0 auto; align-self:flex-start; margin:-2px -3px -2px 0; padding:3px 6px; border:0; border-radius:5px; background:transparent; color:var(--ink-soft); font-size:13px; line-height:1.2; cursor:pointer; opacity:.7; }
+  .tl-edit-btn:hover, .tl-edit-btn:focus-visible, .tl-ff-btn:hover, .tl-ff-btn:focus-visible{ opacity:1; color:var(--accent); background:var(--surface); }
+  @media (pointer:coarse){ .tl-edit-btn, .tl-ff-btn{ padding:7px 9px; margin:-5px -5px -5px 0; } }
   .tl-ed{ margin:3px 0 1px 16px; font:italic 600 10.5px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--muted); }
   .tk-item > .tl-ed{ margin-left:22px; } .log-body > .tl-ed, .tk-sub .tl-ed{ margin-left:0; } .tk-sub .tl-ed{ display:block; }
   .tl-box{ display:flex; flex-direction:column; gap:6px; padding:3px 0; cursor:auto; }
@@ -1222,6 +1222,7 @@
   #field-focus .rt-cm .CodeMirror-lines{ padding-bottom:var(--ff-pad,5em); }
   #field-focus .rt-cm .CodeMirror-scroll{ max-height:calc(68vh - 8px) !important; }
   #ff-comp-bar[hidden]{ display:none; }
+  #ff-done{ margin-left:10px; } @media not all and (pointer:coarse){ #ff-done{ display:none; } }
   #ff-read{ height:auto; }
   #field-focus .tf-box > .ta-wrap{ width:100%; }
   #field-focus .rt-cm .CodeMirror .CodeMirror-cursor{ border-left-color:#e6e3ec; }
@@ -5707,7 +5708,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div id="ff-read" tabindex="-1" hidden></div>
       <span class="tf-line"></span>
       <span class="tf-nav" id="ff-comp-bar" hidden><button type="button" id="ff-comp" title="Complete this ticket (C when rendered)">✓ Complete</button><button type="button" id="ff-comp-more" title="More ways to complete: with a comment, on a past date, no big deal, failed / no-go">Options ▾</button></span>
-      <span class="tf-size" id="ff-size"><button type="button" title="Smaller text (Ctrl −)">A−</button><button type="button" title="Default size (Ctrl 0)">A</button><button type="button" title="Bigger text (Ctrl +)">A+</button></span>
+      <span class="tf-size" id="ff-size"><button type="button" title="Smaller text (Ctrl −)">A−</button><button type="button" title="Default size (Ctrl 0)">A</button><button type="button" title="Bigger text (Ctrl +)">A+</button><button type="button" id="ff-done" title="Save and go back (Esc)">✓ Done</button></span>
       <span class="tf-hint" id="ff-hint"></span>
     </div>
   </div>
@@ -8899,7 +8900,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const cbtn=(label, title, fn)=>{ const x=document.createElement('button'); x.type='button'; x.className='note-act'; x.textContent=label; x.title=title;
       x.onclick=ev=>{ ev.stopPropagation(); fn(x); }; corner.append(x); };
     if (!e.camo){
+      it._ff=()=>{ const row=()=>bookNoteFor(e.day, b.id, true), was=row().text||''; tlFocus({ label:b.title||'Reading note', text:was, was, get:row, saved:()=>persist(), end:()=>{ pruneJournal(); save(); renderBooksView(); } }); };
       cbtn('✎', 'Edit this entry', ()=>{ booksSelected=b.id; bkEditDay=e.day; renderBooksView(); });
+      if (!editing) cbtn('◎', 'Read and edit this entry in full screen', ()=>it._ff());
       // ❝ marks a quote: the text selected in this entry, if any, else an empty one to type in.
       // The selection is read on pointerdown, before the click can clear it.
       let picked='';
@@ -12558,7 +12561,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
             if (!await askConfirm('Delete this log entry?', l.day+' — '+(l.text||'(empty)').slice(0,80))) return;
             l.deleted=true; l.text=''; l.t=now(); m.updatedAt=now(); save(); rerender();
           };
-          line.append(ed, del);
+          const rec=()=>reminders.find(x=>sameId(x.id, m.id))||m;
+          it._ff=()=>tlFocus({ label:'Reminder log', text:l.text, was:l.text, mark:true, get:()=>(rec().log||[]).find(x=>sameId(x.id, l.id) && !x.deleted), saved:x=>{ x.w ||= x.t; x.t=now(); rec().updatedAt=now(); save(); }, end:rerender });
+          line.append(ed); tlFullBtn(it, line); line.append(del);
         }
         it.append(line); { const m=editedMark(e.l, e.t); if (m) it.append(m); }
         card.append(it);
@@ -15767,8 +15772,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       if (onDay(tr.createdAt)) evs.push({ at:tr.createdAt, ic:'＋', text:'Track: '+tr.name, note:'track created' });
       for (const n of tr.notes||[]){
         if (n.off) continue;
-        if (onDay(n.at)) evs.push({ at:n.at, ic:'✎', text:first(n.text), more:String(n.text||'').trim().includes(nl) ? String(n.text).trim() : '', note:'note on track '+tr.name });
-        if (onDay(n.ed) && n.ed-(n.at||0)>60000) evs.push({ at:n.ed, ic:'✎', text:first(n.text), note:'note on track '+tr.name+' edited' });
+        if (onDay(n.at)) evs.push({ at:n.at, ic:'✎', text:first(n.text), more:String(n.text||'').trim().includes(nl) ? String(n.text).trim() : '', note:'note on track '+tr.name, n, tr });
+        if (onDay(n.ed) && n.ed-(n.at||0)>60000) evs.push({ at:n.ed, ic:'✎', text:first(n.text), note:'note on track '+tr.name+' edited', n, tr });
       }
       for (const l of tr.links||[]){
         if (l.off || !onDay(l.at)) continue;
@@ -15833,7 +15838,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         if (dayKeyOf(x.at)!==key){ const y=document.createElement('span'); y.className='y'; y.textContent=shortDay(dayKeyOf(x.at)); dot.append(y); }
       }
       const card=document.createElement('div'); card.className='ptl-card';
-      const it=document.createElement('div'); it.className='ptl-item'+(x.done?' jdt-done':''); it._more=x.more||''; it._rec=x.rec;
+      const it=document.createElement('div'); it.className='ptl-item'+(x.done?' jdt-done':''); it._more=x.more||''; it._rec=x.rec; it._re=()=>openDayTimeline(key);
+      if (x.n){ const n=x.n, was=n.text||''; it._text=was;
+        it._ff=()=>tlFocus({ label:'Track note', text:was, was, mark:true, get:()=>trackById(x.tr.id)?.notes.find(y=>sameId(y.id, n.id) && !y.off), saved:y=>{ y.ed=now(); save(); }, end:changed=>{ if (changed) openDayTimeline(key); } }); }
       const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent=x.more ? '▸' : '';
       const ic=document.createElement('span'); ic.className='ptl-ic'; tlIcon(ic, x.ic);
       const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=x.head || x.text;
@@ -21220,15 +21227,16 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   function projTlBrief(name){
     const box=document.createElement('div'); box.className='proj-tlb';
     const h=document.createElement('div'); h.className='proj-sec-lbl'; h.textContent='Timeline'; box.append(h);
-    const ls=projTlLog(name).map(l=>{ const rec=l.done!=null ? findDone(l.done) : null; return { at:(rec && rec.completedAt)||l.at||0, t:rec ? '✓ '+(rec.text||'(untitled)') : String(l.text||'').trim() }; })
+    const ls=projTlLog(name).map(l=>{ const rec=l.done!=null ? findDone(l.done) : null; return { l, rec, at:(rec && rec.completedAt)||l.at||0, t:rec ? '✓ '+(rec.text||'(untitled)') : String(l.text||'').trim() }; })
       .sort((a,b)=>b.at-a.at);
     // the two nearest plans first, late ones included
-    const plans=projPlans(name).sort((a,b)=>trackPlanAtMs(a)-trackPlanAtMs(b)).slice(0,2).map(t=>({ at:trackPlanAtMs(t), t:(t.doOn ? '📅 ' : 'Due: ')+(t.text||'(untitled)') }));
+    const plans=projPlans(name).sort((a,b)=>trackPlanAtMs(a)-trackPlanAtMs(b)).slice(0,2).map(t=>({ rec:t, at:trackPlanAtMs(t), t:(t.doOn ? '📅 ' : 'Due: ')+(t.text||'(untitled)') }));
     for (const l of [...plans, ...ls.slice(0,4)]){
       const row=document.createElement('div'); row.className='proj-tlb-row';
       const d=document.createElement('span'); d.className='d'; d.textContent=dayStamp(l.at).slice(5);
       const t=document.createElement('span'); t.className='t'; t.textContent=l.t.split('\n')[0]||'(image)'; if (l.t.includes('\n')) row._all=l.t;
       const fold=document.createElement('span'); fold.className='ptl-fold'; row._key='b:'+name+'|'+l.at+'|'+l.t; row.append(fold,d,t); row.title=dayStamp(l.at)+'  '+l.t+'\n\nClick to show all of it, then to open the timeline';
+      if (l.rec){ row._rec=l.rec; row._re=renderProjects; row._text=l.t; } else if (l.l && l.l.done==null) row._ff=()=>{ const pt=projectTicketOf(findProject(name)); if (pt) tlFocusLog(pt, l.l, renderProjects); };
       row.addEventListener('pointerdown', e=>e.stopPropagation());
       row.onclick=e=>{ e.stopPropagation(); openProjTimelinePop(name); };
       box.append(row);
@@ -21391,10 +21399,10 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     if (it.matches('.tl-full')){ if (fold || !(it.matches('.tt-jump, .proj-tlb-row, .tl-card') || e.target.closest('.plan-tx'))){ stop(); tlSetFull(it, false); } return; }
     if (tlIsCut(it)){ stop(); tlSetFull(it, true); }
   }, true);
-  // Right-click (or long press) on an entry of any timeline: its menu starts with "Copy this entry".
+  // Right-click (or long press) on an entry of any timeline: its menu starts with "Full screen" and "Copy this entry".
   // An entry that has no menu of its own gets one, with Edit when it can be edited.
   const TL_ENTRY='.ptl-item, .proj-tlb-row, .tl-card';
-  let tlCtx=null;   // the copy item for the right-click under way, until a menu takes it
+  let tlCtx=null;   // the items (full screen, copy) for the right-click under way, until a menu takes them
   function tlEntryText(it){
     if (it._text) return it._text; if (it._rec) return String(it._rec.text||''); if (it._all) return it._all;
     const x=tlText(it)?.cloneNode(true); x?.querySelectorAll('.ctl-tk, .tl-ed').forEach(e=>e.remove());
@@ -21403,8 +21411,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   const tlCopyItem = it => ({ label:'⧉ Copy this entry', fn:()=>navigator.clipboard.writeText(tlEntryText(it).trim()).then(()=>selToast('Copied'), ()=>selToast('Could not copy')) });
   window.addEventListener('contextmenu', e=>{
     const it=e.target.closest?.(TL_ENTRY); if (!it) return;   // a card passes its right-click on to its head: the item stays
-    tlCtx=null; if (e.target.closest('textarea, input') || !tlEntryText(it).trim()) return;
-    tlCtx=tlCopyItem(it); setTimeout(()=>{ tlCtx=null; }, 0);
+    tlCtx=null; if (e.target.closest('textarea, input')) return;
+    const own=e.target.closest('.tk-sub')||it, has=!!tlEntryText(it).trim(); if (!has && !own._ff) return;   // a note under a track's note opens itself
+    tlCtx=[{ label:'◎ Full screen', fn:()=>tlFocusEntry(own) }, ...(has ? [tlCopyItem(it)] : [])]; setTimeout(()=>{ tlCtx=null; }, 0);
   }, true);
   window.addEventListener('contextmenu', e=>{
     if (!tlCtx || e.defaultPrevented) return; const pen=e.target.closest(TL_ENTRY)?.querySelector('.tl-edit-btn');
@@ -21429,6 +21438,63 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   const setLogText = (l, v) => { if (v===String(l.text||'').trim()) return false; if (String(l.text||'').trim()) l.te=now(); l.text=v; return true; };
   let tlEditing=null;   // { id, text }: the log line being edited in a timeline; a redraw keeps the box and what was typed
   const tlEditStart = (l, rerender) => { l.id ??= newId(); tlEditing={ id:l.id, text:String(l.text||''), focus:true }; rerender(); };
+  // ── an entry in full screen (◎) ──
+  // The same screen as a journal field's. Entries are redrawn often, so it is not tied to a box on the
+  // page: it writes to what get() finds each time (a sync may have replaced the record).
+  // o: { label, text, pos, get, was, mark, saved(rec), end(changed) }; without get it is only for reading.
+  // was: the text before; emptying an entry puts that back. mark: note when it was edited (te).
+  function tlFocus(o){
+    const ta=document.createElement('textarea'), ov=[...document.querySelectorAll('.overlay')].filter(x=>x!==ffEl && x.tabIndex===-1 && x.getClientRects().length).pop();
+    const was=String(o.was||'').trim(), te=o.get && o.get()?.te;
+    ta.hidden=true; ta.dataset.label=o.label; ta.readOnly=!o.get; ta.value=String(o.text||''); ffEl.append(ta);
+    const put=()=>{
+      const e=o.get && o.get(); if (!e) return;
+      let v=ta.value.trim(); if (!v && !(e.imgs||[]).length && !e.imgLink) v=was;
+      if (v===String(e.text||'').trim()) return;
+      e.text=v;
+      if (o.mark){ if (v!==was && was) e.te=now(); else if (te) e.te=te; else delete e.te; }
+      o.saved(e);
+    };
+    ta.oninput=put;
+    ta._end=()=>{
+      put(); ta.remove(); const e=o.get && o.get();
+      if (o.end) o.end(!!e && String(e.text||'').trim()!==was, e);
+      if (ov && !ov.hidden && (!document.activeElement || document.activeElement===document.body || ffEl.contains(document.activeElement))) ov.focus({ preventScroll:true });   // Esc closes the window next
+    };
+    openFieldFocus(ta);
+    if (o.get && o.pos) ffEdit.setSelectionRange(o.pos, o.pos);
+  }
+  const sameId = (a, b) => String(a)===String(b);
+  function tlFocusLog(t, l, rerender, text, pos){
+    l.id ??= newId(); const own=()=>findTask(t.id)||t;
+    tlFocus({ label:'Timeline entry', text:text ?? l.text, pos, was:l.text, mark:true, get:()=>(own().log||[]).find(x=>sameId(x.id, l.id)),
+      saved:()=>{ touch(own()); save(); }, end:()=>{ rerender(); if (editing && sameId(editing.id, t.id) && !detail.hidden) renderLog(); } });
+  }
+  // a note of ticket t, from the timeline: kept in the note's versions and in History, as when edited there
+  function tlFocusNote(t, n, rerender){
+    const own=()=>findTask(t.id)||t, was=n.text||'';
+    tlFocus({ label:'Note', text:was, was, get:()=>(own().notes||[]).find(x=>sameId(x.id, n.id)), saved:()=>{ touch(own()); save(); },
+      end:(changed, e)=>{ if (changed){ (e.history ||= []).unshift({ t:now(), text:was }); logNoteEdit(own(), was, e.text); save(); } rerender(); if (editing && sameId(editing.id, t.id) && !detail.hidden) renderNotes(); } });
+  }
+  // an open ticket that stands on a timeline: its own text
+  function tlFocusTicket(t, rerender){
+    const was=t.text||'';
+    tlFocus({ label:'Ticket', text:was, was, get:()=>tasks.find(x=>sameId(x.id, t.id)), saved:x=>{ touch(x); save(); },
+      end:(changed, x)=>{ if (changed){ (x.history ||= []).push({ type:'text', t:now(), text:was }); save(); render(); } if (rerender) rerender(); } });
+  }
+  // The text of a note now, given the text one entry of History (number i) left it with.
+  const noteTextNow = (hs, i, v) => { for (let k=i+1; k<hs.length; k++) if (hs[k].type==='note' && String(hs[k].from||'').trim()===v) v=String(hs[k].to||'').trim(); return v; };
+  // Any entry: _ff opens the ones that can be written in; an open ticket opens its text; the rest is for reading.
+  function tlFocusEntry(it){
+    const x=it._rec;
+    if (it._ff) it._ff();
+    else if (x && tasks.includes(x) && !isProject(x)) tlFocusTicket(x, it._re);
+    else tlFocus({ label:x ? 'Completed ticket' : 'Timeline entry', text:x ? recText(x) : tlEntryText(it) });
+  }
+  function tlFullBtn(it, line){
+    const b=document.createElement('button'); b.type='button'; b.className='tl-ff-btn'; b.textContent='◎'; b.title='Read and edit this entry in full screen'; b.setAttribute('aria-label', 'Full screen');
+    b.addEventListener('pointerdown', e=>e.stopPropagation()); b.onclick=e=>{ e.stopPropagation(); it._ff(); }; line.append(b);
+  }
   // Finish the timeline row `it` of log line l, which belongs to ticket t.
   function tlLogRow(it, t, l, rerender, where){
     it._text=String(l.text||''); it._key=where+':'+t.id+':'+l.id;   // stays opened up when its text changes
@@ -21436,7 +21502,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     if (l.done!=null || !tasks.includes(t)) return;   // a completion's text is the ticket's own; a completed ticket is read-only
     if (!tlEditing || String(tlEditing.id)!==String(l.id)){
       const b=document.createElement('button'); b.type='button'; b.className='tl-edit-btn'; b.textContent='✎'; b.title='Edit this entry'; b.setAttribute('aria-label', 'Edit this entry');
-      b.onclick=e=>{ e.stopPropagation(); tlEditStart(l, rerender); }; it.querySelector('.ptl-line').append(b); return;
+      b.onclick=e=>{ e.stopPropagation(); tlEditStart(l, rerender); }; const line=it.querySelector('.ptl-line'); line.append(b);
+      it._ff=()=>tlFocusLog(t, l, rerender); tlFullBtn(it, line); return;
     }
     const st=tlEditing, box=document.createElement('div'), ta=document.createElement('textarea'), acts=document.createElement('div'); box.className='tl-box'; acts.className='tl-box-acts';
     const redraw=()=>{ rerender(); if (editing===t && !detail.hidden) renderLog(); };
@@ -21445,7 +21512,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     ta.value=st.text; ta.setAttribute('aria-label', 'Text of this entry'); ta.oninput=()=>{ st.text=ta.value; };
     ta.onkeydown=e=>{ if (e.key==='Escape' || (e.key==='Enter' && (e.ctrlKey||e.metaKey))){ e.preventDefault(); e.stopPropagation(); save1(); } };   // Esc keeps the change, as in the Log
     bindImagePaste(ta, ()=>l, ()=>{ st.text=ta.value; touch(t); save(); redraw(); });
-    btn('Save', 'Save (Ctrl+Enter or Esc)', save1); btn('Cancel', 'Leave it as it was', ()=>{ tlEditing=null; rerender(); });
+    ta._full=()=>{ const v=ta.value, at=ta.selectionStart; tlEditing=null; tlFocusLog(t, l, rerender, v, at); };
+    btn('Save', 'Save (Ctrl+Enter or Esc)', save1); btn('Cancel', 'Leave it as it was', ()=>{ tlEditing=null; rerender(); }); btn('◎ Full screen', 'Go on in full screen (Alt+F)', ta._full);
     box.append(ta, acts); box.addEventListener('contextmenu', e=>e.stopPropagation()); it.title=''; it.replaceChildren(box);
     if (st.focus) requestAnimationFrame(()=>{ if (!ta.isConnected || !ta.getClientRects().length || !st.focus) return; st.focus=false; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); box.scrollIntoView({ block:'nearest' }); });
   }
@@ -22296,7 +22364,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const card=document.createElement('div'); card.className='ptl-card';
       for (const e of d.items){
         const key=keyOf(e), open=!!e.more && projTlOpen.has(key);
-        const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':''); it._more=e.more||''; if (e.kind!=='line') it._rec=e.x;
+        const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':''); it._more=e.more||''; if (e.kind!=='line'){ it._rec=e.x; it._re=rerender; }
         // ▸ / ▾ when there is more to see; an empty slot otherwise, so the rows line up
         const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
         const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=e.kind==='plan' && !(e.x.doOn && e.x.doAt) ? '' : hhmm(e.at);
@@ -22379,8 +22447,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const key='h'+i, from=String(h.from||'').trim(), to=String(h.to||'').trim();
       if (h.type==='note'){
         // a note keeps no id in History: find it by its text
-        const n=(t.notes||[]).find(x=>String(x.text||'').trim()===(to||from));
-        if (!from) add({ at:h.t, kind:'note', ic:DSEC_ICONS.notes, head:to.split('\n')[0]||'(note)', key, jump:['note', n?.id] });
+        const nt=noteTextNow(t.history, i, to||from), n=(t.notes||[]).find(x=>String(x.text||'').trim()===nt);
+        if (!from) add({ at:h.t, kind:'note', ic:DSEC_ICONS.notes, head:(n ? nt : to).split('\n')[0]||'(note)', key, jump:['note', n?.id], n });
         else add({ at:h.t, kind:'minor', head:to ? 'Note edited' : 'Note cleared', key, jump:['note', n?.id] });
       }
       else if (h.type==='brain') add({ at:h.t, kind:'minor', head:'Brainstorm '+(!from?'added':!to?'cleared':'edited'), key, jump:['brain'] });
@@ -22487,6 +22555,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         }
         if (e.kind==='line' && !picOnly){ renderImageStrip(it, e.x, false, ()=>{}); renderLinkedImgs(it, e.x); }
         if (e.kind==='line') tlLogRow(it, t, e.x, rerender, 't');
+        else if (e.n && !e.n.edit && tasks.includes(t)){ it._ff=()=>tlFocusNote(t, e.n, rerender); tlFullBtn(it, line); }
         card.append(it);
       }
       day.append(dot,card);
@@ -22547,8 +22616,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         const from=String(h.from||'').trim(), to=String(h.to||'').trim(), key='h'+i;
         if (h.type==='note'){
           if (from) return;
-          const n=(t.notes||[]).find(x=>String(x.text||'').trim()===to);
-          add({ at:h.t, kind:'note', ic:DSEC_ICONS.notes, head:'Note: '+(to.split('\n')[0]||'(note)'), key, jump:['note', n?.id] });
+          const nt=noteTextNow(t.history, i, to), n=(t.notes||[]).find(x=>String(x.text||'').trim()===nt);
+          add({ at:h.t, kind:'note', ic:DSEC_ICONS.notes, head:'Note: '+((n ? nt : to).split('\n')[0]||'(note)'), key, jump:['note', n?.id], n });
         }
         else if (refs && h.type==='brain' && to) add({ at:h.t, kind:'note', ic:DSEC_ICONS.brainstorm, head:'Brainstorm '+(from?'edited':'added'), key, jump:['brain'] });
         else if (refs && h.type==='text') add({ at:h.t, kind:'prog', ic:'✎', head:'Title changed', key });
@@ -22624,6 +22693,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         }
         if (e.kind==='line' && !picOnly){ renderImageStrip(it, e.x, false, ()=>{}); renderLinkedImgs(it, e.x); }
         if (e.kind==='line' && (e.t.log||[]).includes(e.x)) tlLogRow(it, e.t, e.x, rerender, 'c');   // not a plan: that is a ticket
+        else if (e.n && !e.n.edit && tasks.includes(e.t)){ it._ff=()=>tlFocusNote(e.t, e.n, rerender); tlFullBtn(it, line); }
         card.append(it);
       }
       day.append(dot,card); wrap.append(day);
@@ -25073,7 +25143,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       return;
     }
     ctxNextPos=null;
-    if (tlCtx){ if (!items.some(i=>i.label==='Copy text')) items=[tlCtx, ...items]; tlCtx=null; }
+    if (tlCtx){ items=[...(items.some(i=>i.label==='Copy text') ? tlCtx.slice(0, 1) : tlCtx), ...items]; tlCtx=null; }
     closeCtxSub();
     ctxMainKeys=openCtxPanel(ctx, x, y, items);
   }
@@ -27108,6 +27178,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         if (!n.proj) sec(subs.length ? 'Notes' : '', trackSubsEl(tr, n));   // no header over a lone "+ note"
       }
       const edit=full=>{ trackOpen.add(key); trackEditNote=n.id; trackEditDraft=null; trackEditFull=!!full; renderTrackView(); };
+      it._ff=()=>edit(true);
       cbtn('✎', 'Edit this note', ()=>edit(false));
       cbtn('◎', 'Edit this note in full screen', ()=>edit(true));
       cbtn('⧉', 'Copy its text, and the notes under it', b=>copyNoteText(b, trackNoteText(tr, n)));
@@ -27302,6 +27373,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         row.append(tm, tx);
         if (!picOnly){ renderImageStrip(row, s, false, ()=>{}); renderLinkedImgs(row, s); }
         { const m=editedMark(s, s.at); if (m) tx.append(m); }
+        row._ff=()=>{ trackEditNote=s.id; trackEditDraft=null; trackEditFull=true; renderTrackView(); };
         row.title='Click to edit · right-click for more';
         row.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; ev.stopPropagation(); trackEditNote=s.id; trackEditDraft=null; renderTrackView(); };
         row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
@@ -34095,6 +34167,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     if (ffEditable) ffSetRendered(true);
   }, true);
   function ffLabel(t){
+    if (t.dataset.label) return t.dataset.label;
     if (t.tagName==='TEXTAREA'){
       const l=t.closest('.jr-sec')?.querySelector(':scope > .jr-lbl');
       if (l) return l.firstChild.textContent;
@@ -34151,6 +34224,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       src.dispatchEvent(new Event('blur'));
       urgentPush=true; save();
     }
+    if (src && src._end) src._end();   // a timeline entry (tlFocus)
   }
   // typing goes through the real box's own input handler, so it saves and resizes as usual
   ffEdit.addEventListener('input', ()=>{
@@ -34167,6 +34241,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     if (e.key==='Escape' || (e.key==='Enter' && ffEdit.hidden && !e.target.closest('#ff-render, #ff-comp-bar, #ff-size'))){ e.preventDefault(); e.stopPropagation(); closeFieldFocus(); }
   });
   ffEl.addEventListener('pointerdown', e=>{ if (!e.target.closest('.tf-box')) closeFieldFocus(); });
+  $('#ff-done').onclick=closeFieldFocus;   // touch screens have no Esc
   $('#ff-comp').onclick=()=>completeFromDetail();
   $('#ff-comp-more').onclick=e=>{ e.stopPropagation(); openCompleteMenu(e.currentTarget.getBoundingClientRect()); };
   ffBtn.addEventListener('pointerdown', e=>e.stopPropagation());
@@ -34178,6 +34253,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   // e.g. Alt+F (or :full in Vim) in a brainstorm opens it full screen; again returns to it.
   function fieldFocusToggle(t){
     if (!ffEl.hidden && (!t || t.id==='ff-edit' || ffEl.contains(t))){ closeFieldFocus(); return true; }
+    if (t && t._full){ t._full(); return true; }   // the edit box of a timeline entry
     if (canFieldFocus(t)){ openFieldFocus(t); return true; }
     return false;
   }
