@@ -4431,6 +4431,21 @@
   .bk-cplist input{ flex:0 0 auto; width:auto; margin:3px 0 0; accent-color:var(--accent); }
   .bk-cplist .bk-cpg{ font-weight:800; margin-top:4px; }
   .bk-cplist .bk-cpb{ padding-left:26px; }
+  .imp-ov .sheet{ width:min(720px, calc(100% - 16px)); max-width:none; max-height:calc(100dvh - 24px); display:flex; flex-direction:column; overflow:hidden; }
+  .imp-bar, .imp-chips{ display:flex; flex-wrap:wrap; gap:6px; }
+  .imp-bar[hidden]{ display:none; }
+  .imp-ov .rl-btn{ padding:6px 10px; font-size:12px; opacity:1; } .imp-ov .rl-btn.on{ background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+  .imp-mid{ flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:10px; margin-top:10px; scrollbar-color:color-mix(in srgb, var(--muted) 60%, transparent) transparent; }
+  .imp-mid > *{ flex:0 0 auto; }
+  .imp-msg{ font:700 13px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--ink); } .imp-msg.bad, .imp-e{ color:#e0605f; }
+  .imp-ta{ width:100%; box-sizing:border-box; height:180px; resize:vertical; font:12px/1.5 ui-monospace,monospace; background:var(--surface-2); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:8px; }
+  .imp-ta[hidden]{ display:none; }
+  .imp-row{ display:flex; gap:9px; align-items:flex-start; padding:7px 4px; border-bottom:1px solid var(--line); cursor:pointer; font:500 13px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--ink); }
+  .imp-row input{ flex:0 0 auto; width:auto; margin:3px 0 0; accent-color:var(--accent); } .imp-row.no{ cursor:default; } .imp-row.no .imp-t{ opacity:.6; }
+  .imp-b{ min-width:0; overflow-wrap:anywhere; } .imp-t{ font-weight:700; } .imp-k{ font-weight:600; color:var(--muted); margin-right:4px; } .imp-s{ color:var(--ink-soft); font-size:12px; } .imp-e, .imp-w{ font-size:12px; } .imp-w{ color:#d79a3c; }
+  .imp-fmt{ display:flex; flex-direction:column; gap:8px; } .imp-fmt[hidden]{ display:none; } .imp-fh{ font:800 11px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-top:6px; }
+  .imp-help{ font:500 12.5px/1.5 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); }
+  .imp-pre{ margin:0; max-height:260px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:11.5px/1.5 ui-monospace,monospace; color:var(--ink); background:var(--surface-2); border:1px solid var(--line); border-radius:8px; padding:8px; scrollbar-color:var(--line) transparent; }
   .cp-det label{ display:flex; align-items:flex-start; gap:8px; padding:10px 4px 0; margin-top:6px; border-top:1px solid var(--line); cursor:pointer; font:600 13px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--ink); }
   .cp-det input{ flex:0 0 auto; width:auto; margin:2px 0 0; accent-color:var(--accent); }
   .bk-prow{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
@@ -5646,6 +5661,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     <button id="b-created" class="tbtn" title="Created — every ticket by the day it was made (live, completed and forgotten)">Created</button>
     <button id="b-someday" class="tbtn" title="Someday / Distant — kept forever, never shown or counted elsewhere">Someday</button>
     <button id="b-copylists" class="tbtn" title="Copy lists as plain text: any tier, all active tickets, Someday, Forgotten, Completed, projects, notes…">⧉ Copy</button>
+    <button id="b-import" class="tbtn" title="Import journal entries, projects, tickets, upcoming, track entries and more from JSON on the clipboard">⤓ Import</button>
     <!-- REMNANT: <button id="b-update" class="tbtn">Forget</button> — the sweep runs on its own every minute -->
     <!-- REMNANT: Save / Load / Clear all buttons — Save and Load now live in Settings ▸ Data; Clear all is gone -->
     <button id="streak" class="tbtn cold"><span id="streak-ico" aria-hidden="true">🔥</span><span id="streak-n">0</span><span id="streak-left"></span></button>
@@ -20477,6 +20493,396 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     sh.append(h, list, det, acts); document.body.append(ov); sync();
     addEventListener('keydown', key, true); go.focus();
   }
+  // ── import from JSON ──
+  // Text on the clipboard → a list of what is in it → the items ticked are added. One paste can hold
+  // any number of items of any mix: one object, a list, or lists by kind, e.g.
+  //   [{ "type":"ticket", "title":"Buy milk" }, { "type":"journal", "day":"2026-12-24", "essay":"…" }]
+  //   { "tickets":[…], "journal":[…] }
+  // Nothing already here is replaced: journal text is added under what the day has.
+  const impKey = s => String(s).toLowerCase().replace(/[^a-z0-9]/g,'');
+  // one list: the kinds, in the order they are added (a project before the tickets that name it)
+  const IMPORT_KINDS={
+    project:{ label:'Project', ico:'▤', alias:['projects','projectcard'], sample:[
+      { type:'project', name:'Kitchen renovation', doneWhen:'The new kitchen is in use', due:'2027-03-31', started:'2026-12-20', category:'life', importance:'high', progress:10, tags:['home'],
+        brainstorm:'Budget first, then quotes', notes:['Neighbour used a good plumber'], tickets:['Measure the kitchen', { title:'Ask three firms for quotes', tier:'A', due:'2027-01-10' }] },
+      { type:'project', name:'Learn to sail' } ],
+      help:'Only name is needed. importance: highest, high, medium, low, lowest. tickets: titles, or tickets in full. If the project exists, its new tickets and notes are added to it.' },
+    ticket:{ label:'Ticket', ico:'☐', alias:['tickets','task','tasks','todo','todos'], sample:[
+      { type:'ticket', title:'Renew passport', details:'More lines under the title', tier:'A', category:'life', project:'Kitchen renovation', doOn:'2026-12-30', at:'14:30', due:'2027-01-15',
+        important:true, urgent:false, star:true, status:['waiting'], waitingOn:'City office', progress:20, tags:['errand'], brainstorm:'What to bring', notes:['First note','Second note'] },
+      { type:'ticket', title:'Buy milk' }, { type:'ticket', title:'Learn the cello', tier:'Someday' } ],
+      help:'Only title is needed. tier: S, A, B, C, D, E, Backlog or Someday (none = Backlog). status: doing, waiting, researching, done.' },
+    upcoming:{ label:'Upcoming', ico:'📅', alias:['upcomings','event','events'], sample:[
+      { type:'upcoming', title:'Dentist', doOn:'2027-01-08', at:'09:30' }, { type:'upcoming', title:'Tax form', due:'2027-01-31', tier:'S' } ],
+      help:'A ticket with a day: doOn (with an optional time, at) or due, or both. All the ticket fields work too. If you already have a ticket with this title, only its days are set.' },
+    journal:{ label:'Journal', ico:'✎', alias:['journals','journalentry','journalentries','day','days'], sample:[
+      { type:'journal', day:'2026-12-23', doneAtWork:'Finished the report', doneElsewhere:'Cooked dinner', timeLogs:'09:00 gym', people:[{ name:'Ann', text:'Lunch, talked about the move' }],
+        rememberFromWork:'…', rememberFromElsewhere:'…', capture:['A fact worth keeping'], lookOut:['Rent goes up in March'], mantras:['Be kind'], letterToMyself:'…', letters:[{ to:'Mum', text:'…' }],
+        mood:1, feeling:'Calm', why:'Slept well', essay:'…', plans:'…', parenting:'…', faith:'…', reading:[{ book:'Piranesi', chapter:'3', text:'…' }], others:'…' },
+      { type:'journal', day:'2026-12-24', essay:'A second day. Add as many days as you like.' },
+      { type:'journal', week:'2026-W52', title:'Launch week', note:'Went well' }, { type:'journal', month:'2026-12', title:'December', note:'…' } ],
+      help:'day, and any of the fields. mood: -2 to 2. For a week, month or year: title and note. Text is added under what is already written that day.' },
+    track:{ label:'Track entry', ico:'⟿', alias:['tracks','trackentry','trackentries'], sample:[
+      { type:'track', track:'Car', day:'2026-12-20', text:'Oil change, 45,000 km' }, { type:'track', track:'Health', entries:[{ day:'2026-11-02', text:'Flu shot' }, { day:'2026-12-10', text:'Blood test', subtrack:'Check-ups' }] } ],
+      help:'track and text. No day = today. A track or subtrack that does not exist yet is made.' },
+    reminder:{ label:'Reminder', ico:'🔔', alias:['reminders'], sample:[
+      { type:'reminder', text:'Sell some when the price runs up', notes:['Not more than a tenth'] }, { type:'reminder', text:'Ask before agreeing' } ], help:'Only text is needed.' },
+    recurring:{ label:'Recurring', ico:'↻', alias:['recurrings','recurringrule','rule','rules'], sample:[
+      { type:'recurring', title:'Check the mailbox', every:2, unit:'week', start:'2027-01-04', tier:'B', category:'life' }, { type:'recurring', title:'Pay rent', every:1, unit:'month' } ],
+      help:'unit: day, week or month. start is the day of the first ticket; without it, one interval from now.' },
+    refnote:{ label:'Reference note', ico:'❖', alias:['refnotes','referencenote','referencenotes','rn'], sample:[
+      { type:'referenceNote', text:'How sleep works\nThe body needs…', category:'life', tags:['health'], notes:['From a talk'], star:true }, { type:'referenceNote', text:'A second note' } ], help:'Only text is needed; its first line is the title.' },
+    book:{ label:'Book', ico:'📖', alias:['books'], sample:[
+      { type:'book', title:'Piranesi', author:'Susanna Clarke', year:'2020', status:'up next', note:'Why I want to read it' }, { type:'book', title:'Emma', status:'finished', started:'2026-10-01', finished:'2026-11-12' } ],
+      help:'status: up next (also when left out), reading or finished. progress: 0 to 100.' },
+  };
+  const impKindOf = s => { const k=impKey(s); return Object.keys(IMPORT_KINDS).find(n=>n===k || IMPORT_KINDS[n].alias.includes(k)) || null; };
+  // the journal's fields by the names a file may use; the app's own field names work too
+  const IMP_JR={ doneatwork:'donework', donework:'donework', doneelsewhere:'done', done:'done', timelogs:'fieldlogs', fieldlogs:'fieldlogs', rememberfromwork:'work', work:'work',
+    rememberfromelsewhere:'elsewhere', elsewhere:'elsewhere', lettertomyself:'etc', etc:'etc', essay:'essay', plans:'ramble', ramblingplans:'ramble', ramble:'ramble', parenting:'parenting', faith:'faith',
+    others:'others', allothers:'others', feeling:'okFeeling', okfeeling:'okFeeling', why:'okWhy', okwhy:'okWhy' };
+  // "2026-12-30", or today / tomorrow / yesterday; null when it is no real day
+  function impDay(v){
+    const s=String(v??'').trim().toLowerCase(), i=['yesterday','today','tomorrow'].indexOf(s);
+    if (i>=0) return ymdAdd(ymdToday(), i-1);
+    const m=/^(\d{4}-\d{2}-\d{2})(?:[t ].*)?$/.exec(s); if (!m) return null;
+    return dayKeyOf(dayKeyToMs(m[1]))===m[1] ? m[1] : null;
+  }
+  // The JSON in a text: as it is, in ``` fences, or with other words around it.
+  function impParse(text){
+    const s=String(text||'').replace(/^\uFEFF/,'').trim();
+    if (!s) throw new Error('There is no text to import.');
+    let first=null;
+    const tidy=x=>x.replace(/[“”]/g,'"').replace(/,\s*([\]}])/g,'$1');   // curly quotes, a comma before a closing bracket
+    const go=x=>{ try{ return { v:JSON.parse(x) }; }catch(e){ first ||= e; } try{ return { v:JSON.parse(tidy(x)) }; }catch(_){ return null; } };
+    const whole=go(s); if (whole) return whole.v;
+    const fenced=[...s.matchAll(/```[a-z]*\s*\n([\s\S]*?)```/gi)].map(m=>go(m[1].trim()));
+    if (fenced.length && fenced.every(Boolean)) return fenced.length===1 ? fenced[0].v : fenced.flatMap(f=>f.v);
+    const a=s.search(/[\[{]/), b=Math.max(s.lastIndexOf(']'), s.lastIndexOf('}'));
+    if (a<0 || b<a) throw new Error('This is not JSON. Pick a kind below to see its format.');
+    const cut=(a>0 || b<s.length-1) && go(s.slice(a, b+1)); if (cut) return cut.v;
+    // one object per line
+    const lines=s.split('\n').map(l=>l.trim()).filter(Boolean).map(go); if (lines.length>1 && lines.every(Boolean)) return lines.map(l=>l.v);
+    throw new Error('The JSON has a mistake in it: '+first.message);
+  }
+  // → [{ kind, o }]. pick: the kind to use when an item does not say and its fields do not tell.
+  function impFlatten(v, pick){
+    const out=[], isObj=x=>x && typeof x==='object' && !Array.isArray(x), dayMap=o=>isObj(o) && Object.keys(o).length>0 && Object.keys(o).every(k=>impDay(k) && isObj(o[k]));
+    const guess=o=>{ const k=new Set(Object.keys(o).map(impKey)), has=(...a)=>a.some(x=>k.has(x));
+      return has('track','trackname') ? 'track' : has('every','unit') ? 'recurring' : has('author') ? 'book' : has('tickets','donewhen','definitionofdone') ? 'project'
+        : has('week','month','year') || (has('day','date') && !has('title','name')) ? 'journal' : has('name') && !has('title') ? 'project'
+        : has('doon','due') ? 'upcoming' : pick && pick!=='journal' && pick!=='track' ? pick : 'ticket'; };
+    const walk=(x, kind)=>{
+      if (Array.isArray(x)){ for (const y of x) walk(y, kind); return; }
+      if (typeof x==='string' && x.trim()){ out.push({ kind:kind||(pick && !['journal','track'].includes(pick) ? pick : 'ticket'), o:{ title:x } }); return; }
+      if (!isObj(x)){ out.push({ kind:null, o:{}, err:'not an item: '+String(JSON.stringify(x)).slice(0,40) }); return; }
+      if (x.kind==='tier-table') throw new Error('This is a whole saved table. Load it with Settings ▸ Import JSON instead.');
+      if (dayMap(x)){ for (const d in x) walk({ day:d, ...x[d] }, 'journal'); return; }
+      const said=x.type ?? null, keys=Object.keys(x).filter(k=>k!=='type');
+      // lists by kind: every key names a kind and holds a list (or days)
+      if (said==null && !kind && keys.length && keys.every(k=>impKindOf(k) && x[k] && typeof x[k]==='object')){ for (const k of keys) walk(x[k], impKindOf(k)); return; }
+      const k=said!=null ? impKindOf(said) : kind;
+      if (said!=null && !k){ out.push({ kind:null, o:x, err:'unknown type “'+String(said).slice(0,30)+'”' }); return; }
+      if (k && Array.isArray(x.items) && keys.length===1){ walk(x.items, k); return; }
+      const kd=k||guess(x);
+      // several entries of one track in one object
+      if (kd==='track' && Array.isArray(x.entries)){ const { entries, ...rest }=x; for (const e of entries) out.push({ kind:kd, o:isObj(e) ? { ...rest, ...e } : { ...rest, text:e } }); return; }
+      out.push({ kind:kd, o:x });
+    };
+    walk(v, null);
+    return out;
+  }
+  // What one item would do: { kind, title, sub, warn:[], err, go(U) }. Nothing is changed until go();
+  // it pushes onto U what takes it back. ctx is shared by one import: titles seen, projects to come.
+  function impPlan({ kind, o, err }, ctx){
+    const f={}, used=new Set(['type']), warn=[], sub=[];
+    for (const k of Object.keys(o)) f[impKey(k)] ??= o[k];
+    const raw=(...names)=>{ for (const n of names){ used.add(n); if (f[n]!=null && f[n]!=='') return f[n]; } return null; };
+    const str=(...n)=>{ const v=raw(...n); return v==null ? '' : typeof v==='object' ? (warn.push(n[0]+' must be text'), '') : String(v).replace(/\r\n?/g,'\n').trim(); };
+    const list=(...n)=>{ const v=raw(...n); return v==null ? [] : (Array.isArray(v) ? v : [v]).filter(x=>x!=null && x!==''); };
+    const texts=(...n)=>list(...n).map(x=>String(typeof x==='object' ? x.text??x.title??'' : x).trim()).filter(Boolean);
+    const day=(...n)=>{ const v=raw(...n); if (v==null) return null; const d=impDay(v); if (!d) warn.push(n[0]+' “'+String(v).slice(0,20)+'” is not a day (use YYYY-MM-DD)'); return d; };
+    const yes=n=>{ const v=raw(n); return v==null ? null : v===true || v===1 || /^(true|yes|high|1)$/i.test(String(v)); };
+    const cat=()=>{ const v=str('category','cat'); if (!v) return null; const c=allCats().find(c=>c.key===v || c.label.toLowerCase()===v.toLowerCase()); if (!c) warn.push('no category “'+v+'”, left out'); else sub.push(c.label); return c ? c.key : null; };
+    const pc=()=>{ const v=raw('progress'); if (v==null) return 0; const n=parseFloat(v); if (!isFinite(n)){ warn.push('progress is not a number'); return 0; } sub.push(snapPct(n)+'%'); return snapPct(n); };
+    const note=t=>({ id:noteSeq++, text:t, hl:0, color:null, expanded:false, history:[], at:now() });
+    const tags=()=>[...new Set(texts('tags','tag').flatMap(t=>t.split(/[\s,]+/)).map(normTag).filter(Boolean))];
+    const done=(title, go)=>{
+      const left=Object.keys(o).filter(k=>!used.has(impKey(k))); if (left.length && !err) warn.push('not used: '+left.slice(0,5).join(', ')+(left.length>5 ? '…' : ''));
+      return { kind, title:(title||'(no title)').split('\n')[0].slice(0,140), sub:sub.filter(Boolean).join(' · '), warn, err, go };
+    };
+    if (err) return done(String(o.title||o.name||''), null);
+    const fail=(title, why)=>{ err=why; return done(title, null); };
+    const tk=titleKey;
+
+    // the fields of a ticket → a function that makes it (project: the project it goes into, if any)
+    const ticketPlan=()=>{
+      const title=str('title','text','name'), more=str('details','detail','description'), tierV=str('tier'), tier=tierV.toUpperCase();
+      const some=/^someday/i.test(tierV) || !!yes('someday'), tr=TIER_UNIVERSE.includes(tier) ? tier : null;
+      if (tierV && !tr && !some && tier!=='BACKLOG' && tier!=='BL') warn.push('no tier “'+tierV+'”, so Backlog');
+      sub.push(some ? 'Someday' : tr ? 'Tier '+tr : 'Backlog');
+      const x={ category:cat() }, pn=str('project');
+      x.doOn=day('doon','do'); x.due=day('due','deadline');
+      const at=str('at','time','doat')||(/[t ](\d{2}:\d{2})/i.exec(String(f.doon??''))||[])[1]||'';
+      const hm=/^(\d{1,2}):(\d{2})$/.exec(at); x.doAt=x.doOn && hm && +hm[1]<24 && +hm[2]<60 ? hm[1].padStart(2,'0')+':'+hm[2] : null;
+      if (at && !x.doAt) warn.push(x.doOn ? 'time “'+at.slice(0,12)+'” is not HH:MM' : 'a time needs a doOn day');
+      if (x.doOn) sub.push('do on '+x.doOn+(x.doAt ? ' '+x.doAt : '')); if (x.due) sub.push('due '+x.due);
+      const im=yes('important'), ur=yes('urgent');
+      x.emImportance=im==null ? null : im ? 'high' : 'low'; x.emUrgency=ur==null ? null : ur ? 'high' : 'low';
+      if (yes('star') || yes('starred')){ x.highlight=1; x.emImportance='high'; }
+      const st=texts('status','flags').map(s=>s.toLowerCase()); x.special=st.filter(s=>SPECIALS[s]);
+      if (st.length>x.special.length) warn.push('no status “'+st.find(s=>!SPECIALS[s])+'”');
+      x.waitingOn=str('waitingon'); x.tags=tags(); x.brain=str('brainstorm','brain'); x.progress=pc();
+      const notes=texts('notes','note');
+      if (notes.length) sub.push(notes.length+' note'+(notes.length>1 ? 's' : ''));
+      return { title, x, tr, some, pn, make:(U, proj)=>{
+        const t=newTask(title+(more ? '\n'+more : ''), tr, { ...x, special:x.special.filter(s=>s!=='doing' || doingRoom(null, true)), notes:notes.map(note) });
+        if (t.progress){ t.progressAt=now(); progLog(t); }
+        if (proj && !some){ t.project=proj.name; t.projectOrder=Math.max(0, ...projectMembers(proj.name).map(m=>m.projectOrder||0))+1000; }
+        syncDoneAt(t); (some ? someday : tasks).push(t);
+        U.push(()=>{ if (!findTask(t.id) && !someday.some(y=>y.id===t.id)) return false; detachChildrenOf(t.id); tasks=tasks.filter(y=>y.id!==t.id); someday=someday.filter(y=>y.id!==t.id); tombstone(t.id, 'gone'); });
+        return t;
+      } };
+    };
+    const dupTicket=t=>duplicateTitleOf(t) || [...tasks, ...someday].find(y=>tk(firstLine(y.text))===tk(t));   // details under the title do not make it another ticket
+    // a project by name: one that is here, or a new one of that name
+    const projHere=n=>projects.find(p=>tk(p.name)===tk(n));
+    const makeProject=(U, name, extra)=>{
+      const p=Object.assign(newProject(uniqueProjectName(name)), { category:null }, extra); projects.push(p); ensureProjectTickets();
+      U.push(()=>{ if (!findProject(p.name)) return false; removeProject(p.name); });
+      return p;
+    };
+
+    if (kind==='ticket' || kind==='upcoming'){
+      const T=ticketPlan(); if (!T.title) return fail('', 'it has no title');
+      if (kind==='upcoming' && !T.x.doOn && !T.x.due) return fail(T.title, 'it needs a doOn or a due day');
+      const had=dupTicket(T.title);
+      if (had && kind==='upcoming' && !isNote(had) && !isProject(had)){
+        sub.length=0; sub.push('you have this ticket: sets '+[T.x.doOn && 'do on '+T.x.doOn+(T.x.doAt ? ' '+T.x.doAt : ''), T.x.due && 'due '+T.x.due].filter(Boolean).join(', '));
+        return done(T.title, U=>{ const t=findTask(had.id)||had, b=[t.doOn||null, t.doAt||null, t.due||null];
+          if (T.x.doOn){ setDoOn(t, T.x.doOn); setDoAt(t, T.x.doAt); } if (T.x.due) setDue(t, T.x.due);
+          U.push(()=>{ const u=findTask(had.id)||had; setDoOn(u, b[0]); setDoAt(u, b[1]); setDue(u, b[2]); }); });
+      }
+      if (had || ctx.seen.has('t:'+tk(T.title))) return fail(T.title, had ? 'you already have a ticket with this title' : 'the same title is in this import twice');
+      ctx.seen.add('t:'+tk(T.title));
+      if (T.pn){ if (T.some) warn.push('a Someday ticket has no project'); else sub.push('project '+T.pn+(projHere(T.pn) || ctx.seen.has('p:'+tk(T.pn)) ? '' : ' (will be made)')); }
+      return done(T.title, U=>T.make(U, T.pn && !T.some ? ctx.made.get(tk(T.pn)) || projHere(T.pn) || (()=>{ const p=makeProject(U, T.pn); ctx.made.set(tk(T.pn), p); return p; })() : null));
+    }
+    if (kind==='project'){
+      const name=str('name','title','project').split('\n')[0]; if (!name) return fail('', 'it has no name');
+      if (ctx.seen.has('p:'+tk(name))) return fail(name, 'the same project is in this import twice');
+      ctx.seen.add('p:'+tk(name));
+      const had=projHere(name), kids=[], bad=[];
+      for (const c of list('tickets','tasks')){
+        const r=impPlan({ kind:'ticket', o:typeof c==='object' ? { ...c, project:undefined } : { title:c } }, ctx);
+        if (r.go) kids.push({ r, o:c }); else bad.push(r.title+': '+r.err);
+        for (const w of r.warn) warn.push(r.title.slice(0,30)+': '+w);
+      }
+      for (const b of bad) warn.push('left out: '+b);
+      const notes=texts('notes','note'), dod=str('donewhen','definitionofdone','dod'), due=day('due','deadline'), c=cat(), pr=pc(), brain=str('brainstorm','brain','description'), tg=tags(), imp=str('importance','priority').toLowerCase();
+      let since=day('started','start','created'); if (since && since>ymdToday()){ warn.push('started is in the future, left out'); since=null; }
+      if (imp && !PRIORITY[imp]) warn.push('no importance “'+imp+'”'); if (due) sub.push('due '+due); if (PRIORITY[imp]) sub.push(PRIORITY[imp].label+' importance');
+      if (kids.length) sub.push(kids.length+' ticket'+(kids.length>1 ? 's' : '')); if (notes.length) sub.push(notes.length+' note'+(notes.length>1 ? 's' : ''));
+      if (had){
+        if (!kids.length && !notes.length) return fail(name, 'you already have a project with this name');
+        sub.length=0; sub.push('you have this project: adds '+[kids.length && kids.length+' ticket'+(kids.length>1 ? 's' : ''), notes.length && notes.length+' note'+(notes.length>1 ? 's' : '')].filter(Boolean).join(' and ')+', the rest stays as it is');
+      }
+      return done(name, U=>{
+        const p=had ? findProject(had.name)||had : makeProject(U, name, { dod, due, category:c, priority:PRIORITY[imp] ? imp : null, progress:pr, progressAt:pr ? now() : null, ...(since ? { createdAt:dayKeyToMs(since) } : {}) });
+        ctx.made.set(tk(name), p);
+        const pt=projectTicketOf(p);
+        if (pt){
+          const add=notes.map(note), ids=new Set(add.map(n=>n.id)); pt.notes=[...(pt.notes||[]), ...add];
+          if (!had){ pt.brain=brain; pt.tags=tg; if (since) pt.createdAt=p.createdAt; if (pr){ pt.progress=pr; pt.progressAt=p.progressAt; progLog(pt); } }
+          else if (add.length) U.push(()=>{ const q=findTask(pt.id); if (!q) return false; q.notes=q.notes.filter(n=>!ids.has(n.id)); touch(q); });
+          touch(pt);
+        }
+        // the tickets go in as tickets of this project
+        for (const k of kids){ const t=k.r.go(U); if (t && !someday.includes(t)){ t.project=p.name; t.projectOrder=Math.max(0, ...projectMembers(p.name).filter(m=>m!==t).map(m=>m.projectOrder||0))+1000; } }
+      });
+    }
+    if (kind==='journal'){
+      const scope=['week','month','year'].find(s=>f[s]!=null);
+      if (scope){
+        const key=String(raw(scope)).trim().toUpperCase(), ok={ week:/^\d{4}-W\d{2}$/, month:/^\d{4}-\d{2}$/, year:/^\d{4}$/ }[scope].test(key) && periodKeyOf(scope, periodKeyToMs(scope, key))===key;
+        if (!ok) return fail(key, scope+' must look like '+{ week:'2026-W52', month:'2026-12', year:'2026' }[scope]);
+        const title=str('title'), nt=str('note','text','notes'); if (!title && !nt) return fail(periodLabel(scope, key), 'it needs a title or a note');
+        const e=periodEntry(scope, key, false); sub.push([title && (e.title||'').trim() && e.title.trim()!==title ? 'title is kept as “'+e.title.trim()+'”' : title, nt && 'note'].filter(Boolean).join(' · '));
+        return done(periodLabel(scope, key), U=>{ const had=periods[scope]?.[key], b=had ? { ...had } : null, x=periodEntry(scope, key, true);
+          if (title && !(x.title||'').trim()) x.title=title;
+          if (nt && !(x.note||'').includes(nt)) x.note=(x.note||'').trim() ? x.note.trimEnd()+'\n\n'+nt : nt;
+          const aft=JSON.stringify(x);
+          U.push(()=>{ if (JSON.stringify(periods[scope]?.[key])!==aft) return false; if (b) periods[scope][key]=b; else delete periods[scope][key]; }); });
+      }
+      const k=day('day','date'); if (!k) return fail(String(f.day??f.date??''), f.day!=null || f.date!=null ? 'the day is not YYYY-MM-DD' : 'it has no day');
+      warn.length=0;
+      const T={}, L=[], put=(fld, label, items, same, make)=>{ if (items.length) L.push({ fld, items, same, make }); };
+      for (const n in IMP_JR) if (f[n]!=null){ const t=Array.isArray(f[n]) ? (used.add(n), f[n].filter(x=>typeof x!=='object').join('\n').trim()) : str(n); if (t) T[IMP_JR[n]]=T[IMP_JR[n]] ? T[IMP_JR[n]]+'\n\n'+t : t; }
+      const objs=(...n)=>list(...n).map(x=>typeof x==='object' ? x : { text:String(x) }), S=v=>v==null ? '' : String(v).trim();
+      put('people', '', objs('people').map(x=>({ name:S(x.name), text:S(x.text) })).filter(x=>x.name||x.text), (a,b)=>S(a.name)===b.name && S(a.text)===b.text, x=>({ pid:newId(), name:x.name, text:x.text, noName:!x.name }));
+      put('letters', '', objs('letters','letter').map(x=>({ to:S(x.to), text:S(x.text) })).filter(x=>x.to||x.text), (a,b)=>S(a.to)===b.to && S(a.text)===b.text, x=>({ lid:newId(), ...x }));
+      put('mantras', '', texts('mantras','mantra').map(text=>({ text })), (a,b)=>S(a.text)===b.text, x=>({ mid:newId(), ...x }));
+      put('remember', '', texts('capture','remember','captureinformation').map(text=>({ text })), (a,b)=>S(a?.text)===b.text, x=>({ rid:newId(), ...x }));
+      put('lookout', '', texts('lookout').map(text=>({ text })), (a,b)=>S(a?.text)===b.text, x=>({ rid:newId(), ...x }));
+      const rd=[];
+      for (const x of objs('reading','books')){ const nm=S(x.book??x.title), b=books.find(b=>tk(b.title)===tk(nm));
+        if (nm && (b || ctx.seen.has('b:'+tk(nm)))) rd.push({ nm, chapter:S(x.chapter), text:S(x.text) }); else warn.push('no book “'+nm+'” on your list, so that reading note is left out'); }
+      const mv=raw('mood'), mood=mv==null ? null : MOOD_SCALE.includes(+mv) ? +mv : (warn.push('mood must be -2 to 2'), null);
+      if (mood!=null && moodOf(journal[k])!=null && moodOf(journal[k])!==mood) warn.push('the mood already set that day is kept');
+      const n=Object.keys(T).length+L.length+(rd.length ? 1 : 0)+(mood!=null ? 1 : 0);
+      if (!n) return fail(dayLabel(k), 'it has no journal fields');
+      sub.push(n+' field'+(n>1 ? 's' : ''), !entryIsEmpty(journal[k]) || ctx.seen.has('j:'+k) ? 'added to what is there' : 'new day'); ctx.seen.add('j:'+k);
+      return done(dayLabel(k), U=>{
+        const b=journal[k] ? JSON.stringify(journal[k]) : null, e=journalEntry(k, true);
+        for (const x in T){ const c=String(e[x]||''); if (!c.includes(T[x])) e[x]=c.trim() ? c.trimEnd()+'\n\n'+T[x] : T[x]; }
+        for (const { fld, items, same, make } of L){ const cur=(e[fld]||[]).slice(); for (const x of items) if (!cur.some(a=>a && same(a, x))) cur.push(make(x)); e[fld]=cur; }
+        for (const r of rd){ const bk=books.find(b=>tk(b.title)===tk(r.nm)); if (!bk) continue; const cur=(e.books||[]).slice(), at=cur.findIndex(x=>String(x.id)===String(bk.id));
+          if (at<0) cur.push({ id:bk.id, text:r.text, chapter:r.chapter });
+          else { const c=cur[at]; cur[at]={ ...c, chapter:c.chapter||r.chapter, text:!r.text || (c.text||'').includes(r.text) ? c.text : (c.text||'').trim() ? c.text.trimEnd()+'\n\n'+r.text : r.text }; }
+          e.books=cur; }
+        if (mood!=null){ if (moodOf(e)==null){ e.mood=mood; delete e.ok; } }
+        const aft=JSON.stringify(e);
+        // a day written in or synced since is left alone
+        U.push(()=>{ if (JSON.stringify(journal[k])!==aft) return false; if (b) journal[k]=JSON.parse(b); else delete journal[k]; });
+      });
+    }
+    if (kind==='track'){
+      const nm=str('track','trackname','name'), text=str('text','note','title'), sn=str('subtrack','sub'); let d=day('day','date');
+      if (!nm) return fail(text, 'it has no track'); if (!text) return fail(nm, 'it has no text');
+      if (!d && (f.day!=null || f.date!=null)) return fail(nm+': '+text, 'the day is not YYYY-MM-DD');
+      d ||= ymdToday();
+      const here=()=>liveTracks().find(t=>tk(t.name)===tk(nm)), subOf=t=>trackSubs(t).find(s=>tk(s.name)===tk(sn)), tr=here();
+      const key='k:'+tk(nm)+'|'+d+'|'+text;
+      if (ctx.seen.has(key) || (tr && tr.notes.some(n=>!n.off && n.day===d && (n.text||'').trim().startsWith(text)))) return fail(nm+': '+text, 'this entry is already on the track');
+      ctx.seen.add(key); sub.push(d, tr || ctx.seen.has('tr:'+tk(nm)) ? '' : 'a new track will be made', sn && 'subtrack '+sn+(tr && subOf(tr) ? '' : ' (will be made)')); ctx.seen.add('tr:'+tk(nm));
+      return done(nm+': '+text, U=>{
+        const n=now(); let t=here();
+        if (!t){ t=newTrack(nm); tracks.push(t); const id=t.id; U.push(()=>{ const x=trackById(id); if (!x) return false; x.deletedAt=now(); }); }
+        let s=sn ? subOf(t) : null;
+        if (sn && !s){ const c=new Set([t.color, ...trackSubs(t).map(x=>x.color)]); s={ id:newId(), name:sn, color:TRACK_COLORS.find(x=>!c.has(x))||TRACK_COLORS[0], off:null, ed:n }; (t.subs ||= []).push(s);
+          const sid=s.id, tid=t.id; U.push(()=>{ const x=(tracks.find(y=>y.id===tid)?.subs||[]).find(y=>y.id===sid); if (x) x.off=x.ed=now(); }); }
+        const e={ id:newId(), day:d, text:trackTagged(t, s, text), at:n, ed:n, off:null, jday:null, imgs:[], sub:s ? s.id : null }; t.notes.push(e);
+        const tid=t.id; U.push(()=>{ const x=tracks.find(y=>y.id===tid)?.notes.find(y=>y.id===e.id); if (!x) return false; x.off=x.ed=now(); });
+      });
+    }
+    if (kind==='reminder'){
+      const text=str('text','title','name'), notes=texts('notes','note','details'); if (!text) return fail('', 'it has no text');
+      if (liveReminders().some(m=>tk(m.text)===tk(text)) || ctx.seen.has('m:'+tk(text))) return fail(text, 'you already have this reminder');
+      ctx.seen.add('m:'+tk(text)); if (notes.length) sub.push(notes.length+' note'+(notes.length>1 ? 's' : ''));
+      return done(text, U=>{ const n=now(), m=cleanReminder({ id:newId(), text, notes:notes.map(note), createdAt:n, updatedAt:n }); reminders.unshift(m);
+        U.push(()=>{ const x=reminders.find(y=>y.id===m.id); if (!x) return false; x.deleted=true; x.text=''; x.notes=[]; x.updatedAt=now(); }); });
+    }
+    if (kind==='recurring'){
+      const text=str('title','text','name'), ev=Math.max(1, Math.min(999, parseInt(raw('every')??1,10)||1)), uv=str('unit').toLowerCase().replace(/s$/,'').replace('daily','day').replace('weekly','week').replace('monthly','month'), st=day('start','startat','from'), tv=str('tier').toUpperCase();
+      if (!text) return fail('', 'it has no title');
+      if (uv && !RECUR_UNITS.some(u=>u.key===uv)) return fail(text, 'unit must be day, week or month');
+      if (recurring.some(r=>tk(r.text)===tk(text)) || ctx.seen.has('r:'+tk(text))) return fail(text, 'you already have this rule');
+      ctx.seen.add('r:'+tk(text)); sub.push('every '+(ev>1 ? ev+' '+(uv||'week')+'s' : uv||'week'), st && 'from '+st, TIER_UNIVERSE.includes(tv) ? 'Tier '+tv : 'Backlog');
+      const c=cat(), tg=tags();
+      return done(text, U=>{ const r={ id:newId(), text, every:ev, unit:uv||'week', tier:TIER_UNIVERSE.includes(tv) ? tv : null, emImportance:null, emUrgency:null, category:c, timec:null, effort:null, special:[], tags:tg,
+          forgetExempt:true, count:0, lastSpawnAt:null, liveId:null, paused:false, startAt:st ? recurDayToMs(st) : null, createdAt:now() }; recurring.unshift(r);
+        U.push(()=>{ if (!recurring.some(y=>y.id===r.id)) return false; recurring=recurring.filter(y=>y.id!==r.id); }); });
+    }
+    if (kind==='refnote'){
+      let text=str('text','title','name'); const more=f.text!=null && f.title!=null ? str('title') : ''; if (more) text=more+'\n'+text;
+      const body=str('details','description'); if (body) text+='\n'+body;
+      if (!text) return fail('', 'it has no text');
+      if (duplicateTitleOf(text) || ctx.seen.has('t:'+tk(text))) return fail(text, 'you already have this note'); ctx.seen.add('t:'+tk(text));
+      const x={ kind:'perm', category:cat(), tags:tags(), brain:str('brainstorm','brain'), highlight:yes('star') ? 1 : 0 }, notes=texts('notes','note');
+      return done(text, U=>{ const t=newTask(text, null, { ...x, notes:notes.map(note) }); initPerm(t); tasks.push(t);
+        U.push(()=>{ if (!findTask(t.id)) return false; detachChildrenOf(t.id); tasks=tasks.filter(y=>y.id!==t.id); tombstone(t.id, 'gone'); }); });
+    }
+    if (kind==='book'){
+      const title=str('title','name','book'), author=str('author'), year=str('year'), st=str('status').toLowerCase(), s0=day('started','start'), f0=day('finished','end'), nt=str('note','notes'), pr=raw('progress')==null ? null : snapPct(parseFloat(f.progress));
+      if (!title) return fail('', 'it has no title');
+      if (books.some(b=>tk(b.title)===tk(title)) || ctx.seen.has('b:'+tk(title))) return fail(title, 'this book is already on your list'); ctx.seen.add('b:'+tk(title));
+      const fin=!!f0 || /finish|done|^read$/.test(st), rd=!fin && (/reading|now/.test(st) || !!s0 || pr>0); sub.push(author, fin ? 'finished '+(f0||ymdToday()) : rd ? 'reading' : 'up next');
+      return done(title, U=>{ const b=newBook(title, author, year); b.note=nt;
+        if (fin){ b.finished=f0||ymdToday(); b.started=s0 && s0<=b.finished ? s0 : b.finished; b.progress=100; } else if (rd){ b.started=s0||ymdToday(); b.progress=pr||0; } else { b.considering=true; b.started=null; b.listed=ymdToday(); }
+        books.push(b); U.push(()=>{ if (!books.some(y=>y.id===b.id)) return false; books=books.filter(y=>y.id!==b.id); }); });
+    }
+    return fail('', 'unknown kind');
+  }
+  // the format of one kind, or of all, as text to hand to an AI together with your own notes
+  function impFormatText(kinds){
+    return 'Turn what I give you into JSON for my task app. Answer with one JSON list and nothing else. It can hold any number of items, of any mix of these kinds. Leave out the fields you have no text for. Days are YYYY-MM-DD; today is '+ymdToday()+'.\n\n'
+      +kinds.map(k=>'## '+IMPORT_KINDS[k].label+'\n'+IMPORT_KINDS[k].help+'\n'+JSON.stringify(IMPORT_KINDS[k].sample, null, 2)).join('\n\n');
+  }
+  let impShowText=false;
+  try{ impShowText=localStorage.getItem('tier-table-import-text')==='1'; }catch(_){ }
+  // Opens on what the clipboard holds.
+  function openImport(){
+    let text='', plans=[], pick={ journal:'journal', jlist:'journal', proj:'project', dates:'upcoming', track:'track', remind:'reminder', recur:'recurring', notes:'refnote', books:'book' }[view]||'ticket', U=null;
+    const el=(tag, cls, txt)=>{ const e=document.createElement(tag); if (cls) e.className=cls; if (txt!=null) e.textContent=txt; return e; };
+    const btn=(cls, txt, title, fn)=>{ const b=el('button', cls, txt); b.type='button'; if (title) b.title=title; b.onclick=fn; return b; };
+    const ov=el('div', 'overlay imp-ov'), sh=el('div', 'sheet'), h=el('h3'); ov.append(sh); h.innerHTML='<span>Import</span><span class="x">×</span>';
+    const bar=el('div', 'imp-bar'), msg=el('div', 'imp-msg'), ta=el('textarea', 'imp-ta'), list=el('div', 'imp-list'), fmt=el('div', 'imp-fmt'), acts=el('div', 'actions');
+    ta.placeholder='Paste JSON here'; ta.spellcheck=false;
+    const read=btn('rl-btn', '📋 Read clipboard', 'Take the text that is on the clipboard now', ()=>fromClip());
+    const see=btn('rl-btn', '', 'Show the text being imported; you can edit it', ()=>{ impShowText=!impShowText; try{ localStorage.setItem('tier-table-import-text', impShowText?'1':'0'); }catch(_){ } showText(impShowText); });
+    const showText=on=>{ ta.hidden=!on; see.textContent=on ? '▾ Hide text' : '▸ View / edit text'; see.classList.toggle('on', on); };
+    const go=btn('btn primary', '', '', ()=>run()), cancel=btn('btn', 'Cancel', '', ()=>close());
+    const close=()=>{ ov.remove(); removeEventListener('keydown', key, true); };
+    // Esc closes; no other key reaches the app's shortcuts while this is open
+    const key=e=>{ e.stopImmediatePropagation(); if (e.key==='Escape'){ e.preventDefault(); close(); } };
+    const sync=()=>{ const n=plans.filter(p=>p.on).length; go.textContent='⤓ Import '+n+' item'+(n===1?'':'s'); go.disabled=!n; };
+    const say=(t, bad)=>{ msg.textContent=t; msg.classList.toggle('bad', !!bad); };
+    function plan(){
+      plans=[]; list.replaceChildren();
+      if (!text.trim()){ say('No text yet. Copy JSON and press “Read clipboard”, or paste it below.'); showText(true); sync(); return; }
+      let items;
+      try{ items=impFlatten(impParse(text), pick); }catch(e){ say(e.message, true); sync(); return; }
+      const order=Object.keys(IMPORT_KINDS), ctx={ seen:new Set(), made:new Map() }, rank=x=>x.kind==='book' ? -1 : order.indexOf(x.kind);
+      // read in the order they are added, shown in the order they were written
+      const todo=items.map((x,i)=>({ x, i })).sort((a,b)=>rank(a.x)-rank(b.x) || a.i-b.i);
+      for (const t of todo){ let p; try{ p=impPlan(t.x, ctx); }catch(e){ p={ kind:t.x.kind, title:'', sub:'', warn:[], err:'could not be read: '+e.message }; } plans.push({ ...p, i:t.i, on:!!p.go }); }
+      const bad=plans.filter(p=>!p.go).length;
+      say(items.length ? items.length+' item'+(items.length===1?'':'s')+' found'+(bad ? ', '+bad+' cannot be added' : '') : 'The JSON holds no items.', !items.length);
+      for (const p of [...plans].sort((a,b)=>a.i-b.i)){
+        const row=el('label', 'imp-row'+(p.go ? '' : ' no')), c=el('input'), k=IMPORT_KINDS[p.kind], b=el('div', 'imp-b');
+        c.type='checkbox'; c.checked=p.on; c.disabled=!p.go; c.onchange=()=>{ p.on=c.checked; sync(); };
+        const t=el('div', 'imp-t'); t.append(el('span', 'imp-k', k ? k.ico+' '+k.label : '?'), ' '+p.title); b.append(t);
+        if (p.sub) b.append(el('div', 'imp-s', p.sub));
+        if (p.err) b.append(el('div', 'imp-e', '✗ '+p.err));
+        for (const w of p.warn) b.append(el('div', 'imp-w', '⚠ '+w));
+        row.append(c, b); list.append(row);
+      }
+      sync();
+    }
+    async function fromClip(){
+      try{ text=await navigator.clipboard.readText(); }
+      catch(_){ say('The browser did not let the clipboard be read. Paste the text below.', true); showText(true); ta.focus(); sync(); return; }
+      ta.value=text; plan();
+    }
+    function run(){
+      U=[]; let n=0; const failed=[], ids=[];
+      for (const p of plans) if (p.on && p.go){ try{ p.go(U); n++; }catch(e){ console.error(e); failed.push(p.title); } }
+      ensureProjectTickets(); trackSave(); render();
+      say('Imported '+n+' item'+(n===1?'':'s')+(failed.length ? '. Not imported: '+failed.join(', ') : '')+'.', !!failed.length);
+      for (const c of list.querySelectorAll('input')) c.disabled=true;
+      bar.hidden=true; ta.hidden=true; fmt.hidden=true;
+      const undo=btn('btn', '↶ Undo this import', 'Take out all that was just added', ()=>{
+        let left=0; for (const f of U.reverse()){ try{ if (f()===false) left++; }catch(e){ console.error(e); left++; } }
+        U=[]; trackSave(); render(); close(); selToast(left ? 'Import undone, except '+left+' changed since' : 'Import undone'); });
+      const ok=btn('btn primary', 'Done', '', close); acts.replaceChildren(ok, undo); ok.focus();
+    }
+    function drawFmt(){
+      fmt.replaceChildren(el('div', 'imp-fh', 'JSON format'));
+      const chips=el('div', 'imp-chips');
+      for (const k in IMPORT_KINDS){ const c=btn('rl-btn'+(k===pick ? ' on' : ''), IMPORT_KINDS[k].ico+' '+IMPORT_KINDS[k].label, '', ()=>{ pick=k; drawFmt(); if (text.trim()) plan(); }); chips.append(c); }
+      const K=IMPORT_KINDS[pick], pre=el('pre', 'imp-pre', JSON.stringify(K.sample, null, 2)), cp=el('div', 'imp-chips');
+      const one=btn('rl-btn', '⧉ Copy example', 'Copy this example', ()=>copyNoteText(one, JSON.stringify(K.sample, null, 2)));
+      const ai=btn('rl-btn', '⧉ Copy for an AI', 'Copy this format with instructions: paste it into a chat with your own notes, and copy back the JSON it writes', ()=>copyNoteText(ai, impFormatText([pick])));
+      const all=btn('rl-btn', '⧉ All kinds, for an AI', 'The same, with every kind', ()=>copyNoteText(all, impFormatText(Object.keys(IMPORT_KINDS))));
+      cp.append(one, ai, all); fmt.append(chips, el('div', 'imp-help', K.help+' Several at once: a list [ … ], of any mix of kinds.'), pre, cp);
+    }
+    let tm; ta.oninput=()=>{ clearTimeout(tm); tm=setTimeout(()=>{ text=ta.value; plan(); }, 200); };
+    cancel.onclick=close; h.querySelector('.x').onclick=close;
+    for (const ev of ['paste','input']) ov.addEventListener(ev, e=>e.stopPropagation());
+    bar.append(read, see); acts.append(go, cancel);
+    const mid=el('div', 'imp-mid'); mid.append(msg, ta, list, fmt); sh.append(h, bar, mid, acts); document.body.append(ov);
+    addEventListener('keydown', key, true); showText(impShowText); drawFmt(); sync(); say('Reading the clipboard…'); fromClip();
+  }
   function buildProjTimeline(name, opt={}){
     const rerender=opt.rerender||renderProjects;
     const wrap=document.createElement('div'); wrap.className='ptl pj-tl';
@@ -24268,6 +24674,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let trackEditNote = null;           // id of the track note being edited in place
   let trackEditDraft = null;          // its text as typed so far, so a re-render keeps it
   let trackEditFull = false;          // the next edit box opens straight into full screen
+  // an entry's text with the track's (and subtrack's) name as hashtags on a last line
+  function trackTagged(tr, sub, text){
+    const tag=nm=>{ const t=String(nm||'').trim().replace(/[^\w-]+/g,'-').replace(/^-+|-+$/g,''); return /[a-z_]/i.test(t) ? '#'+t : ''; };
+    const tags=[tag(tr.name), sub && tag(sub.name)].filter(Boolean)
+      .filter((t,i,a)=>a.findIndex(x=>x.toLowerCase()===t.toLowerCase())===i)
+      .filter(t=>!tagsInText(text).some(x=>x.toLowerCase()===t.slice(1).toLowerCase()));
+    return tags.length ? (text ? text+'\n' : '')+tags.join(' ') : text;
+  }
   // a track change pushes within seconds, like a new ticket does
   function trackSave(){ urgentPush=true; save(); }
   const liveTracks = () => tracks.filter(t=>!t.deletedAt)
@@ -24976,11 +25390,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       // the track's (and subtrack's) name as hashtags on a line of their own, added once here,
       // e.g. "Hospital visits" → #Hospital-visits. A name with no usable letters gets none.
       const sub=trackSubs(tr).find(s=>String(s.id)===subPick.value)||null;
-      const tag=nm=>{ const t=String(nm||'').trim().replace(/[^\w-]+/g,'-').replace(/^-+|-+$/g,''); return /[a-z_]/i.test(t) ? '#'+t : ''; };
-      const tags=[tag(tr.name), sub && tag(sub.name)].filter(Boolean)
-        .filter((t,i,a)=>a.findIndex(x=>x.toLowerCase()===t.toLowerCase())===i)
-        .filter(t=>!tagsInText(text).some(x=>x.toLowerCase()===t.slice(1).toLowerCase()));
-      const full = tags.length ? (text ? text+'\n' : '')+tags.join(' ') : text;
+      const full=trackTagged(tr, sub, text);
       tr.notes.push({ id:newId(), day, text:full, at:n, ed:n, off:null, jday:null, imgs:dImgs.imgs, sub:sub ? sub.id : null });
       delete trackDraft[tr.id]; delete trackDraftImgs[tr.id];
       trackScrollEnd=true;
@@ -35287,6 +35697,7 @@ const SPRITES = {
   $('#b-done').onclick=e=>drawerPick(e.currentTarget, [['Tickets', doneCount(), 'completed'], ['Projects', completedProjects.length, 'completed-projects']]);
   $('#b-created').onclick=()=>openDrawer('created');
   $('#b-copylists').onclick=()=>openCopyLists();
+  $('#b-import').onclick=()=>openImport();
   // ── the toolbar handle ──
   // Draggable, and wherever it ends up the toolbar lays itself out around it rather than
   // underneath it. Its home is the top-right corner; a double-click puts it back there.
