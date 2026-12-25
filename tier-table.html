@@ -12872,13 +12872,25 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // entering the view, or switching field/person, should land on today, not on the first entry.
   function scrollJournalOnlyToLatest(){
     // The rows far from the screen only have an estimated height (content-visibility), so the
-    // bottom moves once the rows near it are really laid out. Keep going a few frames until
-    // the scroller is actually at its end.
-    let tries=0;
+    // bottom moves once the rows near it are really laid out. Repeat until it holds still.
+    // The end is where the entries end, not the calendar beside (or under) them: with only a day
+    // or two, going to the calendar's end put every entry behind the field bar.
+    let tries=0, still=0, at='';
     const go=()=>{
+      const wrap=document.querySelector('#journal .jr-only-wrap'), last=wrap && [...wrap.querySelectorAll('.jr-only-row, .jr-all-day')].pop();
       boardEl.scrollTop=boardEl.scrollHeight;
-      if (++tries<8 && boardEl.scrollTop+boardEl.clientHeight < boardEl.scrollHeight-2) requestAnimationFrame(go);
-      else if (tries<8) requestAnimationFrame(()=>{ if (boardEl.scrollTop+boardEl.clientHeight < boardEl.scrollHeight-2) go(); });
+      const past = last ? wrap.getBoundingClientRect().bottom-last.getBoundingClientRect().bottom : 0;
+      if (past>1) boardEl.scrollTop-=past;
+      // and the latest entry starts below the field bar, which on a phone covers half the screen;
+      // one too long for the space left shows its end. Twice: the bar can settle lower once it moves
+      if (last) for (let n=0;n<2;n++){
+        const b=last.getBoundingClientRect(), under=wrap.querySelector('.jr-only-bar').getBoundingClientRect().bottom+2-b.top;
+        const up=Math.min(under, boardEl.getBoundingClientRect().bottom-40-b.bottom);
+        if (up>1) boardEl.scrollTop-=up;
+      }
+      const was=at; at=boardEl.scrollTop+'/'+boardEl.scrollHeight;
+      still = at===was ? still+1 : 0;
+      if (++tries<10 && still<2) requestAnimationFrame(go);
     };
     requestAnimationFrame(go);
   }
