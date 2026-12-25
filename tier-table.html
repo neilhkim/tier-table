@@ -144,6 +144,16 @@
   /* Explore: the ground is one canvas; only the bar, the hint and the caption are elements */
   #roam-view{ position:fixed; left:0; right:0; bottom:0; top:var(--fl-top,60px); overflow:hidden; z-index:1; background:var(--bg); }
   #roam-view .rm-cv{ position:absolute; inset:0; width:100%; height:100%; display:block; outline:none; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  #roam-view .rm-gl{ position:absolute; inset:0; width:100%; height:100%; display:none; } #roam-view.in-land .rm-gl{ display:block; }
+  #roam-view.in-land .rm-sort, #roam-view.in-land .rm-mix, #roam-view.in-land .rm-gap, #roam-view:not(.in-land) .rm-new{ display:none; }
+  #roam-view.in-land .rm-seen{ padding:6px 9px; border-radius:8px; background:var(--bg); color:var(--ink-soft); }
+  #roam-view.in-land .rm-keys{ padding:10px 12px; margin:-10px -12px; border-radius:12px; background:color-mix(in srgb, var(--bg) 72%, transparent); }
+  #roam-view.big-map .rm-stick, #roam-view.big-map .rm-pad, #roam-view.big-map .rm-cap, #roam-view.big-map .rm-hint, #roam-view.big-map .rm-keys, #roam-view.big-map .rm-place{ visibility:hidden; }
+  #roam-view .rm-place{ position:absolute; left:16px; right:16px; top:17%; text-align:center; pointer-events:none; opacity:0; transform:translateY(-6px); transition:opacity .5s, transform .5s; color:var(--ink); text-shadow:0 0 1px var(--bg), 0 1px 10px var(--bg), 0 0 22px var(--bg); }
+  #roam-view .rm-place.on{ opacity:1; transform:none; }
+  #roam-view .rm-place b{ display:block; font:600 30px/1.15 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; } #roam-view .rm-place span{ display:block; margin-top:5px; font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); }
+  #roam-view .rm-cap-n{ margin-top:4px; font-size:12px; line-height:1.4; color:var(--ink-soft); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; } #roam-view .rm-cap-n:empty{ display:none; }
+  #roam-view.squat .rm-bar{ left:150px !important; }
   #roam-view .rm-bar{ position:absolute; left:12px; top:12px; right:56px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; pointer-events:none; }
   #roam-view .rm-bar > button, #roam-view .rm-lay{ pointer-events:auto; }
   #roam-view .rm-lay{ display:flex; gap:2px; padding:3px; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
@@ -10762,16 +10772,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let roamBack='board';
   // how far apart the tickets lie, as a multiple of the closest that still leaves room for titles
   const RM_GAPS=[1,1.35,1.75,2.3,3];
-  let rmLayout='tier', rmSeed=1, rmZoom=1, rmGap=1.75, rmWander=false;
+  let rmLayout='tier', rmSeed=1, rmZoom=1, rmGap=1.75, rmWander=false, rmMode='land';   // 'rooms' sorts the tickets; 'land' and 'deep' (3D) hide them in a country to explore
   try{ const o=JSON.parse(localStorage.getItem(RM_KEY)||'{}');
     if (RM_LAYOUTS.some(l=>l[0]===o.layout)) rmLayout=o.layout;
     if (Number.isFinite(o.seed)) rmSeed=o.seed;
     if (RM_GAPS.includes(o.gap)) rmGap=o.gap;
-    rmWander=o.wander===true;
+    rmWander=o.wander===true; if (['rooms','land','deep'].includes(o.mode)) rmMode=o.mode;
     if (o.zoom>=.2 && o.zoom<=1.8) rmZoom=o.zoom; }catch(_){ }
-  const rmSave=()=>{ try{ localStorage.setItem(RM_KEY, JSON.stringify({ layout:rmLayout, seed:rmSeed, zoom:+rmZoom.toFixed(3), gap:rmGap, wander:rmWander })); }catch(_){ } };
+  const rmSave=()=>{ try{ localStorage.setItem(RM_KEY, JSON.stringify({ layout:rmLayout, seed:rmSeed, zoom:+rmZoom.toFixed(3), gap:rmGap, wander:rmWander, mode:rmMode })); }catch(_){ } };
   const rm={ built:false, nodes:new Map(), rooms:[], rings:[], box:{x0:0,y0:0,x1:0,y1:0}, me:{x:0,y:0,vx:0,vy:0}, cam:{x:0,y:0},
-    keys:new Set(), fast:false, target:null, hold:null, near:null, hover:null, seen:new Set(), trail:[], tw:0, anchor:null, raf:0, last:0, W:0, H:0, walked:false, carry:null, face:{x:1,y:0}, undo:null, paused:0, gone:new Map(), puffs:[], stick:null };
+    keys:new Set(), fast:false, target:null, hold:null, near:null, hover:null, seen:new Set(), trail:[], tw:0, anchor:null, raf:0, last:0, W:0, H:0, walked:false, carry:null, face:{x:1,y:0}, undo:null, paused:0, gone:new Map(), puffs:[], stick:null, inLand:false, ang:-Math.PI/2, pitch:0, tilt:0, path:null, big:false };
   const roamPool = () => tasks.filter(t=>passesFilter(t) && hasTitle(t) && !isNote(t) && !isProject(t));
   const rmTouch = () => matchMedia('(pointer:coarse)').matches;
   const rmStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -10861,6 +10871,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Lay everything out again; what is already on the ground glides to its new place, and you
   // stay beside the ticket you were at.
   function rmArrange(){
+    if (inLand() && !ldGLOk()) rmMode='rooms';
+    if (inLand()){ landArrange(); return; }
+    rm.inLand=false;
     const all=roamPool(), plan=rmPlan(all), pool=all.filter(t=>!rm.gone.has(t.id)), first=!rm.nodes.size, t0=performance.now();
     let moved=false;
     const live=new Set(pool.map(t=>t.id));
@@ -10909,7 +10922,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // home, stands a while, walks on; it keeps to its room, and stops when you come up to it.
   function rmSetWander(on){
     rmWander=on; rm.paused=0; rmSave(); rmBar();
-    if (!on){   // everyone goes home
+    if (!on && inLand()){ for (const n of rm.nodes.values()){ n.goal=null; n.walk=0; n.back=true; } }
+    else if (!on){   // everyone goes home
       for (const n of rm.nodes.values()){ n.fx=n.x; n.fy=n.y; n.goal=null; n.walk=0; }
       if (rmStill()) for (const n of rm.nodes.values()){ n.x=n.tx; n.y=n.ty; } else rm.tw=performance.now();
       if (rm.near && !rm.target) rm.anchor={ n:rm.near, dx:rm.me.x-rm.near.x, dy:rm.me.y-rm.near.y };
@@ -10931,8 +10945,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (!n.goal){
         if (n.rest==null) n.rest=t+Math.random()*3500;   // not all at once
         if (t<n.rest){ n.walk=0; continue; }
-        const a=Math.random()*6.283, d=(.25+.75*Math.random())*rmGap, q=n.room; let x=n.tx+Math.cos(a)*d*95, y=n.ty+Math.sin(a)*d*48;
+        const a=Math.random()*6.283, d=(.25+.75*Math.random())*(inLand()?1.4:rmGap), q=n.room; let x=n.tx+Math.cos(a)*d*95, y=n.ty+Math.sin(a)*d*48;
         if (q){ x=Math.max(q.x+60, Math.min(q.x+q.w-60, x)); y=Math.max(q.y+58, Math.min(q.y+q.h-52, y)); }
+        if (inLand() && !ldClear(n.x/LT,n.y/LT,x/LT,y/LT,.3)){ n.rest=t+500+Math.random()*900; continue; }   // something is in the way
         n.goal={ x, y, v:20+Math.random()*26 };
       }
       const dx=n.goal.x-n.x, dy=n.goal.y-n.y, d=Math.hypot(dx,dy), step=n.goal.v*dt;
@@ -10945,7 +10960,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     rmGap=RM_GAPS[i]; rmSave(); rm.target=null; rmBar(); rmArrange(); rmKick();
   }
   function rmShuffle(){ delete rmMoved[rmLayout]; rmMovedSave(); rmSeed=1+Math.floor(Math.random()*1e6); rmSave(); rm.target=null; rmArrange(); rmKick(); }
-  function rmBar(){ document.querySelectorAll('#roam-view .rm-lay [data-k]').forEach(b=>{ const on=b.dataset.k===rmLayout; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  function rmBar(){ const root=$('#roam-view'); root.classList.toggle('in-land', inLand()); root.classList.toggle('in-deep', rmMode==='deep'); root.querySelectorAll('.rm-mode button').forEach(b=>{ const on=b.dataset.m===rmMode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    document.querySelectorAll('#roam-view .rm-sort [data-k]').forEach(b=>{ const on=b.dataset.k===rmLayout; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     const w=$('#roam-view .rm-wan'); w.classList.toggle('on', rmWander); w.setAttribute('aria-pressed', rmWander);
     const tm=$('#roam-view .rm-time'); tm.hidden=!rmWander; tm.textContent=rm.paused ? 'Resume' : 'Pause'; tm.title=(rm.paused ? 'Let the tickets walk on' : 'Stop every ticket where it stands')+'  ( Space )'; tm.classList.toggle('on', !!rm.paused);
     const hid=$('#roam-view .rm-hid'), gone=rm.gone.size ? roamPool().filter(t=>rm.gone.has(t.id)).length : 0; hid.hidden=!gone; hid.textContent=gone+' hidden · Show';
@@ -10970,6 +10986,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function roamGo(rec){
     const hid=[...rm.gone.values()].find(x=>String(x.t.id)===String(rec.id)); if (hid) rmBack([hid]);   // looked for by name: it is wanted
     const n=[...rm.nodes.values()].find(x=>String(x.t.id)===String(rec.id)); if (!n) return false;
+    if (inLand()){ ldFly(n); return true; }
     rm.anchor=null; rm.target={ n, ox:-34, oy:0, x:n.x-34, y:n.y, far:true }; rmKick(); return true;
   }
   const rmOpen = n => { if (!n) return; rm.keys.clear(); rm.target=rm.hold=null; rm.fast=false; openDetail(n.t); };
@@ -10982,11 +10999,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function rmCarry(){
     if (rm.carry){ rmPut(); return; }
     if (!rm.near || rm.tw) return;
-    rm.carry=rm.near; rm.target=null; rm.anchor=null; rm.walked=true; Object.assign(rm.carry, { goal:null, walk:0, back:false }); rm.capFor=null; rmKick();
+    rm.carry=rm.near; rm.target=rm.path=null; rm.anchor=null; rm.walked=true; Object.assign(rm.carry, { goal:null, walk:0, back:false }); rm.capFor=null; rmKick();
   }
   function rmPut(cancel){
     const n=rm.carry; if (!n) return;
     rm.carry=null; rm.capFor=null; rm.actAt=now(); n.rest=performance.now()+4000;
+    if (inLand()){ ldPut(n, cancel); return; }
     const q=rm.rooms.length ? rmRoomAt(n.x,n.y) : null;
     if (cancel || (rm.rooms.length && !q)){ n.back=true; rmKick(); return; }
     const mv=(rmMoved[rmLayout] ||= {}), old=mv[n.t.id], G=rmGap;
@@ -11027,6 +11045,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function rmUndo(){ const f=rm.undo; rm.undo=f?.prev||null; if (f){ f(); document.getElementById('cat-undo')?.remove(); } }   // the last thing done here
   function rmMenu(n, x, y){ rm.keys.clear(); rm.target=rm.hold=null; openTicketMenu(n.t, x, y); }
 
+  // the keys and the hint for the way you are exploring
+  function rmHints(){
+    const box=$('#roam-view .rm-keys'), el=(t,c,x)=>{ const e=document.createElement(t); if (c) e.className=c; if (x!=null) e.textContent=x; return e; }, deep=rmMode==='deep', L=inLand(); box.replaceChildren();
+    const rows=[...(deep ? [[['W','A','S','D'],'walk, step aside'],[['←','→'],'turn (or H L, or drag)'],[['Click'],'look with the mouse, Esc to stop']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
+      [['Shift'],'run'],[['↵'],'open'],[['F'],'pick up · put down'],[['C'],'complete'],[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['M'],'tickets wander'],[['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),...(L ? [[['Click map'],'see it large']] : []),[['1','2','3'],'rooms · land · 3D'],[['E'],'leave · come back']];
+    for (const [ks,l] of rows){ const row=el('div','rm-key'); for (const k of ks) row.append(el('kbd','',k)); row.append(el('span','',l)); box.append(row); }
+    $('#roam-view .rm-hint').textContent = rmTouch() ? (deep ? 'Push the dial up to walk and sideways to turn. Drag the view to look around.' : L ? 'Walk with the dial, and see whom you come across.' : 'Walk with the dial, or tap a ticket to go to it.')
+      : deep ? 'W A S D to walk, arrows or a drag to look around, Shift to run. Enter opens the ticket beside you.' : L ? 'Walk with the arrow keys, WASD or HJKL, and see whom you come across. Enter opens the ticket beside you.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.';
+  }
   function renderRoam(){
     showViewContainer('roam');
     const root=$('#roam-view');
@@ -11035,16 +11062,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const mk=(tag,cls,txt)=>{ const e=document.createElement(tag); e.className=cls; if (txt!=null) e.textContent=txt; return e; };
       const cv=mk('canvas','rm-cv'); cv.tabIndex=0; cv.setAttribute('role','application');
       cv.setAttribute('aria-label','Explore: walk among your tickets with the arrow keys; Enter opens the one beside you');
-      const bar=mk('div','rm-bar'), lay=mk('div','rm-lay');
+      const gl=mk('canvas','rm-gl'); gl.setAttribute('aria-hidden','true');
+      const bar=mk('div','rm-bar'), lay=mk('div','rm-lay rm-sort'), md=mk('div','rm-lay rm-mode'); md.setAttribute('role','group'); md.setAttribute('aria-label','How to explore');
+      for (const [k,l,t,n] of [['rooms','Rooms','The tickets sorted into rooms',1],['land','Land','A country to explore, seen from above',2],['deep','3D','The same country, through your own eyes',3]]){ const b=mk('button','',l); b.dataset.m=k; b.title=t+'  ( '+n+' )'; b.onclick=()=>{ b.blur(); rmSetMode(k); }; md.append(b); }
       for (const [k,l] of RM_LAYOUTS){ const b=mk('button','',l); b.dataset.k=k; b.onclick=()=>{ b.blur(); rmSetLayout(k); }; lay.append(b); }
-      const sh=mk('button','rm-shuf','⤨ Shuffle'); sh.title='Put the tickets in new places'; sh.onclick=()=>{ sh.blur(); rmShuffle(); };
+      const sh=mk('button','rm-shuf rm-mix','⤨ Shuffle'); sh.title='Put the tickets in new places'; sh.onclick=()=>{ sh.blur(); rmShuffle(); };
       const wa=mk('button','rm-shuf rm-wan','Wander'); wa.title='Let the tickets stroll about on their own  ( M )'; wa.onclick=()=>{ wa.blur(); rmSetWander(!rmWander); };
       const gap=mk('div','rm-lay rm-gap'); gap.setAttribute('role','group'); gap.setAttribute('aria-label','Spacing');
       for (const [d,l,t] of [[-1,'→←','Closer together'],[1,'←→','Further apart']]){ const b=mk('button','',l); b.title=t; b.setAttribute('aria-label', t); b.onclick=()=>{ b.blur(); rmSpace(d); }; gap.append(b); }
       const tm=mk('button','rm-shuf rm-time','Pause'); tm.onclick=()=>{ tm.blur(); rmTime(); };
       const hid=mk('button','rm-shuf rm-hid',''); hid.title='Bring back every ticket hidden from Explore'; hid.onclick=()=>{ hid.blur(); if (rm.undo?.hide) rm.undo=null; document.getElementById('cat-undo')?.remove(); rmBack([...rm.gone.values()]); };
-      bar.append(lay, sh, wa, tm, gap, hid, mk('span','rm-seen'));
-      const cap=mk('div','rm-cap'), tx=mk('div','rm-cap-tx'), ti=mk('div','rm-cap-t'), me=mk('div','rm-cap-m'); tx.append(ti, me);
+      const nw=mk('button','rm-shuf rm-new','New island'); nw.title='Start over on another island, with every ticket hidden again'; nw.onclick=()=>{ nw.blur(); ldNew(); };
+      bar.append(md, lay, sh, wa, tm, gap, nw, hid, mk('span','rm-seen'));
+      const cap=mk('div','rm-cap'), tx=mk('div','rm-cap-tx'), ti=mk('div','rm-cap-t'), me=mk('div','rm-cap-m'); tx.append(ti, me, mk('div','rm-cap-n'));
       tx.setAttribute('aria-live','polite');
       const cb=(cls,txt,key,title,fn)=>{ const b=mk('button','btn'+cls,txt); b.title=title+'  ( '+key+' )'; b.setAttribute('aria-label', title); b.append(mk('kbd','',key==='Enter'?'↵':key)); b.onclick=()=>{ b.blur(); fn(); }; return b; };
       const pk=cb(' rm-pick','Pick up','F','Pick this ticket up and carry it, or put it down',rmCarry), op=cb(' primary','Open','Enter','Open this ticket',()=>rmOpen(rm.near)), hd=cb('','Hide','Q','Hide this ticket from Explore only; it is not deleted',rmHide), dn=cb('','✓','C','Complete this ticket',()=>rmAct('done')), dl=cb(' rm-del','✕','X','Delete this ticket',()=>rmAct('del'));
@@ -11052,15 +11082,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       cap.append(tx, op, pk, hd, dn, dl, mo);
       // every key, always in sight (wide screens with a mouse; elsewhere the buttons are enough)
       const keys=mk('div','rm-keys');
-      for (const [ks,l] of [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows'],[['Shift'],'run'],[['↵'],'open'],[['F'],'pick up · put down'],[['C'],'complete'],[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['M'],'tickets wander'],[['Space'],'pause · resume time'],[['Scroll'],'zoom'],[['E'],'leave · come back']]){
-        const row=mk('div','rm-key'); for (const k of ks) row.append(mk('kbd','',k)); row.append(mk('span','',l)); keys.append(row); }
       const probe=mk('span','rm-probe'); probe.hidden=true;
       const em=mk('div','rm-empty','No tickets to walk among with these filters.'); em.hidden=true;
-      root.append(cv, bar, mk('div','rm-hint', matchMedia('(pointer:coarse)').matches ? 'Walk with the dial, or tap a ticket to go to it.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.'), keys, cap, em, probe);
-      rmPads(root, mk); rmPointer(cv);
+      const pl=mk('div','rm-place'); pl.setAttribute('role','status'); pl.append(mk('b',''), mk('span',''));
+      root.append(gl, cv, pl, bar, mk('div','rm-hint'), keys, cap, em, probe);
+      rmPads(root, mk); ldPointer(cv); rmPointer(cv); if (inLand() && !ldGLOk()) rmMode='rooms'; rmHints();
       new ResizeObserver(()=>{ rmSize(); rmKick(); }).observe(cv);
       new ResizeObserver(()=>rmTop()).observe($('#bar-wrap'));
-      const recolour=()=>{ rmPal.clear(); rmKick(); };
+      const recolour=()=>{ rmPal.clear(); LG.pkey=''; rmKick(); };
       new MutationObserver(recolour).observe(document.documentElement, { attributes:true, attributeFilter:['data-theme','style'] });
       matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', recolour);
       rmBar(); rmTop(); rmSize();
@@ -11078,12 +11107,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // the loop runs only while something moves; at rest nothing is drawn at all
   function rmKick(){ if (!rm.raf && view==='roam' && rm.built){ rm.last=performance.now(); rm.raf=requestAnimationFrame(rmFrame); } }
   function rmFrame(t){
-    rm.raf=0; if (view!=='roam'){ rm.keys.clear(); rm.stick=rm.hold=rm.target=null; if (rm.carry){ rm.carry.back=true; rm.carry=null; } return; }
+    rm.raf=0; if (view!=='roam'){ rm.keys.clear(); rm.stick=rm.hold=rm.target=rm.path=null; if (inLand()){ ldUnlock(); ldSave(); } if (rm.carry){ rm.carry.back=true; rm.carry=null; } return; }
     const dt=Math.min(.05, Math.max(0,(t-rm.last)/1000)); rm.last=t;
     const busy=rmStep(dt, t); rmDraw();
     if (busy) rm.raf=requestAnimationFrame(rmFrame);
   }
   function rmStep(dt, t){
+    if (inLand()) return landStep(dt, t);
     const { me, cam }=rm, still=rmStill(), ease=(k)=>still ? 1 : 1-Math.exp(-dt*k);
     let busy=false;
     if (rm.tw){
@@ -11166,6 +11196,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     cap.style.setProperty('--tier', tierVar(k));
     cap.querySelector('.rm-cap-t').textContent=n.s;
     cap.querySelector('.rm-cap-m').textContent=[k==='BL'?'Backlog':'Tier '+k, t.category&&catLabel(t.category), t.project, days<1?'touched today':days===1?'touched yesterday':'untouched for '+days+' days'].filter(Boolean).join(' · ');
+    cap.querySelector('.rm-cap-n').textContent = inLand() ? (String(t.text).trim().split('\n').slice(1).join(' ').trim() || String((t.notes||[]).find(x=>String(x.text||'').trim())?.text||'').trim()).slice(0,180) : '';
     const pk=cap.querySelector('.rm-pick'), on=n===rm.carry; pk.firstChild.nodeValue=on ? 'Put down' : 'Pick up';
     if (on){ const q=rm.rooms.length ? rmRoomAt(n.x,n.y) : null;
       cap.querySelector('.rm-cap-m').textContent = !rm.rooms.length ? 'Carrying it. Put it down anywhere.' : !q ? 'Between rooms. Put down here, it goes back.' : q.key===rmRoomKey(t) ? 'Carrying it. Put it down anywhere, or in another room.' : 'Put it down to move it to '+q.label; }
@@ -11185,6 +11216,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const RM_R={ S:9, A:8.2, B:7.5, C:7, D:6.5, E:6, BL:6 };
   function rmDraw(){
     const { W, H, me, cam }=rm; if (!W) return;
+    if (inLand()){ landDraw(); return; }
     const g=$('#roam-view .rm-cv').getContext('2d'), k=rmZoom, X=x=>(x-cam.x)*k+W/2, Y=y=>(y-cam.y)*k+rm.cy;
     const bg=rmCol('var(--bg)'), ink=rmCol('var(--ink)'), soft=rmCol('var(--ink-soft)'), acc=rmCol('var(--accent)'), FONT='ui-sans-serif, system-ui, sans-serif';
     g.setTransform(rm.d,0,0,rm.d,0,0); g.globalAlpha=1; g.fillStyle=bg; g.fillRect(0,0,W,H);
@@ -11256,13 +11288,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function rmHit(x, y){
     let best=null, bd=Infinity;
     for (const n of rm.nodes.values()){
-      const dx=(n.x-rm.cam.x)*rmZoom+rm.W/2-x, dy=(n.y-rm.cam.y)*rmZoom+rm.cy-y, d=Math.hypot(dx,dy);
+      if (inLand() && !(n.see>.3)) continue; const q=rmScr(n.x, n.y, rmMode==='deep'?.5:0); if (!q) continue;
+      const dx=q[0]-x, dy=q[1]-y, d=Math.hypot(dx,dy);
+      if (rmMode==='deep'){ if (n.d<700 && Math.abs(dx)<Math.max(16,rm.H*.32/q[2]) && Math.abs(dy)<Math.max(22,rm.H*.55/q[2]) && d<bd && ldSight(n)){ bd=d; best=n; } continue; }
       const title=n.lab>.45 && n.lines && Math.abs(dx)<76 && -dy>0 && -dy<18+n.lines.length*16;
       if ((d<18 || title) && d<bd){ bd=d; best=n; }
     }
     return best;
   }
-  const rmZoomTo = z => { rmZoom=Math.max(.22, Math.min(1.8, z)); rmKick(); clearTimeout(rm.zt); rm.zt=setTimeout(rmSave, 400); };
+  const rmZoomTo = z => { rmZoom=Math.max(inLand()?.4:.22, Math.min(1.8, z)); rmKick(); clearTimeout(rm.zt); rm.zt=setTimeout(rmSave, 400); };
   // Touch screens: a dial for the left thumb, the actions for the right one. Both work at once, so
   // the buttons act on the lift of their own finger (a click never comes while another is down).
   function rmPads(root, mk){
@@ -11301,7 +11335,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const p=pt(e); at.set(e.pointerId, p); try{ cv.setPointerCapture(e.pointerId); }catch(_){ }
       if (at.size===2){ const [a,b]=[...at.values()]; pinch={ d:Math.hypot(a.x-b.x,a.y-b.y)||1, z:rmZoom }; rm.hold=rm.target=null; return; }
       if (at.size>2) return;
-      const m=rmMap();
+      if (inLand()){ const m=ldMapAt(); if (rm.big || (!m.off && p.x>=m.x && p.x<=m.x+m.w && p.y>=m.y && p.y<=m.y+m.h)){ rm.big=!rm.big; rmKick(); return; } }
+      const m=inLand() ? { off:true } : rmMap();
       if (!m.off && p.x>=m.x && p.x<=m.x+m.w && p.y>=m.y && p.y<=m.y+m.h){ rm.target={ x:(p.x-m.ox)/m.s+rm.box.x0, y:(p.y-m.oy)/m.s+rm.box.y0, far:true }; rmKick(); return; }
       const n=rmHit(p.x,p.y);
       rm.hold={ id:e.pointerId, x:p.x, y:p.y, x0:p.x, y0:p.y, n, at:performance.now(), live:false };
@@ -11321,6 +11356,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       rm.hold=null;
       if (e.type==='pointercancel' || h.live) rm.target=null;
       else if (h.n && h.n===rm.near) rmOpen(h.n);   // already beside it: a tap opens it
+      else if (inLand()){ if (h.n) ldGo(h.n.x,h.n.y,h.n); else { const [x,y]=ldUnder(h.x,h.y); ldGo(x,y); } }
       else if (h.n){ const a=Math.atan2(rm.me.y-h.n.y, rm.me.x-h.n.x), ox=Math.cos(a)*32, oy=Math.sin(a)*32; rm.target={ n:h.n, ox, oy, x:h.n.x+ox, y:h.n.y+oy }; }
       else rm.target={ x:(h.x-rm.W/2)/rmZoom+rm.cam.x, y:(h.y-rm.cy)/rmZoom+rm.cam.y };
       rmKick();
@@ -11333,20 +11369,575 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Arrows, WASD and HJKL (by key position, so any keyboard language) walk; Enter opens. A key after g,
   // a hint letter or a mark is not taken, and nothing is while a sheet is open or a field has the caret.
   const RM_KEYS={ ArrowUp:'u', KeyW:'u', ArrowDown:'d', KeyS:'d', ArrowLeft:'l', KeyA:'l', ArrowRight:'r', KeyD:'r', KeyK:'u', KeyJ:'d', KeyH:'l', KeyL:'r' };
+  const RM_TURN={ ArrowLeft:'tl', KeyH:'tl', ArrowRight:'tr', KeyL:'tr' };   // in 3D these turn you
   window.addEventListener('keydown', e=>{
     if (view!=='roam' || !rm.built) return;
     if (e.key==='Shift') rm.fast=true;
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    const d=RM_KEYS[e.code], act=e.shiftKey ? null : { KeyC:'done', KeyX:'del', Delete:'del', KeyZ:'undo', KeyM:'wander', KeyF:'carry', KeyQ:'hide', Space:'time', Escape:rm.carry ? 'cancel' : null }[e.code]; if (!d && !act && e.key!=='Enter') return;
+    const d=(rmMode==='deep' && RM_TURN[e.code]) || RM_KEYS[e.code], act=e.shiftKey ? null : { Digit1:'rooms', Digit2:'land', Digit3:'deep', KeyC:'done', KeyX:'del', Delete:'del', KeyZ:'undo', KeyM:'wander', KeyF:'carry', KeyQ:'hide', Space:'time', Escape:rm.carry ? 'cancel' : rm.big ? 'map' : null }[e.code]; if (!d && !act && e.key!=='Enter') return;
     const el=document.activeElement;
     if (kbTyping(el) || kbSheetOpen() || kbHints || kbSemi || kbMarkPend || $('#gm-ov') || (kbG && Date.now()-kbG<KB_G_MS)) return;
     if (d){ e.preventDefault(); e.stopImmediatePropagation(); rm.keys.add(d); rm.fast=e.shiftKey; rmKick(); return; }
     if (act==='time' && el?.closest('button, a, [role="button"]')) return;   // Space presses a focused button
-    if (act){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) act==='carry' ? rmCarry() : act==='hide' ? rmHide() : act==='time' ? rmTime() : act==='cancel' ? rmPut(true) : act==='wander' ? rmSetWander(!rmWander) : act==='undo' ? rmUndo() : rmAct(act); return; }
+    if (act){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) /^(rooms|land|deep)$/.test(act) ? rmSetMode(act) : act==='map' ? (rm.big=false, rmKick()) : act==='carry' ? rmCarry() : act==='hide' ? rmHide() : act==='time' ? rmTime() : act==='cancel' ? rmPut(true) : act==='wander' ? rmSetWander(!rmWander) : act==='undo' ? rmUndo() : rmAct(act); return; }
     if (rm.near && !e.repeat && !el?.closest('button, a, [role="button"]')){ e.preventDefault(); e.stopImmediatePropagation(); rmOpen(rm.near); }
   }, true);
-  window.addEventListener('keyup', e=>{ if (e.key==='Shift') rm.fast=false; const d=RM_KEYS[e.code]; if (d) rm.keys.delete(d); }, true);
+  window.addEventListener('keyup', e=>{ if (e.key==='Shift') rm.fast=false; const d=RM_KEYS[e.code]; if (d) rm.keys.delete(d); if (RM_TURN[e.code]) rm.keys.delete(RM_TURN[e.code]); }, true);
   window.addEventListener('blur', ()=>{ rm.keys.clear(); rm.fast=false; });
+  window.addEventListener('pagehide', ()=>{ if (rm.inLand) ldSave(); });
+
+  // ── Explore: the land ──
+  // An island to discover, seen two ways: from above (“Land”) or through your own eyes (“3D”). It has
+  // hills, woods, lakes and roads, villages with houses to walk into, ruins, camps, towers. The tickets
+  // are scattered over it in no order at all. Land is blank until you have walked there, and a ticket
+  // shows only once you come across it. Everything grows from one seed, so it is the same island on
+  // every visit; what you have found, and where you stand, is kept on this device.
+  const LD_KEY=RM_KEY+'-land', LD_V=1, LT=40, LW=.36, LR=.70, LOB=.45, LCH=16;   // LT px a tile; below LW water, above LR rock; LOB how much height shows from above
+  const inLand = () => rmMode!=='rooms';
+  let land=null;
+  const lclamp=(v,a,b)=>v<a?a:v>b?b:v, lsm=(a,b,v)=>{ v=lclamp((v-a)/(b-a),0,1); return v*v*(3-2*v); };
+  const ldRand=s=>()=>{ s=(s+0x6D2B79F5)|0; let t=Math.imul(s^(s>>>15),1|s); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; };
+  function ldNoise(seed){
+    const h=(i,j)=>{ let n=Math.imul(i,374761393)^Math.imul(j,668265263)^seed; n=Math.imul(n^(n>>>13),1274126177); return ((n^(n>>>16))>>>0)/4294967296; };
+    return (x,y)=>{ const X=Math.floor(x), Y=Math.floor(y), u=x-X, v=y-Y, p=u*u*(3-2*u), q=v*v*(3-2*v), a=h(X,Y), b=h(X+1,Y), c=h(X,Y+1), d=h(X+1,Y+1); return a+(b-a)*p+(c-a)*q+(a-b-c+d)*p*q; };
+  }
+  const ldFbm=(n,x,y,o)=>{ let a=.5, s=0, t=0; while (o--){ s+=a*n(x,y); t+=a; a*=.5; x=x*2.03+17.1; y=y*2.03+9.7; } return s/t; };
+  const ldZh=h=>h<=LW ? 0 : h<=LR ? (h-LW)*8.5 : (LR-LW)*8.5+Math.min(.3,h-LR)*30;   // height above the water, in tiles; rock rises steeply
+  // a field (kept twice per tile) at a place
+  function ldAt(w, A, x, y){
+    const M=w.M, u=lclamp(x*2,0,M-1.001), v=lclamp(y*2,0,M-1.001), i=u|0, j=v|0, p=u-i, q=v-j, k=j*M+i;
+    return (A[k]*(1-p)+A[k+1]*p)*(1-q)+(A[k+M]*(1-p)+A[k+M+1]*p)*q;
+  }
+  const ldZ=(x,y)=>ldAt(land, land.Z, x/LT, y/LT);   // from Explore's own px
+  const LPT=[[0,0],[1,0],[-1,0],[0,1],[0,-1]];
+  function ldBlocked(w, x, y, r){
+    if (x<1 || y<1 || x>w.N-1 || y>w.N-1) return true;
+    for (const [a,b] of LPT){ const h=ldAt(w,w.H,x+a*r*.8,y+b*r*.8); if (h<LW+.012 || h>LR-.004) return true; }
+    const l=w.bk[(y|0)*w.N+(x|0)];
+    if (l) for (const q of l){
+      const dx=q.length===3 ? x-q[0] : x-lclamp(x,q[0],q[2]), dy=q.length===3 ? y-q[1] : y-lclamp(y,q[1],q[3]), s=q.length===3 ? q[2]+r : r;
+      if (dx*dx+dy*dy<s*s) return true;
+    }
+    return false;
+  }
+  function ldClear(ax, ay, bx, by, r){ const w=land, d=Math.hypot(bx-ax,by-ay), n=Math.ceil(d/.2)||1; for (let i=1;i<=n;i++) if (ldBlocked(w, ax+(bx-ax)*i/n, ay+(by-ay)*i/n, r||.26)) return false; return true; }
+
+  const LD_A='Alder,Ash,Birch,Bramble,Clover,Cold,Elder,Fallow,Fern,Flint,Fox,Green,Hazel,Heron,Hollow,Juniper,Lark,Linden,Low,Marsh,Mill,Moss,Nether,North,Otter,Quiet,Reed,Rook,Rowan,Salt,Sedge,Sparrow,Still,Thistle,Thorn,West,Willow,Winter,Wren'.split(',');
+  const LD_B={ village:['ford','stead','ham','wick','bury','combe','field','gate','hurst','ley'], ruins:[' Keep',' Halls',' Walls',' Court'], stones:[' Stones',' Ring'], camp:[' Camp',' Rest'], tower:[' Tower',' Watch'] };
+  const LD_KIND={ village:'Village', ruins:'Ruins', stones:'Standing stones', camp:'Camp', tower:'Tower' };
+  function ldMake(seed, N, cap){
+    const M=2*N+1, c=N/2, rnd=ldRand(seed), n1=ldNoise(seed), n2=ldNoise(seed^0x5bd1e995), C=Math.ceil(N/LCH);
+    const H=new Float32Array(M*M), D=new Float32Array(M*M).fill(9), F=new Float32Array(M*M), Z=new Float32Array(M*M);
+    const w={ seed, N, M, C, cap, H, D, F, Z, bk:new Array(N*N), hid:new Int16Array(N*N).fill(-1), houses:[], places:[], parts:new Map() };
+    const part=(x,y)=>{ const k=Math.floor(x/LCH)+','+Math.floor(y/LCH); let p=w.parts.get(k); if (!p) w.parts.set(k, p={ box:[], roof:[], lathe:[] }); return p; };
+    for (let j=0;j<M;j+=2) for (let i=0;i<M;i+=2){
+      const x=i/2, y=j/2, k=j*M+i, ex=Math.abs(x-c)/c, ey=Math.abs(y-c)/c, r=Math.pow(ex*ex*ex*ex+ey*ey*ey*ey,.25)+(n2(x/11,y/11)-.5)*.22;
+      H[k]=.525+(ldFbm(n1,x/24,y/24,4)-.5)*1.5-lsm(.72,1,r)*.62; F[k]=ldFbm(n2,x/16+40,y/16+40,3);
+    }
+    for (const A of [H,F]){   // the points between
+      for (let j=0;j<M;j+=2) for (let i=1;i<M;i+=2){ const k=j*M+i, a=A[k-1], b=A[k+1]; A[k]=(a+b)/2+(i>2&&i<M-3 ? (a+b-A[k-3]-A[k+3])/16 : 0); }
+      for (let j=1;j<M;j+=2) for (let i=0;i<M;i++){ const k=j*M+i, a=A[k-M], b=A[k+M]; A[k]=(a+b)/2+(j>2&&j<M-3 ? (a+b-A[k-3*M]-A[k+3*M])/16 : 0); }
+    }
+    const near=(x,y,r,fn)=>{ for (let j=Math.max(0,Math.ceil((y-r)*2)); j<=Math.min(M-1,(y+r)*2); j++) for (let i=Math.max(0,Math.ceil((x-r)*2)); i<=Math.min(M-1,(x+r)*2); i++){ const d=Math.hypot(i/2-x,j/2-y); if (d<=r) fn(j*M+i, d); } };
+    // places first, on ground made level for them
+    const order=['village','ruins','camp','village','stones','tower','village','ruins','camp','stones'], RR={ village:12, ruins:12, stones:7, camp:7, tower:6 }, want=Math.max(5, Math.round(N*N/1400)), used=new Set();
+    for (let i=0; i<want*80 && w.places.length<want; i++){
+      const x=Math.round(N*(.17+.66*rnd()))+.5, y=Math.round(N*(.17+.66*rnd()))+.5, h=ldAt(w,H,x,y);
+      if (h<LW-.02 || h>LR+.02 || w.places.some(p=>Math.hypot(p.x-x,p.y-y)<21)) continue;
+      const kind=order[w.places.length%order.length]; let a; do a=LD_A[Math.floor(rnd()*LD_A.length)]; while (used.has(a) && used.size<LD_A.length); used.add(a);
+      const b=LD_B[kind]; w.places.push({ x, y, kind, R:RR[kind], name:a+b[Math.floor(rnd()*b.length)] });
+    }
+    if (!w.places.length) w.places.push({ x:Math.floor(c)+.5, y:Math.floor(c)+.5, kind:'village', R:12, name:'Alderford' });
+    for (const p of w.places){ const t=lclamp(ldAt(w,H,p.x,p.y),.43,.57); near(p.x,p.y,p.R*1.5,(k,d)=>{ H[k]+=(t-H[k])*(1-lsm(p.R*.8,p.R*1.5,d)); }); }
+    // roads: every place is joined to the next closest; a road goes round water and rock when it can,
+    // and otherwise crosses on a ford or a pass
+    const carve=(x,y)=>near(x,y,2.8,(k,d)=>{ D[k]=Math.min(D[k],d); H[k]+=(lclamp(H[k],LW+.05,LR-.08)-H[k])*(1-lsm(1.3,2.8,d)); });
+    const road=(a,b)=>{
+      const L=Math.hypot(b.x-a.x,b.y-a.y), px=-(b.y-a.y)/L, py=(b.x-a.x)/L, n=Math.ceil(L*2); let best=null, bc=Infinity;
+      for (const bu of [0,.2,-.2,.4,-.4,.6,-.6]){
+        const pts=[]; let cost=0;
+        for (let i=0;i<=n;i++){ const t=i/n, s=Math.sin(Math.PI*t), x0=a.x+(b.x-a.x)*t, y0=a.y+(b.y-a.y)*t, o=L*bu*.6*s+(n2(x0/7+9,y0/7)-.5)*7*s, x=x0+px*o, y=y0+py*o, h=ldAt(w,H,x,y);
+          pts.push([x,y]); cost+=1+Math.abs(bu)*.6+(h<LW+.03?4:h>LR-.03?3:0)+(x<N*.08||y<N*.08||x>N*.92||y>N*.92?20:0); }
+        if (cost<bc){ bc=cost; best=pts; }
+      }
+      for (const q of best) carve(q[0],q[1]);
+    };
+    { const P=w.places, inn=[P[0]], out=P.slice(1);
+      while (out.length){ let bd=Infinity, ba, bi; for (const a of inn) out.forEach((b,i)=>{ const d=Math.hypot(a.x-b.x,a.y-b.y); if (d<bd){ bd=d; ba=a; bi=i; } }); const b=out.splice(bi,1)[0]; road(ba,b); inn.push(b); }
+      for (let i=0;i<P.length;i++) for (let j=0;j<i;j++) if (Math.hypot(P[i].x-P[j].x,P[i].y-P[j].y)<34 && rnd()<.25) road(P[i],P[j]); }
+    // things that stand on it
+    const solid=q=>{ const r=q.length===3 ? [q[0]-q[2],q[1]-q[2],q[0]+q[2],q[1]+q[2]] : q;
+      for (let y=Math.max(0,Math.floor(r[1]-.4)); y<=Math.min(N-1,Math.floor(r[3]+.4)); y++) for (let x=Math.max(0,Math.floor(r[0]-.4)); x<=Math.min(N-1,Math.floor(r[2]+.4)); x++) (w.bk[y*N+x] ||= []).push(q); };
+    const zat=(x,y)=>ldZh(ldAt(w,H,x,y)), box=(x0,y0,x1,y1,z0,z1,slot,free)=>{ part((x0+x1)/2,(y0+y1)/2).box.push([x0,y0,x1,y1,z0,z1,slot]); if (!free) solid([x0,y0,x1,y1]); };
+    const lathe=(x,y,prof,slot,seg,rot)=>part(x,y).lathe.push([x,y,prof,slot,seg||7,rot||0]);
+    const spots=[], spot=(x,y)=>spots.push([Math.floor(x)+.5,Math.floor(y)+.5]);
+    const house=(p,x0,y0,W,L)=>{
+      const x1=x0+W, y1=y0+L, i=w.houses.length, h0=ldAt(w,H,(x0+x1)/2,(y0+y1)/2), z=ldZh(h0), T=.24, zt=z+1.75, zb=z-1;
+      for (let j=Math.max(0,(y0-1)*2); j<=(y1+1)*2; j++) for (let k=Math.max(0,(x0-1)*2); k<=(x1+1)*2; k++) if (j<M && k<M){ H[j*M+k]=h0; if (j>=y0*2 && j<=y1*2 && k>=x0*2 && k<=x1*2) D[j*M+k]=0; }   // level ground, and a floor inside
+      for (let y=y0;y<y1;y++) for (let x=x0;x<x1;x++) if (x>=0 && y>=0 && x<N && y<N) w.hid[y*N+x]=i;
+      const dx=p.x-(x0+x1)/2, dy=p.y-(y0+y1)/2, side=Math.abs(dx)/W>Math.abs(dy)/L ? (dx>0?'e':'w') : (dy>0?'s':'n');
+      const mx=x0+(W>>1)+.5, my=y0+(L>>1)+.5, g=.62, win=[];
+      const wall=(s)=>{
+        const hz=s==='n'||s==='s', a0=hz?x0:y0, a1=hz?x1:y1, m=hz?mx:my, o=s==='n'?y0:s==='s'?y1-T:s==='w'?x0:x1-T;
+        const seg=(a,b,za,zz,free)=>hz ? box(a,o,b,o+T,za,zz,17,free) : box(o,a,o+T,b,za,zz,17,free);
+        const pane=a=>{ const e=.03, wn=hz ? [a-.32,o-e,a+.32,o+T+e] : [o-e,a-.32,o+T+e,a+.32]; box(wn[0],wn[1],wn[2],wn[3],z+.75,z+1.3,23,true); win.push([(wn[0]+wn[2])/2,(wn[1]+wn[3])/2,(wn[2]-wn[0])/2+.012,(wn[3]-wn[1])/2+.012,z+1.025]); };
+        if (s===side){ seg(a0,m-g,zb,zt); seg(m+g,a1,zb,zt); seg(m-g,m+g,z+1.42,zt,true); if (a1-m-g>1.1) pane((m+g+a1)/2); else if (m-g-a0>1.1) pane((m-g+a0)/2); }
+        else { seg(a0,a1,zb,zt); pane((a0+a1)/2); }
+      };
+      for (const s of 'nsew') wall(s);
+      part((x0+x1)/2,(y0+y1)/2).roof.push([x0,y0,x1,y1,zt,1.15+rnd()*.35,18+(i*2+Math.floor(rnd()*2))%3,i]);
+      const door=side==='s'?[mx,y1]:side==='n'?[mx,y0]:side==='e'?[x1,my]:[x0,my];
+      w.houses.push({ x0,y0,x1,y1,z,win,door });
+      const n=Math.ceil(Math.hypot(p.x-door[0],p.y-door[1])*2)||1; for (let k=0;k<=n;k++) near(door[0]+(p.x-door[0])*k/n, door[1]+(p.y-door[1])*k/n, 1.6, (q,d)=>{ D[q]=Math.min(D[q],d+.02); });
+      spot(x0+1+Math.floor(rnd()*(W-2)), y0+1+Math.floor(rnd()*(L-2)));
+    };
+    for (const p of w.places){
+      const z=zat(p.x,p.y);
+      if (p.kind==='village'){
+        near(p.x,p.y,3.4,(k,d)=>{ D[k]=Math.min(D[k],Math.max(0,d-1.9)); });
+        const n=5+Math.floor(rnd()*4), a0=rnd()*6.28, rs=[];
+        for (let i=0;i<n;i++) for (let k=0;k<14;k++){
+          const a=a0+i/n*6.283+(rnd()-.5)*.7, rr=5+rnd()*3.6, W=4+Math.floor(rnd()*3), L=4+Math.floor(rnd()*2), x0=Math.round(p.x+Math.cos(a)*rr-W/2), y0=Math.round(p.y+Math.sin(a)*rr-L/2);
+          if (rs.some(q=>x0<q[2]+1.5 && x0+W>q[0]-1.5 && y0<q[3]+1.5 && y0+L>q[1]-1.5) || Math.hypot(p.x-lclamp(p.x,x0,x0+W),p.y-lclamp(p.y,y0,y0+L))<2.6) continue;
+          let ok=true; for (let y=y0;y<=y0+L;y++) for (let x=x0;x<=x0+W;x++) if (ldAt(w,D,x,y)<.75) ok=false; if (!ok) continue;
+          rs.push([x0,y0,x0+W,y0+L]); house(p,x0,y0,W,L); break;
+        }
+        lathe(p.x,p.y,[[.62,z-.5],[.62,z+.5],[.44,z+.5],[.44,z+.1],[0,z+.1]],21,9); solid([p.x,p.y,.6]); spot(p.x+1.6,p.y+1.6);
+      } else if (p.kind==='ruins'){
+        // a small maze whose walls have partly fallen
+        const n=5, s=3, ox=Math.round(p.x-7.5), oy=Math.round(p.y-7.5), seen=new Set([12]), st=[12], open=new Set(), id=(a,b)=>Math.min(a,b)+'-'+Math.max(a,b), deg=new Array(25).fill(0);
+        while (st.length){ const q=st[st.length-1], cx=q%n, cy=q/n|0, o=[[1,0],[-1,0],[0,1],[0,-1]].map(([a,b])=>[cx+a,cy+b]).filter(([a,b])=>a>=0&&b>=0&&a<n&&b<n&&!seen.has(b*n+a)); if (!o.length){ st.pop(); continue; } const [a,b]=o[Math.floor(rnd()*o.length)], v=b*n+a; seen.add(v); open.add(id(q,v)); deg[q]++; deg[v]++; st.push(v); }
+        const wall=(x0,y0,x1,y1)=>{ if (rnd()<.2 || ldAt(w,D,(x0+x1)/2,(y0+y1)/2)<1) return; box(x0-.18,y0-.18,x1+.18,y1+.18,z-1,z+.9+rnd()*1.7,21); };
+        for (let j=0;j<=n;j++) for (let i=0;i<n;i++) if (j===0||j===n||!open.has(id((j-1)*n+i,j*n+i))) wall(ox+i*s,oy+j*s,ox+i*s+s,oy+j*s);
+        for (let i=0;i<=n;i++) for (let j=0;j<n;j++) if (i===0||i===n||!open.has(id(j*n+i-1,j*n+i))) wall(ox+i*s,oy+j*s,ox+i*s,oy+j*s+s);
+        deg.forEach((d,q)=>{ if (d===1) spot(ox+(q%n)*s+1,oy+(q/n|0)*s+1); });
+      } else if (p.kind==='stones'){
+        const n=8+Math.floor(rnd()*3), a0=rnd()*6.28; for (let i=0;i<n;i++){ const a=a0+i/n*6.283, x=p.x+Math.cos(a)*3.7, y=p.y+Math.sin(a)*3.7; if (ldAt(w,D,x,y)<.7) continue; box(x-.32,y-.24,x+.32,y+.24,z-1,z+1.5+rnd()*1.3,21); }
+        spot(p.x,p.y);
+      } else if (p.kind==='camp'){
+        const a0=rnd()*6.28; for (let i=0;i<3;i++){ const a=a0+i*2.1, x=p.x+Math.cos(a)*3.4, y=p.y+Math.sin(a)*3.4; if (ldAt(w,D,x,y)<1.2) continue; part(x,y).roof.push([x-1,y-.8,x+1,y+.8,z,1.5,18+i%3,-1]); solid([x-1,y-.75,x+1,y+.75]); spot(x+(x>p.x?2:-2),y); }
+        lathe(p.x+1.2,p.y+.6,[[.6,z-.3],[.6,z+.16],[.4,z+.16],[.4,z],[0,z]],21,8); lathe(p.x+1.2,p.y+.6,[[.26,z],[.14,z+.3],[0,z+.62]],22,5); solid([p.x+1.2,p.y+.6,.55]); spot(p.x-1,p.y+1.4);
+      } else {
+        const s=rnd()<.5?-1:1, x=p.x+3*s, y=p.y-2.6; box(x-1.2,y-1.2,x+1.2,y+1.2,z-1,z+7,17); box(x-1.5,y-1.5,x+1.5,y+1.5,z+7,z+7.7,21,true); part(x,y).lathe.push([x,y,[[1.9,z+7.7],[0,z+9.6]],18,4,.785]);
+        for (const q of [2.6,4.4,6]) box(x-.18,y-1.23,x+.18,y+1.23,z+q-.35,z+q+.35,23,true);
+        spot(p.x,p.y+2.4); spot(x+2.4*s,y-1.4);
+      }
+    }
+    // woods, lone trees, boulders
+    for (let ty=2;ty<N-2;ty++) for (let tx=2;tx<N-2;tx++){
+      const r1=rnd(), r2=rnd(), r3=rnd(), x=tx+.25+r2*.5, y=ty+.25+r3*.5, h=ldAt(w,H,x,y); if (h<LW+.03 || h>LR+.02) continue;
+      const f=ldAt(w,F,x,y), pr=lsm(.5,.63,f)*.42+.007; if (r1>pr+.004 || ldAt(w,D,x,y)<1.15 || w.places.some(p=>Math.abs(p.x-x)<p.R*.82 && Math.abs(p.y-y)<p.R*.82)) continue;
+      const z=ldZh(h);
+      if (r1>pr){ const s=.35+r2*.5; lathe(x,y,[[s*1.1,z-.3],[s*.95,z+s*.6],[s*.4,z+s*1.1],[0,z+s*1.15]],21,5,r3*6); solid([x,y,s*.9]); continue; }
+      const s=.8+r2*.55, k=n2(x/21+5,y/21+60)>.5;
+      lathe(x,y,[[.12*s,z-.2],[.09*s,z+.8*s]],16,5);
+      if (k){ lathe(x,y,[[0,z+.55*s],[.85*s,z+.6*s],[0,z+2.1*s]],14,6,r3*6); lathe(x,y,[[0,z+1.35*s],[.62*s,z+1.4*s],[0,z+2.9*s]],14,6,r3*6+.5); }
+      else lathe(x,y,[[0,z+.7*s],[.6*s,z+.8*s],[.88*s,z+1.4*s],[.62*s,z+2.05*s],[0,z+2.35*s]],15,7,r3*6);
+      solid([x,y,.2]);
+    }
+    for (let k=0;k<M*M;k++) Z[k]=ldZh(H[k]);
+    // where one can get to from the first village
+    const reach=w.reach=new Uint8Array(N*N), free=(x,y)=>!ldBlocked(w,x+.5,y+.5,.28); w.walk=0;
+    let sx=Math.floor(w.places[0].x), sy=Math.floor(w.places[0].y)+2; for (let k=0;k<200 && !free(sx,sy);k++){ sx=Math.floor(w.places[0].x+(rnd()-.5)*10); sy=Math.floor(w.places[0].y+(rnd()-.5)*10); }
+    w.start=[(sx+.5)*LT,(sy+.5)*LT,-Math.PI/2];
+    { const q=[sy*N+sx]; reach[q[0]]=1; for (let i=0;i<q.length;i++){ const k=q[i], x=k%N, y=k/N|0; w.walk++; for (const [a,b] of [[1,0],[-1,0],[0,1],[0,-1]]){ const X=x+a, Y=y+b, m=Y*N+X; if (X<1||Y<1||X>=N-1||Y>=N-1||reach[m]) continue; if (free(X,Y) && !ldBlocked(w,x+.5+a/2,y+.5+b/2,.28)){ reach[m]=1; q.push(m); } } } w.tiles=q; }
+    // where tickets may be: some in the places, the rest anywhere, never close together
+    const ok=spots.filter(([x,y])=>reach[(y|0)*N+(x|0)]), all=[];
+    for (let i=ok.length-1;i>0;i--){ const j=Math.floor(rnd()*(i+1)); [ok[i],ok[j]]=[ok[j],ok[i]]; }
+    for (const s of ok) if (all.length<cap*.45) all.push(s);
+    for (let gap=6.5; gap>2 && all.length<cap; gap-=1.1) for (let i=0;i<cap*14 && all.length<cap;i++){
+      const k=w.tiles[Math.floor(rnd()*w.tiles.length)], x=k%N+.5, y=(k/N|0)+.5;
+      if (ldAt(w,D,x,y)<.9 || w.hid[k]>=0 || Math.hypot(x*LT-w.start[0],y*LT-w.start[1])<7*LT || all.some(q=>Math.abs(q[0]-x)<gap && Math.abs(q[1]-y)<gap)) continue;
+      all.push([x,y]);
+    }
+    for (let i=all.length-1;i>0;i--){ const j=Math.floor(rnd()*(i+1)); [all[i],all[j]]=[all[j],all[i]]; }
+    w.spots=all;
+    return w;
+  }
+
+  // ── what is kept ──
+  function ldOpen(count){
+    let o=null; try{ o=JSON.parse(localStorage.getItem(LD_KEY)||'null'); }catch(_){ }
+    if (!o || o.v!==LD_V || !Number.isFinite(o.seed) || !(o.N>=80 && o.N<=512) || !(o.cap>=10 && o.cap<=4000)){
+      const n=Math.max(24,count); o={ seed:1+Math.floor(Math.random()*1e9), N:lclamp(Math.ceil(Math.sqrt(n*265)/16)*16, 96, 448), cap:Math.min(4000,Math.ceil(n*1.25)+14) };
+    }
+    land=ldMake(o.seed, o.N, o.cap); const N=land.N, obj=v=>v && typeof v==='object' && !Array.isArray(v) ? v : {};
+    Object.assign(land, { spotOf:obj(o.spots), at:obj(o.at), met:new Set(Array.isArray(o.met)?o.met:[]), found:new Set(Array.isArray(o.found)?o.found:[]), mask:new Uint8Array(N*N), expl:0, rev:null, place:null, dirty:true });
+    const m=Array.isArray(o.me) && o.me.every(Number.isFinite) && !ldBlocked(land,o.me[0]/LT,o.me[1]/LT,.18) ? o.me : land.start; land.me=m.slice();
+    if (typeof o.fog==='string') try{
+      const s=atob(o.fog), n=Math.ceil(N/2), raw=new Uint8Array(N*N); for (let y=0;y<N;y++) for (let x=0;x<N;x++){ const b=(y>>1)*n+(x>>1); raw[y*N+x]=(s.charCodeAt(b>>3)>>(b&7))&1 ? 255 : 0; }
+      for (let y=1;y<N-1;y++) for (let x=1;x<N-1;x++){ let t=0; for (let j=-1;j<2;j++) for (let i=-1;i<2;i++) t+=raw[(y+j)*N+x+i]; const v=land.mask[y*N+x]=Math.min(255,t/9*1.15); if (v>110 && land.reach[y*N+x]) land.expl++; }
+    }catch(_){ }
+    land.mini=document.createElement('canvas'); land.mini.width=land.mini.height=N;
+    LG.reset=true; LG.pkey='';
+  }
+  function ldSave(){
+    if (!land) return; const N=land.N, n=Math.ceil(N/2), b=new Uint8Array(Math.ceil(n*n/8)), live=new Set(tasks.map(t=>String(t.id)));
+    for (let y=0;y<N;y+=2) for (let x=0;x<N;x+=2) if (land.mask[y*N+x]>110){ const k=(y>>1)*n+(x>>1); b[k>>3]|=1<<(k&7); }
+    // a ticket that is gone keeps its spot for a while (an Undo may bring it back); swept when they pile up
+    if (live.size && Object.keys(land.spotOf).length>live.size*2+60){ for (const o of [land.spotOf, land.at]) for (const id in o) if (!live.has(id)) delete o[id]; for (const id of [...land.met]) if (!live.has(id)) land.met.delete(id); land.taken=null; }
+    let s=''; for (const v of b) s+=String.fromCharCode(v);
+    if (rm.inLand) land.me=[rm.me.x,rm.me.y,rm.ang];
+    try{ localStorage.setItem(LD_KEY, JSON.stringify({ v:LD_V, seed:land.seed, N, cap:land.cap, me:land.me.map(v=>+v.toFixed(2)), spots:land.spotOf, at:land.at, met:[...land.met], found:[...land.found], fog:btoa(s) })); }catch(_){ }
+    land.saved=performance.now();
+  }
+  // where a ticket is: where you put it down, else the spot it was given the first time
+  function ldSpot(t){
+    const id=String(t.id), a=land.at[id]; if (a) return a;
+    let i=land.spotOf[id];
+    if (!(i<land.spots.length)){
+      let h=2166136261^land.seed; for (let k=0;k<id.length;k++) h=Math.imul(h^id.charCodeAt(k),16777619); h=(h^(h>>>15))>>>0;
+      const n=land.spots.length, used=land.taken ||= new Set(Object.values(land.spotOf)); i=null;
+      for (let k=0;k<n;k++) if (!used.has((h+k)%n)){ i=(h+k)%n; break; }
+      if (i==null){ const k=land.tiles[h%land.tiles.length]; land.spots.push([k%land.N+.5,(k/land.N|0)+.5]); i=land.spots.length-1; }   // more tickets than spots: anywhere one can walk
+      used.add(i); land.spotOf[id]=i; land.saved=0;
+    }
+    return [land.spots[i][0]*LT, land.spots[i][1]*LT];
+  }
+  function landArrange(){
+    const all=roamPool(); if (!land) ldOpen(Math.max(all.length,tasks.length));   // room for every ticket, also when a filter is on
+    const pool=all.filter(t=>!rm.gone.has(t.id)), live=new Set(pool.map(t=>t.id));
+    if (!rm.inLand){
+      rm.nodes.clear(); rm.near=rm.hover=rm.carry=null; rm.trail.length=0; rm.tw=0; rm.anchor=null; rm.inLand=true; rm.path=rm.target=null;
+      Object.assign(rm.me, { x:land.me[0], y:land.me[1], vx:0, vy:0 }); rm.ang=land.me[2]; rm.pitch=0; rm.tilt=rmMode==='deep'?1:0; rm.eye=ldZ(rm.me.x,rm.me.y)+1.2;
+      rm.cam.x=rm.me.x; rm.cam.y=rm.me.y-ldZ(rm.me.x,rm.me.y)*LT*LOB; land.place=null; land.rev=null;
+    }
+    for (const id of [...rm.nodes.keys()]) if (!live.has(id)) rm.nodes.delete(id);
+    for (const t of pool){
+      const [x,y]=ldSpot(t); let n=rm.nodes.get(t.id);
+      if (!n){ n={ x, y, a:0, lab:0 }; rm.nodes.set(t.id, n); }
+      else if ((n.tx!==x || n.ty!==y) && n!==rm.carry && !n.back){ n.x=x; n.y=y; }
+      n.t=t; n.tx=x; n.ty=y; n.room=null; const s=String(t.text).trim().split('\n')[0]; if (n.s!==s){ n.s=s; n.lines=null; }
+    }
+    for (const k of ['near','hover','carry']) if (rm[k] && !rm.nodes.has(rm[k].t.id)) rm[k]=null;
+    rm.rooms=[]; rm.rings=[]; rmBar(); rmEmpty(all.length); rm.capFor=0;
+  }
+  function rmSetMode(m){
+    if (m===rmMode) return;
+    if (m!=='rooms' && !ldGLOk()){ selToast('This browser cannot draw the land (it has no WebGL)'); return; }
+    if (inLand()) ldSave();
+    if ((m==='rooms')!==(rmMode==='rooms')){ rm.nodes.clear(); rm.near=rm.hover=rm.carry=null; rm.trail.length=0; rm.inLand=false; }
+    rmMode=m; rmSave(); rm.target=rm.path=rm.hold=null; rm.keys.clear(); rm.big=false; ldUnlock(); rm.walked=false; $('#roam-view .rm-hint').classList.remove('off');
+    rmBar(); rmHints(); rmArrange(); rmKick();
+  }
+  const ldUnlock = () => { if (document.pointerLockElement) document.exitPointerLock(); };
+  function ldNew(){
+    ldSave(); let was=null; try{ was=localStorage.getItem(LD_KEY); localStorage.removeItem(LD_KEY); }catch(_){ }
+    land=null; rm.inLand=false; rmArrange(); ldSave(); rmKick();
+    rm.undo=()=>{ try{ if (was) localStorage.setItem(LD_KEY, was); }catch(_){ } land=null; rm.inLand=false; if (inLand()) rmArrange(); rmKick(); };
+    showCatUndo('A new island. The old one is gone, with what you had found there.', rmUndo, 'Z');
+  }
+  // the ground around you is uncovered as you go
+  function ldReveal(){
+    const w=land, N=w.N, x=rm.me.x/LT, y=rm.me.y/LT, R=9.5; if (w.rev && Math.hypot(w.rev[0]-x,w.rev[1]-y)<.12) return; w.rev=[x,y];
+    const x0=Math.max(0,Math.floor(x-R)), x1=Math.min(N-1,Math.ceil(x+R)), y0=Math.max(0,Math.floor(y-R)), y1=Math.min(N-1,Math.ceil(y+R)); let any=false;
+    for (let j=y0;j<=y1;j++) for (let i=x0;i<=x1;i++){ const v=255*lclamp((R-Math.hypot(i+.5-x,j+.5-y))/2.6,0,1), k=j*N+i, o=w.mask[k]; if (v>o){ w.mask[k]=v; any=true; if (o<=110 && v>110 && w.reach[k]) w.expl++; } }
+    if (any){ const q=LG.up; LG.up=q ? [Math.min(q[0],x0),Math.min(q[1],y0),Math.max(q[2],x1),Math.max(q[3],y1)] : [x0,y0,x1,y1]; ldMini(x0,y0,x1,y1); }
+  }
+  function ldMini(x0,y0,x1,y1){
+    const w=land, N=w.N, P=LG.pal; if (!P) return; const g=w.mini.getContext('2d'), W=x1-x0+1, im=g.createImageData(W,y1-y0+1);
+    for (let y=y0;y<=y1;y++) for (let x=x0;x<=x1;x++){
+      const h=ldAt(w,w.H,x+.5,y+.5), k=((y-y0)*W+x-x0)*4, s=w.hid[y*N+x]>=0 ? 17 : ldAt(w,w.D,x+.5,y+.5)<.75 && h>LW ? 10 : h<LW ? 2 : h>LR ? 7 : ldAt(w,w.F,x+.5,y+.5)>.55 ? 9 : 4, c=P[s];
+      im.data[k]=c[0]*255; im.data[k+1]=c[1]*255; im.data[k+2]=c[2]*255; im.data[k+3]=w.mask[y*N+x];
+    }
+    g.putImageData(im,x0,y0);
+  }
+  const ldHouse=(x,y)=>{ const N=land.N, i=Math.floor(x/LT), j=Math.floor(y/LT); return i<0||j<0||i>=N||j>=N ? -1 : land.hid[j*N+i]; };
+  const ldMask=(x,y)=>{ const N=land.N, i=Math.floor(x/LT), j=Math.floor(y/LT); return i<0||j<0||i>=N||j>=N ? 0 : land.mask[j*N+i]; };
+  // ── drawing the ground (WebGL) ── The same shapes serve both views; only the camera differs.
+  const LG={ ok:null, gl:null, ch:new Map(), pal:null, pkey:'', up:null, reset:false, more:false, vp:null };
+  // the colours: soft hues over the theme's own background, so light and dark both work
+  function ldPalette(){
+    const bgs=rmCol('var(--bg)'), key=bgs+(land?land.seed:''); if (LG.pkey===key) return; LG.pkey=key;
+    const num=s=>{ const m=(s.match(/[\d.]+/g)||[0,0,0]).slice(0,3).map(Number); return /^color\(/.test(s) ? m : m.map(v=>v/255); }, hex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)/255);
+    const bg=num(bgs), light=bg[0]+bg[1]+bg[2]>1.5, mix=(h,k)=>{ const c=hex(h); return bg.map((v,i)=>v+(c[i]-v)*k); }, g=light?.5:.36, o=light?.86:.62;
+    LG.light=light;
+    LG.pal=[bg, mix('#3f6d9c',g*1.05), mix('#5f93bd',g), mix('#d9c08a',g*1.05), mix('#86ad74',g*.92), mix('#9fb873',g*.92), mix('#c0b77c',g*.92), mix('#a49cab',g*1.05), mix('#dcd8e6',g*1.25), mix('#5d8f69',g), mix('#d8b888',g*1.25), light?[.2,.22,.3]:[1,1,1],
+      light?mix('#cfe0ea',.85):mix('#5d6f96',.36), light?mix('#8fb6d2',.8):mix('#2b3350',.5), mix('#5f9a72',o), mix('#93b56a',o), mix('#8a6a4e',o), mix('#e3d6bf',o), mix('#cf7f68',o), mix('#7f92bd',o), mix('#d3ac62',o), mix('#a7a3b3',o), mix('#e8904a',.95), light?mix('#5c6478',.75):mix('#14161d',.8)];
+    LG.lit=light?[.95,.68,.25]:[.96,.76,.42];
+    if (land) ldMini(0,0,land.N-1,land.N-1);
+  }
+  const LD_VS=`#version 300 es
+precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aH; uniform mat4 uM; out vec3 vP,vN,vH; void main(){ vP=aP; vN=aN; vH=aH; gl_Position=uM*vec4(aP,1.); }`;
+  const LD_COM=`#version 300 es
+precision highp float; uniform vec3 C[24]; uniform vec3 uEye; uniform float uFog,uMask,uN; uniform sampler2D uT; in vec3 vP,vN,vH; out vec4 o;
+vec3 lit(vec3 c){ float d=max(0.,dot(normalize(vN),normalize(vec3(-.55,.75,.35)))); return c*(.74+.36*d); }
+vec3 fin(vec3 c){ float m=texture(uT,vP.xz/uN).r; c=mix(c,mix(C[0],c,m),uMask); float d=length(vP-uEye)*uFog; return mix(c,C[12],1.-exp(-d*d)); }
+`;
+  const LD_FS=LD_COM+`float st(float e,float v,float w){ return smoothstep(e-w,e+w,v); }
+void main(){ float h=vH.x, w=fwidth(h)*.7+1e-5; vec3 c=mix(C[1],C[2],st(.27,h,w)); c=mix(c,C[3],st(.36,h,w)); c=mix(c,C[4],st(.388,h,w)); c=mix(c,C[5],st(.5,h,w)); c=mix(c,C[6],st(.6,h,w)); c=mix(c,C[7],st(.695,h,w)); c=mix(c,C[8],st(.84,h,w));
+ float fw=fwidth(vH.z)*.7+1e-5, dry=st(.388,h,w)*(1.-st(.695,h,w)); c=mix(c,C[9],st(.52,vH.z,fw)*dry*.75);
+ float dw=fwidth(vH.y)*.7+1e-5; c=mix(c,C[10],(1.-st(.58,vH.y,dw))*st(.36,h,w));
+ float q=h/.034, fq=fwidth(q), l=abs(fract(q-.5)-.5)/max(fq,1e-4); l=(1.-smoothstep(.4,1.4,l))*(1.-smoothstep(.12,.45,fq)); c=mix(c,C[11],l*(h<.36?.16:.1)); o=vec4(fin(lit(c)),1.); }`;
+  const LO_VS=`#version 300 es
+precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aI; uniform mat4 uM; uniform vec3 uO,uS; out vec3 vP,vN,vH; void main(){ vP=aP*uS+uO; vN=aN; vH=vec3(aI,0.); gl_Position=uM*vec4(vP,1.); }`;
+  const LO_FS=LD_COM+`uniform vec4 uC; uniform float uH,uHA; void main(){ vec3 c=uC.a>0.?uC.rgb:C[int(vH.x+.5)]; o=vec4(fin(uC.a>1.5?c:lit(c)), vH.y>-.5&&abs(vH.y-uH)<.5?uHA:1.); }`;
+  const LS_VS=`#version 300 es
+precision highp float; out vec2 v; void main(){ v=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); gl_Position=vec4(v,.9999,1.); }`;
+  const LS_FS=`#version 300 es
+precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 o; void main(){ o=vec4(mix(uA,uB,smoothstep(.02,.75,v.y*uK.x+uK.y)),1.); }`;
+  function ldGLOk(){
+    if (LG.ok!=null) return LG.ok;
+    const cv=$('#roam-view .rm-gl'); let gl=null; try{ gl=cv.getContext('webgl2',{ antialias:true, alpha:false, powerPreference:'low-power' }); }catch(_){ }
+    if (!gl) return LG.ok=false;
+    const prog=(vs,fs)=>{ const p=gl.createProgram(); for (const [t,s] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){ const h=gl.createShader(t); gl.shaderSource(h,s); gl.compileShader(h); if (!gl.getShaderParameter(h,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h)||'shader'); gl.attachShader(p,h); } gl.linkProgram(p); if (!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)||'link');
+      const u={}; for (let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){ const n=gl.getActiveUniform(p,i).name.replace('[0]',''); u[n]=gl.getUniformLocation(p,n); } return { p, u }; };
+    try{ LG.pt=prog(LD_VS,LD_FS); LG.po=prog(LO_VS,LO_FS); LG.ps=prog(LS_VS,LS_FS); }catch(err){ console.error(err); return LG.ok=false; }
+    LG.gl=gl; LG.ch.clear(); LG.reset=true;
+    { const n=LCH*2, ix=[]; for (let j=0;j<n;j++) for (let i=0;i<n;i++){ const a=j*(n+1)+i, b=a+n+1; ix.push(a,b,a+1,a+1,b,b+1); } LG.ix=gl.createBuffer(); LG.nix=ix.length; gl.bindVertexArray(null); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,LG.ix); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(ix),gl.STATIC_DRAW); }
+    LG.vaoS=gl.createVertexArray();
+    // a ticket seen up close is a small pawn; one not met yet carries a mark over its head
+    const A=[]; ldLathe(A,0,0,[[.27,0],[.25,.07],[.12,.42],[.15,.5],[0,.56]],0,12,0); ldLathe(A,0,0,[[0,.5],[.12,.54],[.185,.68],[.12,.82],[0,.87]],0,12,0); LG.pawn=ldMesh(A);
+    const B=[]; ldLathe(B,0,0,[[0,1.05],[.075,1.17],[0,1.29]],0,4,0); LG.mark=ldMesh(B);
+    const U=[]; ldBoxTo(U,-1,-1,1,1,-1,1,0,-1); LG.unit=ldMesh(U);
+    if (!LG.heard){ LG.heard=true; cv.addEventListener('webglcontextlost', e=>{ e.preventDefault(); LG.gl=null; }); cv.addEventListener('webglcontextrestored', ()=>{ LG.ok=null; if (inLand() && ldGLOk()) rmKick(); }); }
+    return LG.ok=true;
+  }
+  // shapes, as loose triangles: position, normal, colour slot, house
+  const ldTri=(A,a,b,c,n,s,h)=>{ for (const p of [a,b,c]) A.push(p[0],p[1],p[2],n[0],n[1],n[2],s,h); };
+  const ldQuad=(A,a,b,c,d,n,s,h)=>{ ldTri(A,a,b,c,n,s,h); ldTri(A,a,c,d,n,s,h); };
+  function ldBoxTo(A,x0,y0,x1,y1,z0,z1,s,h){
+    const P=(x,z,y)=>[x,z,y];
+    ldQuad(A,P(x0,z1,y0),P(x1,z1,y0),P(x1,z1,y1),P(x0,z1,y1),[0,1,0],s,h); ldQuad(A,P(x0,z0,y0),P(x1,z0,y0),P(x1,z0,y1),P(x0,z0,y1),[0,-1,0],s,h);
+    ldQuad(A,P(x0,z0,y1),P(x1,z0,y1),P(x1,z1,y1),P(x0,z1,y1),[0,0,1],s,h); ldQuad(A,P(x0,z0,y0),P(x1,z0,y0),P(x1,z1,y0),P(x0,z1,y0),[0,0,-1],s,h);
+    ldQuad(A,P(x1,z0,y0),P(x1,z0,y1),P(x1,z1,y1),P(x1,z1,y0),[1,0,0],s,h); ldQuad(A,P(x0,z0,y0),P(x0,z0,y1),P(x0,z1,y1),P(x0,z1,y0),[-1,0,0],s,h);
+  }
+  function ldLathe(A,x,y,prof,s,seg,rot){
+    for (let i=0;i<seg;i++){
+      const a=rot+i/seg*6.28319, b=rot+(i+1)/seg*6.28319, m=(a+b)/2, P=(r,z,t)=>[x+Math.cos(t)*r,z,y+Math.sin(t)*r];
+      for (let k=0;k+1<prof.length;k++){ const [r0,z0]=prof[k], [r1,z1]=prof[k+1], dz=z1-z0, dr=r0-r1, l=Math.hypot(dz,dr)||1, n=[Math.cos(m)*dz/l,dr/l,Math.sin(m)*dz/l];
+        if (r0>0) ldTri(A,P(r0,z0,a),P(r0,z0,b),P(r1,z1,b),n,s,-1); if (r1>0) ldTri(A,P(r0,z0,a),P(r1,z1,b),P(r1,z1,a),n,s,-1); }
+    }
+  }
+  function ldRoofTo(A,x0,y0,x1,y1,z,h,s,id){
+    const e=id<0?0:.32, a=x0-e, b=x1+e, c=y0-e, d=y1+e, t=z+h, g=id<0?s:17, P=(x,z,y)=>[x,z,y];
+    if (x1-x0>=y1-y0){ const m=(c+d)/2, l=Math.hypot(h,(d-c)/2), ny=(d-c)/2/l, nz=h/l; ldQuad(A,P(a,z,d),P(b,z,d),P(b,t,m),P(a,t,m),[0,ny,nz],s,id); ldQuad(A,P(a,z,c),P(b,z,c),P(b,t,m),P(a,t,m),[0,ny,-nz],s,id);
+      for (const [x,n] of [[a+e,-1],[b-e,1]]) ldTri(A,P(x,z,c),P(x,z,d),P(x,t,m),[n,0,0],g,id); }
+    else { const m=(a+b)/2, l=Math.hypot(h,(b-a)/2), ny=(b-a)/2/l, nx=h/l; ldQuad(A,P(b,z,c),P(b,z,d),P(m,t,d),P(m,t,c),[nx,ny,0],s,id); ldQuad(A,P(a,z,c),P(a,z,d),P(m,t,d),P(m,t,c),[-nx,ny,0],s,id);
+      for (const [y,n] of [[c+e,-1],[d-e,1]]) ldTri(A,P(a,z,y),P(b,z,y),P(m,t,y),[0,0,n],g,id); }
+  }
+  function ldMesh(A){
+    const gl=LG.gl; if (!A.length) return null; const v=gl.createVertexArray(), b=gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(A),gl.STATIC_DRAW);
+    for (const [i,n,o] of [[0,3,0],[1,3,12],[2,2,24]]){ gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,n,gl.FLOAT,false,32,o); }
+    gl.bindVertexArray(null); return { v, b, n:A.length/8 };
+  }
+  function ldChunk(cx,cy){
+    const key=cx+','+cy, gl=LG.gl, w=land, n=LCH*2, V=new Float32Array((n+1)*(n+1)*9); let o=0;
+    const id=(i,j)=>lclamp(j,0,w.M-1)*w.M+lclamp(i,0,w.M-1);
+    for (let j=0;j<=n;j++) for (let i=0;i<=n;i++){ const I=cx*n+i, J=cy*n+j, k=id(I,J), sx=w.Z[id(I+1,J)]-w.Z[id(I-1,J)], sy=w.Z[id(I,J+1)]-w.Z[id(I,J-1)], l=Math.hypot(sx,1,sy); V.set([I/2,w.Z[k],J/2,-sx/l,1/l,-sy/l,w.H[k],w.D[k],w.F[k]],o); o+=9; }
+    const v=gl.createVertexArray(), b=gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,V,gl.STATIC_DRAW); for (let i=0;i<3;i++){ gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,3,gl.FLOAT,false,36,i*12); } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,LG.ix); gl.bindVertexArray(null);
+    const p=w.parts.get(key), A=[], R=[]; if (p){ for (const q of p.box) ldBoxTo(A,...q,-1); for (const q of p.lathe) ldLathe(A,...q); for (const q of p.roof) ldRoofTo(R,...q); }
+    const c={ t:{ v, b }, o:ldMesh(A), r:ldMesh(R) }; LG.ch.set(key,c); return c;
+  }
+  const ldMul=(a,b)=>{ const r=new Float32Array(16); for (let i=0;i<4;i++) for (let j=0;j<4;j++){ let s=0; for (let k=0;k<4;k++) s+=a[k*4+j]*b[i*4+k]; r[i*4+j]=s; } return r; };
+  // the camera for this moment: flat from above, first person, or on its way between the two
+  function ldCam(){
+    const { W, H, me, cam }=rm, k=ldK(), s=1-2*rm.cy/H;
+    if (rm.tilt<=0){ const X=2*k*LT/W, Y=2*k*LT/H; LG.vp=new Float32Array([X,0,0,0, 0,Y*LOB,-1/60,0, 0,-Y,0,0, -cam.x/LT*X, cam.y/LT*Y+s, 0, 1]); LG.eye=[cam.x/LT,200,cam.y/LT]; return { fog:0, mask:1, r:0 }; }
+    const e=rm.tilt*rm.tilt*(3-2*rm.tilt), mx=(a,b)=>a+(b-a)*e, fov=1.08, near=.06, far=140, f=1/Math.tan(fov/2), pt=-Math.atan(1/LOB), D=H/(k*LT)/2*f, z=ldZ(me.x,me.y);
+    const c0=[me.x/LT, z+Math.sin(-pt)*D, me.y/LT+Math.cos(pt)*D], c1=[me.x/LT, rm.eye+(rm.bob||0), me.y/LT]; let da=((rm.ang+Math.PI/2+Math.PI)%6.28319+6.28319)%6.28319-Math.PI;
+    const E=c0.map((v,i)=>mx(v,c1[i])), a=-Math.PI/2+da*e, p=mx(pt,rm.pitch), cp=Math.cos(p), F=[cp*Math.cos(a),Math.sin(p),cp*Math.sin(a)], R=[-Math.sin(a),0,Math.cos(a)], U=[R[1]*F[2]-R[2]*F[1],R[2]*F[0]-R[0]*F[2],R[0]*F[1]-R[1]*F[0]], dot=(u,v)=>u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
+    const P=new Float32Array([f*H/W,0,0,0, 0,f,0,0, 0,-s,(far+near)/(near-far),-1, 0,0,2*far*near/(near-far),0]), V=new Float32Array([R[0],U[0],-F[0],0, R[1],U[1],-F[1],0, R[2],U[2],-F[2],0, -dot(R,E),-dot(U,E),dot(F,E),1]);
+    LG.vp=ldMul(P,V); LG.eye=E; LG.sky=[1/f, Math.tan(p)*1+(-s)/f]; return { fog:1/mx(420,31), mask:1-e, r:50, a, e };
+  }
+  function ldGL(){
+    const gl=LG.gl; if (!gl || !land) return; const cv=gl.canvas, q=Math.min(rm.d, rm.tilt>0?1.5:2), w=Math.round(rm.W*q), h=Math.round(rm.H*q), N=land.N; if (cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; }
+    if (LG.reset){
+      LG.reset=false; for (const c of LG.ch.values()) for (const m of [c.t,c.o,c.r]) if (m){ gl.deleteVertexArray(m.v); gl.deleteBuffer(m.b); } LG.ch.clear();
+      if (LG.tex) gl.deleteTexture(LG.tex); LG.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,LG.tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1); gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,N,N,0,gl.RED,gl.UNSIGNED_BYTE,land.mask);
+      for (const [a,b] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,a,b); LG.up=null;
+    }
+    gl.bindTexture(gl.TEXTURE_2D,LG.tex);
+    if (LG.up){ const [x0,y0,x1,y1]=LG.up, W=x1-x0+1, b=new Uint8Array(W*(y1-y0+1)); for (let y=y0;y<=y1;y++) b.set(land.mask.subarray(y*N+x0,y*N+x1+1),(y-y0)*W); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1); gl.texSubImage2D(gl.TEXTURE_2D,0,x0,y0,W,y1-y0+1,gl.RED,gl.UNSIGNED_BYTE,b); LG.up=null; }
+    ldPalette(); const K=ldCam(), P=LG.pal, flat=P.flat(), bg=P[0], deep=rm.tilt>0;
+    gl.viewport(0,0,w,h); gl.clearColor(bg[0],bg[1],bg[2],1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND);
+    if (deep){ gl.useProgram(LG.ps.p); gl.bindVertexArray(LG.vaoS); const e=K.e, m=(a,b)=>a.map((v,i)=>v+(b[i]-v)*e); gl.uniform3fv(LG.ps.u.uA,m(bg,P[12])); gl.uniform3fv(LG.ps.u.uB,m(bg,P[13])); gl.uniform2fv(LG.ps.u.uK,LG.sky); gl.depthMask(false); gl.drawArrays(gl.TRIANGLES,0,3); gl.depthMask(true); }
+    // the pieces of ground in sight; new ones are made a few at a time
+    const list=[], t0=performance.now(); LG.more=false;
+    let x0,x1,y0,y1; if (deep){ const x=LG.eye[0], y=LG.eye[2]; x0=x-K.r; x1=x+K.r; y0=y-K.r; y1=y+K.r; } else { const u=rm.W/2/(ldK()*LT), v=1/(ldK()*LT); x0=rm.cam.x/LT-u-1; x1=rm.cam.x/LT+u+1; y0=rm.cam.y/LT-rm.cy*v-1; y1=rm.cam.y/LT+(rm.H-rm.cy)*v+6; }
+    const lo=-2, hi=land.C+1; for (let cy=Math.max(lo,Math.floor(y0/LCH)); cy<=Math.min(hi,Math.floor(y1/LCH)); cy++) for (let cx=Math.max(lo,Math.floor(x0/LCH)); cx<=Math.min(hi,Math.floor(x1/LCH)); cx++){
+      const dx=(cx+.5)*LCH-LG.eye[0], dy=(cy+.5)*LCH-LG.eye[2]; if (deep && K.e>.98 && (dx*Math.cos(K.a)+dy*Math.sin(K.a)<-LCH*.75 || Math.hypot(dx,dy)>K.r+8)) continue; list.push([Math.hypot(dx,dy),cx,cy]); }
+    list.sort((a,b)=>a[0]-b[0]); const draw=[]; for (const [,cx,cy] of list){ let c=LG.ch.get(cx+','+cy); if (!c){ if (performance.now()-t0>14){ LG.more=true; continue; } c=ldChunk(cx,cy); } draw.push(c); }
+    const use=p=>{ gl.useProgram(p.p); gl.uniformMatrix4fv(p.u.uM,false,LG.vp); gl.uniform3fv(p.u.C,flat); gl.uniform3fv(p.u.uEye,LG.eye); gl.uniform1f(p.u.uFog,K.fog); gl.uniform1f(p.u.uMask,K.mask); gl.uniform1f(p.u.uN,N); gl.uniform1i(p.u.uT,0); };
+    use(LG.pt); for (const c of draw){ gl.bindVertexArray(c.t.v); gl.drawElements(gl.TRIANGLES,LG.nix,gl.UNSIGNED_SHORT,0); }
+    use(LG.po); const u=LG.po.u, at=(x,y,z,a,b,c)=>{ gl.uniform3f(u.uO,x,y,z); gl.uniform3f(u.uS,a,b,c); }, mesh=m=>{ gl.bindVertexArray(m.v); gl.drawArrays(gl.TRIANGLES,0,m.n); };
+    at(0,0,0,1,1,1); gl.uniform4f(u.uC,0,0,0,0); gl.uniform1f(u.uH,-9); gl.uniform1f(u.uHA,1); for (const c of draw) if (c.o) mesh(c.o);
+    // a window is lit while somebody you have not met is in
+    const lit=new Set(); for (const n of rm.nodes.values()) if (!land.met.has(String(n.t.id))){ const i=ldHouse(n.x,n.y); if (i>=0) lit.add(i); }
+    for (const i of lit){ const q=land.houses[i]; if (Math.hypot(q.x0-LG.eye[0],q.y0-LG.eye[2])>60) continue; gl.uniform4f(u.uC,...LG.lit,2); for (const p of q.win){ at(p[0],p[4],p[1],p[2],.262,p[3]); mesh(LG.unit); } }
+    if (deep) for (const n of rm.nodes.values()){
+      const x=n.x/LT, y=n.y/LT, dx=x-LG.eye[0], dy=y-LG.eye[2]; if (dx*dx+dy*dy>46*46 || (K.e>.98 && dx*Math.cos(K.a)+dy*Math.sin(K.a)<-1)) continue;
+      const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=ldRGB(tierVar(key)), met=land.met.has(String(n.t.id)), up=(n===rm.carry?.28:0)+(n.walk?Math.abs(Math.sin(n.walk*7))*.09:0), z=ldZ(n.x,n.y)+up, s=(n===rm.carry?.8:1.12)*(.9+(RM_R[key]||6.5)*.016);
+      gl.uniform4f(u.uC,c[0],c[1],c[2],1); at(x,z,y,s,s,s); mesh(LG.pawn); if (!met && n!==rm.carry){ gl.uniform4f(u.uC,...LG.lit,2); mesh(LG.mark); }
+    }
+    at(0,0,0,1,1,1); gl.uniform4f(u.uC,0,0,0,0); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(u.uH,rm.roofOf??-9); gl.uniform1f(u.uHA,deep?1:1-(rm.roof||0)); for (const c of draw) if (c.r) mesh(c.r);
+    gl.bindVertexArray(null);
+  }
+  const ldRGB=s=>{ const v=rmCol(s), m=(v.match(/[\d.]+/g)||[1,1,1]).slice(0,3).map(Number); return /^color\(/.test(v) ? m : m.map(x=>x/255); };
+  const ldK = () => rmZoom*(rm.W<620 ? .74 : 1);   // a small screen looks from a little higher up
+  // a place on the ground, on the screen; null when it is behind you
+  function rmScr(x, y, up){
+    if (!inLand()) return [(x-rm.cam.x)*rmZoom+rm.W/2, (y-rm.cam.y)*rmZoom+rm.cy];
+    const z=ldZ(x,y)+(up||0); if (rm.tilt<=0) return [(x-rm.cam.x)*ldK()+rm.W/2, (y-z*LT*LOB-rm.cam.y)*ldK()+rm.cy];
+    const m=LG.vp; if (!m) return null; const X=x/LT, Y=y/LT, W=m[3]*X+m[7]*z+m[11]*Y+m[15]; if (W<.15) return null;
+    return [((m[0]*X+m[4]*z+m[8]*Y+m[12])/W+1)*rm.W/2, (1-(m[1]*X+m[5]*z+m[9]*Y+m[13])/W)*rm.H/2, W];
+  }
+  function ldUnder(sx, sy){ const x=(sx-rm.W/2)/ldK()+rm.cam.x, p=(sy-rm.cy)/ldK()+rm.cam.y; let y=p; for (let i=0;i<5;i++) y=p+ldZ(x,y)*LT*LOB; return [x,y]; }
+  // ── walking ──
+  // One step with the ground in the way: when straight on is blocked, slide along what blocks it.
+  function ldMove(dx, dy){
+    const me=rm.me, n=Math.ceil(Math.hypot(dx,dy)/6)||1; let free=ldBlocked(land,me.x/LT,me.y/LT,.24);   // already inside something: just let go
+    for (let i=0;i<n;i++){ let went=false; for (const a of [0,.4,-.4,.8,-.8,1.2,-1.2,1.45,-1.45]){ const c=Math.cos(a)/n, s=Math.sin(a), x=me.x+(dx*Math.cos(a)-dy*s)*c, y=me.y+(dx*s+dy*Math.cos(a))*c; if (free || !ldBlocked(land,x/LT,y/LT,.24)){ me.x=x; me.y=y; went=true; break; } } if (!went) return false; }
+    return true;
+  }
+  // the way to a place, round whatever is between; [] when there is none
+  function ldPath(x, y){
+    const w=land, N=w.N, s=Math.floor(rm.me.y/LT)*N+Math.floor(rm.me.x/LT), gx=Math.floor(x/LT), gy=Math.floor(y/LT); if (gx<1||gy<1||gx>=N-1||gy>=N-1) return [];
+    const prev=new Int32Array(N*N).fill(-1), q=[s], g=gy*N+gx, near=w.reach[g]?0:1.5; prev[s]=s; let end=-1;
+    for (let i=0;i<q.length;i++){ const k=q[i], a=k%N, b=k/N|0; if (k===g || (near && Math.hypot(a-gx,b-gy)<=near)){ end=k; break; } for (const d of [1,-1,N,-N]){ const m=k+d; if (prev[m]<0 && w.reach[m] && !ldBlocked(w,(a+m%N+1)/2,(b+(m/N|0)+1)/2,.28)){ prev[m]=k; q.push(m); } } }
+    if (end<0) return []; const pts=[]; for (let k=end; k!==s; k=prev[k]) pts.push([k%N+.5,(k/N|0)+.5]); pts.reverse();
+    const out=[]; let c=[rm.me.x/LT,rm.me.y/LT], i=0; while (i<pts.length){ let j=i; for (let t=Math.min(pts.length-1,i+30); t>i; t--) if (ldClear(c[0],c[1],pts[t][0],pts[t][1])){ j=t; break; } c=pts[j]; out.push([c[0]*LT,c[1]*LT]); i=j+1; }
+    if (!near && ldClear(c[0],c[1],x/LT,y/LT)) out.push([x,y]);
+    return out;
+  }
+  const ldGo=(x,y,n)=>{ rm.target=null; rm.path=ldPath(x,y); rm.pathTo=n||null; if (!rm.path.length){ rm.path=null; if (rmMode==='land') rm.target={ x, y }; } rm.stall=0; rmKick(); };
+  function ldBeside(n){ const h=ldHouse(n.x,n.y); for (let i=0;i<16;i++){ const a=Math.PI+i*2.4, x=n.x+Math.cos(a)*40, y=n.y+Math.sin(a)*40; if (ldHouse(x,y)===h && !ldBlocked(land,x/LT,y/LT,.26)) return [x,y]; } return [n.x,n.y]; }
+  // from Find: over land you fly there; in 3D you are simply put down beside it
+  function ldFly(n){ const [x,y]=ldBeside(n); rm.path=null; rm.keys.clear(); if (rmMode==='deep' || rmStill()){ Object.assign(rm.me,{ x, y, vx:0, vy:0 }); rm.eye=ldZ(x,y)+1.2; rm.ang=Math.atan2(n.y-y,n.x-x); rm.pitch=-.12; } else rm.target={ x, y, far:true }; rmKick(); }
+  function ldPut(n, cancel){
+    if (cancel){ n.back=true; rmKick(); return; }
+    let x=n.x, y=n.y; if (ldBlocked(land,x/LT,y/LT,.2) || ldHouse(x,y)!==ldHouse(rm.me.x,rm.me.y)){ x=rm.me.x; y=rm.me.y; }
+    land.at[String(n.t.id)]=[Math.round(x),Math.round(y)]; n.tx=Math.round(x); n.ty=Math.round(y); n.back=true; ldSave(); rmKick();
+  }
+  const ldTurn=(a,b)=>((b-a+Math.PI)%6.28319+6.28319)%6.28319-Math.PI;
+  function landStep(dt, t){
+    const { me, cam }=rm, still=rmStill(), ease=k=>still ? 1 : 1-Math.exp(-dt*k), deep=rmMode==='deep'; let busy=LG.more;
+    const tw=deep?1:0; if (rm.tilt!==tw){ rm.tilt=still ? tw : lclamp(rm.tilt+(deep?1:-1)*dt/1.1,0,1); busy=true; }
+    if (rmWander && !rm.paused){ rmStroll(dt, t); busy=true; }
+    if (!detail.hidden){ rm.keys.clear(); rm.stick=null; ldUnlock(); }
+    const K=rm.keys, on=k=>K.has(k)?1:0, J=rm.stick, jm=J ? Math.hypot(J.x,J.y) : 0; let wx=0, wy=0, stop=false, turn=0;
+    if (deep){
+      let f=on('u')-on('d'), s=on('r')-on('l'), v=rm.fast?330:195; turn=on('tr')-on('tl');
+      if (jm>.1){ f=-J.y*Math.min(1.35,.3+jm); turn=J.x*Math.abs(J.x)*.95; }
+      const l=Math.max(1,Math.hypot(f,s)), c=Math.cos(rm.ang), q=Math.sin(rm.ang); wx=(c*f-q*s)/l*v; wy=(q*f+c*s)/l*v;
+      if (f||s||turn) rm.path=rm.target=null;
+    } else if (jm>.1){ const s=430*Math.pow(jm,1.3); wx=J.x/jm*s; wy=J.y/jm*s; rm.path=rm.target=null; }
+    else { const dx=on('r')-on('l'), dy=on('d')-on('u'); if (dx||dy){ const s=(rm.fast?500:285)/Math.hypot(dx,dy); wx=dx*s; wy=dy*s; rm.path=rm.target=null; } }
+    rm.tv=(rm.tv||0)+(turn*2.5-(rm.tv||0))*ease(14); if (Math.abs(rm.tv)>.01){ rm.ang+=rm.tv*dt; busy=true; } else { rm.tv=0; if (turn) busy=true; }
+    if (!deep && rm.hold && rm.hold.live){ const [x,y]=ldUnder(rm.hold.x,rm.hold.y); rm.target={ x, y }; rm.path=null; }
+    if (rm.path && rm.pathTo && Math.hypot(rm.pathTo.x-me.x,rm.pathTo.y-me.y)<44 && ldHouse(me.x,me.y)===ldHouse(rm.pathTo.x,rm.pathTo.y)){ rm.path=null; stop=true; rm.faceTo=rm.pathTo; }
+    const go=rm.path ? rm.path[0] : rm.target ? [rm.target.x,rm.target.y] : null;
+    if (go && !wx && !wy){
+      const ax=go[0]-me.x, ay=go[1]-me.y, d=Math.hypot(ax,ay), far=rm.target && rm.target.far, last=!rm.path || rm.path.length===1;
+      if (d<(last?4:12)){ if (rm.path){ rm.path.shift(); if (!rm.path.length) rm.path=null; } else if (!rm.hold) rm.target=null; stop=!rm.path; busy=true; }
+      else { const s=far ? Math.min(5200,140+d*4.5) : Math.min(deep?230:360, last?70+d*5:360); wx=ax/d*s; wy=ay/d*s; }
+      if (deep && (wx||wy)){ rm.ang+=ldTurn(rm.ang,Math.atan2(wy,wx))*ease(6); }
+    } else if (deep && rm.faceTo && !turn && !wx && !wy){ const q=ldTurn(rm.ang,Math.atan2(rm.faceTo.y-me.y,rm.faceTo.x-me.x)); rm.ang+=q*ease(7); if (Math.abs(q)<.03) rm.faceTo=null; busy=true; }
+    if (wx||wy) rm.faceTo=null;
+    const k=ease(stop?30:12); me.vx+=(wx-me.vx)*k; me.vy+=(wy-me.vy)*k; const sp=Math.hypot(me.vx,me.vy), ox=me.x, oy=me.y;
+    if (sp>2){
+      if (rm.target && rm.target.far){ me.x+=me.vx*dt; me.y+=me.vy*dt; } else ldMove(me.vx*dt, me.vy*dt);
+      busy=true; const went=Math.hypot(me.x-ox,me.y-oy); if (went<sp*dt*.2){ me.vx*=.5; me.vy*=.5; rm.stall=(rm.stall||0)+dt; if (rm.stall>.35 && !rm.hold){ rm.target=rm.path=null; rm.stall=0; } } else rm.stall=0;
+      if (sp>30){ rm.walked=true; if (!deep){ rm.ang=Math.atan2(me.vy,me.vx); } }
+      rm.steps=(rm.steps||0)+went; if (!still && !deep) rm.trail.push([me.x,me.y,t]);
+    } else { me.vx=me.vy=0; if (go||wx||wy) busy=true; }
+    { const f=rm.face, q=ease(14), fx=Math.cos(rm.ang), fy=Math.sin(rm.ang); f.x+=(fx-f.x)*q; f.y+=(fy-f.y)*q; }
+    while (rm.trail.length && t-rm.trail[0][2]>420) rm.trail.shift(); if (rm.trail.length) busy=true;
+    if (rm.puffs.length){ rm.puffs=rm.puffs.filter(p=>t-p.t<420); rm.now=t; busy=true; }
+    const gz=ldZ(me.x,me.y), c=deep ? 1 : ease(rm.target&&rm.target.far?14:7), py=me.y-gz*LT*LOB; cam.x+=(me.x-cam.x)*c; cam.y+=(py-cam.y)*c; if (Math.hypot(me.x-cam.x,py-cam.y)>.3) busy=true; else { cam.x=me.x; cam.y=py; }
+    { const e=gz+1.2-(rm.eye??gz+1.2); if (Math.abs(e)>.004){ rm.eye+=e*ease(11); busy=true; } else rm.eye=gz+1.2; rm.bob=still ? 0 : Math.sin(rm.steps/17)*.035*Math.min(1,sp/150); }
+    if (rm.carry){ const n=rm.carry, l=Math.hypot(rm.face.x,rm.face.y)||1, r=deep?46:29, x=me.x+rm.face.x/l*r, y=me.y+rm.face.y/l*r, q=deep?1:ease(20); if (Math.hypot(x-n.x,y-n.y)>.4){ n.x+=(x-n.x)*q; n.y+=(y-n.y)*q; busy=true; } }
+    for (const n of rm.nodes.values()) if (n.back && n!==rm.carry){ const q=ease(9); n.x+=(n.tx-n.x)*q; n.y+=(n.ty-n.y)*q; busy=true; if (Math.hypot(n.tx-n.x,n.ty-n.y)<.5){ n.x=n.tx; n.y=n.ty; n.back=false; } }
+    if (!(rm.target && rm.target.far) || Math.hypot(rm.target.x-me.x,rm.target.y-me.y)<200) ldReveal();
+    // the roof over your head opens, seen from above
+    const hs=ldHouse(me.x,me.y); if (hs>=0 && hs!==rm.roofOf && (rm.roof||0)<.05){ rm.roofOf=hs; rm.roof=0; } { const v=hs>=0 && hs===rm.roofOf ? 1 : 0, q=v-(rm.roof||0); if (Math.abs(q)>.01){ rm.roof=(rm.roof||0)+q*ease(9); busy=true; } else rm.roof=v; }
+    // whom you see, whom you are beside, and whom you meet
+    let near=null, nd=1e9; const wood=ldAt(land,land.F,me.x/LT,me.y/LT)>.55, fade=ease(8), fx=Math.cos(rm.ang), fy=Math.sin(rm.ang);
+    for (const n of rm.nodes.values()){
+      const dx=n.x-me.x, dy=n.y-me.y, d=n.d=Math.hypot(dx,dy), id=String(n.t.id), met=land.met.has(id), room=ldHouse(n.x,n.y)===hs; let see=0;
+      if (n===rm.carry) see=1; else if (room || deep){ const r=(ldAt(land,land.F,n.x/LT,n.y/LT)>.55 ? 170 : 300)*(wood?.85:1); see=met && ldMask(n.x,n.y)>110 ? .9 : lclamp((r-d)/60,0,1); }
+      n.see=see;
+      if (see>.5 && room && d<100 && n!==rm.carry && ldSight(n)){ const q=deep ? (d>1 && (dx*fx+dy*fy)/d<.35 && d>34 ? 1e9 : d*(1.6-.6*(dx*fx+dy*fy)/(d||1))) : d; if (q<nd){ nd=q; near=n; } }
+    }
+    if (rm.carry) near=rm.carry;
+    for (const n of rm.nodes.values()){
+      const met=land.met.has(String(n.t.id)), want=(n===near||n===rm.hover&&n.see>.3 ? 1 : lclamp(((met?250:130)-n.d)/70,0,1)*.9)*(n.see>.3?1:0);
+      for (const [f,w] of [['lab',want],['a',n.see]]) if (Math.abs(n[f]-w)>.01){ n[f]+=(w-n[f])*fade; busy=true; } else n[f]=w;
+    }
+    if (near && near.d<92 && !rm.target?.far && !land.met.has(String(near.t.id))){
+      land.met.add(String(near.t.id)); land.saved=0; rm.capFor=0; if (!still) rm.puffs.push({ x:near.x, y:near.y, t:performance.now(), c:tierVar(near.t.tier ? displayKeyFor(near.t.tier) : 'BL'), ring:true }); busy=true;
+      let left=0; for (const n of rm.nodes.values()) if (!land.met.has(String(n.t.id))) left++; if (!left) ldBanner('You have met everyone','“New island” hides them all again');
+    }
+    if (near!==rm.near || rm.capFor!==rmCapKey(near)){ rm.near=near; rmCaption(); }
+    // coming to a place
+    let pl=null; for (const p of land.places) if (Math.hypot(p.x*LT-me.x,p.y*LT-me.y)<(p.R*.85)*LT) pl=p;
+    if (pl!==land.place && !(rm.target && rm.target.far)){ land.place=pl; if (pl){ const i=land.places.indexOf(pl), nw=!land.found.has(i); if (nw){ land.found.add(i); land.saved=0; } ldBanner(pl.name, LD_KIND[pl.kind]+(nw ? ' · place '+land.found.size+' of '+land.places.length : '')); } }
+    let met=0; for (const n of rm.nodes.values()) if (land.met.has(String(n.t.id))) met++;
+    const st=rm.nodes.size ? 'Met '+met+' of '+rm.nodes.size+' · '+Math.min(100,Math.round(land.expl/land.walk*100))+'% explored' : ''; if (rm.seenTx!==st) $('#roam-view .rm-seen').textContent=rm.seenTx=st;
+    if (rm.walked) $('#roam-view .rm-hint').classList.add('off');
+    if (t-(land.saved||0)>(busy?4000:600) && (land.saved===0 || land.sx!==me.x || land.sy!==me.y || land.sa!==rm.ang)){ land.sx=me.x; land.sy=me.y; land.sa=rm.ang; ldSave(); }
+    else if (!busy && (land.sx!==me.x || land.sy!==me.y || land.sa!==rm.ang || land.saved===0)){ clearTimeout(rm.st); rm.st=setTimeout(()=>{ if (land && inLand()){ land.sx=rm.me.x; land.sy=rm.me.y; land.sa=rm.ang; ldSave(); } }, 700); }
+    return busy;
+  }
+  function ldBanner(name, sub){ const e=$('#roam-view .rm-place'); e.querySelector('b').textContent=name; e.querySelector('span').textContent=sub; e.classList.add('on'); clearTimeout(rm.bt); rm.bt=setTimeout(()=>e.classList.remove('on'), 3200); }
+  // nothing solid between your eyes and a ticket
+  function ldSight(n){ const a=[rm.me.x/LT,rm.eye,rm.me.y/LT], b=[n.x/LT,ldZ(n.x,n.y)+.8,n.y/LT], c=Math.ceil(n.d/LT/.3)||1;
+    for (let i=1;i<c;i++){ const q=i/c, x=a[0]+(b[0]-a[0])*q, z=a[1]+(b[1]-a[1])*q, y=a[2]+(b[2]-a[2])*q; if (ldAt(land,land.Z,x,y)>z+.1) return false; const l=land.bk[(y|0)*land.N+(x|0)]; if (l) for (const r of l) if (r.length>3 && x>r[0] && x<r[2] && y>r[1] && y<r[3]) return false; } return true; }
+
+  function landDraw(){
+    const { W, H, me }=rm, g=$('#roam-view .rm-cv').getContext('2d'), k=ldK(), FONT='ui-sans-serif, system-ui, sans-serif', bg=rmCol('var(--bg)'), ink=rmCol('var(--ink)'), soft=rmCol('var(--ink-soft)'), acc=rmCol('var(--accent)');
+    ldGL(); g.setTransform(rm.d,0,0,rm.d,0,0); g.clearRect(0,0,W,H); g.lineJoin='round'; g.textBaseline='top'; g.textAlign='center';
+    const text=(s,x,y,c,a)=>{ g.globalAlpha=a*.85; g.strokeStyle=bg; g.lineWidth=3.5; g.strokeText(s,x,y); g.globalAlpha=a; g.fillStyle=c; g.fillText(s,x,y); };
+    const lines=n=>{ g.font='600 12.5px '+FONT; return n.lines ||= rmLines(g,n); };
+    if (rm.tilt<=0){
+      const P=(x,y,up)=>rmScr(x,y,up), zr=Math.max(.62,Math.min(1.25,Math.pow(k,.7)));
+      g.font='700 11px '+FONT; for (const i of land.found){ const p=land.places[i]; if (!p) continue; const q=P(p.x*LT,p.y*LT-p.R*LT*.62); if (q[0]<-80||q[0]>W+80||q[1]<-20||q[1]>H+20) continue; if ('letterSpacing' in g) g.letterSpacing='1.5px'; text(p.name.toUpperCase(),q[0],q[1],ink,.62); if ('letterSpacing' in g) g.letterSpacing='0px'; }
+      if (rm.trail.length>1){ g.strokeStyle=ink; g.lineCap='round'; g.lineWidth=3; for (let i=1;i<rm.trail.length;i++){ const a=P(rm.trail[i-1][0],rm.trail[i-1][1]), b=P(rm.trail[i][0],rm.trail[i][1]); g.globalAlpha=.22*i/rm.trail.length; g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.stroke(); } }
+      const to=rm.path ? rm.path[rm.path.length-1] : rm.target && !rm.hold ? [rm.target.x,rm.target.y] : null; if (to && !rm.pathTo){ const q=P(to[0],to[1]); g.globalAlpha=.6; g.strokeStyle=acc; g.lineWidth=1.5; g.beginPath(); g.arc(q[0],q[1],6,0,6.2832); g.stroke(); }
+      if (rm.near && rm.near!==rm.carry){ const a=P(me.x,me.y), b=P(rm.near.x,rm.near.y); g.globalAlpha=.45; g.strokeStyle=ink; g.lineWidth=1.25; g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.stroke(); }
+      const dot=n=>{
+        if (n.a<.02) return; const q=P(n.x,n.y), x=q[0], y=q[1]-(n===rm.carry?5:0)-(n.walk?Math.abs(Math.sin(n.walk*7))*2.4*k:0); if (x<-100||x>W+100||y<-60||y>H+30) return;
+        const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=rmCol(tierVar(key)), r=(RM_R[key]||6.5)*zr*1.08*(n===rm.carry?1.2:1), met=land.met.has(String(n.t.id));
+        g.globalAlpha=n.a; g.beginPath(); g.arc(x,y,r+2.2,0,6.2832); g.fillStyle=bg; g.fill(); g.beginPath(); g.arc(x,y,r,0,6.2832); if (met){ g.fillStyle=c; g.fill(); } else { g.strokeStyle=c; g.lineWidth=2.4*zr; g.stroke(); }
+        if (n===rm.near){ g.globalAlpha=.85; g.strokeStyle=c; g.lineWidth=1.5; g.beginPath(); g.arc(x,y,r+6,0,6.2832); g.stroke(); }
+        if (n.d<130 && Math.abs(me.y-n.y)>8) n.up=me.y>n.y;   // the title keeps to the side you are not on
+        if (n.lab>.02) lines(n).forEach((s,i,l)=>text(s,x,(n.up ? y-r-8-l.length*15.5 : y+r+8)+i*15.5,n===rm.near||n===rm.hover?ink:soft,n.lab*n.a));
+      };
+      for (const n of rm.nodes.values()) if (n!==rm.carry) dot(n);
+      for (const p of rm.puffs){ const q=P(p.x,p.y), v=lclamp((rm.now-p.t)/420,0,1), e=1-(1-v)*(1-v), c=rmCol(p.c); g.globalAlpha=1-v; if (p.ring){ g.strokeStyle=c; g.lineWidth=2; g.beginPath(); g.arc(q[0],q[1],(10+26*e)*zr,0,6.2832); g.stroke(); } else { g.fillStyle=c; for (let i=0;i<8;i++){ const a=i*.7854+.3, d=(6+26*e)*zr, z=(4.5-3*v)*zr; g.fillRect(q[0]+Math.cos(a)*d-z/2,q[1]+Math.sin(a)*d-z/2,z,z); } } }
+      { const q=P(me.x,me.y), u=lclamp((Math.abs(me.vx)-Math.abs(me.vy))/4200,-.2,.2), w=20*(1+u), h=20*(1-u); g.globalAlpha=1; g.beginPath(); g.roundRect(q[0]-w/2,q[1]-h/2,w,h,4.5); g.fillStyle=ink; g.fill(); g.lineWidth=3; g.strokeStyle=bg; g.stroke(); }
+      if (rm.carry) dot(rm.carry);
+    } else if (rm.tilt>=1){
+      for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>b.d-a.d)){
+        if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; const L=lines(n), y0=Math.max(64,q[1]-L.length*15.5-6); L.forEach((s,i)=>text(s,q[0],y0+i*15.5,n===rm.near?ink:soft,n.lab)); }
+      if (document.pointerLockElement){ g.globalAlpha=.6; g.fillStyle=ink; g.beginPath(); g.arc(W/2,rm.cy,2,0,6.2832); g.fill(); }
+    }
+    // the map: only what you have uncovered
+    const m=ldMapAt(); $('#roam-view').classList.toggle('big-map', !!rm.big); $('#roam-view').classList.toggle('squat', H<230 && W>=620 && rmTouch()); if (!m.off){
+      g.globalAlpha=m.big?.97:.9; g.fillStyle=rmCol('var(--surface)'); g.beginPath(); g.roundRect(m.x,m.y,m.w,m.h,10); g.fill(); g.globalAlpha=1; g.strokeStyle=rmCol('var(--line)'); g.lineWidth=1; g.stroke();
+      const p=6, s=(m.w-2*p)/land.N, X=x=>m.x+p+x/LT*s, Y=y=>m.y+p+y/LT*s; g.drawImage(land.mini,m.x+p,m.y+p,m.w-2*p,m.h-2*p);
+      const r=m.big?3:1.3; for (const n of rm.nodes.values()) if (land.met.has(String(n.t.id))){ g.fillStyle=rmCol(tierVar(n.t.tier ? displayKeyFor(n.t.tier) : 'BL')); g.beginPath(); g.arc(X(n.x),Y(n.y),r,0,6.2832); g.fill(); }
+      if (m.big){ g.font='700 10.5px '+FONT; for (const i of land.found){ const q=land.places[i]; if (q) text(q.name,X(q.x*LT),Y((q.y-q.R*.7)*LT)-6,ink,.9); } }
+      const x=X(me.x), y=Y(me.y), z=m.big?5:3; g.globalAlpha=.3; g.fillStyle=ink; if (rmMode==='deep'){ g.beginPath(); g.moveTo(x,y); g.arc(x,y,m.big?34:18,rm.ang-.55,rm.ang+.55); g.fill(); } g.globalAlpha=1; g.fillStyle=ink; g.strokeStyle=bg; g.lineWidth=1.5; g.beginPath(); g.roundRect(x-z,y-z,z*2,z*2,1.5); g.stroke(); g.fill();
+    }
+    g.globalAlpha=1;
+  }
+  function ldMapAt(){
+    if (rm.big){ const s=Math.min(rm.W-32, rm.H-(rmTouch()?40:130)); return { x:(rm.W-s)/2, y:Math.max(12,(rm.H-s)/2-(rmTouch()?0:20)), w:s, h:s, big:true }; }
+    const touch=rmTouch(), small=rm.W<620||touch, w=rm.W<620?88:small?104:176, y=!small ? rm.H-w-14 : rm.W<380 ? 92 : 48; return { x:rm.W-w-12, y, w, h:w, off:touch && y+w+160>rm.H };
+  }
+  // ── looking around in 3D ── drag to look; or click the ground and the mouse itself looks, until Esc
+  function ldPointer(cv){
+    let id=null, x=0, y=0, moved=0; const locked=()=>document.pointerLockElement===cv, look=(dx,dy,s)=>{ rm.ang+=dx*s; rm.pitch=lclamp(rm.pitch-dy*s,-.95,.75); rm.faceTo=null; rm.walked=true; rmKick(); };
+    const on=(t,fn,o)=>cv.addEventListener(t, e=>{ if (rmMode!=='deep') return; e.stopImmediatePropagation(); fn(e); }, o);
+    on('pointerdown', e=>{ if (e.pointerType==='mouse' && e.button!==0) return; if (locked()){ if (rm.near){ ldUnlock(); rmOpen(rm.near); } return; } if (id!=null) return; id=e.pointerId; x=e.clientX; y=e.clientY; moved=0; try{ cv.setPointerCapture(id); }catch(_){ } });
+    on('pointermove', e=>{ if (locked()){ look(e.movementX,e.movementY,.0022); return; } if (e.pointerId!==id) return; const dx=e.clientX-x, dy=e.clientY-y; moved+=Math.abs(dx)+Math.abs(dy); x=e.clientX; y=e.clientY; if (moved>5) look(dx,dy,e.pointerType==='mouse'?.0034:.0062); });
+    const up=e=>{ if (e.pointerId!==id) return; id=null; if (moved>5 || e.type==='pointercancel') return;
+      const r=cv.getBoundingClientRect(), X=e.clientX-r.left, Y=e.clientY-r.top, m=ldMapAt(); if (rm.big || (!m.off && X>=m.x && X<=m.x+m.w && Y>=m.y && Y<=m.y+m.h)){ rm.big=!rm.big; rmKick(); return; }
+      const n=rmHit(X,Y); if (n && n===rm.near) rmOpen(n); else if (n) ldGo(n.x,n.y,n); else if (e.pointerType==='mouse') try{ cv.requestPointerLock()?.catch?.(()=>{}); }catch(_){ } };
+    on('pointerup', up); on('pointercancel', up); on('wheel', e=>e.preventDefault(), { passive:false });
+    document.addEventListener('pointerlockchange', ()=>rmKick());
+  }
 
   // ── Float ──
   // Live tickets drift across the screen from left to right, slowly, at a few depths: the far
@@ -24064,6 +24655,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (v==='journal' && prev!=='journal'){ journalFocusTodayOnOpen=true; resetJournalWindow(); }
     if (v==='roam' && prev!=='roam') roamBack = prev==='journal' && journalOnly ? 'jlist' : prev;   // where e goes back to
     if (v==='track' && prev!=='track') trackTopShut=true;   // Track opens with everything above its timeline folded
+    if (prev==='roam' && v!=='roam' && rm.inLand){ ldUnlock(); ldSave(); }
     if (v==='sl' && prev!=='sl') slLevel=1;   // Short List always opens at its simplest
     if (v!==prev) boardEl.scrollTop=0;   // a view opens at its top, not at the last view's place
     view=v;
@@ -33563,7 +34155,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let fxLastPt=null;
   window.addEventListener('pointerdown', e=>{ if (e.isTrusted) fxLastPt={ x:e.clientX, y:e.clientY }; }, true);
   function fxOriginFor(t){
-    if (view==='roam' && detail.hidden){ const n=rm.nodes.get(t.id), c=$('#roam-view .rm-cv').getBoundingClientRect();
+    if (view==='roam' && detail.hidden){ const n=rm.nodes.get(t.id), c=$('#roam-view .rm-cv').getBoundingClientRect(); if (n && inLand()){ const q=rmScr(n.x,n.y,.6)||[rm.W/2,rm.cy]; return { x:c.left+lclamp(q[0],20,rm.W-20), y:c.top+lclamp(q[1],20,rm.H-20) }; }
       if (n) return { x:c.left+(n.x-rm.cam.x)*rmZoom+rm.W/2, y:c.top+(n.y-rm.cam.y)*rmZoom+rm.cy }; }
     const el=document.querySelector(`.card[data-id="${t.id}"]`)
       || (!detail.hidden && $('#detail-complete'));
@@ -38558,7 +39150,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       [['\\'],'Scratch pad'],
       [['Esc'],'Close the top sheet, or leave hints'],
     ]],
-    ['Views',[...KB_VIEWS.map(([k,v])=>[['g',k],kbViewName(v)]), [['[',']'],'Previous / next view'], [['e'],'Open Explore · again to go back'], [['←','↑','↓','→'],'In Explore: walk (or W A S D, or H J K L), Shift to run, Enter to open the ticket beside you'], [['F'],'In Explore: pick up the ticket beside you, or put it down. In another room it takes that tier, category or project (Esc: put it back)'], [['C'],'In Explore: complete the ticket beside you'], [['X','Delete'],'In Explore: delete it'], [['Z'],'In Explore: undo that'], [['Q'],'In Explore: hide the ticket beside you from Explore only (it is not deleted; Z or “hidden · Show” brings it back)'], [['Space'],'In Explore: pause or resume time, while the tickets wander'], [['M'],'In Explore: let the tickets wander about, or send them back'],
+    ['Views',[...KB_VIEWS.map(([k,v])=>[['g',k],kbViewName(v)]), [['[',']'],'Previous / next view'], [['e'],'Open Explore · again to go back'], [['←','↑','↓','→'],'In Explore: walk (or W A S D, or H J K L), Shift to run, Enter to open the ticket beside you'], [['1','2','3'],'In Explore: rooms, land from above, or 3D'], [['F'],'In Explore: pick up the ticket beside you, or put it down. In another room it takes that tier, category or project (Esc: put it back)'], [['C'],'In Explore: complete the ticket beside you'], [['X','Delete'],'In Explore: delete it'], [['Z'],'In Explore: undo that'], [['Q'],'In Explore: hide the ticket beside you from Explore only (it is not deleted; Z or “hidden · Show” brings it back)'], [['Space'],'In Explore: pause or resume time, while the tickets wander'], [['M'],'In Explore: let the tickets wander about, or send them back'],
       [['1','–','4'],'The first four view tabs, in toolbar order'],
       [['Alt','4–9, 0'],'The tabs from the fourth to the tenth, in toolbar order (Alt+0 is the tenth)']]],
     ['Select (Board, Columns, Matrix)',[
