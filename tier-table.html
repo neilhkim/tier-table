@@ -173,8 +173,32 @@
   @media (min-width:1241px) and (pointer:fine){ #roam-view .rm-hint{ display:none; } }
   @media (pointer:coarse){ #roam-view .rm-cap kbd, #cat-undo kbd{ display:none; } }
   body.floatview #cat-undo{ bottom:104px; }
+  #roam-view .rm-stick, #roam-view .rm-pad{ display:none; position:absolute; bottom:calc(24px + env(safe-area-inset-bottom, 0px)); touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  #roam-view .rm-stick{ left:16px; width:124px; height:124px; border-radius:50%; border:1px solid var(--line); background:color-mix(in srgb, var(--surface) 82%, transparent); align-items:center; justify-content:center; }
+  #roam-view .rm-stick::before{ content:''; position:absolute; inset:0; border-radius:50%; opacity:.45; background:
+    linear-gradient(var(--ink-soft),var(--ink-soft)) 50% 8px/1.5px 7px, linear-gradient(var(--ink-soft),var(--ink-soft)) 50% calc(100% - 8px)/1.5px 7px,
+    linear-gradient(var(--ink-soft),var(--ink-soft)) 8px 50%/7px 1.5px, linear-gradient(var(--ink-soft),var(--ink-soft)) calc(100% - 8px) 50%/7px 1.5px; background-repeat:no-repeat; }
+  #roam-view .rm-stick::after{ content:''; position:absolute; inset:-14px; border-radius:50%; }
+  #roam-view .rm-knob{ position:relative; width:46px; height:46px; border-radius:13px; background:var(--ink); opacity:.8; transition:transform .16s cubic-bezier(.2,.8,.2,1), opacity .16s; pointer-events:none; }
+  #roam-view .rm-stick.on{ border-color:var(--v-roam); } #roam-view .rm-stick.on .rm-knob{ opacity:1; transition:opacity .16s; }
+  #roam-view .rm-pad{ right:14px; grid-template-columns:repeat(3,56px); gap:9px 8px; transition:opacity .16s; }
+  #roam-view .rm-pad.off{ opacity:.38; }
+  #roam-view .rm-pb{ width:56px; height:56px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--surface); color:var(--ink); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; cursor:pointer; touch-action:none; -webkit-tap-highlight-color:transparent; }
+  #roam-view .rm-pb i{ font:600 17px/1 ui-sans-serif,system-ui,sans-serif; } #roam-view .rm-pb span{ font:600 9.5px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); white-space:nowrap; }
+  #roam-view .rm-pb.on{ background:var(--surface-2); transform:scale(.94); }
+  #roam-view .rm-pb-del i{ color:#e0605f; } #roam-view .rm-pb-done i{ color:var(--v-roam); } #roam-view .rm-pb.held{ border-color:var(--v-roam); }
+  #roam-view .rm-pb-open{ background:var(--accent); border-color:var(--accent); color:var(--on-accent); } #roam-view .rm-pb-open span{ color:inherit; } #roam-view .rm-pb-open.on{ background:var(--accent); opacity:.8; }
   #roam-view .rm-cap.held{ border-color:var(--tier); }
   @media (max-width:620px){ #roam-view .rm-del{ display:none; } #roam-view .rm-cap{ flex-wrap:wrap; } #roam-view .rm-cap-tx{ flex:1 1 100%; } #roam-view .rm-cap button{ padding:7px 11px; } body.floatview #cat-undo{ bottom:140px; } #roam-view .rm-bar{ left:8px; right:48px; top:8px; gap:6px; } #roam-view .rm-lay button{ padding:8px 7px; font-size:11.5px; } #roam-view .rm-hint{ bottom:140px; } }
+  @media (pointer:coarse){
+    #roam-view .rm-stick{ display:flex; } #roam-view .rm-pad{ display:grid; }
+    #roam-view .rm-cap button{ display:none; }
+    #roam-view .rm-cap{ width:max-content; max-width:calc(100% - 24px); padding-top:8px; padding-bottom:8px; }
+    #roam-view .rm-cap-t{ -webkit-line-clamp:1; }
+    body.floatview #cat-undo, #roam-view .rm-hint{ bottom:84px; }
+  }
+  @media (pointer:coarse) and (max-width:760px){ #roam-view .rm-cap{ bottom:calc(158px + env(safe-area-inset-bottom, 0px)); } body.floatview #cat-undo, #roam-view .rm-hint{ bottom:calc(220px + env(safe-area-inset-bottom, 0px)); } }
+  @media (pointer:coarse) and (max-width:350px){ #roam-view .rm-stick{ left:10px; width:108px; height:108px; } #roam-view .rm-pad{ right:8px; grid-template-columns:repeat(3,52px); gap:8px 6px; } #roam-view .rm-pb{ width:52px; height:52px; } }
   @media (prefers-reduced-motion:reduce){ #roam-view .rm-cap, #roam-view .rm-hint{ transition:none; } }
   body.floatview #board-maxim{ display:none; }
   #float-view{ position:fixed; left:0; right:0; bottom:0; top:var(--fl-top,60px); overflow:hidden; z-index:1;
@@ -10747,8 +10771,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (o.zoom>=.2 && o.zoom<=1.8) rmZoom=o.zoom; }catch(_){ }
   const rmSave=()=>{ try{ localStorage.setItem(RM_KEY, JSON.stringify({ layout:rmLayout, seed:rmSeed, zoom:+rmZoom.toFixed(3), gap:rmGap, wander:rmWander })); }catch(_){ } };
   const rm={ built:false, nodes:new Map(), rooms:[], rings:[], box:{x0:0,y0:0,x1:0,y1:0}, me:{x:0,y:0,vx:0,vy:0}, cam:{x:0,y:0},
-    keys:new Set(), fast:false, target:null, hold:null, near:null, hover:null, seen:new Set(), trail:[], tw:0, anchor:null, raf:0, last:0, W:0, H:0, walked:false, carry:null, face:{x:1,y:0}, undo:null, paused:0, gone:new Map(), puffs:[] };
+    keys:new Set(), fast:false, target:null, hold:null, near:null, hover:null, seen:new Set(), trail:[], tw:0, anchor:null, raf:0, last:0, W:0, H:0, walked:false, carry:null, face:{x:1,y:0}, undo:null, paused:0, gone:new Map(), puffs:[], stick:null };
   const roamPool = () => tasks.filter(t=>passesFilter(t) && hasTitle(t) && !isNote(t) && !isProject(t));
+  const rmTouch = () => matchMedia('(pointer:coarse)').matches;
   const rmStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Where a ticket was put down by hand, per layout: { x, y } from the corner of its room (k says
   // which room) or from the middle, in units of the spacing. Shuffle forgets them.
@@ -11031,8 +11056,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const row=mk('div','rm-key'); for (const k of ks) row.append(mk('kbd','',k)); row.append(mk('span','',l)); keys.append(row); }
       const probe=mk('span','rm-probe'); probe.hidden=true;
       const em=mk('div','rm-empty','No tickets to walk among with these filters.'); em.hidden=true;
-      root.append(cv, bar, mk('div','rm-hint', matchMedia('(pointer:coarse)').matches ? 'Hold anywhere to walk. Tap a ticket to go to it.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.'), keys, cap, em, probe);
-      rmPointer(cv);
+      root.append(cv, bar, mk('div','rm-hint', matchMedia('(pointer:coarse)').matches ? 'Walk with the dial, or tap a ticket to go to it.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.'), keys, cap, em, probe);
+      rmPads(root, mk); rmPointer(cv);
       new ResizeObserver(()=>{ rmSize(); rmKick(); }).observe(cv);
       new ResizeObserver(()=>rmTop()).observe($('#bar-wrap'));
       const recolour=()=>{ rmPal.clear(); rmKick(); };
@@ -11047,13 +11072,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function rmSize(){
     const cv=$('#roam-view .rm-cv'), d=Math.min(2, devicePixelRatio||1), w=cv.clientWidth, h=cv.clientHeight;
     if (!w || !h) return;
-    rm.W=w; rm.H=h; rm.d=d;
+    rm.W=w; rm.H=h; rm.d=d; rm.cy = w<620 && rmTouch() ? Math.max(h*.34, (h-158)/2) : h/2;
     if (cv.width!==Math.round(w*d) || cv.height!==Math.round(h*d)){ cv.width=Math.round(w*d); cv.height=Math.round(h*d); }
   }
   // the loop runs only while something moves; at rest nothing is drawn at all
   function rmKick(){ if (!rm.raf && view==='roam' && rm.built){ rm.last=performance.now(); rm.raf=requestAnimationFrame(rmFrame); } }
   function rmFrame(t){
-    rm.raf=0; if (view!=='roam'){ rm.keys.clear(); rm.hold=rm.target=null; if (rm.carry){ rm.carry.back=true; rm.carry=null; } return; }
+    rm.raf=0; if (view!=='roam'){ rm.keys.clear(); rm.stick=rm.hold=rm.target=null; if (rm.carry){ rm.carry.back=true; rm.carry=null; } return; }
     const dt=Math.min(.05, Math.max(0,(t-rm.last)/1000)); rm.last=t;
     const busy=rmStep(dt, t); rmDraw();
     if (busy) rm.raf=requestAnimationFrame(rmFrame);
@@ -11068,13 +11093,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (p>=1){ rm.tw=0; rm.anchor=null; } busy=true;
     }
     if (rmWander && !rm.paused && !rm.tw){ rmStroll(dt, t); busy=true; }
-    if (!detail.hidden) rm.keys.clear();
-    // where you want to go: the keys, a held pointer, or a spot that was clicked
+    if (!detail.hidden){ rm.keys.clear(); rm.stick=null; }
+    // where you want to go: the dial, the keys, a held pointer, or a spot that was clicked
     const K=rm.keys, dx=(K.has('r')?1:0)-(K.has('l')?1:0), dy=(K.has('d')?1:0)-(K.has('u')?1:0);
     let wx=0, wy=0, stop=false;
-    if (dx||dy){ const s=(rm.fast?860:430)*(.6+.4*rmGap)/Math.sqrt(rmZoom), m=Math.hypot(dx,dy); wx=dx/m*s; wy=dy/m*s; rm.target=null; rm.anchor=null; }
+    const J=rm.stick, jm=J ? Math.hypot(J.x,J.y) : 0;
+    if (jm>.1){ const s=780*Math.pow(jm,1.4)*(.6+.4*rmGap)/Math.sqrt(rmZoom); wx=J.x/jm*s; wy=J.y/jm*s; rm.target=null; rm.anchor=null; }
+    else if (dx||dy){ const s=(rm.fast?860:430)*(.6+.4*rmGap)/Math.sqrt(rmZoom), m=Math.hypot(dx,dy); wx=dx/m*s; wy=dy/m*s; rm.target=null; rm.anchor=null; }
     else {
-      if (rm.hold && rm.hold.live) rm.target={ x:(rm.hold.x-rm.W/2)/rmZoom+cam.x, y:(rm.hold.y-rm.H/2)/rmZoom+cam.y };
+      if (rm.hold && rm.hold.live) rm.target={ x:(rm.hold.x-rm.W/2)/rmZoom+cam.x, y:(rm.hold.y-rm.cy)/rmZoom+cam.y };
       if (rm.target){
         rm.anchor=null;
         if (rm.target.n){ if (rm.nodes.has(rm.target.n.t.id)){ rm.target.x=rm.target.n.x+rm.target.ox; rm.target.y=rm.target.n.y+rm.target.oy; } else rm.target.n=null; }
@@ -11089,7 +11116,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       me.x=Math.max(rm.box.x0-160, Math.min(rm.box.x1+160, me.x+me.vx*dt)); me.y=Math.max(rm.box.y0-160, Math.min(rm.box.y1+160, me.y+me.vy*dt));
       busy=true; if (sp>30){ rm.walked=true; const f=rm.face, k2=ease(14); f.x+=(me.vx/sp-f.x)*k2; f.y+=(me.vy/sp-f.y)*k2; }
       if (!still) rm.trail.push([me.x,me.y,t]);
-    } else { me.vx=me.vy=0; if (rm.target || dx || dy) busy=true; }
+    } else { me.vx=me.vy=0; if (rm.target || dx || dy || jm>.1) busy=true; }
     while (rm.trail.length && t-rm.trail[0][2]>420) rm.trail.shift();
     if (rm.trail.length) busy=true;
     if (rm.puffs.length){ rm.puffs=rm.puffs.filter(p=>t-p.t<420); rm.now=t; busy=true; }
@@ -11132,7 +11159,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function rmCaption(){
     const n=rm.near, cap=$('#roam-view .rm-cap'); rm.capFor=rmCapKey(n);
     cap.classList.toggle('held', !!n && n===rm.carry);
-    cap.classList.toggle('on', !!n); cap.inert=!n; if (!n) return;
+    cap.classList.toggle('on', !!n); cap.inert=!n;
+    const pad=$('#roam-view .rm-pad'); pad.classList.toggle('off', !n); pad.querySelector('.rm-pb-pick span').textContent = n && n===rm.carry ? 'Put down' : 'Pick up'; pad.querySelector('.rm-pb-pick i').textContent = n && n===rm.carry ? '↧' : '↥'; pad.querySelector('.rm-pb-pick').classList.toggle('held', !!n && n===rm.carry);
+    if (!n) return;
     const t=n.t, k=t.tier ? displayKeyFor(t.tier) : 'BL', days=Math.floor((now()-(t.lastTouched||now()))/864e5);
     cap.style.setProperty('--tier', tierVar(k));
     cap.querySelector('.rm-cap-t').textContent=n.s;
@@ -11156,13 +11185,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const RM_R={ S:9, A:8.2, B:7.5, C:7, D:6.5, E:6, BL:6 };
   function rmDraw(){
     const { W, H, me, cam }=rm; if (!W) return;
-    const g=$('#roam-view .rm-cv').getContext('2d'), k=rmZoom, X=x=>(x-cam.x)*k+W/2, Y=y=>(y-cam.y)*k+H/2;
+    const g=$('#roam-view .rm-cv').getContext('2d'), k=rmZoom, X=x=>(x-cam.x)*k+W/2, Y=y=>(y-cam.y)*k+rm.cy;
     const bg=rmCol('var(--bg)'), ink=rmCol('var(--ink)'), soft=rmCol('var(--ink-soft)'), acc=rmCol('var(--accent)'), FONT='ui-sans-serif, system-ui, sans-serif';
     g.setTransform(rm.d,0,0,rm.d,0,0); g.globalAlpha=1; g.fillStyle=bg; g.fillRect(0,0,W,H);
     // the whole ground takes a breath of the colour of the room you are in
     for (const r of rm.rooms) if (r.on>.01){ g.globalAlpha=.045*r.on; g.fillStyle=rmCol(r.color); g.fillRect(0,0,W,H); }
     // a faint dot grid, so moving is felt even on empty ground
-    { const s=k<.55?144:48, x0=Math.floor((cam.x-W/2/k)/s)*s, y0=Math.floor((cam.y-H/2/k)/s)*s; g.globalAlpha=.13; g.fillStyle=soft;
+    { const s=k<.55?144:48, x0=Math.floor((cam.x-W/2/k)/s)*s, y0=Math.floor((cam.y-rm.cy/k)/s)*s; g.globalAlpha=.13; g.fillStyle=soft;
       for (let x=x0; X(x)<W; x+=s) for (let y=y0; Y(y)<H; y+=s) g.fillRect(X(x)-.75, Y(y)-.75, 1.5, 1.5); }
     for (const r of rm.rooms){
       const x=X(r.x), y=Y(r.y), w=r.w*k, h=r.h*k; if (x>W || y>H || x+w<0 || y+h<0) continue;
@@ -11210,7 +11239,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       g.globalAlpha=1; g.beginPath(); g.roundRect(X(me.x)-w/2,Y(me.y)-h/2,w,h,4.5); g.fillStyle=ink; g.fill(); g.lineWidth=3; g.strokeStyle=bg; g.stroke(); }
     if (rm.carry) dot(rm.carry);   // held in front of you
     // the map: where the rooms are, and you among them
-    const m=rmMap(); g.globalAlpha=.9; g.fillStyle=rmCol('var(--surface)'); g.beginPath(); g.roundRect(m.x,m.y,m.w,m.h,10); g.fill(); g.globalAlpha=1; g.strokeStyle=rmCol('var(--line)'); g.lineWidth=1; g.stroke();
+    g.globalAlpha=1; const m=rmMap(); if (m.off) return; g.globalAlpha=.9; g.fillStyle=rmCol('var(--surface)'); g.beginPath(); g.roundRect(m.x,m.y,m.w,m.h,10); g.fill(); g.globalAlpha=1; g.strokeStyle=rmCol('var(--line)'); g.lineWidth=1; g.stroke();
     const mx=x=>m.ox+(x-rm.box.x0)*m.s, my=y=>m.oy+(y-rm.box.y0)*m.s;
     for (const r of rm.rooms){ g.globalAlpha=.2+.25*r.on; g.fillStyle=rmCol(r.color); g.beginPath(); g.roundRect(mx(r.x),my(r.y),r.w*m.s,r.h*m.s,2); g.fill(); }
     for (const r of rm.rings){ g.globalAlpha=.3; g.strokeStyle=soft; g.beginPath(); g.arc(mx(0),my(0),r.r*m.s,0,6.2832); g.stroke(); }
@@ -11219,21 +11248,51 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     g.globalAlpha=1;
   }
   function rmMap(){
-    const small=rm.W<620, w=small?104:168, h=small?78:118, b=rm.box, bw=b.x1-b.x0, bh=b.y1-b.y0, s=Math.min((w-14)/bw,(h-14)/bh);
-    const x=rm.W-w-12, y=small ? 92 : rm.H-h-14;
-    return { x, y, w, h, s, ox:x+(w-bw*s)/2, oy:y+(h-bh*s)/2 };
+    const touch=rmTouch(), small=rm.W<620 || touch, w=small?104:168, h=small?78:118, b=rm.box, bw=b.x1-b.x0, bh=b.y1-b.y0, s=Math.min((w-14)/bw,(h-14)/bh);
+    const x=rm.W-w-12, y=!small ? rm.H-h-14 : rm.W<620 ? 92 : 48;   // clear of the thumbs; none where there is no room for it
+    return { x, y, w, h, s, ox:x+(w-bw*s)/2, oy:y+(h-bh*s)/2, off:touch && y+h+160>rm.H };
   }
   // the ticket under a point: its dot, or its title when that shows
   function rmHit(x, y){
     let best=null, bd=Infinity;
     for (const n of rm.nodes.values()){
-      const dx=(n.x-rm.cam.x)*rmZoom+rm.W/2-x, dy=(n.y-rm.cam.y)*rmZoom+rm.H/2-y, d=Math.hypot(dx,dy);
+      const dx=(n.x-rm.cam.x)*rmZoom+rm.W/2-x, dy=(n.y-rm.cam.y)*rmZoom+rm.cy-y, d=Math.hypot(dx,dy);
       const title=n.lab>.45 && n.lines && Math.abs(dx)<76 && -dy>0 && -dy<18+n.lines.length*16;
       if ((d<18 || title) && d<bd){ bd=d; best=n; }
     }
     return best;
   }
   const rmZoomTo = z => { rmZoom=Math.max(.22, Math.min(1.8, z)); rmKick(); clearTimeout(rm.zt); rm.zt=setTimeout(rmSave, 400); };
+  // Touch screens: a dial for the left thumb, the actions for the right one. Both work at once, so
+  // the buttons act on the lift of their own finger (a click never comes while another is down).
+  function rmPads(root, mk){
+    const st=mk('div','rm-stick'), kn=mk('div','rm-knob'); st.append(kn); st.setAttribute('aria-hidden','true');
+    let id=null;
+    const move=e=>{ const q=st.getBoundingClientRect(), R=q.width/2-14; let x=(e.clientX-q.left-q.width/2)/R, y=(e.clientY-q.top-q.height/2)/R; const m=Math.hypot(x,y); if (m>1){ x/=m; y/=m; }
+      rm.stick={ x, y }; kn.style.transform='translate('+(x*R*.72).toFixed(1)+'px,'+(y*R*.72).toFixed(1)+'px)'; rmKick(); };
+    const end=e=>{ if (e.pointerId!==id) return; id=null; rm.stick=null; kn.style.transform=''; st.classList.remove('on'); rmKick(); };
+    st.addEventListener('pointerdown', e=>{ if (id!=null) return; e.preventDefault(); id=e.pointerId; try{ st.setPointerCapture(id); }catch(_){ } st.classList.add('on'); move(e); });
+    st.addEventListener('pointermove', e=>{ if (e.pointerId===id) move(e); });
+    for (const t of ['pointerup','pointercancel','lostpointercapture']) st.addEventListener(t, end);
+    const pad=mk('div','rm-pad'); pad.setAttribute('role','group'); pad.setAttribute('aria-label','Actions for the ticket beside you');
+    for (const [k,ic,l,t,fn] of [
+      ['del','✕','Delete','Delete this ticket',()=>rmAct('del')],
+      ['hide','◌','Hide','Hide this ticket from Explore only; it is not deleted',rmHide],
+      ['more','⋯','More','Ticket menu',b=>{ const q=b.getBoundingClientRect(); rmMenu(rm.near, q.left, q.top); }],
+      ['pick','↥','Pick up','Pick this ticket up and carry it, or put it down',rmCarry],
+      ['done','✓','Done','Complete this ticket',()=>rmAct('done')],
+      ['open','↗','Open','Open this ticket',()=>rmOpen(rm.near)]]){
+      const b=mk('button','rm-pb rm-pb-'+k); b.type='button'; b.setAttribute('aria-label', t); b.append(mk('i','',ic), mk('span','',l));
+      const go=()=>{ if (rm.near) fn(b); }; let on=null;
+      b.addEventListener('pointerdown', e=>{ if (e.pointerType==='mouse') return; on=e.pointerId; b.classList.add('on'); });
+      b.addEventListener('pointerup', e=>{ if (e.pointerId!==on) return; on=null; b.classList.remove('on'); const q=b.getBoundingClientRect(); if (e.clientX>q.left-12 && e.clientX<q.right+12 && e.clientY>q.top-12 && e.clientY<q.bottom+12) go(); });
+      b.addEventListener('pointercancel', ()=>{ on=null; b.classList.remove('on'); });
+      b.addEventListener('touchend', e=>e.preventDefault(), { passive:false });   // no click after it, which would land on whatever just opened
+      b.onclick=go; pad.append(b);
+    }
+    for (const el of [st, pad]) el.addEventListener('contextmenu', e=>e.preventDefault());
+    root.append(st, pad);
+  }
   function rmPointer(cv){
     const at=new Map(); let pinch=null;
     const pt=e=>{ const r=cv.getBoundingClientRect(); return { x:e.clientX-r.left, y:e.clientY-r.top }; };
@@ -11243,7 +11302,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (at.size===2){ const [a,b]=[...at.values()]; pinch={ d:Math.hypot(a.x-b.x,a.y-b.y)||1, z:rmZoom }; rm.hold=rm.target=null; return; }
       if (at.size>2) return;
       const m=rmMap();
-      if (p.x>=m.x && p.x<=m.x+m.w && p.y>=m.y && p.y<=m.y+m.h){ rm.target={ x:(p.x-m.ox)/m.s+rm.box.x0, y:(p.y-m.oy)/m.s+rm.box.y0, far:true }; rmKick(); return; }
+      if (!m.off && p.x>=m.x && p.x<=m.x+m.w && p.y>=m.y && p.y<=m.y+m.h){ rm.target={ x:(p.x-m.ox)/m.s+rm.box.x0, y:(p.y-m.oy)/m.s+rm.box.y0, far:true }; rmKick(); return; }
       const n=rmHit(p.x,p.y);
       rm.hold={ id:e.pointerId, x:p.x, y:p.y, x0:p.x, y0:p.y, n, at:performance.now(), live:false };
       // held still for a moment, it leads you; a quick press is a tap
@@ -11263,7 +11322,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (e.type==='pointercancel' || h.live) rm.target=null;
       else if (h.n && h.n===rm.near) rmOpen(h.n);   // already beside it: a tap opens it
       else if (h.n){ const a=Math.atan2(rm.me.y-h.n.y, rm.me.x-h.n.x), ox=Math.cos(a)*32, oy=Math.sin(a)*32; rm.target={ n:h.n, ox, oy, x:h.n.x+ox, y:h.n.y+oy }; }
-      else rm.target={ x:(h.x-rm.W/2)/rmZoom+rm.cam.x, y:(h.y-rm.H/2)/rmZoom+rm.cam.y };
+      else rm.target={ x:(h.x-rm.W/2)/rmZoom+rm.cam.x, y:(h.y-rm.cy)/rmZoom+rm.cam.y };
       rmKick();
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -33505,7 +33564,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   window.addEventListener('pointerdown', e=>{ if (e.isTrusted) fxLastPt={ x:e.clientX, y:e.clientY }; }, true);
   function fxOriginFor(t){
     if (view==='roam' && detail.hidden){ const n=rm.nodes.get(t.id), c=$('#roam-view .rm-cv').getBoundingClientRect();
-      if (n) return { x:c.left+(n.x-rm.cam.x)*rmZoom+rm.W/2, y:c.top+(n.y-rm.cam.y)*rmZoom+rm.H/2 }; }
+      if (n) return { x:c.left+(n.x-rm.cam.x)*rmZoom+rm.W/2, y:c.top+(n.y-rm.cam.y)*rmZoom+rm.cy }; }
     const el=document.querySelector(`.card[data-id="${t.id}"]`)
       || (!detail.hidden && $('#detail-complete'));
     const r=el && el.getBoundingClientRect();
