@@ -3524,6 +3524,16 @@
   .dt-sec.today .dt-sec-h{ color:#c98a00; font-size:14px; border-bottom-color:rgba(255,204,51,.5); }
   .dt-day{ font:700 10.5px/1 ui-sans-serif,system-ui,sans-serif; color:var(--muted); padding:7px 2px 1px; }
   .dt-row{ display:flex; align-items:center; gap:8px; min-width:0; cursor:pointer; padding:7px 9px; border-radius:8px; background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--tier); }
+  .dt-add{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:2px; padding:7px 9px; border:1px dashed var(--line); border-radius:8px; }
+  .dt-add:focus-within{ border-style:solid; border-color:var(--v-dates); background:var(--surface); }
+  .dt-add-t{ flex:1 1 240px; min-width:0; box-sizing:border-box; border:0; outline:none; background:none; color:var(--ink); font:600 13px/1.4 ui-sans-serif,system-ui,sans-serif; padding:4px 2px; }
+  #dates-view .dt-add .dt-add-t:focus{ outline:none !important; box-shadow:none !important; }   /* the line around the whole row shows it */
+  .dt-add-t::placeholder{ color:var(--muted); font-weight:500; }
+  .dt-add-o{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .dt-add-o [hidden]{ display:none; }
+  .dt-add-cat{ max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:700 10.5px/1 ui-sans-serif,system-ui,sans-serif; padding:4px 7px; border-radius:5px; background:var(--dc); color:#1b1b1f; }
+  .dt-day-add{ cursor:pointer; margin-left:8px; width:20px; height:18px; padding:0; border-radius:5px; border:1px solid var(--line); background:none; color:var(--muted); font:700 13px/1 ui-sans-serif,system-ui,sans-serif; }
+  .dt-day-add:hover, .dt-day-add:focus-visible{ color:var(--ink); border-color:var(--v-dates); }
   .dt-row:hover{ border-color:var(--accent); border-left-color:var(--tier); }
   .dt-row.today{ background:color-mix(in srgb, #ffcc33 10%, var(--surface)); border-color:#ffcc33; border-left-color:var(--tier); }
   .dt-row.late .dt-when{ color:#fff; background:var(--tier-S); }
@@ -7681,7 +7691,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Every view a redraw rebuilds. A field living in one of these is torn down by render(), so
   // it needs a name that survives the rebuild. #notes-view was missing from this list, which is
   // why a sync landing while a note was open dropped the caret out of the editor.
-  const RERENDERED = '#rows, #em, #sl, #race, #proj, #notes-view, #journal, #track-view';
+  const RERENDERED = '#rows, #em, #sl, #race, #proj, #notes-view, #journal, #track-view, #dates-view';
   // The one name a field is found again by. Fields are identified by what they *are* — the
   // record and the property they edit — never by their position in a list, because a prune or a
   // remote merge renumbers lists and an index then names a different field, or none. A field
@@ -17553,6 +17563,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         c.title=ymdLong(key)+' — '+[n.open?n.open+' open':'', n.done?n.done+' done':''].filter(Boolean).join(', ');
       } else c.title=ymdLong(key);
       c.onclick=()=>{ datesDay = datesDay===key ? null : key; datesCalMonth=null; renderDatesView(); };
+      c.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openCtxMenu(e.clientX, e.clientY, [
+        ...(key>=today ? [{ label:'Add a ticket on '+ymdLong(key), icon:'+', fn:()=>datesAddFocus(key) }] : []),
+        { label:'Show only this day', icon:'📅', fn:()=>{ datesDay=key; datesCalMonth=null; renderDatesView(); } } ]); });
       // show the day's tickets below, and bring its first row in the list into view
       c.addEventListener('mouseenter', ()=>{
         peekDay(key);
@@ -17562,6 +17575,57 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     box.append(g, peek);
     return box;
+  }
+  // The line that adds a ticket to a day: its title, Do on or Due, a time, a tier. Enter adds it
+  // and leaves the caret there for the next one. What is typed outlives a redraw, per day.
+  const datesDraft={ day:null, text:'', at:'' };
+  let datesAddKind='doon';
+  function datesAddLine(day){
+    if (datesDraft.day!==day) Object.assign(datesDraft, { day, text:'', at:'' });
+    const kind=()=> datesShow==='due' ? 'due' : datesShow==='doon' ? 'doon' : datesAddKind;
+    const f=document.createElement('form'); f.className='dt-add'; f.autocomplete='off';
+    const inp=document.createElement('input'); inp.type='text'; inp.className='dt-add-t'; inp.dataset.fkey='dates:add'; inp.value=datesDraft.text;
+    inp.placeholder='+ Add a ticket for '+(day===ymdToday() ? 'today' : ymdLong(day))+'…'; inp.setAttribute('aria-label', inp.placeholder.slice(2));
+    inp.oninput=()=>{ datesDraft.text=inp.value; };
+    const row=document.createElement('div'); row.className='dt-add-o';
+    const at=document.createElement('input'); at.type='time'; at.className='tk-date'; at.value=datesDraft.at; at.title='A time on that day (optional)'; at.setAttribute('aria-label', at.title); at.dataset.fkey='dates:at';
+    at.onchange=()=>{ datesDraft.at=at.value; };
+    const seg=document.createElement('div'); seg.className='dt-seg';
+    const paint=()=>{ for (const b of seg.children){ const on=b.dataset.k===kind(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } at.hidden=kind()==='due'; };
+    for (const [k,l,tip] of [['doon','Do on','The day you plan to do it'],['due','Due','The day it has to be done by']]){
+      const b=document.createElement('button'); b.type='button'; b.dataset.k=k; b.textContent=l; b.title=tip;
+      b.onclick=()=>{ datesAddKind=k;
+        // the list is narrowed to the other kind: widen it, or the new ticket would not show
+        if (datesShow!=='all' && datesShow!==k){ datesShow='all'; try{ localStorage.setItem('tier-table-dates-show','all'); }catch(_){ } datesAddFocus(day); return; }
+        paint(); inp.focus(); };
+      seg.append(b);
+    }
+    const ok=document.createElement('button'); ok.type='submit'; ok.className='btn primary dt-add-ok'; ok.textContent='Add'; ok.title='Add it to this day (Enter)';
+    row.append(seg, at, planTierPick());
+    if (catFilter){ const c=document.createElement('span'); c.className='dt-add-cat'; c.textContent=catLabel(catFilter); c.style.setProperty('--dc', catColor(catFilter)); c.title='The toolbar’s category filter is on, so the new ticket goes in “'+catLabel(catFilter)+'”'; row.append(c); }
+    row.append(ok);
+    f.append(inp, row); paint();
+    inp.onkeydown=e=>{
+      if (e.isComposing || e.keyCode===229) return;   // Enter that ends a Korean syllable is not Add
+      if (e.key==='Enter'){ e.preventDefault(); f.requestSubmit(); }
+      else if (e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); inp.blur(); }
+    };
+    f.onsubmit=e=>{
+      e.preventDefault();
+      const text=inp.value.trim(); if (!text){ inp.focus(); return; }
+      const k=kind(), keep=[planAt, planDue];
+      withUndo('Add “'+text.slice(0,40)+'”', ()=>addPlanTicket(text, { doOn:k==='doon' ? day : null, at:k==='doon' ? normHm(at.value) : null, due:k==='due' ? day : null, tier:trackPlanTier }, { category:catFilter||null }));
+      [planAt, planDue]=keep;   // a plan being written on a track keeps its own time and due date
+      datesDraft.text=datesDraft.at='';
+      render(); datesAddFocus(day);
+    };
+    return f;
+  }
+  // put the caret in a day's add line; a day that has no line in the list of all days is opened first
+  function datesAddFocus(day){
+    if (datesDay!==day && !(datesDay==null && day===ymdToday())){ datesDay=day; datesCalMonth=null; }
+    renderDatesView();
+    const el=$('#dates-view .dt-add-t'); if (el){ el.focus({ preventScroll:true }); el.scrollIntoView({ block:'nearest' }); }
   }
   function renderDatesView(){
     showViewContainer('dates');
@@ -17623,7 +17687,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const em=document.createElement('div'); em.className='dt-empty';
       em.textContent = datesShow==='due' ? 'Nothing has a due date — set one in a ticket’s info panel (Do on · Due), or on a project.'
         : 'No dates yet — give a ticket a Do-on day in its info panel (or right-click ▸ Do on…), or add a plan on a track'+(datesShow==='all' ? ', or a project a due date.' : '.');
-      main.append(em); return;
+      main.append(em, datesAddLine(today)); return;
     }
     const rowOf=x=>{
       const t=x.t, n=dueDaysAway(x.day);
@@ -17688,10 +17752,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         if (byDay && x.day!==lastDay){
           lastDay=x.day;
           const dh=document.createElement('div'); dh.className='dt-day'; const d0=x.day; dh.title='Show only this day'; dh.dataset.day=d0; dh.onclick=()=>{ datesDay=d0; datesCalMonth=null; renderDatesView(); }; dh.append(datesChip(d0), ymdLong(x.day)+' · '+(dueDaysAway(x.day)<0 ? (-dueDaysAway(x.day))+'d ago' : dueDaysAway(x.day)===1 ? 'tomorrow' : 'in '+dueDaysAway(x.day)+' days'));
+          if (d0>=today){ const p=document.createElement('button'); p.type='button'; p.className='dt-day-add'; p.textContent='+'; p.title='Add a ticket on '+ymdLong(d0); p.setAttribute('aria-label', p.title);
+            p.onclick=e=>{ e.stopPropagation(); datesAddFocus(d0); }; dh.append(p); }
           sec.append(dh);
         }
         sec.append(rowOf(x));
       }
+      if (cls==='today') sec.append(datesAddLine(today));
       main.append(sec);
     };
     if (datesDay){
@@ -17704,6 +17771,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if (!items.length){ const em=document.createElement('div'); em.className='dt-none'; em.textContent='Nothing on this day.'; sec.append(em); }
       // the open ones first, then the completed ones
       for (const x of items.sort((a,b)=>(a.done?1:0)-(b.done?1:0) || byWhen(a,b))) sec.append(rowOf(x));
+      if (datesDay>=today) sec.append(datesAddLine(datesDay));
       main.append(sec); return;
     }
     if (past.length) section('past', 'Overdue', past.length+'', past, true);
@@ -24967,14 +25035,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let planDoOn=null, planAt='', planDue='';   // the next plan's Do-on day (null = tomorrow, '' = none), its time, and its due date
   let trackPlanTier='C';              // its tier ('BL' = Backlog): the one picked last, kept per device
   try{ const v=localStorage.getItem('tier-table-tk-plan-tier'); if (v==='BL' || TIER_UNIVERSE.includes(v)) trackPlanTier=v; }catch(_){ }
-  // The fields of a new plan, the same on a track and on a project: Do on and its time, Due, tier.
-  // read() gives { doOn, at, due, tier }, or null (and the caret goes to Do on) when no day is set.
-  function planFields(){
-    const inp=(type, val, title, key, fn)=>{ const i=document.createElement('input'); i.type=type; i.className='tk-date'; i.value=val; i.title=title; i.dataset.fkey='plan:'+key; i.onchange=()=>fn(i.value); return i; };
-    const box=(name, ...els)=>{ const d=document.createElement('div'); d.className='plan-f'; const l=document.createElement('span'); l.textContent=name; d.append(l, ...els); return d; };
-    const on=inp('date', planDoOn==null ? ymdAdd(todayKey(), 1) : planDoOn, 'The day you plan to do it (clear it for none)', 'on', v=>{ planDoOn=normYmd(v)||''; });
-    const at=inp('time', planAt, 'A time on that day (optional)', 'at', v=>{ planAt=v; });
-    const due=inp('date', planDue, 'The day it has to be done by (optional)', 'due', v=>{ planDue=normYmd(v)||''; });
+  // the tier of a new plan, a row of buttons; the pick is remembered
+  function planTierPick(){
     // only the tiers that the board shows, or the new ticket could be hidden there
     if (trackPlanTier!=='BL') trackPlanTier=displayKeyFor(trackPlanTier);
     const tiers=document.createElement('div'); tiers.className='jr-progadd-tiers';
@@ -24985,6 +25047,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         for (const x of tiers.children) x.classList.toggle('on', x===b); };
       tiers.append(b);
     }
+    return tiers;
+  }
+  // The fields of a new plan, the same on a track and on a project: Do on and its time, Due, tier.
+  // read() gives { doOn, at, due, tier }, or null (and the caret goes to Do on) when no day is set.
+  function planFields(){
+    const inp=(type, val, title, key, fn)=>{ const i=document.createElement('input'); i.type=type; i.className='tk-date'; i.value=val; i.title=title; i.dataset.fkey='plan:'+key; i.onchange=()=>fn(i.value); return i; };
+    const box=(name, ...els)=>{ const d=document.createElement('div'); d.className='plan-f'; const l=document.createElement('span'); l.textContent=name; d.append(l, ...els); return d; };
+    const on=inp('date', planDoOn==null ? ymdAdd(todayKey(), 1) : planDoOn, 'The day you plan to do it (clear it for none)', 'on', v=>{ planDoOn=normYmd(v)||''; });
+    const at=inp('time', planAt, 'A time on that day (optional)', 'at', v=>{ planAt=v; });
+    const due=inp('date', planDue, 'The day it has to be done by (optional)', 'due', v=>{ planDue=normYmd(v)||''; });
+    const tiers=planTierPick();
     return { els:[box('Do on', on, at), box('Due', due), tiers], read(){
       const doOn=normYmd(on.value), d=normYmd(due.value);
       if (!doOn && !d){ on.focus(); return null; }
