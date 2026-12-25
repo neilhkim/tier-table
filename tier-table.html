@@ -5571,7 +5571,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <button data-v="sl">Short List</button>
       <button data-v="notes" title="Reference notes (RN) — the notes that remain behind when the tasks are done; kept off the board, grouped by how recently they were read">Reference Notes</button>
       <button data-v="journal" title="Journal — one section per day: what you finished that day, what is still in progress, and what the day was worth writing down">Journal</button>
-      <button data-v="roam" title="Explore — walk among your tickets as a small circle: rooms by tier, category or project, rings by age, or a scatter you can shuffle">Explore</button>
+      <button data-v="roam" title="Explore ( E ) — walk among your tickets as a small circle: rooms by tier, category or project, rings by age, or a scatter you can shuffle">Explore</button>
       <button data-v="float" title="Float — tickets drift by slowly, like leaves on a stream. Nothing to do; just watch, and tap one if it catches your eye">Float</button>
       <button data-v="tboard" title="Transposed board — tiers as columns, tickets as short wide rows">Columns</button>
       <button data-v="em">Matrix</button>
@@ -10749,6 +10749,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Every place comes from the ticket's id and a seed, so it all stays put until Shuffle.
   const RM_LAYOUTS=[['tier','Tiers'],['cat','Categories'],['proj','Projects'],['age','Age'],['scatter','Scatter']];
   const RM_KEY='tier-table-explore';
+  let roamBack='board';
   let rmLayout='tier', rmSeed=1, rmZoom=1;
   try{ const o=JSON.parse(localStorage.getItem(RM_KEY)||'{}');
     if (RM_LAYOUTS.some(l=>l[0]===o.layout)) rmLayout=o.layout;
@@ -23845,6 +23846,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // looking at, and carrying it into another one would be pointing at nothing you asked for
     if (v!==view) clearFoundMarker();
     if (v==='journal' && prev!=='journal'){ journalFocusTodayOnOpen=true; resetJournalWindow(); }
+    if (v==='roam' && prev!=='roam') roamBack = prev==='journal' && journalOnly ? 'jlist' : prev;   // where e goes back to
     if (v==='track' && prev!=='track') trackTopShut=true;   // Track opens with everything above its timeline folded
     if (v==='sl' && prev!=='sl') slLevel=1;   // Short List always opens at its simplest
     if (v!==prev) boardEl.scrollTop=0;   // a view opens at its top, not at the last view's place
@@ -38435,7 +38437,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       [['\\'],'Scratch pad'],
       [['Esc'],'Close the top sheet, or leave hints'],
     ]],
-    ['Views',[...KB_VIEWS.map(([k,v])=>[['g',k],kbViewName(v)]), [['[',']'],'Previous / next view'], [['←','↑','↓','→'],'In Explore: walk (or W A S D), Shift to run, Enter to open the ticket beside you'],
+    ['Views',[...KB_VIEWS.map(([k,v])=>[['g',k],kbViewName(v)]), [['[',']'],'Previous / next view'], [['e'],'Open Explore · again to go back'], [['←','↑','↓','→'],'In Explore: walk (or W A S D), Shift to run, Enter to open the ticket beside you'],
       [['1','–','4'],'The first four view tabs, in toolbar order'],
       [['Alt','4–9, 0'],'The tabs from the fourth to the tenth, in toolbar order (Alt+0 is the tenth)']]],
     ['Select (Board, Columns, Matrix)',[
@@ -38454,7 +38456,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       [[';',"'"],'Scroll down / up, a bigger step than j / k'],
       [['h','l'],'Scroll left / right'],
       [[';','f','s'],'Pick the pane the scroll keys move (labels on every pane that scrolls); a view switch goes back to the pane under the middle'],
-      [['d','e'],'Half a page down / up (u also goes up; in Journal, d scrolls once Daily is on)'],
+      [['d','u'],'Half a page down / up (in Journal, d scrolls once Daily is on)'],
       [['Space','Shift','Space'],'A page down / up'],
       [['g','g'],'Top'],
       [['G'],'Bottom'],
@@ -39430,6 +39432,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       else if (hit){ e.preventDefault(); setView(hit[1]); }
       return;
     }
+    // e: Explore, and back to the view you came from (by key position while typing Korean)
+    if (k==='e' || (e.code==='KeyE' && !e.shiftKey && k.charCodeAt(0)>127)){
+      e.preventDefault(); if (!e.repeat) setView(view==='roam' ? roamBack : 'roam'); return;
+    }
     const half=()=>kbScroller('y').clientHeight/2;
     switch (k){
       case 'g': kbG=Date.now(); kbNote('g …  ( ? lists the views )'); kbViewHints(true); break;
@@ -39447,7 +39453,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       case 'h': kbScroll('x', -60); break;
       case 'l': kbScroll('x', 60); break;
       case 'd': kbScroll('y', half()); break;
-      case 'u': case 'e': kbScroll('y', -half()); break;   // e as in Surfingkeys
+      case 'u': kbScroll('y', -half()); break;   // REMNANT: e did this too; it opens Explore now
       // Space / Shift+Space: a page down / up, less a little so the last lines stay in sight
       case ' ':
         if (document.activeElement?.closest?.('button, a, summary, [role="button"]')) return;   // Space presses a focused button
