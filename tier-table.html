@@ -9035,6 +9035,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     box.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation();
       openCtxMenu(ev.clientX, ev.clientY, [
         { label:'Edit quote', fn:()=>{ booksSelected=b.id; bkQuoteEdit={ book:b.id, day, qid:q.qid }; renderBooksView(); } },
+        copyTextItem(()=>'“'+(q.text||'')+'” — '+bkRef(b)+((q.comment||'').trim() ? '\n'+q.comment.trim() : '')),
         rn ? { label:'Open the Reference note', fn:()=>openDetail(rn) } : { label:'Make a Reference note (RN)', fn:()=>bkQuoteRN(b, day, q) },
         ...(where ? [{ label:'Go to its entry', fn:()=>bkShowEntry(b.id, day) }] : []),
         { label:'Delete quote…', danger:true, fn:async ()=>{
@@ -16987,6 +16988,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       row.addEventListener('contextmenu', e=>{
         e.preventDefault(); e.stopPropagation();
         openCtxMenu(e.clientX, e.clientY, [
+          copyTextItem(()=>ln),
           { label:'Copy to a timeline ▸', fn:()=>jrLogCopyMenu(key, ln, e.clientX, e.clientY) },
           { label:'Edit…', fn:async ()=>{
             const t=await askText('Edit time log', '', { value:ln, ok:'Save' }); if (!t) return;
@@ -19828,10 +19830,23 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   }
   const pjNextOrder = name => Math.max(0, ...pjNotesOf(name).map(x=>x.projectOrder||0)) + 1000;
   // Right-click on a PJ note row: the conversions out of (and within) the PJ kind live here.
+  // ── Edit and Copy text, in the menu of every kind of note ──
+  const copyTextItem = get => ({ label:'Copy text', fn:()=>navigator.clipboard.writeText(String(get()).trim()).then(()=>selToast('Copied'), ()=>selToast('Could not copy')) });
+  // a note that is a ticket of its own (Temp, Reference, old project note): title, brainstorm, notes
+  const noteTicketText = t => [t.text, t.brain, ...(t.notes||[]).map(noteFull)].map(x=>String(x||'').trim()).filter(Boolean).join('\n\n');
+  const noteTicketItems = t => [{ label:'Edit', fn:()=>{ openDetail(t); requestAnimationFrame(()=>{ const ta=$('#detail-text'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }); } }, copyTextItem(()=>noteTicketText(t))];
+  // open the ticket at its note n (or at subnote s of it), ready to type
+  function editNoteOf(task, n, s){
+    n.expanded=true; if (detail.hidden || editing!==task) openDetail(task);
+    if (!s) enterNoteEdit(task, notesGrid, n);
+    focusDetailNote(n.id, s && s.id);
+    if (s) requestAnimationFrame(()=>notesGrid.querySelector('.n-sub[data-sid="'+cssEscape(String(s.id))+'"]:not(.editing)')?.click());
+  }
   function openPJNoteMenu(n, x, y){
     const after=fn=>()=>{ fn(); };
     openCtxMenu(x,y,[
       { label:'Open', fn:()=>openDetail(n) },
+      ...noteTicketItems(n),
       { label:'Move to another project ▸', fn:()=>pickProjectMenu(x,y,name=>{
           if (name===n.project) return;
           n.history.push({type:'tag',t:now(),label:'Moved from project "'+n.project+'" to "'+name+'"'});
@@ -21037,6 +21052,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           row.title=(n.text||'')+'\n\nA note of the project ticket “'+name+'” · click to open it';
           row.addEventListener('pointerdown', e=>e.stopPropagation());
           row.onclick=e=>{ e.stopPropagation(); n.expanded=true; openDetail(pticket); focusDetailNote(n.id); };
+          row.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openCtxMenu(e.clientX, e.clientY, [
+            { label:'Open', fn:()=>row.onclick(e) }, { label:'Edit', fn:()=>editNoteOf(pticket, n) }, copyTextItem(()=>noteFull(n)),
+            { label:'Color…', fn:()=>openColorMenu(n, false, e.clientX, e.clientY, ()=>{ touch(pticket); save(); renderProjects(); }) } ]); });
           if (ownNotes.length>1){
             row.dataset.nid=n.id;
             const grip=document.createElement('span'); grip.className='drag'; grip.textContent='⠿'; grip.title='Drag to reorder'; grip.onclick=e=>e.stopPropagation();
@@ -23528,6 +23546,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     }
     items.push(
       { label:'Open note', fn:()=>openDetail(t) },
+      ...noteTicketItems(t),
       { label:'★',  active:!!t.highlight, fn:()=>{ t.highlight=(t.highlight?0:1); if (t.highlight) t.emImportance='high'; touch(t); render(); } },
       { label:'Turn into a Temp note', fn:()=>setTicketKind(t,'note') },
       { label:'Delete note', danger:true, fn:async ()=>{
@@ -25281,6 +25300,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       items.push({ mid:'colour', label:t.noteColor ? ('Colour: '+noteColorLabel(t.noteColor)+' ▸') : 'Colour ▸',
                    fn:()=>openRENoteColorMenu(t,null,null,onAfter) });
     }
+    if (isNote(t)) items.push(...noteTicketItems(t));
     if (!isNote(t)){
       items.push(
         { mid:'flag', label:'Set work status…', submenu:true, fn:()=>openFlagMenu(t,null,null,onAfter) },
@@ -27285,7 +27305,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
           { label:'Edit', fn:()=>{ trackEditNote=s.id; trackEditDraft=null; renderTrackView(); } },
           { label:'Add a note', fn:()=>trackAddSub(tr, n) },
-          { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(s.text||''); }catch(_){} } },
+          copyTextItem(()=>s.text||''),
           { label:'Delete note', danger:true, fn:()=>{ s.off=now(); s.ed=s.off; trackSave(); render(); } },
         ]); });
       }
@@ -27469,7 +27489,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       trackSubMenuItem(e),
       ...trackJournalItems(e, x, y),
       ...entryTransferItems(trackNoteSrc(e), x, y),
-      { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(trackNoteText(e.tr, n)); }catch(_){} } },
+      copyTextItem(()=>trackNoteText(e.tr, n)),
       { label:'Delete note', danger:true, fn:async ()=>{
         if (!await askConfirm(n.proj ? 'Delete this line of the project “'+(n.proj.name||'(untitled)')+'”?' : 'Delete this note from “'+(e.tr.name||'(untitled)')+'”?', (n.proj ? 'It goes from the project’s timeline too.\n\n' : '')+(n.text||'').slice(0,120))) return;
         n.off=now(); n.ed=n.off; trackSave(); render(); } },
@@ -32338,7 +32358,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         row.onclick=ev=>{ if (ev.target.closest('a,.hashtag')) return; if (shut) fold([s], false, s); else start(s); };
         row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
           { label:'Edit', fn:()=>start(s) },
-          { label:'Copy text', fn:()=>{ try{ navigator.clipboard.writeText(s.text.trim()); }catch(_){} } },
+          copyTextItem(()=>s.text),
           { label:'Color…', fn:()=>openColorMenu(s, true, ev.clientX, ev.clientY, ()=>{ touch(task); save(); draw(); }) },
           { label:'Delete subnote', danger:true, fn:()=>del(s) } ]); });
       }
@@ -32986,7 +33006,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   }
   function renderNotes(){ renderNotesInto(notesGrid, editing); dsecMarkSoon(); }
   // ── notes map ── all notes and subnotes of a ticket as a small tree, a few words each.
-  // Click one to open it: pick(note, subnote or undefined). Right-click one to color it.
+  // Click one to open it: pick(note, subnote or undefined). Right-click one to edit, copy or color it.
   let notesMapOn=true;
   try{ notesMapOn = localStorage.getItem('tier-table-notes-map')!=='0'; }catch(_){ }
   function fillNotesMap(box, task, pick, redraw){
@@ -32996,9 +33016,11 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const b=document.createElement(fn ? 'button' : 'div'); if (fn){ b.type='button'; b.onclick=ev=>{ ev.stopPropagation(); fn(); }; }
       b.className='nmap-b '+cls; b.title=text; const sp=document.createElement('span'); sp.textContent=firstLine(text)||'(picture)'; b.append(sp); return b;
     };
-    const colored=(b, o, isSub, hex)=>{
+    const colored=(b, o, isSub, hex, n)=>{
       if (hex) b.style.setProperty('--nc', hex);
-      b.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openColorMenu(o, isSub, ev.clientX, ev.clientY, ()=>{ touch(task); save(); redraw(); }); });
+      b.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
+        { label:'Edit', fn:()=>editNoteOf(task, n, isSub ? o : null) }, copyTextItem(()=>isSub ? o.text : noteFull(o)),
+        { label:'Color…', fn:()=>openColorMenu(o, isSub, ev.clientX, ev.clientY, ()=>{ touch(task); save(); redraw(); }) } ]); });
       return b;
     };
     const hexOf=c=>c ? noteColorHex(c) : '';
@@ -33006,9 +33028,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const row=(...els)=>{ const d=document.createElement('div'); d.className='nmap-row'; d.append(...els); return d; };
     const c1=col();
     for (const n of list){
-      const nb=colored(block('note-b', String(n.text||'').trim(), ()=>pick(n)), n, false, hexOf(n.color));
+      const nb=colored(block('note-b', String(n.text||'').trim(), ()=>pick(n)), n, false, hexOf(n.color), n);
       const r=row(nb), subs=noteSubs(n);
-      if (subs.length){ const c2=col(); for (const s of subs) c2.append(row(colored(block('sub', s.text.trim(), ()=>pick(n, s)), s, true, hexOf(s.color||n.color)))); r.append(c2); }
+      if (subs.length){ const c2=col(); for (const s of subs) c2.append(row(colored(block('sub', s.text.trim(), ()=>pick(n, s)), s, true, hexOf(s.color||n.color), n))); r.append(c2); }
       c1.append(r);
     }
     box.append(block('root', task.text||'(untitled)'), c1);
@@ -33069,6 +33091,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       del.onclick=()=>{ t.log=t.log.filter(x=>x!==e); touch(t); save(); renderLog(); };
       row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation();
         openCtxMenu(ev.clientX, ev.clientY, [
+          { label:'Edit', fn:()=>tx.onclick() }, copyTextItem(()=>e.text||''),
           ...entryTransferItems({ text:e.text, at:e.at, subs:[], ticket:t, imgs:e.imgs, imgLink:e.imgLink, link:e.id!=null ? { tid:t.id, lid:e.id } : null,
             remove:()=>{ t.log=t.log.filter(x=>x!==e); touch(t); } }, ev.clientX, ev.clientY),
           { label:'Delete this entry', danger:true, fn:()=>{ t.log=t.log.filter(x=>x!==e); touch(t); save(); renderLog(); } }]); });
@@ -33225,6 +33248,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     openCtxMenu(x,y,[
       { label:'Starred', active:!!n.hl, fn:()=>{ n.hl=(n.hl?0:1); renderNotesInto(grid,task); save(); } },
       { label:'Edit', fn:()=>enterNoteEdit(task,grid,n) },
+      copyTextItem(()=>noteFull(n)),
       { label:'History', fn:()=>openNoteHistory(task,grid,n) },
       { label:'Color…', fn:()=>openNoteColorMenu(task,grid,n,x,y) },
       ...noteJournalItems({ tid:task.id, nid:n.id }, x, y),
