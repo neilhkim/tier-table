@@ -20104,13 +20104,13 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   // place to see what a project has actually shipped. They are snapshots in `completed`, so
   // they are read-only here and folded away by default: the live column is the working view.
   const projDoneOpen={};
-  // Project notes folded to their first line in the full view of a project card, by note; kept on this device.
-  let pnFolds=new Set();
-  try{ pnFolds=new Set(JSON.parse(localStorage.getItem('tier-table-pn-folds')||'[]')); }catch(_){ }
+  // In the full view of a project card its notes start folded to their first line. These are the ones unfolded; kept on this device.
+  let pnOpen=new Set();
+  try{ pnOpen=new Set(JSON.parse(localStorage.getItem('tier-table-pn-open')||'[]')); }catch(_){ }
   const pnCanFold = n => { const t=(n.text||'').trim(); return t.includes('\n') || t.length>28; };   // a short line has nothing to fold
   function pnSetFold(keys, on){
-    for (const k of keys){ pnFolds.delete(k); if (on) pnFolds.add(k); }
-    try{ localStorage.setItem('tier-table-pn-folds', JSON.stringify([...pnFolds].slice(-1000))); }catch(_){ }
+    for (const k of keys){ pnOpen.delete(k); if (!on) pnOpen.add(k); }
+    try{ localStorage.setItem('tier-table-pn-open', JSON.stringify([...pnOpen].slice(-1000))); }catch(_){ }
     drawProjCardPop();
   }
   const projPjOpen={};   // view state only, like projDoneOpen: folded by default when empty
@@ -21333,7 +21333,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const pnKey=n=>(ownNotes.includes(n) ? pticket.id+':' : '')+n.id, pnAble=full ? [...ownNotes, ...pjList].filter(pnCanFold) : [];
       const pnArrow=(row, n)=>{
         if (!full) return;
-        const able=pnCanFold(n), shut=able && pnFolds.has(pnKey(n)), b=document.createElement('button');
+        const able=pnCanFold(n), shut=able && !pnOpen.has(pnKey(n)), b=document.createElement('button');
         b.type='button'; b.className='pn-fold'; b.textContent=shut ? '▸' : '▾';
         if (able){ b.title=shut ? 'Unfold this note' : 'Fold this note to its first line'; b.setAttribute('aria-label', b.title); b.setAttribute('aria-expanded', String(!shut)); }
         else { b.style.visibility='hidden'; b.tabIndex=-1; }
@@ -21342,7 +21342,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         row.classList.toggle('pn-shut', shut); row.prepend(b);
       };
       const pnAll=document.createElement('button'); pnAll.className='rl-btn pn-all';
-      { const open=pnAble.some(n=>!pnFolds.has(pnKey(n)));
+      { const open=pnAble.some(n=>pnOpen.has(pnKey(n)));
         pnAll.textContent=open ? 'Fold all' : 'Unfold all'; pnAll.title=open ? 'Fold every note to its first line' : 'Show the whole text of every note';
         pnAll.hidden=!pjOpen || !pnAble.length;
         pnAll.addEventListener('pointerdown', e=>e.stopPropagation());
