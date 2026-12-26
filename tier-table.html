@@ -5409,7 +5409,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 .pf-col .proj-done .proj-done-list{ max-height:none; overflow:visible; }
 .pf-col .proj-done-row .pd-t1{ white-space:pre-wrap; overflow-wrap:anywhere; }
 .pf-col .proj-pj .proj-done-row{ align-items:baseline; }
-.pf-col .proj-pj .pj-t1{ -webkit-line-clamp:6; }
+.pf-col .proj-pj .pj-t1{ -webkit-line-clamp:none; }
+.pf-col .proj-pj .pn-shut .pj-t1{ display:block; white-space:pre; max-height:1.4em; overflow:hidden; text-overflow:ellipsis; }
+.pn-fold{ flex:0 0 auto; align-self:flex-start; border:0; background:transparent; color:var(--ink-soft); cursor:pointer; font-size:13px; line-height:1; padding:4px 6px; margin:-1px 0 -1px -4px; border-radius:5px; }
+.pf-col .proj-pj .proj-done-lbl .rl-btn{ flex:0 0 auto; }
+.pn-fold:hover{ color:var(--ink); background:var(--line); }
+@media (pointer:coarse){ .pn-fold{ padding:8px 10px; margin:-5px 0 -5px -6px; } }
 .pf-col .proj-pj .proj-done-row .pj-t1{ font-size:13.5px; line-height:1.4; }
 .pf-col .pf-kind{ order:0; flex:0 0 auto; font:800 9px/1 ui-monospace,monospace; color:var(--muted); }
 .pf-col .proj-note-input{ min-height:120px; max-height:none; font-size:13.5px; line-height:1.45; }
@@ -20099,6 +20104,15 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   // place to see what a project has actually shipped. They are snapshots in `completed`, so
   // they are read-only here and folded away by default: the live column is the working view.
   const projDoneOpen={};
+  // Project notes folded to their first line in the full view of a project card, by note; kept on this device.
+  let pnFolds=new Set();
+  try{ pnFolds=new Set(JSON.parse(localStorage.getItem('tier-table-pn-folds')||'[]')); }catch(_){ }
+  const pnCanFold = n => { const t=(n.text||'').trim(); return t.includes('\n') || t.length>28; };   // a short line has nothing to fold
+  function pnSetFold(keys, on){
+    for (const k of keys){ pnFolds.delete(k); if (on) pnFolds.add(k); }
+    try{ localStorage.setItem('tier-table-pn-folds', JSON.stringify([...pnFolds].slice(-1000))); }catch(_){ }
+    drawProjCardPop();
+  }
   const projPjOpen={};   // view state only, like projDoneOpen: folded by default when empty
   const projMapOpen={};       // project name → its notes map is shown on its card
   // The project's notes on its card are dragged with the same code as the notes in the ticket info
@@ -21300,7 +21314,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const pjLbl=document.createElement('div'); pjLbl.className='proj-done-lbl'+(pjOpen?'':' closed');
       const pjFold=document.createElement('span'); pjFold.className='fold'; pjFold.textContent='▼';
       const pjTxt=document.createElement('span'); pjTxt.className='pd-lead'; pjTxt.textContent='Project notes ('+pjCount+')';
-      const pjAdd=document.createElement('button'); pjAdd.className='rl-btn pj-add'; pjAdd.textContent='+ Project note';
+      const pjAdd=document.createElement('button'); pjAdd.className='rl-btn pj-add'; pjAdd.textContent=full ? '+ Note' : '+ Project note';
       pjAdd.title='Add a note to the project ticket — written in its info panel, listed here';
       pjAdd.addEventListener('pointerdown', e=>e.stopPropagation());
       pjAdd.onclick=e=>{ e.stopPropagation(); projPjOpen[name]=true;
@@ -21315,7 +21329,25 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       pjAll.title='All next actions or notes at once: copy, move, delete, revive';
       pjAll.addEventListener('pointerdown', e=>e.stopPropagation());
       pjAll.onclick=e=>{ e.stopPropagation(); const b=pjAll.getBoundingClientRect(); openCtxMenu(b.left, b.bottom+4, projBulkItems(name, b.left, b.bottom+4)); };
-      pjLbl.append(pjFold,pjTxt,pjMap,pjAdd,pjAll);
+      // in the full view each note folds to its first line, or shows its whole text
+      const pnKey=n=>(ownNotes.includes(n) ? pticket.id+':' : '')+n.id, pnAble=full ? [...ownNotes, ...pjList].filter(pnCanFold) : [];
+      const pnArrow=(row, n)=>{
+        if (!full) return;
+        const able=pnCanFold(n), shut=able && pnFolds.has(pnKey(n)), b=document.createElement('button');
+        b.type='button'; b.className='pn-fold'; b.textContent=shut ? '▸' : '▾';
+        if (able){ b.title=shut ? 'Unfold this note' : 'Fold this note to its first line'; b.setAttribute('aria-label', b.title); b.setAttribute('aria-expanded', String(!shut)); }
+        else { b.style.visibility='hidden'; b.tabIndex=-1; }
+        b.addEventListener('pointerdown', e=>e.stopPropagation());
+        b.onclick=e=>{ e.stopPropagation(); pnSetFold([pnKey(n)], !shut); };
+        row.classList.toggle('pn-shut', shut); row.prepend(b);
+      };
+      const pnAll=document.createElement('button'); pnAll.className='rl-btn pn-all';
+      { const open=pnAble.some(n=>!pnFolds.has(pnKey(n)));
+        pnAll.textContent=open ? 'Fold all' : 'Unfold all'; pnAll.title=open ? 'Fold every note to its first line' : 'Show the whole text of every note';
+        pnAll.hidden=!pjOpen || !pnAble.length;
+        pnAll.addEventListener('pointerdown', e=>e.stopPropagation());
+        pnAll.onclick=e=>{ e.stopPropagation(); pnSetFold(pnAble.map(pnKey), open); }; }
+      pjLbl.append(pjFold,pjTxt,pnAll,pjMap,pjAdd,pjAll);
       pjLbl.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openCtxMenu(e.clientX, e.clientY, projBulkItems(name, e.clientX, e.clientY)); });
       pjLbl.title='Notes kept with this project — click to show/hide';
       pjLbl.addEventListener('pointerdown', e=>e.stopPropagation());
@@ -21329,7 +21361,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         }
         const pl=document.createElement('div'); pl.className='proj-done-list pj-list';
         if (!pjCount){
-          const em=document.createElement('div'); em.className='pj-empty'; em.textContent='No project notes yet — “+ Project note” adds one to the project ticket.';
+          const em=document.createElement('div'); em.className='pj-empty'; em.textContent='No project notes yet — “+ Project note” adds one to the project ticket.'; if (full) em.textContent=em.textContent.replace('+ Project note', '+ Note');
           pl.append(em);
         }
         if (ownNotes.length>1) pjNotesDrag(pl, pticket);
@@ -21351,6 +21383,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
             const grip=document.createElement('span'); grip.className='drag'; grip.textContent='⠿'; grip.title='Drag to reorder'; grip.onclick=e=>e.stopPropagation();
             row.append(grip);
           }
+          pnArrow(row, n);
           pl.append(row);
         }
         for (const n of pjList){
@@ -21363,6 +21396,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           row.addEventListener('pointerdown', e=>e.stopPropagation());
           row.onclick=e=>{ e.stopPropagation(); openDetail(n); };
           row.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openPJNoteMenu(n, e.clientX, e.clientY); });
+          pnArrow(row, n);
           pl.append(row);
         }
         pjWrap.append(pl);
