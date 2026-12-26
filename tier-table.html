@@ -915,10 +915,13 @@
   .proj-head .pfold{ flex:0 0 auto; cursor:pointer; border:0; background:transparent; color:var(--ink-soft);
     font-size:13px; line-height:1; padding:5px 6px; margin:-3px 0 -3px -3px; border-radius:5px; }
   .proj-head .pfold.pinfo{ font-size:20px; padding:2px 5px; }
-  /* what the project lacks: solid red, so it stands out on every card color */
+  /* what the project lacks: a solid color, so it stands out on every card color */
   .proj-head .pflag{ flex:0 0 auto; cursor:pointer; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; padding:5px 8px; border-radius:6px;
     color:#fff; background:#c8323a; border:0; white-space:nowrap; }
   .proj-head .pflag:hover{ background:#a9252d; }
+  /* no definition of done: violet, apart from the red of no next action; the open card's box too */
+  .proj-head .pflag.nodod{ background:#7355c9; }
+  .proj-head .pflag.nodod:hover{ background:#5f43b0; }
   .proj-head .pfold:hover{ color:var(--ink); background:var(--line); }
   /* resize grip, bottom-right corner; double-click restores the default size */
   .proj-resize{ position:absolute; right:0; bottom:0; width:14px; height:14px; cursor:ew-resize; z-index:3;
@@ -3200,6 +3203,7 @@
   .proj-dod .proj-dod-lbl .fold{ font-size:10px; }
   .proj-dod .proj-dod-lbl .dot{ width:8px; height:8px; }
   /* no definition of done yet: framed like a missing next action (a tier-S red stripe on the left) */
+  .proj-dod.nodod{ --tier-S:color-mix(in srgb, #8a6be8 80%, var(--ink)); }
   .proj-dod.nodod{ margin:6px 9px; padding:6px 9px; border:1px solid var(--line); border-left:4px solid var(--tier-S); border-radius:8px;
     background:var(--surface-2); }
   .proj-dod.nodod .proj-dod-lbl, .proj-dod.nodod .proj-dod-peek{ color:var(--tier-S); }
@@ -7885,6 +7889,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // the day or opened the one-field view. Wrapping is part of building the DOM, so it belongs
     // with the rebuild; restoration goes last, when nothing further will move a node.
     syncAllPins();
+    if (view==='journal' && journalScope==='day' && !journalOnly) jrKeepPlace();   // the pins can change heights above the screen
     restoreFocus(focused);
     // When focus restoration fails for any reason, the caret lands on <body> and the journal's
     // bare-letter accelerators become live — so a half-typed sentence turns into page changes.
@@ -14008,7 +14013,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   function renderJournalBody(){
     showViewContainer('journal');
     syncViewSwitch();   // Journal and JList share this renderer; light whichever one is showing
-    const root=$('#journal'); root.innerHTML='';
+    const root=$('#journal'); jrNotePlace(); root.innerHTML='';
     root.classList.toggle('wide', journalScope!=='day');
     // the one-field view has its own bar (which sticks to the top), so the header is left out
     const headEl=journalHeader();
@@ -14038,19 +14043,58 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     // the page where the reader left it.
     else if (journalScope==='day' && !journalOnly && journalReadingDay
              && journalDayKeys.includes(journalReadingDay)){
-      const anchor=journalReadingDay;
       // Synchronous, not in a requestAnimationFrame. render() restores the caret immediately
       // after this, so deferring the scroll a frame let a pull's re-render land the caret in the
       // field and *then* scroll the page out from under it. The layout needed here is already
       // available — the stack was just appended — so measure and scroll now.
-      // scrollJournalToDay() also moves the caret; this is only re-finding the same place,
-      // so it adjusts scrollTop directly and leaves focus alone.
-      const sec=document.querySelector('#journal .jr-day[data-day="'+cssEscape(anchor)+'"]');
-      if (sec){
-        scrollBoardTo(boardEl.scrollTop + sec.getBoundingClientRect().top
-                      - boardEl.getBoundingClientRect().top - journalTopInset(), anchor);
-      }
+      for (const d of document.querySelectorAll('#journal .jr-day')){ const h=jrDayH.get(d.dataset.day); if (h) d.style.containIntrinsicSize='auto '+h+'px'; }
+      if (!jrPlace || !journalDayKeys.includes(jrPlace.day)) jrPlace={ day:journalReadingDay, off:0 };
+      jrKeepPlace(); jrHoldPlace();
+    } else jrPlace=null;
+  }
+  // ── a redraw leaves the page where it was ──
+  // Days off screen are drawn with a guessed height until they come near (content-visibility), and
+  // the fields get theirs a moment later. Scrolling by the guess and then having the days shrink
+  // left the page at its very end, over empty space. So before a redraw the day at the top of the
+  // screen, how far into it the page is, and every day's real height are noted; the new days start
+  // from those heights, and the place is held until the layout has settled.
+  let jrPlace=null;            // { day, off }: off = the day's top, in px from just under the header
+  const jrDayH=new Map();      // day → its height when last drawn
+  let jrHoldRun=0;
+  const jrDayOff = el => el.getBoundingClientRect().top - boardEl.getBoundingClientRect().top - journalTopInset();
+  function jrNotePlace(){
+    const days=[...document.querySelectorAll('#journal .jr-body > .jr-day[data-day]')];
+    if (!days.length || !days[0].offsetParent){ jrPlace=null; return; }
+    // a jump to a day that is still settling keeps its target
+    if (jrSnapDay){ jrPlace={ day:jrSnapDay, off:0 }; }
+    else {
+      let el=days[0]; for (const d of days) if (jrDayOff(d)<=4) el=d;
+      jrPlace={ day:el.dataset.day, off:jrDayOff(el) };
     }
+    const cs=getComputedStyle(days[0]), px=k=>parseFloat(cs[k])||0, frame=px('paddingTop')+px('paddingBottom')+px('borderTopWidth')+px('borderBottomWidth');   // the guess is of what is inside
+    for (const d of days) jrDayH.set(d.dataset.day, Math.max(1, d.getBoundingClientRect().height-frame));
+  }
+  // returns false when the place cannot be found any more
+  function jrKeepPlace(){
+    const el=jrPlace && document.querySelector('#journal .jr-body > .jr-day[data-day="'+cssEscape(jrPlace.day)+'"]');
+    if (!el || !el.offsetParent) return false;
+    const by=jrDayOff(el)-jrPlace.off;
+    if (Math.abs(by)>1) scrollBoardTo(boardEl.scrollTop+by);
+    return true;
+  }
+  // For about half a second. Ends as soon as the reader does anything, or something jumps elsewhere.
+  for (const ev of ['wheel','touchstart','pointerdown','keydown']) window.addEventListener(ev, ()=>{ jrHoldRun++; }, { capture:true, passive:true });
+  function jrHoldPlace(){
+    const run=++jrHoldRun; let n=0, at=boardEl.scrollTop;
+    const go=()=>{
+      if (run!==jrHoldRun || !jrPlace || jrSnapDay) return;
+      const el=document.querySelector('#journal .jr-body > .jr-day[data-day="'+cssEscape(jrPlace.day)+'"]'); if (!el || !el.offsetParent) return;
+      // (the browser moves the scroll a little too, as days above settle: that is put right, not taken for a jump)
+      if (Math.abs(boardEl.scrollTop-at)>2 && Math.abs(jrDayOff(el)-jrPlace.off)>150) return;
+      jrKeepPlace(); at=boardEl.scrollTop;
+      if (++n<30) requestAnimationFrame(go);
+    };
+    requestAnimationFrame(go);
   }
   // The period being read. Null anchor means "the one we are living in", which is what you want
   // on arrival and after switching scope; stepping prev/next pins it.
@@ -14223,6 +14267,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   // and focusing a different box both scrolls it back out of sight and puts the cursor
   // somewhere you did not ask for.
   let jrSnapRun=0;   // the jump now settling; a newer one, or the reader, ends it
+  let jrSnapDay=null;   // the day it is going to, until it has settled
   function scrollJournalToDay(key, opts){
     // The stack only builds a window of the days it knows about, so a jump to an older one
     // has to widen the window and rebuild before the section exists to scroll to.
@@ -14240,8 +14285,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     // of the reader: hold the day in place until it has been still for a while, and stop at once on
     // a wheel, touch, key or press. noFocus: a caller scrolls on to a field, so it only nudges.
     const run=++jrSnapRun, t0=performance.now(), soft=!!(opts && opts.noFocus);
+    jrSnapDay=soft ? null : key;
     let still=0, tries=0, setTop=boardEl.scrollTop;
-    const stop=()=>{ if (run===jrSnapRun) jrSnapRun++; for (const ev of evs) window.removeEventListener(ev, stop, true); };
+    const stop=()=>{ if (run===jrSnapRun){ jrSnapRun++; jrSnapDay=null; } for (const ev of evs) window.removeEventListener(ev, stop, true); };
     const evs=['wheel','touchstart','pointerdown','keydown'];
     // added a moment later, so the press that opened the journal is not taken for one
     const arm=()=>{ if (run===jrSnapRun) for (const ev of evs) window.addEventListener(ev, stop, { capture:true, passive:true }); };
@@ -15028,21 +15074,10 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   function growJournalWindow(){
     if (journalWindow>=journalDayKeys.length) return false;
     journalWindow=Math.min(journalDayKeys.length, journalWindow+JR_WINDOW_STEP);
-    const before=boardEl.scrollHeight, top=boardEl.scrollTop;
-    renderJournalKeepingPlace(before, top);
+    suppressScrollSyncUntil=now()+400;   // the correction is not the reader moving
+    renderJournal();   // it holds the place
     return true;
   }
-  // Re-render, then put the scroll back where it was relative to the *bottom* of the content,
-  // which is the fixed point when days are added above.
-  function renderJournalKeepingPlace(prevHeight, prevTop){
-    renderJournal();
-    const grew=boardEl.scrollHeight-prevHeight;
-    if (grew>0){
-      suppressScrollSyncUntil=now()+400;   // the correction is not the reader moving
-      boardEl.scrollTop=prevTop+grew;
-    }
-  }
-
   // ── journal frequency ──────────────────────────────────────────────────────────────────
   // How many entries a day holds: each filled text field, letter and mantra counts as one.
   // e.g. done + work written, one letter → 3.
@@ -16224,11 +16259,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     attachJournalTouchDrag(row, rec);
     row.addEventListener('contextmenu', e=>{
       e.preventDefault(); e.stopPropagation();
-      openCompletedMenu(rec, e.clientX, e.clientY, [
-        { label:'Move to yesterday', fn:()=>moveCompletedToDay(rec.id, dayKeyOf(dayKeyToMs(key)-DAY)) },
-        { label:'Move to tomorrow',  fn:()=>moveCompletedToDay(rec.id, dayKeyOf(dayKeyToMs(key)+DAY)) },
-        { label:'Move to today',     fn:()=>moveCompletedToDay(rec.id, todayKey()) },
-      ]);
+      openCompletedMenu(rec, e.clientX, e.clientY);
     });
     return row;
   }
@@ -18104,6 +18135,8 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   let projOneOpen=false;
   try{ projOneOpen=localStorage.getItem('tier-table-proj-one-open')==='1'; }catch(_){ }
   const setProjOneOpen = v => { projOneOpen=!!v; try{ localStorage.setItem('tier-table-proj-one-open', v?'1':'0'); }catch(_){ } };
+  // Projects always opens with every card folded
+  function foldAllProjects(){ projCollapsed={}; for (const p of projects) projCollapsed[p.name]=true; }
   function unfoldProj(name){
     if (projOneOpen) for (const p of projects) if (p.name!==name) projCollapsed[p.name]=true;
     delete projCollapsed[name];
@@ -20570,7 +20603,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     foldAll.textContent = anyOpen ? '▸ Fold all' : '▾ Unfold all';
     foldAll.title = anyOpen ? 'Fold every project to its header' : 'Unfold every project';
     foldAll.onclick=e=>{ e.stopPropagation();
-      projCollapsed={}; if (anyOpen) for (const p of projects) projCollapsed[p.name]=true;
+      if (anyOpen) foldAllProjects(); else projCollapsed={};
       persist(); renderProjects(); };
     // a mode, not an action: while it is lit, opening one project folds the others.
     // Turning it on keeps the first open project open and folds the rest.
@@ -20927,15 +20960,15 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         ]);
       }
       // what is missing, readable even with the card folded: no next action, no definition of done
-      const hflag=(txt, title, fn)=>{
-        const c=document.createElement('button'); c.type='button'; c.className='pflag'; c.textContent=txt; c.title=title;
+      const hflag=(txt, title, fn, cls)=>{
+        const c=document.createElement('button'); c.type='button'; c.className='pflag'+(cls ? ' '+cls : ''); c.textContent=txt; c.title=title;
         c.addEventListener('pointerdown', e=>e.stopPropagation());
         c.onclick=e=>{ e.stopPropagation(); fn(); };
         head.append(c);
       };
       // (an open card says both in its body)
       if (folded && !projectNextAction(proj)) hflag('No NxAc', 'No next action — click to see the tickets and set one', ()=>openProjCardPop(name, 'tickets'));
-      if (folded && !(proj.dod||'').trim()) hflag('No DoD', 'No definition of done — click to write one', ()=>openProjDod(name));
+      if (folded && !(proj.dod||'').trim()) hflag('No DoD', 'No definition of done — click to write one', ()=>openProjDod(name), 'nodod');
       head.append(count);
       // REMNANT: a ↥ mark here said the project was promoted from a ticket; the header menu still offers turning it back
       // an empty project is on its way out — show how long it has left
@@ -25120,6 +25153,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     if (v!==view) clearFoundMarker();
     if (v==='journal' && prev!=='journal'){ journalFocusTodayOnOpen=true; resetJournalWindow(); }
     if (v==='roam' && prev!=='roam') roamBack = prev==='journal' && journalOnly ? 'jlist' : prev;   // where e goes back to
+    if (v==='proj' && prev!=='proj') foldAllProjects();
     if (v==='track' && prev!=='track') trackTopShut=true;   // Track opens with everything above its timeline folded
     if (prev==='roam' && v!=='roam' && rm.inLand){ ldUnlock(); ldSave(); }
     if (v==='sl' && prev!=='sl') slLevel=1;   // Short List always opens at its simplest
@@ -28458,6 +28492,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     const [y,m,d]=key.split('-').map(Number);
     const next=new Date(y,(m||1)-1,d||1, old.getHours(), old.getMinutes(), old.getSeconds(), old.getMilliseconds());
     rec.completedAt=next.getTime();
+    if (rec.minor && dropMinorLine(rec, from)) logMinorToJournal(rec, key);   // its line in the journal goes along
     (rec.history ||= []).push({ type:'tag', t:now(), label:'Completion date moved '+from+' → '+key });
     save();
     if (view==='journal') renderJournal(); else render();   // track and project timelines place it by this date too
@@ -28481,31 +28516,62 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   }
   // The right-click menu of a completed ticket, the same wherever it is listed.
   // `extra` rows go after "Show in Journal" (the Journal adds its day moves there).
+  // How much it took, chosen after the fact. 'minor' = no big deal: not counted, and in the journal only
+  // as a plain line of text on its day.
+  const EFFORT_DONE=[['minor','No big deal','🍃'],['normal','Normal','●'],['hard','Hard-won','💪']];
+  const effortDone = rec => rec.minor ? 'minor' : rec.hardWon ? 'hard' : 'normal';
+  function setCompletedEffort(rec, lv){
+    if (!completed.includes(rec) || lv===effortDone(rec)) return;
+    const day=dayKeyOf(rec.completedAt||now()), was=EFFORT_DONE.find(e=>e[0]===effortDone(rec))[1];
+    if (rec.minor) dropMinorLine(rec, day);
+    delete rec.minor; delete rec.hardWon;
+    if (lv==='minor'){ rec.minor=true; delete rec.notDone; logMinorToJournal(rec, day); }
+    if (lv==='hard') rec.hardWon=true;
+    (rec.history ||= []).push({ type:'tag', t:now(), label:'Effort: '+was+' → '+EFFORT_DONE.find(e=>e[0]===lv)[1] });
+    completedChanged(rec);
+  }
+  // every place that shows a completed ticket, redrawn
+  function completedChanged(rec){
+    save(); render();
+    if (view==='track') renderTrackView();
+    if (!drawer.hidden && drawerMode==='completed') renderList();
+    if (!detail.hidden && editing===rec){ syncDetailState(); renderHistory(); }
+    if (dayPopKey && !$('#daypop').hidden) renderDayPop();
+  }
+  function completedEffortItems(rec){
+    return EFFORT_DONE.map(([k,label,icon])=>({ label, icon, active:effortDone(rec)===k, fn:()=>setCompletedEffort(rec, k) }));
+  }
+  function completedDateItems(rec, x, y){
+    const day=dayKeyOf(rec.completedAt||now()), ms=dayKeyToMs(day), t=todayKey(), yd=dayKeyOf(dayKeyToMs(t)-DAY), go=k=>()=>moveCompletedToDay(rec.id, k);
+    const before=dayKeyOf(ms-DAY), after=dayKeyOf(ms+DAY), short=k=>dayStamp(dayKeyToMs(k));
+    return [
+      { label:'Today', icon:'●', active:day===t, fn:go(t) }, { label:'Yesterday', icon:'○', active:day===yd, fn:go(yd) },
+      { label:'One day earlier: '+short(before), icon:'‹', fn:go(before) },
+      ...(day<t ? [{ label:'One day later: '+short(after), icon:'›', fn:go(after) }] : []),
+      { label:'Pick a date…', icon:'📅', fn:()=>openDatePop(rec, x, y) } ];
+  }
   function openCompletedMenu(rec, x, y, extra){
     openCtxMenu(x, y, [
       { label:'Open ticket', fn:()=>{ closeFind(); openDetail(rec, {readonly:true}); } },
       { label:'Show in Journal', fn:()=>showInJournal(rec) },
       ...(extra||[]),
-      { label:trackMenuLabel(rec), fn:()=>openTrackLinkMenu(rec) },
       ...completedRecItems(rec, x, y),
+      { label:trackMenuLabel(rec), fn:()=>openTrackLinkMenu(rec) },
       { label:'Use as template', fn:()=>{ closeFind(); templateFromCompleted(rec); } },
       { label:'Delete for good…', danger:true, fn:()=>deleteCompleted(rec) },
     ]);
   }
-  // What can be done to a completed record itself — the star, hard-won, failed / no-go, its date.
+  // What can be done to a completed record itself — its effort, its date, the star, failed / no-go.
   // Shared by every menu a completed ticket has (the track timeline keeps its own menu around them).
   function completedRecItems(rec, x, y){
     return [
+      { label:'Effort: '+EFFORT_DONE.find(e=>e[0]===effortDone(rec))[1]+' ▸', icon:EFFORT_DONE.find(e=>e[0]===effortDone(rec))[2], submenu:true, title:'No big deal, normal or hard-won', fn:()=>openCtxMenu(null, null, completedEffortItems(rec)) },
+      { label:'Date: '+dayStamp(rec.completedAt||now())+' ▸', icon:'📅', submenu:true, title:'Change the day it was completed', fn:()=>openCtxMenu(null, null, completedDateItems(rec, x, y)) },
       { label: rec.doneStar ? 'Peel off the star sticker' : 'Star sticker — mark it a highlight', icon: rec.doneStar ? '☆' : '⭐', iconColor:'#dcbf51',
         fn:()=>{ toggleDoneStar(rec); render(); if (view==='journal') renderJournal(); if (view==='track') renderTrackView(); if (!drawer.hidden) renderList(); } },
-      // a "no big deal" completion is never hard-won
-      ...(rec.minor ? [] : [ rec.hardWon
-        ? { label:'💪 Marked hard-won — click to unmark', active:true, fn:()=>setCompletedHardWon(rec, false) }
-        : { label:'💪 It was hard — mark it hard-won', fn:()=>setCompletedHardWon(rec, true) } ]),
       rec.notDone
         ? { label:'Undo failed / no-go — it was achieved', icon:'✓', iconColor:'#79b874', fn:()=>setCompletedNoGo(rec, false) }
         : { label:'Mark as failed / set no-go…', icon:'<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>', iconColor:'#e0605f', fn:()=>setCompletedNoGo(rec, true) },
-      { label:'Change the completion date…', fn:()=>openDatePop(rec, x, y) },
     ];
   }
   // The ⭐ star sticker on a completed record (rec.doneStar): a mark only — no count. The
@@ -28524,18 +28590,6 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     b.onclick=e=>{ e.stopPropagation(); e.preventDefault(); toggleDoneStar(rec); if (after) after(); };
     return b;
   }
-  // Hard-won after the fact: the 💪 badge in the Journal, lists and timelines follows at once.
-  function setCompletedHardWon(rec, on){
-    if (!completed.includes(rec)) return;
-    rec.hardWon = on || undefined;
-    (rec.history ||= []).push({ type:'tag', t:now(), label: on ? 'Marked hard-won (after completing)' : 'Hard-won mark removed' });
-    save(); render();
-    if (view==='journal') renderJournal();
-    if (view==='track') renderTrackView();
-    if (!drawer.hidden && drawerMode==='completed') renderList();
-    if (!detail.hidden && editing===rec){ syncDetailState(); renderHistory(); }
-    if (dayPopKey && !$('#daypop').hidden) renderDayPop();
-  }
   // Re-files a completed record as failed / no-go after the fact (or takes the mark back). It
   // still counts as done, as a fresh "Failed / set no-go" close does; the reason
   // goes where a closing comment goes, so it shows in the journal and lists beside the ✗.
@@ -28546,6 +28600,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         'It stays counted as done: getting to that answer took the work. It shows marked ✗, with the reason.',
         { placeholder:'Why — failed, not achievable, no longer possible…', ok:'Mark it', value:rec.doneNote||'' });
       if (note===null || !completed.includes(rec)) return;
+      if (rec.minor) dropMinorLine(rec, dayKeyOf(rec.completedAt||now()));
       rec.notDone=true; delete rec.minor;
       rec.doneNote=(note||'').trim()||null;
     } else delete rec.notDone;
@@ -34687,9 +34742,18 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   // A "no big deal" completion is not one of the day's done tickets, but it did happen — so its
   // title is written, as a plain line, into the text under them: "What I've done at work" for a
   // Work ticket, "What I've done elsewhere" for the rest. Being text, it is not counted anywhere.
-  function logMinorToJournal(t){
+  // the line is taken out again, if it still stands there as it was written
+  function dropMinorLine(t, day){
+    const title=(t.text||'').trim(), e=journal[day]; if (!title || !e) return false;
+    for (const f of ['donework','done']){
+      const v='\n'+(e[f]||'')+'\n', i=v.lastIndexOf('\n'+title+'\n'); if (i<0) continue;
+      e[f]=(v.slice(0,i)+v.slice(i+title.length+1)).replace(/^\n|\n$/g,''); pruneJournal(); return true;
+    }
+    return false;
+  }
+  function logMinorToJournal(t, day){
     const title=(t.text||'').trim(); if (!title) return;
-    const e=journalEntry(dayKeyOf(now()), true);
+    const e=journalEntry(day || dayKeyOf(now()), true);
     const field = t.category==='work' ? 'donework' : 'done';
     const cur=(e[field]||'').replace(/\s+$/,'');
     e[field] = cur ? cur+'\n'+title : title;
@@ -37837,7 +37901,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     // its place in the Journal, Track and Books, the Projects view's Columns and panel sizes, and the board's
     // card and row sizes), which stays as it was here
     const here = opts && opts.keepView ? { view, booksWindow, trackSel, journalOnly, journalScope, journalAnchor, projCols,
-      projSideW, projPanelSize, sizes:[widthPct, rowhPct, blWPct, blHPct, colWPct, subWPct] } : null;
+      projSideW, projPanelSize, projCollapsed, sizes:[widthPct, rowhPct, blWPct, blHPct, colWPct, subWPct] } : null;
     dataVer++;   // the lists are about to be replaced: any pending undo is stale
     if (mode==='new'){ tasks=[]; forgotten=[]; completed=[]; deleted=[]; graveyard=[]; someday=[]; nextId=1; }
     const shift= mode==='add'?nextId:0;
@@ -38268,7 +38332,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       for (const c of userCats) if (!c.use){ c.use = c.label==='부동산' ? 'both' : inferCatUse(c); set++; }
       if (set) setTimeout(()=>{ persistNow(); markPushPending(); renderCatFilterButtons(); }, 0); }
     if (here){
-      ({ view, booksWindow, trackSel, journalOnly, journalScope, journalAnchor, projCols, projSideW, projPanelSize }=here);
+      ({ view, booksWindow, trackSel, journalOnly, journalScope, journalAnchor, projCols, projSideW, projPanelSize, projCollapsed }=here);
       // the sizes set on this device: card width and row height, the Backlog's width and height, columns, daughters
       const [w, rh, bw, bh, cw, sw]=here.sizes; setWidth(w); setRowH(rh); setBlW(bw); setBlH(bh); setColW(cw); setSubW(sw);
     }
@@ -39151,7 +39215,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     let bootLocal=null, bootSync=null;
     try{ const raw=localStorage.getItem(LS_KEY); if (raw){ const s=JSON.parse(raw); if (s && s.kind==='tier-table') bootLocal=s; } }catch(_){}
     try{ bootSync=JSON.parse(localStorage.getItem(SYNC_STATE_KEY)||'null'); }catch(_){}
-    if (bootLocal){ try{ applyState(bootLocal,'new'); }catch(err){ console.warn('Local copy could not be loaded:', err.message); } }
+    if (bootLocal){ try{ applyState(bootLocal,'new'); foldAllProjects(); }catch(err){ console.warn('Local copy could not be loaded:', err.message); } }
     // the real state is set below, once we know whether this device has a token at all
     // journal days already on disk predate person and line ids; give them one now and write it
     // back, so the ids are stable across reloads rather than re-minted on every render
