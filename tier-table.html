@@ -1461,6 +1461,11 @@
   .st-rank{ flex:0 0 auto; width:26px; text-align:right; font:800 10px/1 ui-monospace,monospace; color:var(--muted); }
   /* compact strips, like the Matrix boxes: one line per ticket, tier/project tail on the same line */
   #sorts-view .nv-body{ gap:5px; }
+  #sorts-view .nv-item{ position:relative; -webkit-touch-callout:none; } #sorts-view .nv-item.dragging{ opacity:.45; }
+  #sorts-view .st-before::before, #sorts-view .st-after::before{ content:''; position:absolute; left:0; right:0; height:2px; border-radius:1px; background:var(--accent); top:-4px; } #sorts-view .st-after::before{ top:auto; bottom:-4px; }
+  body.st-dragging, body.st-dragging *{ cursor:grabbing !important; user-select:none !important; -webkit-user-select:none !important; }
+  .st-tag{ position:fixed; z-index:100000; pointer-events:none; padding:5px 10px; border-radius:7px; border:1px solid var(--line); background:var(--panel, var(--bg)); color:var(--ink-soft); font:700 12px/1.2 ui-sans-serif,system-ui,sans-serif; white-space:nowrap; } .st-tag.new{ color:var(--ink); border-color:var(--accent); }
+  @keyframes st-moved{ from{ outline-color:var(--accent); } to{ outline-color:transparent; } } #sorts-view .st-moved{ outline:2px solid transparent; animation:st-moved 1.6s ease-out; }
   #sorts-view .nv-item{ padding:5px 10px; }
   #sorts-view .nv-it{ flex-direction:row; align-items:baseline; gap:8px; }
   #sorts-view{ --st-fs:13px; }
@@ -10887,25 +10892,31 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // it is an absent one, and burying it under the extreme of a sort would be a lie.
   // `show` renders that value for the row. `asc` is the direction the key reads best in first.
   // `has` (optional) says whether a ticket has a value; it defaults to `get` not being null.
+  // `take` (optional) gives a ticket the value of another: the keys that have it can be changed by
+  // dragging a row. The others are facts (when it was added, how many notes), not settings.
   // A key that no ticket in the list has a value for is grayed out, since it would sort nothing.
   const SORT_KEYS = [
     { key:'tier', label:'Tier', asc:true, flip:true,   // flip: ▼ means S first, top-down like the board
       // one flat list across every tier, which is the thing the board cannot show
       get:t=>{ const k=displayKeyFor(t.tier); const i=TIER_UNIVERSE.indexOf(k); return i<0?TIER_UNIVERSE.length:i; },
-      show:t=>{ const k=displayKeyFor(t.tier); return k==='BL'?'Backlog':'Tier '+k; } },
+      show:t=>{ const k=displayKeyFor(t.tier); return k==='BL'?'Backlog':'Tier '+k; },
+      take:(t,o)=>{ const v=o.tier??null; if ((t.tier??null)===v) return false; t.tier=v; moveFamilyToTier(t, v); return true; } },
     { key:'title', label:'Title', asc:true, flip:true,   // A to Z; the value column shows the first letter
       get:t=>(t.text||'').trim().toLowerCase()||null,
       show:t=>((t.text||'').trim()[0]||'—').toUpperCase() },
     { key:'progress', label:'Progress', asc:false,
       // 0% counts as no value for graying the button, but still sorts as a number
       has:t=>snapPct(t.progress)>0,
-      get:t=>snapPct(t.progress), show:t=>snapPct(t.progress)+'%' },
+      get:t=>snapPct(t.progress), show:t=>snapPct(t.progress)+'%',
+      take:(t,o)=>setProgress(t, snapPct(o.progress)) },
     { key:'willing', label:'Willingness', asc:false,
       get:t=>t.willing?WILLING_ORDER[t.willing]:null,
-      show:t=>t.willing?WILLING_LABELS[t.willing]:'—' },
+      show:t=>t.willing?WILLING_LABELS[t.willing]:'—',
+      take:(t,o)=>{ const v=o.willing||null; if ((t.willing||null)===v) return false; t.willing=v; return true; } },
     { key:'star', label:'Star', asc:false,
       get:t=>(+t.highlight||0)||null,
-      show:t=>(+t.highlight||0) ? '★' : '—' },
+      show:t=>(+t.highlight||0) ? '★' : '—',
+      take:(t,o)=>{ const v=+o.highlight||0; if ((+t.highlight||0)===v) return false; t.highlight=v; return true; } },
     { key:'added', label:'Added', asc:false,
       get:t=>t.createdAt||null, show:t=>t.createdAt?shortAgo(t.createdAt):'—' },
     { key:'touched', label:'Last touched', asc:false,
@@ -10919,7 +10930,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     { key:'moved', label:'Progress moved', asc:false,
       get:t=>t.progressAt||null, show:t=>t.progressAt?shortAgo(t.progressAt):'—' },
     { key:'effort', label:'Effort / ETA', asc:true,
-      get:t=>estFrom(t), show:t=>estFrom(t)!=null?EFFORT_ABBR[effortFrom(t)]+' '+fmtEst(estFrom(t)):'—' },
+      get:t=>estFrom(t), show:t=>estFrom(t)!=null?EFFORT_ABBR[effortFrom(t)]+' '+fmtEst(estFrom(t)):'—',
+      take:(t,o)=>{ const v=estFrom(o); if (estFrom(t)===v) return false; if (v==null) setEffort(t,null); else { t.estimate=v; t.effort=effortFrom(o); } return true; } },
     { key:'notes', label:'Notes', asc:false,
       get:t=>(t.notes||[]).length||null, show:t=>String((t.notes||[]).length||'—') },
   ];
@@ -13404,6 +13416,70 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     return box;
   }
 
+  // Drag a row in Sorts: it takes the value of the row it is dropped beside, which is what puts it there.
+  // By tier it also lands at that very place in the tier. Dragging one of several picked rows moves them all.
+  // By touch: hold for the menu, then drag on.
+  let sortsTold=false;
+  function sortsDrag(row, t){
+    row.addEventListener('pointerdown', e=>{
+      if (!e.isPrimary || e.button || e.shiftKey || e.ctrlKey || e.metaKey || e.target.closest('button, a, input')) return;
+      const mouse=e.pointerType==='mouse', x0=e.clientX, y0=e.clientY, def=sortKeyDef(sortsKey); let mode='pending', to=null, after=false, tag=null, raf=0, x=x0, y=y0;
+      const timer=mouse ? 0 : setTimeout(()=>{ mode='held'; holdLock=true; navigator.vibrate?.(12); holdMenu(row, x0, y0); }, CARD_HOLD_MS);
+      const ids=selIds.has(t.id) ? [...document.querySelectorAll('#sorts-view .nv-item')].map(r=>findTask(r.dataset.id)).filter(z=>z && selIds.has(z.id)).map(z=>z.id) : [t.id];
+      const clear=()=>document.querySelectorAll('#sorts-view .st-before, #sorts-view .st-after').forEach(r=>r.classList.remove('st-before','st-after'));
+      const aim=()=>{
+        let el=document.elementFromPoint(x, y)?.closest('#sorts-view .nv-item'), dy=1e9; clear(); to=null;
+        if (!el) for (const r of document.querySelectorAll('#sorts-view .nv-item')) if (!r.hidden){ const q=r.getBoundingClientRect(), d=y<q.top ? q.top-y : y-q.bottom; if (d<dy){ dy=d; el=r; } }   // between two, above the first or below the last: the nearest
+        const o=el && findTask(el.dataset.id); tag.style.left=Math.min(x+14, innerWidth-tag.offsetWidth-8)+'px'; tag.style.top=(y+14)+'px';
+        if (!o || ids.includes(o.id)){ tag.textContent=ids.length>1 ? ids.length+' tickets' : def.show(t); tag.classList.remove('new'); return; }
+        const q=el.getBoundingClientRect(); after=y>q.top+q.height/2; to=o; el.classList.add(after ? 'st-after' : 'st-before');
+        const v=def.show(o), now1=def.show(t); tag.textContent = ids.length>1 ? ids.length+' tickets → '+v : now1===v ? (def.key==='tier' ? v+': move here' : v+' already') : now1+' → '+v; tag.classList.toggle('new', ids.length>1 || now1!==v || def.key==='tier');
+      };
+      const roll=()=>{ if (mode!=='move') return; const Z=44, top=($('#sorts-view .st-top')||boardEl).getBoundingClientRect().bottom,   // below the keys, which stay put
+           d=y<top+Z ? y-top-Z : y>innerHeight-Z ? y-innerHeight+Z : 0; if (d){ boardEl.scrollTop+=d*.22; aim(); } raf=requestAnimationFrame(roll); };
+      const move=ev=>{
+        if (ev.pointerId!==e.pointerId) return; x=ev.clientX; y=ev.clientY; const far=Math.hypot(x-x0, y-y0);
+        if (mode==='pending'){ if (!mouse){ if (far>8) end(ev); return; } if (def.take) press=null; if (far<6) return; }   // else the drag would pan the page as well
+        if (mode==='held' && far<=HOLD_SLOP) return;
+        if (mode!=='move'){
+          if (!mouse) closeCtx();
+          if (!def.take){   // the mouse goes on panning the page, as anywhere else
+            if (!mouse || !sortsTold){ sortsTold=true; selToast('“'+def.label+'” is not set by hand, so dragging cannot change it. Sort by Tier, Progress, Willingness, Star or Effort to drag.'); } mode=mouse ? 'pending' : 'no'; end(ev); return; }
+          mode='move'; getSelection()?.removeAllRanges(); document.body.classList.add('st-dragging'); row.classList.add('dragging');
+          tag=document.createElement('div'); tag.className='st-tag'; document.body.append(tag); raf=requestAnimationFrame(roll);
+        }
+        ev.preventDefault(); aim();
+      };
+      const esc=ev=>{ if (ev.key==='Escape' && mode==='move'){ ev.preventDefault(); ev.stopImmediatePropagation(); to=null; end(ev); } };
+      const L=[['pointermove',move],['pointerup',end],['pointercancel',end],['keydown',esc]];
+      function end(ev){
+        if (ev.pointerId!=null && ev.pointerId!==e.pointerId) return;
+        clearTimeout(timer); cancelAnimationFrame(raf); tag?.remove(); clear(); document.body.classList.remove('st-dragging'); row.classList.remove('dragging');
+        for (const [n,f] of L) window.removeEventListener(n, f, true);
+        const was=mode; mode='done'; if (was==='pending') return;
+        if (!mouse) holdLock=false; lastDragEnd=now(); swallowClick();
+        if (was==='move' && to && ev.type==='pointerup') sortsDrop(ids, to, after, def);
+      }
+      for (const [n,f] of L) window.addEventListener(n, f, true);
+    });
+  }
+  function sortsDrop(ids, to, after, def){
+    const list=ids.map(findTask).filter(Boolean), tier=def.key==='tier', key=displayKeyFor(to.tier);
+    const sib=tier ? tasks.filter(z=>displayKeyFor(z.tier)===key && !ids.includes(z.id)).sort((a,b)=>(a.order||0)-(b.order||0)) : [];
+    const before=!tier ? null : after ? sib[sib.indexOf(to)+1]?.id ?? null : to.id; let n=0; const v=def.show(to), top=boardEl.scrollTop;
+    const F=['tier','order','progress','progressAt','progHist','willing','highlight','estimate','effort','lastTouched'], was=tasks.map(t=>[t, F.map(k=>k==='progHist' && t[k] ? t[k].map(p=>p.slice()) : t[k]), t.history.length]);
+    for (const t of list){
+      const from=def.show(t), ch=def.take(t, to); if (tier) t.order=orderForInsert(key, before, t.id);
+      if (ch){ n++; t.history.push({ type:'tag', t:now(), label:def.label+': '+from+' → '+v+' (dragged in Sorts)' }); }
+      if (ch || tier) touch(t);
+    }
+    if (!n && !tier) return;
+    save(); render(); boardEl.scrollTop=top;
+    for (const t of list){ const r=document.querySelector('#sorts-view .nv-item[data-id="'+t.id+'"]'); if (r) r.classList.add('st-moved'); }
+    if (n) showCatUndo((list.length>1 ? n+' tickets' : '“'+firstLine(list[0].text).slice(0,40)+'”')+' → '+(def.key==='star' && v==='—' ? 'no star' : v==='—' ? 'no '+def.label.toLowerCase() : v), ()=>{
+      for (const [t, w, h] of was) if (tasks.includes(t)){ let ch=false; F.forEach((k,i)=>{ if (k==='progHist' ? JSON.stringify(t[k])!==JSON.stringify(w[i]) : t[k]!==w[i]){ t[k]=w[i]; ch=true; } }); if (ch){ t.history.length=Math.min(t.history.length, h); t.lastTouched=now(); } }
+      save(); render(); });
+  }
   function renderSortsView(){
     showViewContainer('sorts');
     const root=$('#sorts-view'); root.innerHTML='';
@@ -13530,6 +13606,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       row.addEventListener('mousedown', e=>{ if (e.shiftKey) e.preventDefault(); });
       row.onclick=e=>{ if (e.ctrlKey || e.metaKey || e.shiftKey || selIds.size){ selClick(t, e.shiftKey); return; } openDetail(t); };
       row.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(t, e.clientX, e.clientY); });
+      sortsDrag(row, t); if (def.take) val.title+=' — drag the row beside another to give it that one’s value';
       body.append(row);
     });
     if (sortsQuery) applyQuery();
