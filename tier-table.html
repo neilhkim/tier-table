@@ -5461,6 +5461,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   .pf-col{ overflow:visible; border-left:0; }
 }
 .pf-h{ position:sticky; top:0; z-index:2; padding:9px 10px 7px; background:var(--surface); font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.05em; color:var(--ink-soft); }
+.pf-col .proj-pj .pd-lead{ flex:0 1 auto; letter-spacing:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pf-h .pn-copy{ float:right; margin:-5px 0 -6px; padding:4px 9px; font-size:11px; letter-spacing:0; }
 .pf-col .proj-body{ overflow:visible; }
 .pf-col .proj-body .card{ height:auto !important; min-height:calc(30px * var(--scale)); }
 .pf-col .proj-body .card .txt{ white-space:normal; overflow-wrap:anywhere; }
@@ -21943,7 +21945,12 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         pnAll.hidden=!pjOpen || !pnAble.length;
         pnAll.addEventListener('pointerdown', e=>e.stopPropagation());
         pnAll.onclick=e=>{ e.stopPropagation(); pnSetFold(pnAble.map(pnKey), open); }; }
-      pjLbl.append(pjFold,pjTxt,pnAll,pjMap,pjAdd,pjAll);
+      const pnCopy=document.createElement('button'); pnCopy.className='rl-btn pn-copy'; pnCopy.textContent='⧉ Copy all'; pnCopy.hidden=!full || !pjCount;
+      pnCopy.title='Copy every note of this project, in full, to the clipboard as plain text: ready to paste into an LLM';
+      pnCopy.addEventListener('pointerdown', e=>e.stopPropagation());
+      pnCopy.onclick=e=>{ e.stopPropagation(); const c=projNotesLLM(name), bad=()=>selToast('Could not copy');
+        try{ navigator.clipboard.writeText(c.text).then(()=>selToast('Copied '+c.n+' note'+(c.n===1 ? '' : 's')+' of “'+name+'”'), bad); }catch(_){ bad(); } };
+      pjLbl.append(pjFold,pjTxt,pnAll,pjMap,pjAdd,pjAll); if (full) pjWrap._copy=pnCopy;   // it goes beside the title of the column, where there is room
       pjLbl.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openCtxMenu(e.clientX, e.clientY, projBulkItems(name, e.clientX, e.clientY)); });
       pjLbl.title='Notes kept with this project — click to show/hide';
       pjLbl.addEventListener('pointerdown', e=>e.stopPropagation());
@@ -22064,7 +22071,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       }
       if (full){
         const col=(sec, title, ...els)=>{ const c=document.createElement('div'); c.className='pf-col'; c.dataset.sec=sec;
-          if (title){ const h=document.createElement('div'); h.className='pf-h'; h.textContent=title; c.append(h); }
+          if (title){ const h=document.createElement('div'); h.className='pf-h'; h.textContent=title; const cp=els.map(x=>x && x._copy).find(Boolean); if (cp) h.append(cp); c.append(h); }
           c.append(...els); return c; };
         const pf=document.createElement('div'); pf.className='pf-cols';
         doneWrap.dataset.sec='done';
@@ -22679,6 +22686,16 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // a ticket with a place of its own in one of these projects is not also copied in another
     const seen=new Set(list.flatMap(p=>projectMembers(p.name).map(t=>String(t.id))));
     return lead+NL+NL+list.map(p=>projLLMText(p, seen)).join(NL+NL+'---'+NL+NL);
+  }
+  // Only the notes of a project, for an LLM: those listed under Project notes, in that order, each in
+  // full with its subnotes. Nothing is cut, whatever its length.
+  function projNotesLLM(name){
+    const pt=projectTicketOf(findProject(name)), NL=String.fromCharCode(10), img=n=>(n.imgs||[]).length ? '(image)' : '';
+    const list=[...(pt ? (pt.notes||[]).filter(n=>!noteEmpty(n)) : []).map(n=>({ at:n.at, s:noteFull(n)||img(n) })),
+      ...pjNotesOf(name).map(n=>({ at:n.createdAt, s:[String(n.text||'').trim(), String(n.brain||'').trim(), ...(n.notes||[]).map(noteFull)].filter(Boolean).join(NL+NL) }))].map(x=>({ at:x.at, s:x.s||'(image)' }));
+    const one=list.length===1;
+    return { n:list.length, text:(one ? 'Below is the only note' : 'Below are all '+list.length+' notes')+' of my project "'+name+'", copied '+dayStamp(now())+'.'+NL+NL
+      +list.map((x,i)=>'## Note '+(i+1)+(x.at ? ' ('+dayStamp(x.at)+')' : '')+NL+x.s).join(NL+NL) };
   }
   // One ticket as plain text for an LLM, like projLLMText: its fields, family, written text,
   // notes and history, all in full.
