@@ -12046,7 +12046,7 @@ void main(){ float h=vH.x, w=fwidth(h)*.7+1e-5; vec3 c=mix(C[1],C[2],st(.27,h,w)
  float q=h/.034, fq=fwidth(q), l=abs(fract(q-.5)-.5)/max(fq,1e-4); l=(1.-smoothstep(.4,1.4,l))*(1.-smoothstep(.12,.45,fq)); c=mix(c,C[11],l*(h<.36?.16:.1)); o=vec4(fin(lit(c)),1.); }`;
   const LO_VS=`#version 300 es
 precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aI; uniform mat4 uM; uniform vec3 uO,uS; out vec3 vP,vN,vH; void main(){ vP=aP*uS+uO; vN=aN; vH=vec3(aI,0.); gl_Position=uM*vec4(vP,1.); }`;
-  const LO_FS=LD_COM+`uniform vec4 uC; uniform float uH,uHA; void main(){ vec3 c=uC.a>0.?uC.rgb:C[int(vH.x+.5)]; o=vec4(fin(uC.a>1.5?c:lit(c)), vH.y>-.5&&abs(vH.y-uH)<.5?uHA:1.); }`;
+  const LO_FS=LD_COM+`uniform vec4 uC; uniform float uH,uHA,uNear,uPass; void main(){ float na=1.; if(uPass>.5){ na=1.-uNear*(1.-smoothstep(1.7,2.7,length(vP-uEye))); if(uPass<1.5?na<.998:na>=.998) discard; } vec3 c=uC.a>0.?uC.rgb:C[int(vH.x+.5)]; o=vec4(fin(uC.a>1.5?c:lit(c)), vH.y>-.5&&abs(vH.y-uH)<.5?uHA:1.); o.a*=uPass>1.5?na:1.; }`;
   const LS_VS=`#version 300 es
 precision highp float; out vec2 v; void main(){ v=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); gl_Position=vec4(v,.9999,1.); }`;
   const LS_FS=`#version 300 es
@@ -12118,7 +12118,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     for (let j=0;j<=n;j++) for (let i=0;i<=n;i++){ const I=cx*n+i, J=cy*n+j, k=id(I,J), sx=w.Z[id(I+1,J)]-w.Z[id(I-1,J)], sy=w.Z[id(I,J+1)]-w.Z[id(I,J-1)], l=Math.hypot(sx,1,sy); V.set([I/2,w.Z[k],J/2,-sx/l,1/l,-sy/l,w.H[k],w.D[k],w.F[k]],o); o+=9; }
     const v=gl.createVertexArray(), b=gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,V,gl.STATIC_DRAW); for (let i=0;i<3;i++){ gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,3,gl.FLOAT,false,36,i*12); } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,LG.ix); gl.bindVertexArray(null);
     const p=w.parts.get(key), A=[], R=[]; if (p){ for (const q of p.box) ldBoxTo(A,...q,-1); for (const q of p.lathe) ldLathe(A,...q); for (const q of p.roof) ldRoofTo(R,...q); }
-    const c={ t:{ v, b }, o:ldMesh(A), r:ldMesh(R) }; LG.ch.set(key,c); return c;
+    const c={ t:{ v, b }, o:ldMesh(A), r:ldMesh(R) }; for (const [m,L] of [[c.o,A],[c.r,R]]) if (m){ const T=m.T=new Float32Array(m.n*3); for (let i=0;i<m.n;i++) for (let k=0;k<3;k++) T[i*3+k]=L[i*8+k]; }   // the corners, for ldBlind
+    LG.ch.set(key,c); return c;
   }
   const ldMul=(a,b)=>{ const r=new Float32Array(16); for (let i=0;i<4;i++) for (let j=0;j<4;j++){ let s=0; for (let k=0;k<4;k++) s+=a[k*4+j]*b[i*4+k]; r[i*4+j]=s; } return r; };
   // the camera for this moment: flat from above, first person, or on its way between the two
@@ -12150,6 +12151,26 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const H=[], hz=p.z+1.16*a.s*p.sq+.05, r0=.15*a.s*p.open, r1=.215*a.s*p.open; for (let i=0;i<12;i++){ const b=i*.5236, e=b+.5236, Q=(g,r)=>[p.x+Math.cos(g)*r,hz,p.y+Math.sin(g)*r]; ldQuad(H,Q(b,r0),Q(b,r1),Q(e,r1),Q(e,r0),[0,1,0],0,-1); }
     return [A,B,H];
   }
+  // ── nothing blinds you ── when what stands right before you (a wall, a rock, a tree's crown) covers most
+  // of the view, it turns more than half see-through, and only then. How much is covered is felt out with
+  // 15 rays against the triangles close by.
+  const NEAR_R=1.45, NEAR_A=.62;   // tiles; how much of it goes
+  function ldBlind(draw){
+    const e=LG.eye, q=LG.sky, n=LG.near ||= { x:1e9, y:0, z:0, t:[], key:'', on:false, s:0 }, key=draw.length+land.seed+'';
+    if (Math.hypot(e[0]-n.x,e[2]-n.y,e[1]-n.z)>.3 || n.key!==key){
+      Object.assign(n, { x:e[0], y:e[2], z:e[1], key, t:[] }); const R=NEAR_R+.35;
+      for (const c of draw){ if (Math.abs((c.cx+.5)*LCH-e[0])>LCH/2+4 || Math.abs((c.cy+.5)*LCH-e[2])>LCH/2+4) continue;
+        for (const m of [c.o,c.r]) if (m?.T) for (let T=m.T, i=0;i<T.length;i+=9){ let ok=true; for (let k=0;k<3 && ok;k++){ const a=T[i+k], b=T[i+3+k], d=T[i+6+k]; if (Math.min(a,b,d)>e[k]+R || Math.max(a,b,d)<e[k]-R) ok=false; } if (ok) n.t.push(T.subarray(i,i+9)); } }
+    }
+    let hit=0; if (n.t.length) for (const vy of [-.7,0,.7]) for (const vx of [-.84,-.42,0,.42,.84]){
+      const a=vx*q.p[0], b=(vy-q.p[2])*q.p[1], D=q.F.map((f,i)=>f+q.R[i]*a+q.U[i]*b), L=Math.hypot(...D), dx=D[0]/L, dy=D[1]/L, dz=D[2]/L;
+      for (const T of n.t){ const ax=T[3]-T[0], ay=T[4]-T[1], az=T[5]-T[2], bx=T[6]-T[0], by=T[7]-T[1], bz=T[8]-T[2], px=dy*bz-dz*by, py=dz*bx-dx*bz, pz=dx*by-dy*bx, det=ax*px+ay*py+az*pz; if (Math.abs(det)<1e-9) continue;
+        const sx=e[0]-T[0], sy=e[1]-T[1], sz=e[2]-T[2], u=(sx*px+sy*py+sz*pz)/det; if (u<0||u>1) continue; const qx=sy*az-sz*ay, qy=sz*ax-sx*az, qz=sx*ay-sy*ax, v=(dx*qx+dy*qy+dz*qz)/det; if (v<0||u+v>1) continue;
+        const t=(bx*qx+by*qy+bz*qz)/det; if (t>0 && t<NEAR_R){ hit++; break; } } }
+    n.hit=hit; n.on=hit>=(n.on ? 6 : 8);
+    const to=n.on ? 1 : 0, now1=performance.now(), dt=Math.min(.05,(now1-(n.at||0))/1000); n.at=now1; n.s=rmStill() ? to : n.s+(to-n.s)*(1-Math.exp(-dt*11)); if (Math.abs(to-n.s)<.02) n.s=to; else queueMicrotask(rmKick);   // the change goes on, also while you stand still
+    return n.s*NEAR_A;
+  }
   function ldGL(){
     const gl=LG.gl; if (!gl || !land) return; const cv=gl.canvas, q=Math.min(rm.d, rm.tilt>0?1.5:2), w=Math.round(rm.W*q), h=Math.round(rm.H*q), N=land.N; if (cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; }
     if (LG.reset){
@@ -12167,14 +12188,16 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     let x0,x1,y0,y1; if (deep){ const x=LG.eye[0], y=LG.eye[2]; x0=x-K.r; x1=x+K.r; y0=y-K.r; y1=y+K.r; } else { const u=rm.W/2/(ldK()*LT), v=1/(ldK()*LT); x0=rm.cam.x/LT-u-1; x1=rm.cam.x/LT+u+1; y0=rm.cam.y/LT-rm.cy*v-1; y1=rm.cam.y/LT+(rm.H-rm.cy)*v+6; }
     const lo=-2, hi=land.C+1; for (let cy=Math.max(lo,Math.floor(y0/LCH)); cy<=Math.min(hi,Math.floor(y1/LCH)); cy++) for (let cx=Math.max(lo,Math.floor(x0/LCH)); cx<=Math.min(hi,Math.floor(x1/LCH)); cx++){
       const dx=(cx+.5)*LCH-LG.eye[0], dy=(cy+.5)*LCH-LG.eye[2]; if (deep && K.e>.98 && (dx*Math.cos(K.a)+dy*Math.sin(K.a)<-LCH*.75 || Math.hypot(dx,dy)>K.r+8)) continue; list.push([Math.hypot(dx,dy),cx,cy]); }
-    list.sort((a,b)=>a[0]-b[0]); const draw=[]; for (const [,cx,cy] of list){ let c=LG.ch.get(cx+','+cy); if (!c){ if (performance.now()-t0>14){ LG.more=true; continue; } c=ldChunk(cx,cy); } draw.push(c); }
+    list.sort((a,b)=>a[0]-b[0]); const draw=[]; for (const [,cx,cy] of list){ let c=LG.ch.get(cx+','+cy); if (!c){ if (performance.now()-t0>14){ LG.more=true; continue; } c=ldChunk(cx,cy); } c.cx=cx; c.cy=cy; draw.push(c); }
+    const near=rm.tilt>=1 ? ldBlind(draw) : 0;
     const use=p=>{ gl.useProgram(p.p); gl.uniformMatrix4fv(p.u.uM,false,LG.vp); gl.uniform3fv(p.u.C,flat); gl.uniform3fv(p.u.uEye,LG.eye); gl.uniform1f(p.u.uFog,K.fog); gl.uniform1f(p.u.uMask,K.mask); gl.uniform1f(p.u.uN,N); gl.uniform1i(p.u.uT,0); };
     use(LG.pt); for (const c of draw){ gl.bindVertexArray(c.t.v); gl.drawElements(gl.TRIANGLES,LG.nix,gl.UNSIGNED_SHORT,0); }
     use(LG.po); const u=LG.po.u, at=(x,y,z,a,b,c)=>{ gl.uniform3f(u.uO,x,y,z); gl.uniform3f(u.uS,a,b,c); }, mesh=m=>{ gl.bindVertexArray(m.v); gl.drawArrays(gl.TRIANGLES,0,m.n); };
-    at(0,0,0,1,1,1); gl.uniform4f(u.uC,0,0,0,0); gl.uniform1f(u.uH,-9); gl.uniform1f(u.uHA,1); for (const c of draw) if (c.o) mesh(c.o);
+    at(0,0,0,1,1,1); gl.uniform4f(u.uC,0,0,0,0); gl.uniform1f(u.uH,-9); gl.uniform1f(u.uHA,1); gl.uniform1f(u.uNear,near); gl.uniform1f(u.uPass,near ? 1 : 0); for (const c of draw) if (c.o) mesh(c.o);
     // a window is lit while somebody you have not met is in
     const lit=new Set(); for (const n of rm.nodes.values()) if (!land.met.has(String(n.t.id))){ const i=ldHouse(n.x,n.y); if (i>=0) lit.add(i); }
-    for (const i of lit){ const q=land.houses[i]; if (Math.hypot(q.x0-LG.eye[0],q.y0-LG.eye[2])>60) continue; gl.uniform4f(u.uC,...LG.lit,2); for (const p of q.win){ at(p[0],p[4],p[1],p[2],.262,p[3]); mesh(LG.unit); } }
+    const lamps=()=>{ for (const i of lit){ const q=land.houses[i]; if (Math.hypot(q.x0-LG.eye[0],q.y0-LG.eye[2])>60) continue; gl.uniform4f(u.uC,...LG.lit,2); for (const p of q.win){ at(p[0],p[4],p[1],p[2],.262,p[3]); mesh(LG.unit); } } };
+    lamps(); gl.uniform1f(u.uPass,0);
     if (deep) for (const n of rm.nodes.values()){
       const x=n.x/LT, y=n.y/LT, dx=x-LG.eye[0], dy=y-LG.eye[2]; if (dx*dx+dy*dy>46*46 || (K.e>.98 && dx*Math.cos(K.a)+dy*Math.sin(K.a)<-1)) continue;
       const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=ldRGB(rmHue(n.t)), met=land.met.has(String(n.t.id)), up=(n===rm.carry?.28:0)+(n.walk?Math.abs(Math.sin(n.walk*7))*.09:0), z=ldZ(n.x,n.y)+up, s=(n===rm.carry?.8:1.12)*(.9+(RM_R[key]||6.5)*.016);
@@ -12184,7 +12207,12 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (!LG.dyn){ const v=gl.createVertexArray(), b=gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER,b); for (const [i,n,o] of [[0,3,0],[1,3,12],[2,2,24]]){ gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,n,gl.FLOAT,false,32,o); } LG.dyn={ v, b }; }
       at(0,0,0,1,1,1); ldWings(a,p).forEach((T,i)=>{ gl.bindVertexArray(LG.dyn.v); gl.bindBuffer(gl.ARRAY_BUFFER,LG.dyn.b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(T),gl.DYNAMIC_DRAW); if (i===2) gl.uniform4f(u.uC,.95,.76,.36,2); else if (i) gl.uniform4f(u.uC,.74,.77,.86,1); else gl.uniform4f(u.uC,.93,.94,.98,1); gl.drawArrays(gl.TRIANGLES,0,T.length/8); }); }
     if (deep && rm.deb) for (const p of rm.deb){ const q=p.rgb||P[p.c], z=p.s*Math.min(1,(p.L-(performance.now()-p.t))/160); if (z<=0) continue; gl.uniform4f(u.uC,Math.min(1,q[0]*p.k),Math.min(1,q[1]*p.k),Math.min(1,q[2]*p.k),1); if (p.g) at(p.x,p.z,p.y,z*1.7,z*.35,z); else at(p.x,p.z,p.y,z,z,z); mesh(LG.unit); }
-    at(0,0,0,1,1,1); gl.uniform4f(u.uC,0,0,0,0); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(u.uH,rm.roofOf??-9); gl.uniform1f(u.uHA,deep?1:1-(rm.roof||0)); for (const c of draw) if (c.r) mesh(c.r);
+    at(0,0,0,1,1,1); gl.uniform4f(u.uC,0,0,0,0); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(u.uH,rm.roofOf??-9); gl.uniform1f(u.uHA,deep?1:1-(rm.roof||0)); gl.uniform1f(u.uPass,near ? 1 : 0); for (const c of draw) if (c.r) mesh(c.r);
+    if (near){   // what is close, over all the rest: first its depth, so that only its front shows, then its colour
+      gl.uniform1f(u.uPass,2); const mine=draw.filter(c=>Math.abs((c.cx+.5)*LCH-LG.eye[0])<LCH/2+4 && Math.abs((c.cy+.5)*LCH-LG.eye[2])<LCH/2+4);
+      for (const on of [false,true]){ gl.colorMask(on,on,on,on); at(0,0,0,1,1,1); gl.uniform4f(u.uC,0,0,0,0); for (const c of mine) for (const m of [c.o,c.r]) if (m) mesh(m); lamps(); }
+      gl.uniform1f(u.uPass,0);
+    }
     gl.bindVertexArray(null);
   }
   const ldRGB=s=>{ const v=rmCol(s), m=(v.match(/[\d.]+/g)||[1,1,1]).slice(0,3).map(Number); return /^color\(/.test(v) ? m : m.map(x=>x/255); };
