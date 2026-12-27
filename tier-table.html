@@ -11718,11 +11718,31 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (let i=0;i<n;i++){ const a=rm.ang+(Math.random()-.5)*(ahead?1.5:4), d=.75+Math.random()*(ahead?.5:1.1), u=v*(.35+Math.random()*.8); L.push({ x:x+Math.cos(a)*d, y:y+Math.sin(a)*d, z:rm.az+.06, vx:Math.cos(a)*u, vy:Math.sin(a)*u, vz:v*(.7+Math.random()*.95), s:.014+Math.random()*.034, c, k:.8+Math.random()*.5, t, L:480+Math.random()*420 }); }
     if (L.length>140) L.splice(0, L.length-140);
   }
+  // the wind of a dash: streaks round you that run together far ahead and stream past, with a slight twist,
+  // so the way ahead draws you in. They keep their place in the world: you pass them, they do not hang on the view
+  const WD_L=480;
+  function ldWind(x, y){
+    const L=[]; for (let i=0;i<96;i++) L.push({ a:i*2.39996+Math.random()*.3, r:.8+Math.random()*1.5, s:-2+18*((i*.7549+Math.random()*.05)%1), l:1.6+Math.random()*2.6, w:.5+Math.random()*.9 });
+    (rm.wind ||= []).push({ x, y, ox:rm.me.x/LT, oy:rm.me.y/LT, t:performance.now(), L });
+  }
+  function ldWindDraw(g, P, ink){
+    const deep=rm.tilt>=1, now1=performance.now(), mx=rm.me.x/LT, my=rm.me.y/LT, ez=rm.eye-.12, N=7; g.fillStyle=ink;
+    for (const d of rm.wind){ const age=(now1-d.t)/1000, u=age*1000/WD_L; if (u>=1) continue; const go=(mx-d.ox)*d.x+(my-d.oy)*d.y+age*13, A=Math.min(1,u*7)*(1-u*u)*(deep?.7:.5);
+      d.L.forEach((w,j)=>{ if (!deep && j%3) return; const pts=[], e0=(deep ? w.s : w.s*.6-2)-go, len=w.l*(deep?1:.75); if (e0+len<(deep?-4:-3.6)) return;
+        for (let i=0;i<=N;i++){ const e=e0+len*i/N, far=lclamp(e/11,0,1), R=w.r*(1-.72*far), a=w.a+e*.09, c=Math.cos(a)*R; let q=null;
+          if (deep){ const x=mx+d.x*e-d.y*c, y=my+d.y*e+d.x*c, z=ez+Math.sin(a)*R*.85; if (z>ldZ(x*LT,y*LT)+.04) q=P(x,y,z); }
+          else q=P((mx+d.x*e-d.y*c)*LT,(my+d.y*e+d.x*c)*LT);
+          if (q) pts.push([q[0],q[1],w.w*Math.sin(Math.PI*i/N)*(deep ? lclamp(6/(Math.abs(e)+.5),.8,6) : 1.5)]); else if (pts.length) break; }
+        const n=pts.length; if (n<3) return; const L=[], Q=[]; for (let i=0;i<n;i++){ const a=pts[Math.max(0,i-1)], b=pts[Math.min(n-1,i+1)], dx=b[0]-a[0], dy=b[1]-a[1], l=Math.hypot(dx,dy)||1, h=pts[i][2]; L.push([pts[i][0]-dy/l*h,pts[i][1]+dx/l*h]); Q.push([pts[i][0]+dy/l*h,pts[i][1]-dx/l*h]); }
+        g.globalAlpha=A*(1-lclamp((e0+len/2)/13,0,.85)); g.beginPath(); for (const p of [...L,...Q.reverse()]) g.lineTo(p[0],p[1]); g.closePath(); g.fill(); }); }   // one stroke each, thin at both ends
+    g.globalAlpha=1;
+  }
   function ldFeel(what, v){
     if (fxOff()) return; const t=performance.now(), deep=rmMode==='deep', ring=(r,L)=>(rm.rip ||= []).push({ x:rm.me.x/LT, y:rm.me.y/LT, z:rm.az+.04, r, t, L }), shake=(a,L)=>{ rm.shk={ a, L, t }; }, buzz=n=>{ try{ if (rmTouch()) navigator.vibrate?.(n); }catch(_){ } };
     if (what==='jump'){ buzz(8); if (deep){ rm.punch=.4; ldBits(6,2); } }
     else if (what==='double'){ buzz([10,18,14]); if (deep){ rm.punch=1.15; rm.roll=(rm.lean=-(rm.lean||1))*.035; rm.rush=t; ring(1.7,380); ldBits(16,3); } else rm.puffs.push({ x:rm.me.x, y:rm.me.y, t, c:'var(--accent)', ring:true }); }
     else if (what==='vault'){ buzz([18,12,10]); if (deep){ rm.punch=.7; rm.roll=(rm.lean=-(rm.lean||1))*.075; shake(.014,190); ldBits(12,2.6,true); } }
+    else if (what==='dash'){ buzz(14); ldWind(rm.dash.x,rm.dash.y); if (deep){ const side=rm.dash.y*Math.cos(rm.ang)-rm.dash.x*Math.sin(rm.ang); rm.punch=-.75; rm.roll=side*.06; if (!rm.jz) ldBits(9,2.1); } }
     else if (what==='bonk'){ buzz(20); if (deep){ rm.punch=-.4; shake(.016,200); } }
     else if (what==='land'){ if (v<4) return; buzz(Math.round(Math.min(70,v*2.4))); if (deep){ rm.punch=-Math.min(.9,v*.034); ldBits(Math.round(Math.min(40,v*1.4)), 1.5+v*.14); ring(.5+v*.1, 260+v*9); if (v>10.5) shake(Math.min(.04,(v-8)*.0021), 170+v*9); } }
   }
@@ -11927,7 +11947,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if ((m==='land' || m==='deep') && !ldGLOk()){ selToast('This browser cannot draw the land (it has no WebGL)'); return; }
     if (inLand()) ldSave();
     const kind=x=>x==='deep' ? 'land' : x; if (kind(m)!==kind(rmMode)){ rm.nodes.clear(); rm.near=rm.hover=rm.carry=null; rm.trail.length=0; rm.puffs.length=0; rm.tw=0; rm.inLand=sk.on=false; $('#roam-view .rm-cv').style.cursor=''; }
-    rmMode=m; rmSave(); rm.target=rm.path=rm.hold=null; rm.keys.clear(); rm.big=false; ldUnlock(); rm.relock=false; rm.look0=null; rm.asc=rm.deb=rm.rip=null; rm.walked=false; rm.snap=rm.dash=rm.sd=null; rm.jz=rm.jv=rm.jump=0; $('#roam-view .rm-hint').classList.remove('off');
+    rmMode=m; rmSave(); rm.target=rm.path=rm.hold=null; rm.keys.clear(); rm.big=false; ldUnlock(); rm.relock=false; rm.look0=null; rm.asc=rm.deb=rm.rip=rm.wind=null; rm.walked=false; rm.snap=rm.dash=rm.sd=null; rm.jz=rm.jv=rm.jump=0; $('#roam-view .rm-hint').classList.remove('off');
     rmBar(); rmHints(); rmArrange(); rmKick(); 
   }
   const ldUnlock = () => { if (document.pointerLockElement){ rm.relock=true; document.exitPointerLock(); } };
@@ -12206,7 +12226,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const K=rm.keys, tap=rm.tap, on=k=>K.has(k)||tap===k?1:0, run=rm.fast; rm.tap=null; let keyed=false; const J=rm.stick, jm=J ? Math.hypot(J.x,J.y) : 0, V=deep ? (run||jm>.94 ? 440 : 240) : (run||jm>.94 ? 590 : 330); let wx=0, wy=0, stop=false;
     { let f=on('u')-on('d'), q=on('r')-on('l'), v=V; if (jm>.1){ f=-J.y; q=J.x; v*=Math.min(1,.3+jm*.75); } else keyed=!!(f||q);
       if (f||q){ const l=Math.hypot(f,q), c=Math.cos(rm.ang), z=Math.sin(rm.ang); if (deep){ wx=(c*f-z*q)/l*v; wy=(z*f+c*q)/l*v; } else { wx=q/l*v; wy=-f/l*v; } rm.path=rm.target=null; } }
-    if (rm.dash){ rm.dash.end ||= t+150; if (t>rm.dash.end) rm.dash=null; else { wx=rm.dash.x*1250; wy=rm.dash.y*1250; keyed=false; } }
+    if (rm.dash){ if (!rm.dash.end){ rm.dash.end=t+150; ldFeel('dash'); } if (t>rm.dash.end) rm.dash=null; else { wx=rm.dash.x*1250; wy=rm.dash.y*1250; keyed=false; } }
     // letting go finishes the step under way: to the next line of the grid from above, to a whole step in 3D
     if (keyed){ const w=[wx/V,wy/V]; if (!rm.sd || Math.hypot(w[0]-rm.sd[0],w[1]-rm.sd[1])>.3) rm.sl=0; rm.sd=w; rm.snap=null; }
     else if (rm.sd){ const [a,b]=rm.sd, S=LD_STEP, to=(p,w)=>Math.abs(w)<.01 ? p : (w>0 ? Math.ceil(p/S-.02) : Math.floor(p/S+.02))*S, rest=S-(rm.sl||0)%S; rm.sd=null; if (!wx && !wy && !rm.path && !rm.target) rm.snap=deep ? { x:me.x+a*rest, y:me.y+b*rest, end:t+120, v:V } : { x:to(me.x,a), y:to(me.y,b), end:t+120, v:V }; }
@@ -12253,10 +12273,11 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       const a=rm.asc[rm.asc.length-1]; if (rm.look0!=null && a){ if (wx||wy||rm.jz>0) rm.look0=null; else if (t-a.t<AS_UP+AS_STAR-250){ const p=ldAscAt(a,Math.min(t,a.t+AS_UP)), dx=p.x-me.x/LT, dy=p.y-me.y/LT, up=lclamp(Math.atan2(p.z+.6-(rm.eye||0),Math.hypot(dx,dy)||.1)-.04, Math.min(rm.look0,.75), .75); rm.pitch+=(up-rm.pitch)*ease(3.4); rm.ang+=ldTurn(rm.ang,Math.atan2(dy,dx))*ease(2.6); } }
     } else if (rm.look0!=null){ const q=rm.look0-rm.pitch; if (wx||wy||Math.abs(q)<.008) rm.look0=null; else { rm.pitch+=q*ease(3.6); busy=true; } }
     if (rm.rip?.length){ rm.rip=rm.rip.filter(p=>t-p.t<p.L); busy=true; }
+    if (rm.wind?.length){ rm.wind=rm.wind.filter(w=>performance.now()-w.t<WD_L); busy=true; }
     if (rm.shk){ if (t-rm.shk.t>rm.shk.L) rm.shk=null; busy=true; } if (rm.rush){ if (t-rm.rush>280) rm.rush=0; busy=true; }
     for (const [k,q] of [['punch',9],['roll',8]]) if (rm[k]){ rm[k]*=1-ease(q); if (Math.abs(rm[k])<.004) rm[k]=0; busy=true; }
     const thud=still || !rm.thud ? 1 : (t-rm.thud)/(110+(rm.thV||10)*7); if (thud<1) busy=true; else rm.thud=0;
-    { const v=still || !deep ? 0 : rm.dash ? 1 : run && sp>250 ? .5 : 0, q=v-(rm.kick||0); if (Math.abs(q)>.01){ rm.kick=(rm.kick||0)+q*ease(18); busy=true; } else rm.kick=v; }   // the view widens as you speed up
+    { const v=still || !deep ? 0 : rm.dash ? (rm.wind?.length ? 2.1 : 1) : run && sp>250 ? .5 : 0, q=v-(rm.kick||0); if (Math.abs(q)>.01){ rm.kick=(rm.kick||0)+q*ease(18); busy=true; } else rm.kick=v; }   // the view widens as you speed up
     if (deep && busy) rm.skyT=(rm.skyT||0)+dt;
     const gz=ldZ(me.x,me.y), c=deep ? 1 : ease(rm.target&&rm.target.far?14:32), py=me.y-gz*LT*LOB; cam.x+=(me.x-cam.x)*c; cam.y+=(py-cam.y)*c; if (Math.hypot(me.x-cam.x,py-cam.y)>.3) busy=true; else { cam.x=me.x; cam.y=py; }
     { const e=rm.eo||0; if (Math.abs(e)>.004){ rm.eo=lclamp(e*(1-ease(26)),-1.2,.6); busy=true; } else rm.eo=0; rm.eye=rm.az+1.2+rm.eo; if (rm.jz>0) busy=true;
@@ -12353,12 +12374,14 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       for (const p of rm.puffs){ const q=P(p.x,p.y), v=lclamp((rm.now-p.t)/420,0,1), e=1-(1-v)*(1-v), c=rmCol(p.c); g.globalAlpha=1-v; if (p.ring){ g.strokeStyle=c; g.lineWidth=2; g.beginPath(); g.arc(q[0],q[1],(10+26*e)*zr,0,6.2832); g.stroke(); } else { g.fillStyle=c; for (let i=0;i<8;i++){ const a=i*.7854+.3, d=(6+26*e)*zr, z=(4.5-3*v)*zr; g.fillRect(q[0]+Math.cos(a)*d-z/2,q[1]+Math.sin(a)*d-z/2,z,z); } } }
       { const q=P(me.x,me.y,Math.max(0,(rm.az??0)-(rm.jz||0)-ldZ(me.x,me.y))), th=rm.thud ? Math.sin(lclamp((performance.now()-rm.thud)/130,0,1)*Math.PI) : 0, u=lclamp((Math.abs(me.vx)-Math.abs(me.vy))/3600,-.26,.26)+th*.24, w=20*(1+u), h=20*(1-u); if (rm.jz){ g.globalAlpha=.28; g.fillStyle=ink; g.beginPath(); g.ellipse(q[0],q[1]+8,9,4,0,0,6.2832); g.fill(); q[1]-=rm.jz*26*Math.max(.7,k); } q[1]+=th*3; g.globalAlpha=1; g.beginPath(); g.roundRect(q[0]-w/2,q[1]-h/2,w,h,4.5); g.fillStyle=ink; g.fill(); g.lineWidth=3; g.strokeStyle=bg; g.stroke(); }
       if (rm.carry) dot(rm.carry);
+      if (rm.wind?.length) ldWindDraw(g,P,ink);
     } else if (rm.tilt>=1){
       for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>b.d-a.d)){
         if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; const L=lines(n), y0=Math.max((rm.hudY||18)+50,q[1]-L.length*15.5-6-(n.t.project?20:0)); L.forEach((s,i)=>text(s,q[0],y0+i*15.5,n===rm.near?ink:soft,n.lab)); rmTag(g,n,q[0],y0+L.length*15.5+1,n.lab); }
       { const now1=performance.now(), M=LG.vp, P3=(x,y,z)=>{ const q=M[3]*x+M[7]*z+M[11]*y+M[15]; return q<.12 ? null : [((M[0]*x+M[4]*z+M[8]*y+M[12])/q+1)*W/2,(1-(M[1]*x+M[5]*z+M[9]*y+M[13])/q)*H/2]; };
         for (const p of rm.rip||[]){ const u=lclamp((now1-p.t)/p.L,0,1), r=p.r*(1-(1-u)*(1-u)); g.globalAlpha=(1-u)*.75; g.strokeStyle=ink; g.lineWidth=1+4*(1-u); g.beginPath(); let pen=false; for (let i=0;i<=40;i++){ const a=i*.15708, x=p.x+Math.cos(a)*r, y=p.y+Math.sin(a)*r, gz=ldZ(x*LT,y*LT)+.04, q=P3(x,y,Math.abs(gz-p.z)<.7 && rm.az-gz<.5 ? gz : p.z); if (!q){ pen=false; continue; } if (pen) g.lineTo(q[0],q[1]); else g.moveTo(q[0],q[1]); pen=true; } g.stroke(); }
         for (const a of rm.asc||[]){ const u=(now1-a.t-AS_UP+160)/(AS_STAR+160); if (u<0 || u>1) continue; const p=ldAscAt(a,a.t+AS_UP), q=P3(p.x,p.y,p.z); if (!q) continue; const v=Math.sin(Math.PI*Math.pow(u,.6)), R=15*v; g.globalAlpha=Math.min(1,v*1.4); g.fillStyle=LG.light ? '#b98a2e' : '#fff6dd'; g.beginPath(); for (let i=0;i<8;i++){ const b=i*Math.PI/4+u*.5, r=i%2 ? R*.2 : R; g.lineTo(q[0]+Math.cos(b)*r,q[1]+Math.sin(b)*r); } g.closePath(); g.fill(); }
+        if (rm.wind?.length) ldWindDraw(g,P3,ink);
         const fall=rm.jz>0 && rm.jv<-15 ? Math.min(1,(-rm.jv-15)/14) : 0, v=Math.max(rm.rush ? 1-(now1-rm.rush)/280 : 0, fall); if (v>0 && !fxOff()){ const R1=Math.hypot(W,H)/2; g.strokeStyle=ink; g.lineCap='round'; for (let i=0;i<26;i++){ const a=i*.2417+((i*7919)%13)*.017, o=.56+((i*31)%17)/17*.24+(1-v)*.16, z=o+.1+((i*13)%7)/7*.16; g.globalAlpha=v*.34; g.lineWidth=1+((i*5)%3)*.6; g.beginPath(); g.moveTo(W/2+Math.cos(a)*R1*o,H/2+Math.sin(a)*R1*o); g.lineTo(W/2+Math.cos(a)*R1*z,H/2+Math.sin(a)*R1*z); g.stroke(); } } g.globalAlpha=1; }
       if (!rm.big) ldHud(g, text, ink, soft, acc, bg, FONT);
       if (document.pointerLockElement){ g.globalAlpha=.6; g.fillStyle=ink; g.beginPath(); g.arc(W/2,rm.cy,2,0,6.2832); g.fill(); }
