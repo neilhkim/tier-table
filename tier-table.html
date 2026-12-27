@@ -197,7 +197,7 @@
   #roam-view .rm-stick.on{ border-color:var(--v-roam); } #roam-view .rm-stick.on .rm-knob{ opacity:1; transition:opacity .16s; }
   #roam-view .rm-pad{ right:14px; grid-template-columns:repeat(3,56px); gap:9px 8px; transition:opacity .16s; }
   #roam-view:not(.in-deep) .rm-look{ display:none; } @media (pointer:coarse){ #roam-view .rm-look{ display:none; } }
-  #roam-view .rm-free{ display:none; position:absolute; top:60px; left:50%; transform:translateX(-50%); padding:6px 12px; border-radius:999px; background:color-mix(in srgb, var(--bg) 80%, transparent); color:var(--ink); font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; pointer-events:none; } #roam-view.looking .rm-free{ display:block; } @media (max-width:700px){ #roam-view .rm-free{ top:138px; } }
+  #roam-view .rm-free{ display:none; position:absolute; top:var(--hud, 60px); left:50%; transform:translateX(-50%); padding:6px 12px; border-radius:999px; background:color-mix(in srgb, var(--bg) 80%, transparent); color:var(--ink); font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; pointer-events:none; } #roam-view.looking .rm-free{ display:block; } #roam-view.in-deep .rm-place{ top:max(17%, calc(var(--hud, 0px) + 34px)); }
   #roam-view .rm-pad.off{ opacity:.38; }
   #roam-view .rm-leap{ display:none; position:absolute; right:14px; bottom:calc(232px + env(safe-area-inset-bottom, 0px)); gap:8px; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
   #roam-view .rm-pb{ width:56px; height:56px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--surface); color:var(--ink); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; cursor:pointer; touch-action:none; -webkit-tap-highlight-color:transparent; }
@@ -12196,6 +12196,35 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   function ldSight(n){ const a=[rm.me.x/LT,rm.eye,rm.me.y/LT], b=[n.x/LT,ldZ(n.x,n.y)+.8,n.y/LT], c=Math.ceil(n.d/LT/.3)||1;
     for (let i=1;i<c;i++){ const q=i/c, x=a[0]+(b[0]-a[0])*q, z=a[1]+(b[1]-a[1])*q, y=a[2]+(b[2]-a[2])*q; if (ldAt(land,land.Z,x,y)>z+.1) return false; const l=land.bk[(y|0)*land.N+(x|0)]; if (l) for (const r of l) if (r.length>3 && x>r[0] && x<r[2] && y>r[1] && y<r[3]) return false; } return true; }
 
+  // The band over 3D, after Skyrim's compass: which way you face and what lies that way. A place you have
+  // been to is filled, one you have not is an outline; so are tickets. The name of what is straight ahead,
+  // and how far it is, stands under the band.
+  function ldHud(g, text, ink, soft, acc, bg, FONT){
+    const { W, me }=rm, small=W<620, m=ldMapAt(), w=Math.min(W-24, 560), y=Math.round(Math.max(rm.bb||0, small && !m.off ? m.y+m.h : 0)+12), h=24, cx=W/2, my=y+h/2, k=w/2.1;
+    if (rm.hudY!==y){ rm.hudY=y; $('#roam-view').style.setProperty('--hud', (y+h+26)+'px'); }
+    const px=a=>ldTurn(rm.ang,a)*k, fade=q=>lclamp((w/2-8-Math.abs(q))/46,0,1), wide=n=>Math.max(0,1-n);
+    g.globalAlpha=.6; g.fillStyle=bg; g.beginPath(); g.roundRect(cx-w/2,y,w,h,7); g.fill(); g.textAlign='center'; g.textBaseline='middle';
+    for (let i=0;i<24;i++){ const q=px(-Math.PI/2+i*Math.PI/12), f=fade(q); if (f<=0) continue;
+      if (i%6===0){ g.globalAlpha=f; g.fillStyle=i ? ink : acc; g.font='800 13px '+FONT; g.fillText('NESW'[i/6], cx+q, my+.5); }
+      else { g.globalAlpha=f*(i%3 ? .28 : .5); g.fillStyle=ink; g.fillRect(Math.round(cx+q)-.5, my-(i%3?3:5), 1, i%3?6:10); } }
+    let best=null, bs=1e9; const seen=[];
+    const add=(x,y1,far,name,draw,pr)=>{ const dx=x-me.x, dy=y1-me.y, d=Math.hypot(dx,dy)/LT; if (d>far || d<.6) return; const a=Math.atan2(dy,dx), q=px(a), f=fade(q); if (f<=0) return;
+      seen.push([d,q,f*(.45+.55*wide(d/far)),draw]); const t=Math.abs(ldTurn(rm.ang,a)), sc=t*4+d/60+pr; if (t<Math.max(.09,Math.min(.4,.8/d)) && sc<bs){ bs=sc; best=[name,d]; } };
+    land.places.forEach((p,i)=>{ const got=land.found.has(i); add(p.x*LT,p.y*LT,got?200:48,got?p.name:'Not found yet',(X,Y)=>{ g.beginPath();
+      if (p.kind==='village'){ g.moveTo(X-6,Y); g.lineTo(X,Y-6.5); g.lineTo(X+6,Y); g.lineTo(X+4.2,Y); g.lineTo(X+4.2,Y+6); g.lineTo(X-4.2,Y+6); g.lineTo(X-4.2,Y); }
+      else if (p.kind==='camp'){ g.moveTo(X-6.5,Y+5.5); g.lineTo(X,Y-6); g.lineTo(X+6.5,Y+5.5); }
+      else if (p.kind==='ruins'){ g.rect(X-6,Y-3,3.4,9); g.rect(X-1.4,Y-6,3.4,12); g.rect(X+3.4,Y,3.2,6); }
+      else if (p.kind==='stones'){ g.moveTo(X,Y-6.5); g.lineTo(X+5.5,Y); g.lineTo(X,Y+6.5); g.lineTo(X-5.5,Y); }
+      else { g.moveTo(X-3.4,Y+6); g.lineTo(X-3.4,Y-3); g.lineTo(X,Y-7); g.lineTo(X+3.4,Y-3); g.lineTo(X+3.4,Y+6); }
+      g.closePath(); if (got){ g.fillStyle=ink; g.fill(); } else { g.strokeStyle=ink; g.lineWidth=1.3; g.stroke(); } }, .25); });
+    if (land.home) add(land.home[0],land.home[1],400,'Your place',(X,Y)=>{ g.fillStyle=acc; g.beginPath(); g.moveTo(X-3.5,Y+6); g.lineTo(X-3.5,Y-6); g.lineTo(X+5,Y-2.6); g.lineTo(X-2,Y+.8); g.lineTo(X-2,Y+6); g.closePath(); g.fill(); }, .2);
+    for (const n of rm.nodes.values()){ if (n===rm.carry) continue; const met=land.met.has(String(n.t.id));
+      add(n.x,n.y,met?34:15,met ? firstLine(n.t.text)||'(untitled)' : rmRN() ? 'A note you have not met' : 'A ticket you have not met',(X,Y)=>{ const c=rmCol(rmHue(n.t)); g.beginPath(); g.arc(X,Y,n===rm.near?5.2:3.8,0,6.2832); if (met){ g.fillStyle=c; g.fill(); g.strokeStyle=bg; g.lineWidth=1; g.stroke(); } else { g.strokeStyle=c; g.lineWidth=1.8; g.stroke(); } }, 0); }
+    seen.sort((a,b)=>b[0]-a[0]); for (const [,q,f,draw] of seen){ g.globalAlpha=f; draw(cx+q,my); }
+    g.globalAlpha=.9; g.fillStyle=acc; g.beginPath(); g.moveTo(cx-4,y+h+1); g.lineTo(cx+4,y+h+1); g.lineTo(cx,y+h-4); g.closePath(); g.fill();
+    if (best){ g.font='600 12.5px '+FONT; g.textBaseline='top'; const mt=Math.round(best[1]), tail='  '+mt+' m', room=Math.min(w,W-40)-g.measureText(tail).width; let s=best[0]; if (g.measureText(s).width>room){ while (s.length>1 && g.measureText(s+'…').width>room) s=s.slice(0,-1); s+='…'; } text(s+tail, cx, y+h+7, ink, 1); }
+    rm.hud=best && best[0]; g.textBaseline='top'; g.globalAlpha=1;
+  }
   function landDraw(){
     const { W, H, me }=rm, g=$('#roam-view .rm-cv').getContext('2d'), k=ldK(), FONT='ui-sans-serif, system-ui, sans-serif', bg=rmCol('var(--bg)'), ink=rmCol('var(--ink)'), soft=rmCol('var(--ink-soft)'), acc=rmCol('var(--accent)');
     ldGL(); g.setTransform(rm.d,0,0,rm.d,0,0); g.clearRect(0,0,W,H); g.lineJoin='round'; g.textBaseline='top'; g.textAlign='center';
@@ -12221,7 +12250,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (rm.carry) dot(rm.carry);
     } else if (rm.tilt>=1){
       for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>b.d-a.d)){
-        if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; const L=lines(n), y0=Math.max(64,q[1]-L.length*15.5-6-(n.t.project?20:0)); L.forEach((s,i)=>text(s,q[0],y0+i*15.5,n===rm.near?ink:soft,n.lab)); rmTag(g,n,q[0],y0+L.length*15.5+1,n.lab); }
+        if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; const L=lines(n), y0=Math.max((rm.hudY||18)+50,q[1]-L.length*15.5-6-(n.t.project?20:0)); L.forEach((s,i)=>text(s,q[0],y0+i*15.5,n===rm.near?ink:soft,n.lab)); rmTag(g,n,q[0],y0+L.length*15.5+1,n.lab); }
+      if (!rm.big) ldHud(g, text, ink, soft, acc, bg, FONT);
       if (document.pointerLockElement){ g.globalAlpha=.6; g.fillStyle=ink; g.beginPath(); g.arc(W/2,rm.cy,2,0,6.2832); g.fill(); }
     }
     // the map: only what you have uncovered
