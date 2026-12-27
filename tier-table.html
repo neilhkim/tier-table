@@ -153,7 +153,7 @@
   #roam-view .rm-sky > div{ position:relative; display:flex; align-items:baseline; justify-content:center; max-width:min(300px, 46vw); padding:3px 4px 9px; text-align:center; white-space:nowrap; } #roam-view .rm-sky b{ flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--c); font:800 17px/1.3 ui-sans-serif,system-ui,sans-serif; } #roam-view .rm-sky div span{ flex:none; margin-left:9px; color:var(--ink-soft); font:600 12px/22px ui-sans-serif,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
   #roam-view .rm-sky div::after{ content:''; position:absolute; left:0; right:0; bottom:3px; height:2px; border-radius:2px; background:var(--line); } #roam-view .rm-sky i{ position:absolute; z-index:1; left:0; bottom:3px; height:2px; border-radius:2px; background:var(--c); }
   #roam-view.in-sky .rm-cap{ width:max-content; max-width:calc(100% - 24px); padding:8px; border-left:1px solid var(--line); transition:none; } #roam-view.in-sky .rm-cap-tx{ position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-  #roam-view:not(.in-sky) .rm-what, #roam-view.sky-notes .rm-sort, #roam-view .rm-done-b[hidden], #roam-view .rm-pb-done[hidden]{ display:none; }
+  #roam-view:not(.in-sky):not(.in-land) .rm-what, #roam-view.sky-notes .rm-sort, #roam-view .rm-done-b[hidden], #roam-view .rm-pb-done[hidden]{ display:none; }
   @media (pointer:coarse){ #roam-view.in-sky .rm-cap.on{ opacity:0; pointer-events:none; } #roam-view.in-sky .rm-pb-done{ grid-column:2; } }
   #roam-view .rm-bar{ position:absolute; left:12px; top:12px; right:56px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; pointer-events:none; }
   #roam-view .rm-bar > button, #roam-view .rm-lay{ pointer-events:auto; }
@@ -172,6 +172,7 @@
     padding:10px 10px 10px 14px; border:1px solid var(--line); border-left:4px solid var(--tier); border-radius:10px; background:var(--surface); color:var(--ink); opacity:0; pointer-events:none; transition:opacity .16s, transform .16s; }
   #roam-view .rm-cap.on{ opacity:1; pointer-events:auto; transform:translate(-50%,0); }
   #roam-view .rm-cap-tx{ flex:1 1 auto; min-width:0; }
+  #roam-view .rm-cap.note .rm-cap-t{ -webkit-line-clamp:5; } #roam-view .rm-cap.note .rm-cap-n{ -webkit-line-clamp:none; display:block; max-height:min(210px, 30vh); overflow-y:auto; scrollbar-width:thin; font-size:13px; line-height:1.5; color:var(--ink); white-space:pre-wrap; } #roam-view .rm-cap.note .rm-cap-n:empty{ display:none; }
   #roam-view .rm-cap-t{ font-weight:700; font-size:14px; line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
   #roam-view .rm-cap-r{ display:flex; align-items:center; gap:8px; margin-top:4px; }
   #roam-view .rm-cap-p{ flex:0 1 auto; min-width:64px; max-width:62%; box-sizing:border-box; padding:2px 7px; border:1px solid var(--pc); border-radius:5px; background:color-mix(in srgb, var(--pc) 26%, transparent); font-weight:700; font-size:12px; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } #roam-view .rm-cap-p[hidden]{ display:none; }
@@ -208,7 +209,7 @@
     #roam-view .rm-stick{ display:flex; } #roam-view .rm-pad{ display:grid; } #roam-view.in-land .rm-leap{ display:flex; } #roam-view.in-land .rm-hint{ bottom:calc(302px + env(safe-area-inset-bottom, 0px)); } #roam-view.big-map .rm-leap{ visibility:hidden; }
     #roam-view .rm-cap button{ display:none; }
     #roam-view .rm-cap{ width:max-content; max-width:calc(100% - 24px); padding-top:8px; padding-bottom:8px; }
-    #roam-view .rm-cap-t{ -webkit-line-clamp:1; }
+    #roam-view .rm-cap-t{ -webkit-line-clamp:1; } #roam-view .rm-cap.note .rm-cap-t{ -webkit-line-clamp:3; } #roam-view .rm-cap.note .rm-cap-n{ max-height:96px; }
     body.floatview #cat-undo, #roam-view .rm-hint{ bottom:84px; }
   }
   @media (pointer:coarse) and (max-width:760px){ #roam-view .rm-cap{ bottom:calc(158px + env(safe-area-inset-bottom, 0px)); } body.floatview #cat-undo, #roam-view .rm-hint{ bottom:calc(220px + env(safe-area-inset-bottom, 0px)); } }
@@ -10963,7 +10964,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const RM_GAPS=[1,1.35,1.75,2.3,3];
   let rmLayout='tier', rmSeed=1, rmZoom=1, rmGap=1.75, rmWander=false, rmMode='land';   // 'rooms' sorts the tickets; 'land' and 'deep' (3D) hide them in a country to explore; 'sky' flies from card to card
   let rmSky0=null;   // the card you were in front of in the sky
-  let rmNotes=false;   // the sky shows Reference notes instead of tickets
+  let rmNotes=false;   // Sky, Land and 3D show Reference notes instead of tickets
+  const rmRN = () => rmNotes && rmMode!=='rooms';   // Rooms sorts by tier and project, so it keeps to tickets
+  // the colour of a dot, a figure or a card's edge: the tier, or for a note its own colour or its category's
+  const rmHue = t => isPerm(t) ? noteColorCss(t.noteColor) || (t.category ? catColor(t.category) : 'var(--perm)') : tierVar(t.tier ? displayKeyFor(t.tier) : 'BL');
   try{ const o=JSON.parse(localStorage.getItem(RM_KEY)||'{}');
     if (RM_LAYOUTS.some(l=>l[0]===o.layout)) rmLayout=o.layout;
     if (Number.isFinite(o.seed)) rmSeed=o.seed;
@@ -10973,7 +10977,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const rmSave=()=>{ try{ localStorage.setItem(RM_KEY, JSON.stringify({ layout:rmLayout, seed:rmSeed, zoom:+rmZoom.toFixed(3), gap:rmGap, wander:rmWander, mode:rmMode, sky:rm.skAt, notes:rmNotes })); }catch(_){ } };
   const rm={ skAt:rmSky0, built:false, nodes:new Map(), rooms:[], rings:[], box:{x0:0,y0:0,x1:0,y1:0}, me:{x:0,y:0,vx:0,vy:0}, cam:{x:0,y:0},
     keys:new Set(), fast:false, target:null, hold:null, near:null, hover:null, seen:new Set(), trail:[], tw:0, anchor:null, raf:0, last:0, W:0, H:0, walked:false, carry:null, face:{x:1,y:0}, undo:null, paused:0, gone:new Map(), puffs:[], stick:null, inLand:false, ang:-Math.PI/2, pitch:0, tilt:0, path:null, big:false };
-  const roamPool = () => rmNotes && inSky() ? permNotes().filter(hasTitle) : tasks.filter(t=>passesFilter(t) && hasTitle(t) && !isNote(t) && !isProject(t));
+  const roamPool = () => rmRN() ? permNotes().filter(hasTitle) : tasks.filter(t=>passesFilter(t) && hasTitle(t) && !isNote(t) && !isProject(t));
   const rmTouch = () => matchMedia('(pointer:coarse)').matches;
   const rmStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Where a ticket was put down by hand, per layout: { x, y } from the corner of its room (k says
@@ -11107,7 +11111,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     rmEmpty(all.length);
   }
   const rmCount=()=>{ for (const r of [...rm.rooms, ...rm.rings]) r.n=r.ids.filter(id=>!rm.gone.has(id)).length; };
-  function rmEmpty(all){ const em=$('#roam-view .rm-empty'); em.hidden=rm.nodes.size>0; em.textContent=all ? 'Everyone here is hidden. “Show” brings them back.' : rmNotes && inSky() ? 'No Reference notes with these filters.' : 'No tickets to walk among with these filters.'; }
+  function rmEmpty(all){ const em=$('#roam-view .rm-empty'); em.hidden=rm.nodes.size>0; em.textContent=all ? 'Everyone here is hidden. “Show” brings them back.' : rmRN() ? 'No Reference notes with these filters.' : 'No tickets to walk among with these filters.'; }
   function rmSetLayout(k){ rmLayout=k; rmSave(); rm.target=null; rmBar(); rmArrange(); rmKick(); }
   // Wander: the tickets stroll about near their places like townsfolk. One walks to a spot close to
   // home, stands a while, walks on; it keeps to its room, and stops when you come up to it.
@@ -11164,7 +11168,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const id=n.t.id, prev=rm.undo?.hide ? rm.undo : null;
     if (rm.carry===n) rm.carry=null;
     rm.gone.set(id, n); rm.nodes.delete(id); rm.near=null; if (rm.hover===n) rm.hover=null; rm.walked=true;
-    if (!rmStill()) rm.puffs.push({ x:n.x, y:n.y, t:performance.now(), c:tierVar(n.t.tier ? displayKeyFor(n.t.tier) : 'BL') });
+    if (!rmStill()) rm.puffs.push({ x:n.x, y:n.y, t:performance.now(), c:rmHue(n.t) });
     rm.undo=()=>rmBack([n]); rm.undo.hide=true; rm.undo.prev=prev;
     rmCount(); rmBar(); rmEmpty(1); if (inSky()) skyArrange(); rmKick();
     showCatUndo('Hid '+undoName(n.t)+' from Explore. The ticket is kept.', rmUndo, 'Z');
@@ -11242,10 +11246,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function rmHints(){
     const box=$('#roam-view .rm-keys'), el=(t,c,x)=>{ const e=document.createElement(t); if (c) e.className=c; if (x!=null) e.textContent=x; return e; }, deep=rmMode==='deep', L=inLand(), Y=inSky(); box.replaceChildren();
     const rows=Y ? [[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['Mouse'],'look around · Esc lets it go, a click takes it back']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
-      [['Shift'],'run'],...(L ? [[['W','W'],'dash: tap any direction twice'],[['Space'],'jump']] : []),[['↵'],'open'],[['F'],'pick up · put down'],[['C'],'complete'],[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['M'],'tickets wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),...(L ? [[['Click map'],'see it large']] : []),[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']];
+      ...(L ? [[['N'],rmNotes ? 'show tickets' : 'show Reference notes']] : []),[['Shift'],'run'],...(L ? [[['W','W'],'dash: tap any direction twice'],[['Space'],'jump']] : []),[['↵'],'open'],[['F'],'pick up · put down'],...(rmRN() ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['M'],(rmRN() ? 'notes' : 'tickets')+' wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),...(L ? [[['Click map'],'see it large']] : []),[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']];
     for (const [ks,l] of rows){ const row=el('div','rm-key'); for (const k of ks) row.append(el('kbd','',k)); row.append(el('span','',l)); box.append(row); }
     $('#roam-view .rm-hint').textContent = Y && rmNotes ? (rmTouch() ? 'Swipe up for the next note, sideways for another category. ' : 'W or ↑ flies to the next note, A and D to another category. ')+'The ones read longest ago come first; stopping at one for a moment counts as reading it.' : Y ? (rmTouch() ? 'Swipe up for the next card, sideways for another constellation. Or use the dial, or tap a card.' : 'W or ↑ flies to the next card, S or ↓ back, A and D to another constellation. Hold to keep flying. Enter opens the card.') : rmTouch() ? (deep ? 'Walk and step aside with the dial, push it all the way to run. Drag the view to look around.' : L ? 'Walk with the dial, and see whom you come across.' : 'Walk with the dial, or tap a ticket to go to it.')
       : deep ? 'W A S D to walk and step aside, the mouse to look around, Shift to run, Space to jump, two quick taps to dash. Enter opens the ticket beside you.' : L ? 'Walk with the arrow keys, WASD or HJKL, Shift to run, Space to jump, two quick taps to dash. Enter opens the ticket beside you.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.';
+    if (L && rmNotes){ const h=$('#roam-view .rm-hint'); h.textContent=h.textContent.replace('the ticket beside you','the note beside you')+' Stopping beside a note for a moment counts as reading it.'; }
   }
   function renderRoam(){
     showViewContainer('roam');
@@ -11266,8 +11271,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const tm=mk('button','rm-shuf rm-time','Pause'); tm.onclick=()=>{ tm.blur(); rmTime(); };
       const hid=mk('button','rm-shuf rm-hid',''); hid.title='Bring back every ticket hidden from Explore'; hid.onclick=()=>{ hid.blur(); if (rm.undo?.hide) rm.undo=null; document.getElementById('cat-undo')?.remove(); rmBack([...rm.gone.values()]); };
       const nw=mk('button','rm-shuf rm-new','New island'); nw.title='Start over on another island, with every ticket hidden again'; nw.onclick=()=>{ nw.blur(); ldNew(); };
-      const wh=mk('div','rm-lay rm-what'); wh.setAttribute('role','group'); wh.setAttribute('aria-label','What the sky shows');
-      for (const [k,l,t] of [['t','Tickets','Fly through your tickets'],['n','Notes','Fly through your Reference notes, read longest ago first']]){ const b=mk('button','',l); b.dataset.w=k; b.title=t+'  ( N switches )'; b.onclick=()=>{ b.blur(); skWhat(k==='n'); }; wh.append(b); }
+      const wh=mk('div','rm-lay rm-what'); wh.setAttribute('role','group'); wh.setAttribute('aria-label','Tickets or Reference notes');
+      for (const [k,l,t] of [['t','Tickets','Explore among your tickets'],['n','Notes','Explore among your Reference notes; Sky shows those read longest ago first']]){ const b=mk('button','',l); b.dataset.w=k; b.title=t+'  ( N switches )'; b.onclick=()=>{ b.blur(); skWhat(k==='n'); }; wh.append(b); }
       bar.append(md, wh, lay, sh, wa, tm, gap, nw, hid, mk('span','rm-seen'));
       const cap=mk('div','rm-cap'), tx=mk('div','rm-cap-tx'), ti=mk('div','rm-cap-t'), me=mk('div','rm-cap-m'); { const row=mk('div','rm-cap-r'); row.append(mk('span','rm-cap-p'), me); tx.append(ti, row, mk('div','rm-cap-n')); }
       tx.setAttribute('aria-live','polite');
@@ -11393,11 +11398,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!n) return;
     const t=n.t, k=t.tier ? displayKeyFor(t.tier) : 'BL', days=Math.floor((now()-(t.lastTouched||now()))/864e5);
     cap.querySelector('.rm-done-b').hidden=pad.querySelector('.rm-pb-done').hidden=isPerm(t);
-    cap.style.setProperty('--tier', tierVar(k));
+    cap.style.setProperty('--tier', rmHue(t)); const rn=isPerm(t) && inLand(); cap.classList.toggle('note', rn);
     cap.querySelector('.rm-cap-t').textContent=n.s;
     { const p=cap.querySelector('.rm-cap-p'); p.hidden=!t.project; p.textContent=t.project ? '▤ '+t.project : ''; p.title=t.project ? 'Project: '+t.project : ''; p.style.setProperty('--pc', rmProjCol(t)); }
     cap.querySelector('.rm-cap-m').textContent=isPerm(t) ? (t.category ? catLabel(t.category) : NO_CAT)+' · '+agoText(t.lastRead) : [k==='BL'?'Backlog':'Tier '+k, t.category&&catLabel(t.category), days<1?'touched today':days===1?'touched yesterday':'untouched for '+days+' days'].filter(Boolean).join(' · ');
-    cap.querySelector('.rm-cap-n').textContent = inLand() ? (String(t.text).trim().split('\n').slice(1).join(' ').trim() || String((t.notes||[]).find(x=>String(x.text||'').trim())?.text||'').trim()).slice(0,180) : '';
+    if (rn){   // beside a note you read it right there
+      const more=[String(t.text).trim().split('\n').slice(1).join('\n').trim(), String(t.brain||'').trim(), ...(t.notes||[]).map(x=>String(x.text||'').trim())].filter(Boolean).join('\n');
+      appendLinkedText(cap.querySelector('.rm-cap-n'), more.length>1500 ? more.slice(0,1500)+' …' : more);
+    } else cap.querySelector('.rm-cap-n').textContent = inLand() ? (String(t.text).trim().split('\n').slice(1).join(' ').trim() || String((t.notes||[]).find(x=>String(x.text||'').trim())?.text||'').trim()).slice(0,180) : '';
     const pk=cap.querySelector('.rm-pick'), on=n===rm.carry; pk.firstChild.nodeValue=on ? 'Put down' : 'Pick up';
     if (on){ const q=rm.rooms.length ? rmRoomAt(n.x,n.y) : null;
       cap.querySelector('.rm-cap-m').textContent = !rm.rooms.length ? 'Carrying it. Put it down anywhere.' : !q ? 'Between rooms. Put down here, it goes back.' : q.key===rmRoomKey(t) ? 'Carrying it. Put it down anywhere, or in another room.' : 'Put it down to move it to '+q.label; }
@@ -11603,7 +11611,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (view!=='roam' || !rm.built) return;
     if (e.key==='Shift') rm.fast=true;
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    const Y=inSky(), G=inLand(), d=RM_KEYS[e.code] || (Y && e.code==='Space' ? (e.shiftKey?'d':'u') : null), act=G && e.code==='Space' ? 'jump' : e.shiftKey || (Y && /^Key[MF]$/.test(e.code)) ? null : { Digit1:'rooms', Digit2:'land', Digit3:'deep', Digit4:'sky', KeyC:'done', KeyX:'del', Delete:'del', KeyZ:'undo', KeyM:'wander', KeyF:'carry', KeyQ:'hide', ...(Y && { KeyN:'what' }), KeyP:'time', Space:'time', Escape:rm.carry ? 'cancel' : rm.big ? 'map' : null }[e.code]; if (!d && !act && e.key!=='Enter') return;
+    const Y=inSky(), G=inLand(), d=RM_KEYS[e.code] || (Y && e.code==='Space' ? (e.shiftKey?'d':'u') : null), act=G && e.code==='Space' ? 'jump' : e.shiftKey || (Y && /^Key[MF]$/.test(e.code)) ? null : { Digit1:'rooms', Digit2:'land', Digit3:'deep', Digit4:'sky', KeyC:'done', KeyX:'del', Delete:'del', KeyZ:'undo', KeyM:'wander', KeyF:'carry', KeyQ:'hide', ...((Y || G) && { KeyN:'what' }), KeyP:'time', Space:'time', Escape:rm.carry ? 'cancel' : rm.big ? 'map' : null }[e.code]; if (!d && !act && e.key!=='Enter') return;
     const el=document.activeElement;
     if (kbTyping(el) || kbSheetOpen() || kbHints || kbSemi || kbMarkPend || $('#gm-ov') || (kbG && Date.now()-kbG<KB_G_MS)) return;
     if (d && e.code==='Space' && el?.closest('button, a, [role="button"]')) return;
@@ -12014,7 +12022,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     for (const i of lit){ const q=land.houses[i]; if (Math.hypot(q.x0-LG.eye[0],q.y0-LG.eye[2])>60) continue; gl.uniform4f(u.uC,...LG.lit,2); for (const p of q.win){ at(p[0],p[4],p[1],p[2],.262,p[3]); mesh(LG.unit); } }
     if (deep) for (const n of rm.nodes.values()){
       const x=n.x/LT, y=n.y/LT, dx=x-LG.eye[0], dy=y-LG.eye[2]; if (dx*dx+dy*dy>46*46 || (K.e>.98 && dx*Math.cos(K.a)+dy*Math.sin(K.a)<-1)) continue;
-      const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=ldRGB(tierVar(key)), met=land.met.has(String(n.t.id)), up=(n===rm.carry?.28:0)+(n.walk?Math.abs(Math.sin(n.walk*7))*.09:0), z=ldZ(n.x,n.y)+up, s=(n===rm.carry?.8:1.12)*(.9+(RM_R[key]||6.5)*.016);
+      const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=ldRGB(rmHue(n.t)), met=land.met.has(String(n.t.id)), up=(n===rm.carry?.28:0)+(n.walk?Math.abs(Math.sin(n.walk*7))*.09:0), z=ldZ(n.x,n.y)+up, s=(n===rm.carry?.8:1.12)*(.9+(RM_R[key]||6.5)*.016);
       gl.uniform4f(u.uC,c[0],c[1],c[2],1); at(x,z,y,s,s,s); mesh(LG.pawn); if (!met && n!==rm.carry){ gl.uniform4f(u.uC,...LG.lit,2); mesh(LG.mark); }
     }
     at(0,0,0,1,1,1); gl.uniform4f(u.uC,0,0,0,0); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(u.uH,rm.roofOf??-9); gl.uniform1f(u.uHA,deep?1:1-(rm.roof||0)); for (const c of draw) if (c.r) mesh(c.r);
@@ -12134,10 +12142,11 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       for (const [f,w] of [['lab',want],['a',n.see]]) if (Math.abs(n[f]-w)>.01){ n[f]+=(w-n[f])*fade; busy=true; } else n[f]=w;
     }
     if (near && near.d<92 && !rm.target?.far && !land.met.has(String(near.t.id))){
-      land.met.add(String(near.t.id)); land.saved=0; rm.capFor=0; if (!still) rm.puffs.push({ x:near.x, y:near.y, t:performance.now(), c:tierVar(near.t.tier ? displayKeyFor(near.t.tier) : 'BL'), ring:true }); busy=true;
+      land.met.add(String(near.t.id)); land.saved=0; rm.capFor=0; if (!still) rm.puffs.push({ x:near.x, y:near.y, t:performance.now(), c:rmHue(near.t), ring:true }); busy=true;
       let left=0; for (const n of rm.nodes.values()) if (!land.met.has(String(n.t.id))) left++; if (!left) ldBanner('You have met everyone','“New island” hides them all again');
     }
     if (near!==rm.near || rm.capFor!==rmCapKey(near)){ rm.near=near; rmCaption(); }
+    ldReadSoon(rm.near);
     // coming to a place
     let pl=null; for (const p of land.places) if (Math.hypot(p.x*LT-me.x,p.y*LT-me.y)<(p.R*.85)*LT) pl=p;
     if (pl!==land.place && !(rm.target && rm.target.far)){ land.place=pl; if (pl){ const i=land.places.indexOf(pl), nw=!land.found.has(i); if (nw){ land.found.add(i); land.saved=0; } ldBanner(pl.name, LD_KIND[pl.kind]+(nw ? ' · place '+land.found.size+' of '+land.places.length : '')); } }
@@ -12166,7 +12175,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (rm.near && rm.near!==rm.carry){ const a=P(me.x,me.y), b=P(rm.near.x,rm.near.y); g.globalAlpha=.45; g.strokeStyle=ink; g.lineWidth=1.25; g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.stroke(); }
       const dot=n=>{
         if (n.a<.02) return; const q=P(n.x,n.y), x=q[0], y=q[1]-(n===rm.carry?5:0)-(n.walk?Math.abs(Math.sin(n.walk*7))*2.4*k:0); if (x<-100||x>W+100||y<-60||y>H+30) return;
-        const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=rmCol(tierVar(key)), r=(RM_R[key]||6.5)*zr*1.08*(n===rm.carry?1.2:1), met=land.met.has(String(n.t.id));
+        const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=rmCol(rmHue(n.t)), r=(RM_R[key]||6.5)*zr*1.08*(n===rm.carry?1.2:1), met=land.met.has(String(n.t.id));
         g.globalAlpha=n.a; g.beginPath(); g.arc(x,y,r+2.2,0,6.2832); g.fillStyle=bg; g.fill(); g.beginPath(); g.arc(x,y,r,0,6.2832); if (met){ g.fillStyle=c; g.fill(); } else { g.strokeStyle=c; g.lineWidth=2.4*zr; g.stroke(); }
         if (n===rm.near){ g.globalAlpha=.85; g.strokeStyle=c; g.lineWidth=1.5; g.beginPath(); g.arc(x,y,r+6,0,6.2832); g.stroke(); }
         if (n.d<130 && Math.abs(me.y-n.y)>8) n.up=me.y>n.y;   // the title keeps to the side you are not on
@@ -12185,7 +12194,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const m=ldMapAt(); $('#roam-view').classList.toggle('big-map', !!rm.big); if (!m.off){
       g.globalAlpha=m.big?.97:.9; g.fillStyle=rmCol('var(--surface)'); g.beginPath(); g.roundRect(m.x,m.y,m.w,m.h,10); g.fill(); g.globalAlpha=1; g.strokeStyle=rmCol('var(--line)'); g.lineWidth=1; g.stroke();
       const p=6, s=(m.w-2*p)/land.N, X=x=>m.x+p+x/LT*s, Y=y=>m.y+p+y/LT*s; g.drawImage(land.mini,m.x+p,m.y+p,m.w-2*p,m.h-2*p);
-      const r=m.big?3:1.3; for (const n of rm.nodes.values()) if (land.met.has(String(n.t.id))){ g.fillStyle=rmCol(tierVar(n.t.tier ? displayKeyFor(n.t.tier) : 'BL')); g.beginPath(); g.arc(X(n.x),Y(n.y),r,0,6.2832); g.fill(); }
+      const r=m.big?3:1.3; for (const n of rm.nodes.values()) if (land.met.has(String(n.t.id))){ g.fillStyle=rmCol(rmHue(n.t)); g.beginPath(); g.arc(X(n.x),Y(n.y),r,0,6.2832); g.fill(); }
       if (m.big){ g.font='700 10.5px '+FONT; for (const i of land.found){ const q=land.places[i]; if (q) text(q.name,X(q.x*LT),Y((q.y-q.R*.7)*LT)-6,ink,.9); } }
       const x=X(me.x), y=Y(me.y), z=m.big?5:3; g.globalAlpha=.3; g.fillStyle=ink; if (rmMode==='deep'){ g.beginPath(); g.moveTo(x,y); g.arc(x,y,m.big?34:18,rm.ang-.55,rm.ang+.55); g.fill(); } g.globalAlpha=1; g.fillStyle=ink; g.strokeStyle=bg; g.lineWidth=1.5; g.beginPath(); g.roundRect(x-z,y-z,z*2,z*2,1.5); g.stroke(); g.fill();
     }
@@ -12236,6 +12245,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (view!=='roam' || !inSky() || !rmNotes || sk.at!==id || !sk.there || !detail.hidden || document.hidden){ if (sk.readFor===id) sk.readFor=null; return; }
       const t=findTask(id); if (!t || !isPerm(t) || now()-(t.lastRead||0)<36e5) return;
       markPermRead(t); save(); const m=rm.nodes.get(id); if (m) m.face=null; rmKick(); }, 2500);
+  }
+  function ldReadSoon(n){
+    const id=n && isPerm(n.t) ? n.t.id : null; if (rm.readFor===id) return; rm.readFor=id; clearTimeout(rm.readT); if (id==null) return;
+    rm.readT=setTimeout(()=>{
+      if (view!=='roam' || !inLand() || rm.near?.t.id!==id || !detail.hidden || document.hidden){ rm.readFor=null; return; }
+      const t=findTask(id); if (!t || !isPerm(t) || now()-(t.lastRead||0)<36e5) return;
+      markPermRead(t); save(); rm.capFor=0; rmKick(); }, 2500);
   }
   function skyArrange(){
     const all=roamPool(), pool=all.filter(t=>!rm.gone.has(t.id)), by=new Map(pool.map(t=>[t.id,t])), first=!sk.on, plan=rmNotes ? skNotesPlan(all) : rmPlan(all), old=sk.gs[sk.gi]?.key;
