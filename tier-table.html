@@ -2127,6 +2127,7 @@
   .jr-scope-btn.on{ background:var(--accent); color:var(--on-accent); }
   .jr-scope-btn .kbd{ font:700 8.5px/1 ui-monospace,monospace; text-transform:uppercase;
     opacity:.55; border:1px solid currentColor; border-radius:3px; padding:2px 3px; }
+  .jr-nav .rl-btn.on{ opacity:1; color:var(--v-ink); background:var(--v-journal); border-color:transparent; }   /* the folds in force */
   .jr-nav{ display:flex; gap:4px; flex-wrap:wrap; }   /* wraps on a phone instead of running off the edge */
   .jr-scope-label{ display:flex; align-items:baseline; gap:8px; font-weight:700; font-size:13px; line-height:1.2; color:var(--ink); }
 
@@ -14888,19 +14889,23 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       // REMNANT: a "One field" / "Full day" toggle sat here; the JList tab (and the o key) does it now
       const foldAll=document.createElement('button'); foldAll.className='rl-btn'; foldAll.textContent='▸ Fold all';
       foldAll.title='Fold every field of every day down to its heading';
-      foldAll.onclick=()=>{ jrFoldAll=true; jrFoldOv.clear(); jrDayMode.clear(); renderJournalHoldingDay(); };
+      foldAll.onclick=()=>jrSetFoldAll(true);
       const openAll=document.createElement('button'); openAll.className='rl-btn'; openAll.textContent='▾ Expand all';
       openAll.title='Open every field of every day';
-      openAll.onclick=()=>{ jrFoldAll=false; jrFoldOv.clear(); jrDayMode.clear(); renderJournalHoldingDay(); };
+      openAll.onclick=()=>jrSetFoldAll(false);
       const foldEmpty=document.createElement('button'); foldEmpty.className='rl-btn'; foldEmpty.textContent='▸ Fold empty';
       foldEmpty.title='On every day: fold the empty fields, keep the written ones open';
-      foldEmpty.onclick=()=>{ jrFoldAll='empty'; jrFoldOv.clear(); jrDayMode.clear(); renderJournalHoldingDay(); };
+      foldEmpty.onclick=()=>jrSetFoldAll('empty');
       const filledOnly=document.createElement('button'); filledOnly.className='rl-btn'; filledOnly.textContent='● Filled only';
       filledOnly.title='On every day: show only the fields that have something in them';
-      filledOnly.onclick=()=>{ jrFoldAll='filled'; jrFoldOv.clear(); jrDayMode.clear(); renderJournalHoldingDay(); };
+      filledOnly.onclick=()=>jrSetFoldAll('filled');
+      const mine=document.createElement('button'); mine.className='rl-btn'; mine.textContent='Mine';
+      mine.title='Your own folds: a field you fold or open here stays that way, on every day and the next time too. Right-click: forget them';
+      mine.onclick=()=>jrSetFoldAll('mine');
+      mine.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openCtxMenu(e.clientX, e.clientY, [{ label:'Reset Mine', danger:true, fn:()=>{ jrMine={}; jrFoldSave(); renderJournalHoldingDay(); } }]); });
       // the one in force is lit
-      for (const [b,v] of [[foldAll,true],[openAll,false],[foldEmpty,'empty'],[filledOnly,'filled']]) b.classList.toggle('on', jrFoldAll===v);
-      nav.append(prev,next,today,foldAll,openAll,foldEmpty,filledOnly);
+      for (const [b,v] of [[foldAll,true],[openAll,false],[foldEmpty,'empty'],[filledOnly,'filled'],[mine,'mine']]) b.classList.toggle('on', jrFoldAll===v);
+      nav.append(prev,next,today,foldAll,openAll,foldEmpty,filledOnly,mine);
       head.append(nav);
     } else {
       // prev/next across periods, and a way back to the current one
@@ -17135,10 +17140,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // on every day — it is the state of the board now, not a record of that day — so it is folded
   // away by default and says so.
   function journalProgressFold(key){
-    const open=!!journalOpen[key];
-    const wrap=document.createElement('div'); wrap.className='jr-sec jr-fold';
+    const isOpen=()=>jrModeOf(key)==='mine' ? jrMine.progress===false : !!journalOpen[key], open=isOpen();
+    const wrap=document.createElement('div'); wrap.className='jr-sec jr-fold'; wrap._jrDay=key; wrap._jrF='progress';
     // the board as it stands, not something written on this day: out of a Filled only day
-    wrap._jrFold=()=>wrap.classList.toggle('jr-gone', jrModeOf(key)==='filled');
+    wrap._jrFold=()=>{ if (isOpen()!==open && wrap.parentNode){ wrap.replaceWith(journalProgressFold(key)); return; } wrap.classList.toggle('jr-gone', jrModeOf(key)==='filled'); };
     const list=inProgressTasks();
     const lbl=document.createElement('div'); lbl.className='jr-lbl jr-foldlbl'+(open?'':' closed');
     const fold=document.createElement('span'); fold.className='fold'; fold.textContent='▼';
@@ -17146,7 +17151,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const n=document.createElement('span'); n.className='jr-n'; n.textContent=list.length;
     lbl.append(fold,txt,n);
     lbl.title='Tickets between 0% and 100%, or marked Doing / Waiting — the board as it stands, not a record of this day';
-    lbl.onclick=()=>{ journalOpen[key]=!open; persist(); renderJournal(); };
+    lbl.onclick=()=>{ if (jrModeOf(key)==='mine'){ const p=wrap.parentNode, y=lbl.getBoundingClientRect().top; jrMineSet('progress', open, lbl); const l=p.querySelector(':scope > .jr-fold > .jr-lbl'); if (l) boardEl.scrollTop+=l.getBoundingClientRect().top-y; return; }
+      journalOpen[key]=!open; persist(); renderJournal(); };
     wrap.append(lbl);
     if (open){
       if (!list.length){
@@ -17759,23 +17765,35 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // ── folding and the "filled" mark on a day's fields ──
   // Each field of a day folds to its heading. Fold all / Expand all set the default for every
   // field of every day and forget the one-off clicks; a click on a heading overrides it for that
-  // one field of that one day. View state only, this session.
-  let jrFoldAll='empty';   // true = fold all, false = expand all, 'empty' = fold empty (the default), 'filled' = filled only
+  // one field of that one day. In Mine a click is remembered instead, for that field on every day.
+  // Which of them is in force, and the folds of Mine, are kept on this device.
+  let jrFoldAll='empty';   // true = fold all, false = expand all, 'empty' = fold empty (the default), 'filled' = filled only, 'mine'
+  let jrMine={};   // field -> folded?; a field never touched in Mine folds while it is empty
+  try{ const o=JSON.parse(localStorage.getItem('tier-table-jr-fold')||'null'); if (o){ if ([true,false,'empty','filled','mine'].includes(o.all)) jrFoldAll=o.all; if (o.mine && typeof o.mine==='object') jrMine=o.mine; } }catch(_){ }
+  const jrFoldSave=()=>{ try{ localStorage.setItem('tier-table-jr-fold', JSON.stringify({ all:jrFoldAll, mine:jrMine })); }catch(_){ } };
+  function jrSetFoldAll(v){ jrFoldAll=v; jrFoldOv.clear(); jrDayMode.clear(); jrFoldSave(); renderJournalHoldingDay(); }
+  // A field folded or opened in Mine: the same on every day that shows Mine, with the heading you clicked staying where it is
+  function jrMineSet(f, folded, lbl){
+    jrMine[f]=folded; jrFoldSave(); const y=lbl.getBoundingClientRect().top;
+    for (const el of boardEl.querySelectorAll('.jr-sec, .jr-done-list')) if (el._jrF===f && jrModeOf(el._jrDay)==='mine'){ el._jrFold(); if (!folded) for (const ta of el.querySelectorAll('textarea.jr-input')) if (ta.offsetParent) growJournalInput(ta); }
+    if (lbl.isConnected) boardEl.scrollTop+=lbl.getBoundingClientRect().top-y;
+  }
   const jrFoldOv=new Map();   // 'day|field' -> folded?
   // One day's own fold mode, set from the buttons in its header; it beats Fold all / Expand
   // all for that day, and a heading click still beats it for that one field.
   //   fold   — every field folded        open   — every field open
   //   empty  — empty fields folded, filled ones open
   //   filled — empty fields not shown at all, filled ones open
-  const jrDayMode=new Map();  // day -> 'fold' | 'open' | 'empty' | 'filled'
+  const jrDayMode=new Map();  // day -> 'fold' | 'open' | 'empty' | 'filled' | 'mine'
   // a day's mode: its own, else the one set for every day from the top bar
-  const jrModeOf = day => jrDayMode.get(day) ?? (jrFoldAll==='empty' || jrFoldAll==='filled' ? jrFoldAll : null);
+  const jrModeOf = day => jrDayMode.get(day) ?? (typeof jrFoldAll==='string' ? jrFoldAll : null);
   function jrIsFolded(day, f){
     if (jrFoldOv.has(day+'|'+f)) return jrFoldOv.get(day+'|'+f);
     const m=jrModeOf(day);
     if (m==='fold') return true;
     if (m==='open' || m==='filled') return false;
-    if (m==='empty') return f==='fieldlogs' ? false : !jrFieldFilled(day, f);   // Time logs stay open to type in
+    if (m==='mine' && f in jrMine) return jrMine[f];
+    if (m==='empty' || m==='mine') return f==='fieldlogs' ? false : !jrFieldFilled(day, f);   // Time logs stay open to type in
     return jrFoldAll;
   }
   // Judged when the mode is applied, not on each keystroke: a field emptied while it is being
@@ -17786,6 +17804,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     { m:'open',   label:'Expand all',  title:'Open every field of this day' },
     { m:'empty',  label:'Fold empty',  title:'Fold the empty fields of this day; keep the written ones open' },
     { m:'filled', label:'Filled only', title:'Show only the fields of this day that have something in them' },
+    { m:'mine',   label:'Mine',        title:'This day in your own folds: what you fold or open in Mine is remembered' },
   ];
   // The buttons in a day's header. Clicking the lit one hands the day back to the default.
   function jrDayFoldBar(key, sec){
@@ -17850,11 +17869,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       wrap.classList.toggle('jr-folded', jrIsFolded(day, f));
       wrap.classList.toggle('jr-gone', jrHiddenEmpty(day, f));
     };
-    wrap._jrFold=apply;
+    wrap._jrFold=apply; wrap._jrDay=day; wrap._jrF=f;
     apply();
     lbl.addEventListener('click', e=>{
       if (e.target.closest('button, input, textarea, a')) return;
-      jrFoldOv.set(day+'|'+f, !jrIsFolded(day, f)); apply();
+      const to=!jrIsFolded(day, f);
+      if (jrModeOf(day)==='mine'){ jrFoldOv.delete(day+'|'+f); jrMineSet(f, to, lbl); return; }
+      jrFoldOv.set(day+'|'+f, to); apply();
     });
     return wrap;
   }
