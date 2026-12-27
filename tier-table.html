@@ -6090,7 +6090,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         adding daughters / sisters: <kbd>Enter</kbd> starts the next one · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> creates them all · <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> reorders<br>
         on touch: drag anywhere (a ticket too) to scroll · hold a ticket for its menu, then keep dragging to move it · tap to open<br>
         drag the side rails to scroll through tiers · tap a tier label to add a ticket there<br>
-        <kbd>?</kbd> lists every shortcut · <kbd>f</kbd> hints on what can be clicked · <kbd>g</kbd> hints on what has a right-click menu · <kbd>q</kbd> then a letter opens a view · <kbd>1</kbd>–<kbd>4</kbd> open the first four views · <kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>3</kbd> open the first three items<br>
+        <kbd>?</kbd> lists every shortcut · <kbd>f</kbd> hints on what can be clicked · <kbd>g</kbd> hints on what has a right-click menu · <kbd>q</kbd> hints on the buttons only, the view tabs with one letter each · <kbd>1</kbd>–<kbd>4</kbd> open the first four views · <kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>3</kbd> open the first three items<br>
         right-click a track note, a project timeline line or a ticket log entry to move or copy it to a track, a project timeline or a ticket's log
       </div>
     </div>
@@ -39812,7 +39812,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // the day overlay is the one sheet that takes these keys rather than blocking them
     const dayOpen = !$('#daypop').hidden;
     if (overlayOpen) return;
-    // a 'q' was just pressed: this key picks a view (q j, q l, …), so leave it to the bare-key handler
+    // a 'g' was just pressed in Explore: this key picks a view (g j, g l, …), so leave it to the bare-key handler
     if (kbG && Date.now()-kbG<KB_G_MS) return;
 
     const k=e.key.toLowerCase();
@@ -40668,7 +40668,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   document.addEventListener('scroll', ()=>{ if (atPick) atRender(); }, true);
 
   const kbViewName = v => ($('#viewswitch button[data-v="'+v+'"]')?.textContent||v).trim();
-  KB_VIEWS.forEach(([k,v])=>{ const b=$('#viewswitch button[data-v="'+v+'"]'); if(b) b.title=(b.title?b.title+'  ':'')+'( g '+k+' )'; });
+  KB_VIEWS.forEach(([k,v])=>{ const b=$('#viewswitch button[data-v="'+v+'"]'); if(b) b.title=(b.title?b.title+'  ':'')+'( q '+k+' )'; });
 
   const KB_HELP=[
     ['Anywhere',[
@@ -40677,6 +40677,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       [['Shift','+ label'],'Right-click instead (a ticket opens its menu)'],
       [['Space'],'Hold while the labels are up to hide them and see what is underneath'],
       [['i'],'Hints for text fields only — jumps straight in when there is one'],
+      [['q'],'Hints on the buttons only — type a label to press it; the view tabs have one letter each'],
       [['g'],'Hints on everything that has a right-click menu — type a label to open its menu'],
       [['/'],'Find a ticket'],
       [['\\'],'Scratch pad'],
@@ -40789,8 +40790,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   kbHelpQ.addEventListener('input', renderKbHelp);
   kbHelp.addEventListener('pointerdown', e=>{ if (e.target===kbHelp) closeKbHelp(); });
 
-  // A short note in the corner: the pending 'q', or why nothing happened.
-  // After q, each view button shows its key on top of it, until the next key or KB_G_MS passes.
+  // A short note in the corner: the pending 'g', or why nothing happened.
+  // After g in Explore, each view button shows its key on top of it, until the next key or KB_G_MS passes.
   function kbViewHints(on){
     document.querySelectorAll('.kb-vhint').forEach(n=>n.remove());
     clearTimeout(kbViewHints.t);
@@ -40817,6 +40818,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   const KB_HINT_CHARS='asdfjklghqweruiopzxcvbnmty';
   const KB_CLICKABLE='a[href],button,input:not([type=hidden]),textarea,select,label,summary,[role=button],[role=tab],[role=menuitem],[contenteditable=""],[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
   const KB_FIELD='input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]):not([type=range]):not([type=color]),textarea,select,[contenteditable=""],[contenteditable="true"]';
+  const KB_BUTTON='button,[role=button],[role=tab],summary,input[type=button],input[type=submit],.x';   // .x: the × that closes a sheet
   let kbHints=null;   // { ts:[{el,x,y,r,label,node}], typed }
   // A point in el where a real click would land on el, or null when something covers it
   // (a sheet over the board, say).
@@ -40831,7 +40833,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     }
     return null;
   }
-  function kbTargets(fieldsOnly, ctxOnly){
+  function kbTargets(fieldsOnly, ctxOnly, btnOnly){
     const out=[], big=innerWidth*innerHeight/2;
     const pointer = el => /^(pointer|grab)$/.test(getComputedStyle(el).cursor);   // cards show grab
     for (const el of document.body.getElementsByTagName('*')){
@@ -40839,6 +40841,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (r.width<2 || r.height<2 || r.bottom<=0 || r.right<=0 || r.top>=innerHeight || r.left>=innerWidth) continue;
       let ok;
       if (ctxOnly) ok = !(r.width*r.height>big) && (kbCtxEls.has(el) || !!el.oncontextmenu || el.matches('.card, .note'));   // .card and .note: the board and notes grid listen on a parent
+      else if (btnOnly) ok=el.matches(KB_BUTTON);
       else if (fieldsOnly) ok=el.matches(KB_FIELD);
       else if (el.matches(KB_FIELD)) ok=true;
       else if (r.width*r.height>big) ok=false;   // a whole pane is not a target
@@ -40860,17 +40863,26 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const C=KB_HINT_CHARS.replace(not||'', ''); let len=1; while (C.length**len < n) len++;
     return Array.from({length:n}, (_,i)=>{ let s=''; for (let j=0;j<len;j++){ s=C[i%C.length]+s; i=Math.floor(i/C.length); } return s; });
   }
-  function kbHintsOpen(fieldsOnly, ctxOnly){
+  // q: buttons and nothing else (no tickets, links or fields). The view tabs are buttons too and keep the
+  // letters they always had (q p: Projects); no other label starts with one of those.
+  function kbBtnLabels(ts){
+    if (kbSheetOpen()) return kbLabels(ts.length);
+    const own=ts.map(t=>t.el.closest('#viewswitch') && KB_VIEWS.find(([,v])=>v===t.el.dataset.v)?.[0]), n=own.filter(x=>!x).length;
+    const C=KB_HINT_CHARS, first=[...C].filter(c=>!KB_VIEWS.some(([k])=>k===c)); let len=1; while (first.length*C.length**(len-1)<n) len++;
+    let i=0; return own.map(k=>{ if (k) return k; let j=i++, t=''; for (let q=1;q<len;q++){ t=C[j%C.length]+t; j=Math.floor(j/C.length); } return first[j]+t; });
+  }
+  const kbHintText = l => (/^[A-Z]$/.test(l) ? '⇧' : '')+l;   // F, T, D: with Shift (labels are drawn in capitals)
+  function kbHintsOpen(fieldsOnly, ctxOnly, btnOnly){
     kbHintsClose();
-    const ts=kbTargets(fieldsOnly, ctxOnly);
-    if (!ts.length){ kbNote(ctxOnly ? 'No right-click menu on screen' : fieldsOnly ? 'No text field on screen' : 'Nothing clickable on screen'); return; }
+    const ts=kbTargets(fieldsOnly, ctxOnly, btnOnly);
+    if (!ts.length){ kbNote(btnOnly ? 'No button on screen' : ctxOnly ? 'No right-click menu on screen' : fieldsOnly ? 'No text field on screen' : 'Nothing clickable on screen'); return; }
     if (fieldsOnly && ts.length===1){ kbActivate(ts[0], false); return; }
     ts.sort((a,b)=> (Math.round(a.r.top/10)-Math.round(b.r.top/10)) || (a.r.left-b.r.left));
-    const labels=kbLabels(ts.length, ctxOnly ? 'g' : '');   // no label starts with g there, so gg stays free
+    const labels=btnOnly ? kbBtnLabels(ts) : kbLabels(ts.length, ctxOnly ? 'g' : '');   // no label starts with g there, so gg stays free
     const layer=document.createElement('div'); layer.id='kb-hints';
     ts.forEach((t,i)=>{
       t.label=labels[i];
-      t.node=document.createElement('span'); t.node.className='kb-hint'; t.node.textContent=t.label;
+      t.node=document.createElement('span'); t.node.className='kb-hint'; t.node.textContent=kbHintText(t.label);
       t.node.style.left=Math.max(0, Math.min(t.r.left, innerWidth-24))+'px';
       t.node.style.top=Math.max(0, Math.min(t.r.top, innerHeight-16))+'px';
       layer.appendChild(t.node);
@@ -40881,7 +40893,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // letters into the field and the hint would never fire. Esc puts the caret back.
     const back=document.activeElement;
     if (kbTyping(back)) back.blur();
-    kbHints={ ts, typed:'', ctx:!!ctxOnly, back: kbTyping(back) ? back : null };
+    kbHints={ ts, typed:'', ctx:!!ctxOnly, views:!!btnOnly && !kbSheetOpen(), back: kbTyping(back) ? back : null };
   }
   function kbHintsClose(){
     $('#kb-hints')?.remove(); kbHints=null;
@@ -40934,7 +40946,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     for (const t of kbHints.ts){
       const on=t.label.startsWith(kbHints.typed);
       t.node.hidden=!on;
-      if (on) t.node.innerHTML='<b>'+kbHints.typed+'</b>'+t.label.slice(kbHints.typed.length);
+      if (on && !kbHints.typed) t.node.textContent=kbHintText(t.label);
+      else if (on) t.node.innerHTML='<b>'+kbHints.typed+'</b>'+t.label.slice(kbHints.typed.length);
     }
   }
   function kbActivate(t, right){
@@ -40991,6 +41004,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (e.code==='Space'){ kbHintsPeek(true); return; }
       const m=/^Key([A-Z])$/.exec(e.code); if (!m) return;   // by key position, so Alt/Option can stay held
       if (kbHints.ctx && !kbHints.typed && m[1]==='G'){ kbHintsClose(); if (!kbSheetOpen()) kbScroll('y', -Infinity); return; }   // gg
+      // F, T and D (with Shift) are views of their own; a view put away from the bar has no label, but its letter still opens it
+      if (kbHints.views && !kbHints.typed){ const v=KB_VIEWS.find(([k])=>k===(e.shiftKey ? m[1] : m[1].toLowerCase())); if (v){ kbHintsClose(); setView(v[1]); return; } }
       const typed=kbHints.typed+m[1].toLowerCase();
       const left=kbHints.ts.filter(t=>t.label.startsWith(typed));
       if (!left.length) return;   // a typo: keep the hints rather than lose them
@@ -41020,7 +41035,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // Bubble phase and registered last, so every key the app already uses (the journal's
   // letters, '/', '\') has been taken — and preventDefault-ed — before this sees it.
   const KB_G_MS=1200;
-  let kbG=0;   // when 'q' was pressed, for q+view
+  let kbG=0;   // when 'g' was pressed in Explore, for g+view
   let kbGG=0;   // when 'g' found nothing to label, for gg
   let kbSemi=null;   // ; pressed: { f, at, undo } while ; f s may still be under way
   const kbTyping = el => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -41666,6 +41681,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     }
     if (k==='f'){ e.preventDefault(); kbHintsOpen(false); return; }
     if (k==='i'){ e.preventDefault(); kbHintsOpen(true); return; }
+    if (k==='q'){ e.preventDefault(); kbG=0; kbHintsOpen(false, false, true); return; }
     // g: what has a right-click menu (gg still goes to the top). In Explore, where Q hides a card, g picks a view instead
     if (k==='g' && view!=='roam'){ e.preventDefault(); if (kbGG && Date.now()-kbGG<KB_G_MS && !kbSheetOpen()){ kbGG=0; kbNote(null); kbScroll('y', -Infinity); } else { kbG=0; kbViewHints(false); kbHintsOpen(false, true); if (!kbHints) kbGG=Date.now(); } return; }
     // the rest move the page or switch it, which an open sheet should not have happen under it
@@ -41684,7 +41700,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     }
     const half=()=>kbScroller('y').clientHeight/2;
     switch (k){
-      case 'q': case 'g': kbG=Date.now(); kbNote(k+' …  ( ? lists the views )'); kbViewHints(true); break;
+      case 'g': kbG=Date.now();   // in Explore
+         kbNote(k+' …  ( ? lists the views )'); kbViewHints(true); break;
       case 'j': kbScroll('y', 60); break;
       case 'k': kbScroll('y', -60); break;
       // a bigger step than j / k (140 vs 60)
