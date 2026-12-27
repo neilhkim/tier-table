@@ -5829,6 +5829,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     <button id="b-created" class="tbtn" title="Created — every ticket by the day it was made (live, completed and forgotten)">Created</button>
     <button id="b-someday" class="tbtn" title="Someday / Distant — kept forever, never shown or counted elsewhere">Someday</button>
     <button id="b-copylists" class="tbtn" title="Copy lists as plain text: any tier, all active tickets, Someday, Forgotten, Completed, projects, notes…">⧉ Copy</button>
+    <button id="b-llm" class="tbtn" title="Copy every active ticket and project as plain text, with the facts an LLM needs (dates, importance, how long untouched), to paste into a chat of your own. It only goes to the clipboard">⧉ For LLM</button>
     <button id="b-import" class="tbtn" title="Import journal entries, projects, tickets, upcoming, track entries and more from JSON on the clipboard">⤓ Import</button>
     <!-- REMNANT: <button id="b-update" class="tbtn">Forget</button> — the sweep runs on its own every minute -->
     <!-- REMNANT: Save / Load / Clear all buttons — Save and Load now live in Settings ▸ Sync and data; Clear all is gone -->
@@ -21472,7 +21473,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const llm=document.createElement('button'); llm.className='rl-btn proj-llm'; llm.textContent='⧉ Copy for LLM';
     llm.title='Copy every project as plain text — status, tickets, notes and timeline, all in full — to paste into an LLM chat.';
     llm.onclick=e=>{ e.stopPropagation(); copyNoteText(llm, projLLMCopy(projects)); };
-    top.append(rowsBox,sortBox,foldAll,oneBtn,hdrOnly,llm);
+    // the same with every active ticket, or only the short facts
+    const llm2=document.createElement('button'); llm2.className='rl-btn proj-llm'; llm2.textContent='⧉ With tickets…';
+    llm2.title='Copy every active project and ticket together for an LLM chat, in full or short'; llm2.onclick=e=>{ e.stopPropagation(); openLLMCopy(llm2); };
+    top.append(rowsBox,sortBox,foldAll,oneBtn,hdrOnly,llm,llm2);
     if (!only) wrap.append(top);
 
     if (!projects.length){
@@ -23073,6 +23077,78 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const acts=document.createElement('div'); acts.className='actions'; acts.append(go, cancel);
     sh.append(h, list, det, acts); document.body.append(ov); sync();
     addEventListener('keydown', key, true); go.focus();
+  }
+  // ── every active ticket and project, for an LLM ──
+  // Only the data, for a question of your own: what is urgent, what is stale, what to do next. So each
+  // ticket carries its facts (dates against today, importance, days untouched), not only its title.
+  // full: also all that is written on it. The toolbar's filters are left out of it.
+  const llmAgo = ms => { const d=Math.floor((now()-ms)/DAY); return d<1 ? 'today' : d===1 ? 'yesterday' : d+' days ago'; };
+  const llmDay = ymd => { const d=Math.round((Date.parse(ymd)-Date.parse(ymdToday()))/DAY); return ymd+' ('+(d===0 ? 'today' : d===1 ? 'tomorrow' : d>0 ? 'in '+d+' days' : d===-1 ? '1 day ago' : -d+' days ago')+')'; };
+  function llmTicketFacts(t){
+    const m=[], cat=allCats().find(c=>c.key===t.category), at=shortlist.findIndex(id=>String(id)===String(t.id)), e=effortFrom(t), mom=recById(t.parentId);
+    for (const k of (t.special||[])) if (SPECIALS[k]) m.push(SPECIALS[k].name.toLowerCase()+(k==='waiting' && (t.waitingOn||'').trim() ? ' on '+t.waitingOn.trim() : ''));
+    if (at>=0) m.push('short list #'+(at+1));
+    if (t.project) m.push('project "'+t.project+'"'+(isNextAction(t) ? ', its next action' : ''));
+    if (mom && !isProject(mom)) m.push('part of "'+firstLine(mom.text)+'"');
+    if (ticketDue(t)) m.push('due '+llmDay(ticketDue(t)));
+    if (t.doOn) m.push('planned for '+llmDay(t.doOn)+(t.doAt ? ' '+t.doAt : ''));
+    if (t.highlight) m.push('starred');
+    if (t.emImportance) m.push('importance '+t.emImportance);
+    if (t.emUrgency) m.push('urgency '+t.emUrgency);
+    if (e) m.push('effort '+(EFFORT_LABELS[e]||e));
+    if (t.willing) m.push('willingness '+t.willing);
+    if (t.action==='undefined') m.push('first physical step not defined');
+    if (t.progress>0) m.push(t.progress+'% done');
+    if (cat) m.push('category '+cat.label);
+    if ((t.tags||[]).length) m.push(t.tags.map(g=>'#'+g).join(' '));
+    if (t.createdAt) m.push('created '+llmAgo(t.createdAt));
+    if (t.lastTouched) m.push('last touched '+llmAgo(t.lastTouched));
+    return m.join(' · ');
+  }
+  function llmProjShort(p){
+    const pt=projectTicketOf(p), pri=PRIORITIES.find(x=>x.key===p.priority), cat=allCats().find(c=>c.key===p.category), nx=projectNextAction(p), ch=projChangedAt(p), cr=projCreatedAt(p);
+    const m=['importance '+(pri ? pri.label.toLowerCase() : 'not set'), projProgress(p)+'% done', projectMembers(p.name).length+' open tickets', projectCompleted(p.name).length+' completed'];
+    if (p.due) m.push('due '+llmDay(p.due));
+    if (cat) m.push('category '+cat.label);
+    if (pt && (pt.special||[]).includes('waiting')) m.push('waiting'+((pt.waitingOn||'').trim() ? ' on '+pt.waitingOn.trim() : ''));
+    if (cr) m.push('started '+llmAgo(cr));
+    if (ch) m.push('last sign of life '+llmAgo(ch));
+    return ['### '+p.name, m.join(' · '), 'Next action: '+(nx ? firstLine(nx.text) : '(none chosen)'), 'Done when: '+((p.dod||'').trim() || '(not written)')].join('\n');
+  }
+  // what: 'both', 'tickets' or 'projects'
+  function llmActiveText(what, full){
+    const live=tasks.filter(t=>hasTitle(t) && !isNote(t) && !isProject(t)), withP=what!=='tickets', withT=what!=='projects', out=[];
+    const seen=new Set(live.map(t=>String(t.id))); seen.left=Infinity;   // each has a place of its own below; nothing is cut
+    out.push('My active '+(what==='both' ? 'tickets ('+live.length+') and projects ('+projects.length+')' : withT ? 'tickets ('+live.length+')' : 'projects ('+projects.length+')')+'. Today is '+new Date(now()).toLocaleDateString('en-US',{ weekday:'long' })+', '+ymdToday()+'.');
+    if (withT) out.push('Tickets are grouped by tier: S is the highest, then A to E; Backlog has no tier yet. Inside a tier the first comes first.');
+    if (withP) out.push('Projects are listed by rank, the first being the highest.');
+    if (withP){
+      out.push('', '# Projects');
+      if (!projects.length) out.push('', '(none)');
+      for (const p of projects) out.push('', ...(full ? [llmProjShort(p), projLLMText(p, seen).split('\n').slice(1).filter(l=>!/^(Next action: |Status: )/.test(l)).join('\n').replace(/^Definition of done:\n(?: {2}.*\n|\n(?= {2}))*/, '')] : [llmProjShort(p)]));
+    }
+    if (withT){
+      out.push('', '# Tickets');
+      if (!live.length) out.push('', '(none)');
+      for (const k of [...TIER_UNIVERSE, null]){
+        const list=live.filter(t=>k ? t.tier===k : !TIER_UNIVERSE.includes(t.tier)).sort((a,b)=>a.order-b.order); if (!list.length) continue;
+        out.push('', '## '+(k ? 'Tier '+k : 'Backlog')+' ('+list.length+')');
+        for (const t of list){
+          out.push('- '+firstLine(t.text)+' — '+llmTicketFacts(t));
+          // what is written on a project's ticket is under its project already
+          if (full && !(withP && t.project && findProject(t.project))) out.push(...deepText(t, seen).flatMap(l=>l.split('\n')).map(l=>l.trim() ? '    '+l : ''));
+        }
+      }
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n')+'\n';
+  }
+  // a rough size, for a model with a small window: about 4 letters a token, Korean about 1.5
+  const llmTokens = s => { let w=0; for (let i=0;i<s.length;i++) w+=s.charCodeAt(i)>0x2e7f ? 1/1.5 : .25; return w<950 ? Math.max(10, Math.round(w/10)*10)+'' : w<9500 ? (w/1000).toFixed(1)+'k' : Math.round(w/1000)+'k'; };
+  function openLLMCopy(btn){
+    const r=btn.getBoundingClientRect();
+    openCtxMenu(r.left, r.bottom+4, [['both',true,'Tickets + projects, in full'],['both',false,'Tickets + projects, short'],['tickets',true,'Tickets, in full'],['tickets',false,'Tickets, short'],['projects',true,'Projects, in full'],['projects',false,'Projects, short']].map(([w,full,l])=>{
+      const text=llmActiveText(w, full);
+      return { label:'⧉ '+l+' (~'+llmTokens(text)+' tokens)', fn:()=>navigator.clipboard.writeText(text).then(()=>selToast('Copied: '+l.toLowerCase()), ()=>selToast('Could not copy')) }; }));
   }
   // ── import from JSON ──
   // Text on the clipboard → a list of what is in it → the items ticked are added. One paste can hold
@@ -37715,6 +37791,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   $('#b-created').onclick=()=>openDrawer('created');
   $('#b-copylists').onclick=()=>openCopyLists();
   $('#b-import').onclick=()=>openImport();
+  $('#b-llm').onclick=e=>openLLMCopy(e.currentTarget);
   // ── the toolbar handle ──
   // Draggable, and wherever it ends up the toolbar lays itself out around it rather than
   // underneath it. Its home is the top-right corner; a double-click puts it back there.
