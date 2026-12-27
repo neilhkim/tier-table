@@ -196,6 +196,8 @@
   #roam-view .rm-knob{ position:relative; width:46px; height:46px; border-radius:13px; background:var(--ink); opacity:.8; transition:transform .16s cubic-bezier(.2,.8,.2,1), opacity .16s; pointer-events:none; }
   #roam-view .rm-stick.on{ border-color:var(--v-roam); } #roam-view .rm-stick.on .rm-knob{ opacity:1; transition:opacity .16s; }
   #roam-view .rm-pad{ right:14px; grid-template-columns:repeat(3,56px); gap:9px 8px; transition:opacity .16s; }
+  #roam-view:not(.in-deep) .rm-look{ display:none; } @media (pointer:coarse){ #roam-view .rm-look{ display:none; } }
+  #roam-view .rm-free{ display:none; position:absolute; top:60px; left:50%; transform:translateX(-50%); padding:6px 12px; border-radius:999px; background:color-mix(in srgb, var(--bg) 80%, transparent); color:var(--ink); font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; pointer-events:none; } #roam-view.looking .rm-free{ display:block; } @media (max-width:700px){ #roam-view .rm-free{ top:138px; } }
   #roam-view .rm-pad.off{ opacity:.38; }
   #roam-view .rm-leap{ display:none; position:absolute; right:14px; bottom:calc(232px + env(safe-area-inset-bottom, 0px)); gap:8px; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
   #roam-view .rm-pb{ width:56px; height:56px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--surface); color:var(--ink); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; cursor:pointer; touch-action:none; -webkit-tap-highlight-color:transparent; }
@@ -11245,11 +11247,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // the keys and the hint for the way you are exploring
   function rmHints(){
     const box=$('#roam-view .rm-keys'), el=(t,c,x)=>{ const e=document.createElement(t); if (c) e.className=c; if (x!=null) e.textContent=x; return e; }, deep=rmMode==='deep', L=inLand(), Y=inSky(); box.replaceChildren();
-    const rows=Y ? [[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['Mouse'],'look around · Esc lets it go, a click takes it back']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
-      ...(L ? [[['N'],rmNotes ? 'show tickets' : 'show Reference notes']] : []),[['Shift'],'run'],...(L ? [[['W','W'],'dash: tap any direction twice'],[['Space'],'jump']] : []),[['↵'],'open'],[['F'],'pick up · put down'],...(rmRN() ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['M'],(rmRN() ? 'notes' : 'tickets')+' wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),...(L ? [[['Click map'],'see it large']] : []),[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']];
+    const rows=Y ? [[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['V'],'mouse look on · off (a click turns it on, Esc off)'],[['Drag'],'look around without it']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
+      ...(L ? [[['N'],rmNotes ? 'show tickets' : 'show Reference notes']] : []),[['Shift'],'run'],...(L ? [[['R'],'dash'],[['Space'],'jump'],[['B'],'stuck? back to a safe spot nearby']] : []),[['↵'],'open'],[['F'],'pick up · put down'],...(rmRN() ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['M'],(rmRN() ? 'notes' : 'tickets')+' wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),...(L ? [[['Click map'],'see it large']] : []),[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']];
     for (const [ks,l] of rows){ const row=el('div','rm-key'); for (const k of ks) row.append(el('kbd','',k)); row.append(el('span','',l)); box.append(row); }
     $('#roam-view .rm-hint').textContent = Y && rmNotes ? (rmTouch() ? 'Swipe up for the next note, sideways for another category. ' : 'W or ↑ flies to the next note, A and D to another category. ')+'The ones read longest ago come first; stopping at one for a moment counts as reading it.' : Y ? (rmTouch() ? 'Swipe up for the next card, sideways for another constellation. Or use the dial, or tap a card.' : 'W or ↑ flies to the next card, S or ↓ back, A and D to another constellation. Hold to keep flying. Enter opens the card.') : rmTouch() ? (deep ? 'Walk and step aside with the dial, push it all the way to run. Drag the view to look around.' : L ? 'Walk with the dial, and see whom you come across.' : 'Walk with the dial, or tap a ticket to go to it.')
-      : deep ? 'W A S D to walk and step aside, the mouse to look around, Shift to run, Space to jump, two quick taps to dash. Enter opens the ticket beside you.' : L ? 'Walk with the arrow keys, WASD or HJKL, Shift to run, Space to jump, two quick taps to dash. Enter opens the ticket beside you.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.';
+      : deep ? 'W A S D to walk and step aside, V or a click to look with the mouse and V or Esc to have it back, Shift to run, R to dash, Space to jump. Enter opens the ticket beside you.' : L ? 'Walk with the arrow keys, WASD or HJKL, Shift to run, R to dash, Space to jump. Enter opens the ticket beside you.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.';
     if (L && rmNotes){ const h=$('#roam-view .rm-hint'); h.textContent=h.textContent.replace('the ticket beside you','the note beside you')+' Stopping beside a note for a moment counts as reading it.'; }
   }
   function renderRoam(){
@@ -11271,9 +11273,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const tm=mk('button','rm-shuf rm-time','Pause'); tm.onclick=()=>{ tm.blur(); rmTime(); };
       const hid=mk('button','rm-shuf rm-hid',''); hid.title='Bring back every ticket hidden from Explore'; hid.onclick=()=>{ hid.blur(); if (rm.undo?.hide) rm.undo=null; document.getElementById('cat-undo')?.remove(); rmBack([...rm.gone.values()]); };
       const nw=mk('button','rm-shuf rm-new','New island'); nw.title='Start over on another island, with every ticket hidden again'; nw.onclick=()=>{ nw.blur(); ldNew(); };
+      const sp=mk('button','rm-shuf rm-new','Respawn ▾'); sp.title='Stuck, or lost? Go to a safe spot nearby  ( B ), a random place, or a place you set'; sp.onclick=()=>{ sp.blur(); const q=sp.getBoundingClientRect(); ldSpawnMenu(q.left, q.bottom+4); };
+      const lk=mk('button','rm-shuf rm-look','Mouse look'); lk.title='Turn with the mouse  ( V to start and stop, Esc stops too )'; lk.onclick=()=>{ lk.blur(); ldLook(); };
       const wh=mk('div','rm-lay rm-what'); wh.setAttribute('role','group'); wh.setAttribute('aria-label','Tickets or Reference notes');
       for (const [k,l,t] of [['t','Tickets','Explore among your tickets'],['n','Notes','Explore among your Reference notes; Sky shows those read longest ago first']]){ const b=mk('button','',l); b.dataset.w=k; b.title=t+'  ( N switches )'; b.onclick=()=>{ b.blur(); skWhat(k==='n'); }; wh.append(b); }
-      bar.append(md, wh, lay, sh, wa, tm, gap, nw, hid, mk('span','rm-seen'));
+      bar.append(md, wh, lay, sh, wa, tm, gap, lk, sp, nw, hid, mk('span','rm-seen'));
       const cap=mk('div','rm-cap'), tx=mk('div','rm-cap-tx'), ti=mk('div','rm-cap-t'), me=mk('div','rm-cap-m'); { const row=mk('div','rm-cap-r'); row.append(mk('span','rm-cap-p'), me); tx.append(ti, row, mk('div','rm-cap-n')); }
       tx.setAttribute('aria-live','polite');
       const cb=(cls,txt,key,title,fn)=>{ const b=mk('button','btn'+cls,txt); b.title=title+'  ( '+key+' )'; b.setAttribute('aria-label', title); b.append(mk('kbd','',key==='Enter'?'↵':key)); b.onclick=()=>{ b.blur(); fn(); }; return b; };
@@ -11563,7 +11567,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const [ic,l,fn] of [['»','Dash',()=>ldDash()],['⤒','Jump',ldJump]]){ const b=mk('button','rm-pb'); b.type='button'; b.setAttribute('aria-label', l); b.append(mk('i','',ic), mk('span','',l));
       b.addEventListener('pointerdown', e=>{ e.preventDefault(); b.classList.add('on'); fn(); }); for (const t of ['pointerup','pointercancel','pointerleave']) b.addEventListener(t, ()=>b.classList.remove('on')); b.addEventListener('touchend', e=>e.preventDefault(), { passive:false }); leap.append(b); }
     for (const el of [st, pad, leap]) el.addEventListener('contextmenu', e=>e.preventDefault());
-    root.append(st, pad, leap);
+    root.append(st, pad, leap, mk('div','rm-free','V or Esc to use the pointer'));
   }
   function rmPointer(cv){
     const at=new Map(); let pinch=null;
@@ -11611,16 +11615,16 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (view!=='roam' || !rm.built) return;
     if (e.key==='Shift') rm.fast=true;
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    const Y=inSky(), G=inLand(), d=RM_KEYS[e.code] || (Y && e.code==='Space' ? (e.shiftKey?'d':'u') : null), act=G && e.code==='Space' ? 'jump' : e.shiftKey || (Y && /^Key[MF]$/.test(e.code)) ? null : { Digit1:'rooms', Digit2:'land', Digit3:'deep', Digit4:'sky', KeyC:'done', KeyX:'del', Delete:'del', KeyZ:'undo', KeyM:'wander', KeyF:'carry', KeyQ:'hide', ...((Y || G) && { KeyN:'what' }), KeyP:'time', Space:'time', Escape:rm.carry ? 'cancel' : rm.big ? 'map' : null }[e.code]; if (!d && !act && e.key!=='Enter') return;
+    const Y=inSky(), G=inLand(), d=RM_KEYS[e.code] || (Y && e.code==='Space' ? (e.shiftKey?'d':'u') : null), act=G && e.code==='Space' ? 'jump' : G && e.code==='KeyR' ? 'dash' : e.shiftKey || (Y && /^Key[MF]$/.test(e.code)) ? null : { Digit1:'rooms', Digit2:'land', Digit3:'deep', Digit4:'sky', KeyC:'done', KeyX:'del', Delete:'del', KeyZ:'undo', KeyM:'wander', KeyF:'carry', KeyQ:'hide', ...((Y || G) && { KeyN:'what' }), ...(G && { KeyB:'safe' }), ...(rmMode==='deep' && { KeyV:'look' }), KeyP:'time', Space:'time', Escape:rm.carry ? 'cancel' : rm.big ? 'map' : null }[e.code]; if (!d && !act && e.key!=='Enter') return;
     const el=document.activeElement;
     if (kbTyping(el) || kbSheetOpen() || kbHints || kbSemi || kbMarkPend || $('#gm-ov') || (kbG && Date.now()-kbG<KB_G_MS)) return;
     if (d && e.code==='Space' && el?.closest('button, a, [role="button"]')) return;
     if (d){ e.preventDefault(); e.stopImmediatePropagation(); rm.keys.add(d); rm.fast=e.shiftKey; if (G && !e.repeat) ldTap(d); if (Y && !e.repeat){ skMove(d); sk.hold={ d, t:performance.now()+260 }; } rmKick(); return; }
     if ((act==='jump' || (act==='time' && e.code==='Space')) && el?.closest('button, a, [role="button"]')) return;   // Space presses a focused button
-    if (act){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) /^(rooms|land|deep|sky)$/.test(act) ? rmSetMode(act) : act==='what' ? skWhat(!rmNotes) : act==='map' ? (rm.big=false, rmKick()) : act==='carry' ? rmCarry() : act==='hide' ? rmHide() : act==='jump' ? ldJump() : act==='time' ? rmTime() : act==='cancel' ? rmPut(true) : act==='wander' ? rmSetWander(!rmWander) : act==='undo' ? rmUndo() : rmAct(act); return; }
+    if (act){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) /^(rooms|land|deep|sky)$/.test(act) ? rmSetMode(act) : act==='what' ? skWhat(!rmNotes) : act==='map' ? (rm.big=false, rmKick()) : act==='carry' ? rmCarry() : act==='hide' ? rmHide() : act==='jump' ? ldJump() : act==='dash' ? ldDash() : act==='safe' ? ldRespawn('near') : act==='look' ? ldLook() : act==='time' ? rmTime() : act==='cancel' ? rmPut(true) : act==='wander' ? rmSetWander(!rmWander) : act==='undo' ? rmUndo() : rmAct(act); return; }
     if (rm.near && !e.repeat && !el?.closest('button, a, [role="button"]')){ e.preventDefault(); e.stopImmediatePropagation(); rmOpen(rm.near); }
   }, true);
-  window.addEventListener('keyup', e=>{ if (e.key==='Shift') rm.fast=false; const d=RM_KEYS[e.code]; if (d) rm.keys.delete(d); if (e.code==='Space'){ rm.keys.delete('u'); rm.keys.delete('d'); } }, true);
+  window.addEventListener('keyup', e=>{ if (e.key==='Shift') rm.fast=false; const d=RM_KEYS[e.code]; if (d) rm.keys.delete(d); if (e.code==='Space' && inSky()){ rm.keys.delete('u'); rm.keys.delete('d'); } }, true);
   window.addEventListener('blur', ()=>{ rm.keys.clear(); rm.fast=false; });
   window.addEventListener('pagehide', ()=>{ if (rm.inLand) ldSave(); });
 
@@ -11801,7 +11805,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     land=ldMake(o.seed, o.N, o.cap); const N=land.N, obj=v=>v && typeof v==='object' && !Array.isArray(v) ? v : {};
     Object.assign(land, { spotOf:obj(o.spots), at:obj(o.at), met:new Set(Array.isArray(o.met)?o.met:[]), found:new Set(Array.isArray(o.found)?o.found:[]), mask:new Uint8Array(N*N), expl:0, rev:null, place:null, dirty:true });
-    const m=Array.isArray(o.me) && o.me.every(Number.isFinite) && !ldBlocked(land,o.me[0]/LT,o.me[1]/LT,.18) ? o.me : land.start; land.me=m.slice();
+    const m=Array.isArray(o.me) && o.me.every(Number.isFinite) && !ldBlocked(land,o.me[0]/LT,o.me[1]/LT,.18) ? o.me : land.start; land.me=m.slice(); land.home=Array.isArray(o.home) && o.home.length===3 && o.home.every(Number.isFinite) ? o.home : null;
     if (typeof o.fog==='string') try{
       const s=atob(o.fog), n=Math.ceil(N/2), raw=new Uint8Array(N*N); for (let y=0;y<N;y++) for (let x=0;x<N;x++){ const b=(y>>1)*n+(x>>1); raw[y*N+x]=(s.charCodeAt(b>>3)>>(b&7))&1 ? 255 : 0; }
       for (let y=1;y<N-1;y++) for (let x=1;x<N-1;x++){ let t=0; for (let j=-1;j<2;j++) for (let i=-1;i<2;i++) t+=raw[(y+j)*N+x+i]; const v=land.mask[y*N+x]=Math.min(255,t/9*1.15); if (v>110 && land.reach[y*N+x]) land.expl++; }
@@ -11816,7 +11820,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (live.size && Object.keys(land.spotOf).length>live.size*2+60){ for (const o of [land.spotOf, land.at]) for (const id in o) if (!live.has(id)) delete o[id]; for (const id of [...land.met]) if (!live.has(id)) land.met.delete(id); land.taken=null; }
     let s=''; for (const v of b) s+=String.fromCharCode(v);
     if (rm.inLand) land.me=[rm.me.x,rm.me.y,rm.ang];
-    try{ localStorage.setItem(LD_KEY, JSON.stringify({ v:LD_V, seed:land.seed, N, cap:land.cap, me:land.me.map(v=>+v.toFixed(2)), spots:land.spotOf, at:land.at, met:[...land.met], found:[...land.found], fog:btoa(s) })); }catch(_){ }
+    try{ localStorage.setItem(LD_KEY, JSON.stringify({ v:LD_V, seed:land.seed, N, cap:land.cap, me:land.me.map(v=>+v.toFixed(2)), spots:land.spotOf, at:land.at, ...(land.home && { home:land.home.map(v=>+v.toFixed(2)) }), met:[...land.met], found:[...land.found], fog:btoa(s) })); }catch(_){ }
     land.saved=performance.now();
   }
   // where a ticket is: where you put it down, else the spot it was given the first time
@@ -11856,9 +11860,25 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (inLand()) ldSave();
     const kind=x=>x==='deep' ? 'land' : x; if (kind(m)!==kind(rmMode)){ rm.nodes.clear(); rm.near=rm.hover=rm.carry=null; rm.trail.length=0; rm.puffs.length=0; rm.tw=0; rm.inLand=sk.on=false; $('#roam-view .rm-cv').style.cursor=''; }
     rmMode=m; rmSave(); rm.target=rm.path=rm.hold=null; rm.keys.clear(); rm.big=false; ldUnlock(); rm.relock=false; rm.walked=false; rm.snap=rm.dash=rm.sd=null; rm.jz=rm.jv=rm.jump=0; $('#roam-view .rm-hint').classList.remove('off');
-    rmBar(); rmHints(); rmArrange(); rmKick(); if (m==='deep') ldLock();
+    rmBar(); rmHints(); rmArrange(); rmKick(); 
   }
   const ldUnlock = () => { if (document.pointerLockElement){ rm.relock=true; document.exitPointerLock(); } };
+  // Back on open ground: 'near' the closest free spot, 'random' anywhere, 'start' where the island began, 'home' the place you set.
+  function ldFree(x, y){ if (ldBlocked(land,x,y,.5) || land.hid[(y|0)*land.N+(x|0)]>=0 || !land.reach[(y|0)*land.N+(x|0)]) return false; for (const n of rm.nodes.values()) if (Math.hypot(n.x/LT-x,n.y/LT-y)<.9) return false; return true; }
+  function ldRespawn(how){
+    if (!land || !inLand()) return; const me=rm.me, w=land; let p=null;
+    if (how==='home' && w.home) p=w.home.slice(); else if (how==='start') p=w.start.slice();
+    else if (how==='random'){ for (let i=0;i<400 && !p;i++){ const k=w.tiles[Math.floor(Math.random()*w.tiles.length)], x=k%w.N+.5, y=(k/w.N|0)+.5; if (ldFree(x,y)) p=[x*LT,y*LT]; } }
+    if (!p){ let bd=1e9; const cx=me.x/LT, cy=me.y/LT; for (const k of w.tiles){ const x=k%w.N+.5, y=(k/w.N|0)+.5, d=Math.hypot(x-cx,y-cy); if (d<bd && d>.6 && ldFree(x,y)){ bd=d; p=[x*LT,y*LT]; } } }
+    p ||= w.start.slice();
+    rm.path=rm.target=rm.hold=rm.snap=rm.dash=rm.sd=rm.faceTo=null; rm.jz=rm.jv=rm.jump=0; rm.trail.length=0;
+    Object.assign(me, { x:p[0], y:p[1], vx:0, vy:0 }); if (p[2]!=null) rm.ang=p[2]; rm.pitch=0; rm.eye=ldZ(me.x,me.y)+1.2; rm.cam.x=me.x; rm.cam.y=me.y-ldZ(me.x,me.y)*LT*LOB;
+    if (!rmStill()){ rm.puffs.push({ x:me.x, y:me.y, t:performance.now(), c:'var(--ink)', ring:true }); } land.place=null; land.saved=0; rmKick();
+  }
+  function ldSpawnMenu(x, y){
+    openCtxMenu(x, y, [ { label:'A safe spot nearby', icon:'⌖', key:'b', fn:()=>ldRespawn('near') }, { label:'A random place', icon:'⤨', fn:()=>ldRespawn('random') }, { label:'Where the island began', icon:'⚑', fn:()=>ldRespawn('start') },
+      ...(land?.home ? [{ label:'My place', icon:'⌂', fn:()=>ldRespawn('home') }] : []), { label:land?.home ? 'Make this my place instead' : 'Make this my place', icon:'⌂', fn:()=>{ land.home=[rm.me.x,rm.me.y,rm.ang]; ldSave(); selToast('This is your place now: Respawn ▸ My place'); } } ]);
+  }
   function ldNew(){
     ldSave(); let was=null; try{ was=localStorage.getItem(LD_KEY); localStorage.removeItem(LD_KEY); }catch(_){ }
     land=null; rm.inLand=false; rmArrange(); ldSave(); rmKick();
@@ -12066,21 +12086,22 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   }
   const ldTurn=(a,b)=>((b-a+Math.PI)%6.28319+6.28319)%6.28319-Math.PI;
   // Moving is crisp: full speed at once, a dead stop, and a tap is one whole step — Land keeps you on
-  // a fine grid. Two quick taps of a direction dash; Space jumps, on foot or on the run.
+  // a fine grid. R dashes the way you are going; Space jumps, on foot or on the run.
   const LD_STEP=20;   // px of one step, half a tile
-  const ldDir = d => { const f=d==='u'?1:d==='d'?-1:0, s=d==='r'?1:d==='l'?-1:0; if (rmMode!=='deep') return [s,-f]; const c=Math.cos(rm.ang), q=Math.sin(rm.ang); return [c*f-q*s, q*f+c*s]; };
   function ldTap(d){
-    const t=performance.now(); if (rm.tapD===d && t-rm.tapT<240){ rm.tapD=null; ldDash(ldDir(d)); } else { rm.tapD=d; rm.tapT=t; }
     rm.tap=d; ldRelock();   // a tap shorter than a frame still counts
   }
   function ldDash(v){
     const t=performance.now(); if (t<(rm.dashNext||0)) return;
-    if (!v){ const J=rm.stick, m=J ? Math.hypot(J.x,J.y) : 0, a=rm.ang; v = m>.1 ? (rmMode==='deep' ? [(Math.cos(a)*-J.y-Math.sin(a)*J.x)/m, (Math.sin(a)*-J.y+Math.cos(a)*J.x)/m] : [J.x/m,J.y/m]) : [Math.cos(a),Math.sin(a)]; }
-    rm.dash={ x:v[0], y:v[1], end:t+150 }; rm.dashNext=t+360; rm.path=rm.target=rm.snap=null; rmKick();
+    if (!v){ const on=k=>rm.keys.has(k)?1:0, kx=on('r')-on('l'), ky=on('d')-on('u'), J=rm.stick || (kx||ky ? { x:kx, y:ky } : null), m=J ? Math.hypot(J.x,J.y) : 0, a=rm.ang; v = m>.1 ? (rmMode==='deep' ? [(Math.cos(a)*-J.y-Math.sin(a)*J.x)/m, (Math.sin(a)*-J.y+Math.cos(a)*J.x)/m] : [J.x/m,J.y/m]) : [Math.cos(a),Math.sin(a)]; }
+    rm.dash={ x:v[0], y:v[1] }; rm.dashNext=t+360; rm.path=rm.target=rm.snap=null; rmKick();
   }
   function ldJump(){ rm.jump=performance.now(); rmKick(); }
   // the mouse stays with the view when a sheet closes, until you let it go with Esc
-  function ldLock(){ if (rmMode!=='deep' || rmTouch() || document.pointerLockElement) return; try{ $('#roam-view .rm-cv').requestPointerLock()?.catch?.(()=>{}); }catch(_){ } }
+  function ldLock(again){ if (view!=='roam' || rmMode!=='deep' || document.pointerLockElement) return;
+    try{ $('#roam-view .rm-cv').requestPointerLock()?.catch?.(()=>{ if (!again) setTimeout(()=>ldLock(true), 1400); }); }catch(_){ } }   // right after an Esc the browser says no for a second
+  function ldLook(){ if (document.pointerLockElement){ rm.relock=false; document.exitPointerLock(); } else ldLock(); }
+  function ldLookShow(){ const on=!!document.pointerLockElement; $('#roam-view').classList.toggle('looking', on); $('#roam-view .rm-look')?.classList.toggle('on', on); }
   function ldRelock(){ if (!rm.relock) return; rm.relock=false; ldLock(); }
   function landStep(dt, t){
     const { me, cam }=rm, still=rmStill(), ease=k=>still ? 1 : 1-Math.exp(-dt*k), deep=rmMode==='deep'; let busy=LG.more;
@@ -12090,7 +12111,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const K=rm.keys, tap=rm.tap, on=k=>K.has(k)||tap===k?1:0, run=rm.fast; rm.tap=null; let keyed=false; const J=rm.stick, jm=J ? Math.hypot(J.x,J.y) : 0, V=deep ? (run||jm>.94 ? 440 : 240) : (run||jm>.94 ? 590 : 330); let wx=0, wy=0, stop=false;
     { let f=on('u')-on('d'), q=on('r')-on('l'), v=V; if (jm>.1){ f=-J.y; q=J.x; v*=Math.min(1,.3+jm*.75); } else keyed=!!(f||q);
       if (f||q){ const l=Math.hypot(f,q), c=Math.cos(rm.ang), z=Math.sin(rm.ang); if (deep){ wx=(c*f-z*q)/l*v; wy=(z*f+c*q)/l*v; } else { wx=q/l*v; wy=-f/l*v; } rm.path=rm.target=null; } }
-    if (rm.dash){ if (t>rm.dash.end) rm.dash=null; else { wx=rm.dash.x*1250; wy=rm.dash.y*1250; keyed=false; } }
+    if (rm.dash){ rm.dash.end ||= t+150; if (t>rm.dash.end) rm.dash=null; else { wx=rm.dash.x*1250; wy=rm.dash.y*1250; keyed=false; } }
     // letting go finishes the step under way: to the next line of the grid from above, to a whole step in 3D
     if (keyed){ const w=[wx/V,wy/V]; if (!rm.sd || Math.hypot(w[0]-rm.sd[0],w[1]-rm.sd[1])>.3) rm.sl=0; rm.sd=w; rm.snap=null; }
     else if (rm.sd){ const [a,b]=rm.sd, S=LD_STEP, to=(p,w)=>Math.abs(w)<.01 ? p : (w>0 ? Math.ceil(p/S-.02) : Math.floor(p/S+.02))*S, rest=S-(rm.sl||0)%S; rm.sd=null; if (!wx && !wy && !rm.path && !rm.target) rm.snap=deep ? { x:me.x+a*rest, y:me.y+b*rest, end:t+120, v:V } : { x:to(me.x,a), y:to(me.y,b), end:t+120, v:V }; }
@@ -12108,6 +12129,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     { const k=rm.target && rm.target.far && !stop ? ease(12) : 1; me.vx+=(wx-me.vx)*k; me.vy+=(wy-me.vy)*k; } const sp=Math.hypot(me.vx,me.vy), ox=me.x, oy=me.y;
     if (sp>2){
       if (rm.target && rm.target.far){ me.x+=me.vx*dt; me.y+=me.vy*dt; } else ldMove(me.vx*dt, me.vy*dt);
+      if (deep && !(rm.target && rm.target.far)) for (const n of rm.nodes.values()){ if (n===rm.carry) continue; const a=me.x-n.x, b=me.y-n.y, d=Math.hypot(a,b), R=25; if (d<R && d>.01){ const c=(me.x-ox)*b-(me.y-oy)*a, q=(c<0?-1:1)*Math.min(R-d,8), x=n.x+a/d*R+b/d*q, y=n.y+b/d*R-a/d*q; if (!ldBlocked(land,x/LT,y/LT,.24)){ me.x=x; me.y=y; } } }   // figures are solid: you slide round them
       busy=true; const went=Math.hypot(me.x-ox,me.y-oy); if (went<sp*dt*.2){ me.vx*=.5; me.vy*=.5; rm.stall=(rm.stall||0)+dt; if (rm.stall>.35 && !rm.hold){ rm.target=rm.path=null; rm.stall=0; } } else rm.stall=0;
       if (sp>30){ rm.walked=true; if (!deep){ rm.ang=Math.atan2(me.vy,me.vx); } }
       rm.steps=(rm.steps||0)+went; rm.sl=(rm.sl||0)+went; if (!still && !deep) rm.trail.push([me.x,me.y,t]);
@@ -12122,7 +12144,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     { const v=still || !deep ? 0 : rm.dash ? 1 : run && sp>250 ? .5 : 0, q=v-(rm.kick||0); if (Math.abs(q)>.01){ rm.kick=(rm.kick||0)+q*ease(18); busy=true; } else rm.kick=v; }   // the view widens as you speed up
     if (deep && busy) rm.skyT=(rm.skyT||0)+dt;
     const gz=ldZ(me.x,me.y), c=deep ? 1 : ease(rm.target&&rm.target.far?14:32), py=me.y-gz*LT*LOB; cam.x+=(me.x-cam.x)*c; cam.y+=(py-cam.y)*c; if (Math.hypot(me.x-cam.x,py-cam.y)>.3) busy=true; else { cam.x=me.x; cam.y=py; }
-    { const e=gz+1.2-(rm.eye??gz+1.2); if (Math.abs(e)>.004){ rm.eye+=e*ease(26); busy=true; } else rm.eye=gz+1.2; rm.bob=(rm.jz||0)+(still ? 0 : (rm.jz ? 0 : Math.abs(Math.sin(rm.steps/24))*.055*Math.min(1,sp/200))-(thud<1 ? Math.sin(thud*Math.PI)*.17 : 0)); }
+    { const e=gz+1.2-(rm.eye??gz+1.2); if (Math.abs(e)>.004){ rm.eye=Math.max(rm.eye+e*ease(26), gz+1); busy=true; } else rm.eye=gz+1.2; rm.bob=(rm.jz||0)+(still ? 0 : (rm.jz ? 0 : Math.abs(Math.sin(rm.steps/24))*.055*Math.min(1,sp/200))-(thud<1 ? Math.sin(thud*Math.PI)*.17 : 0)); }
     if (rm.carry){ const n=rm.carry, l=Math.hypot(rm.face.x,rm.face.y)||1, r=deep?46:29, x=me.x+rm.face.x/l*r, y=me.y+rm.face.y/l*r, q=deep?1:ease(20); if (Math.hypot(x-n.x,y-n.y)>.4){ n.x+=(x-n.x)*q; n.y+=(y-n.y)*q; busy=true; } }
     for (const n of rm.nodes.values()) if (n.back && n!==rm.carry){ const q=ease(9); n.x+=(n.tx-n.x)*q; n.y+=(n.ty-n.y)*q; busy=true; if (Math.hypot(n.tx-n.x,n.ty-n.y)<.5){ n.x=n.tx; n.y=n.ty; n.back=false; } }
     if (!(rm.target && rm.target.far) || Math.hypot(rm.target.x-me.x,rm.target.y-me.y)<200) ldReveal();
@@ -12471,15 +12493,18 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
 
   // ── looking around in 3D ── drag to look; or click the ground and the mouse itself looks, until Esc
   function ldPointer(cv){
+    // Now and then a browser reports one mouse move of hundreds of pixels that never happened, which
+    // flung the view round: a move far out of line with the ones before it is left out, and so are the first after locking.
+    let since=0, avg=0; const jolt=e=>{ const m=Math.hypot(e.movementX,e.movementY), bad=e.timeStamp-since<60 || m>400 || (m>90 && m>6*(avg+5)); avg=avg*.6+Math.min(m,150)*.4; return bad; };
     let id=null, x=0, y=0, moved=0; const locked=()=>document.pointerLockElement===cv, look=(dx,dy,s)=>{ rm.ang+=dx*s; rm.pitch=lclamp(rm.pitch-dy*s,-.95,.75); rm.faceTo=null; rm.walked=true; rmKick(); };
     const on=(t,fn,o)=>cv.addEventListener(t, e=>{ if (rmMode!=='deep') return; e.stopImmediatePropagation(); fn(e); }, o);
     on('pointerdown', e=>{ if (e.pointerType==='mouse' && e.button!==0) return; if (locked()){ if (rm.near){ ldUnlock(); rmOpen(rm.near); } return; } if (id!=null) return; id=e.pointerId; x=e.clientX; y=e.clientY; moved=0; try{ cv.setPointerCapture(id); }catch(_){ } });
-    on('pointermove', e=>{ if (locked()){ look(e.movementX,e.movementY,.0022); return; } if (e.pointerId!==id) return; const dx=e.clientX-x, dy=e.clientY-y; moved+=Math.abs(dx)+Math.abs(dy); x=e.clientX; y=e.clientY; if (moved>5) look(dx,dy,e.pointerType==='mouse'?.0034:.0062); });
+    on('pointermove', e=>{ if (locked()){ if (!jolt(e)) look(e.movementX,e.movementY,.0022); return; } if (e.pointerId!==id) return; const dx=e.clientX-x, dy=e.clientY-y; moved+=Math.abs(dx)+Math.abs(dy); x=e.clientX; y=e.clientY; if (moved>5) look(dx,dy,e.pointerType==='mouse'?.0034:.0062); });
     const up=e=>{ if (e.pointerId!==id) return; id=null; if (moved>5 || e.type==='pointercancel') return;
       const r=cv.getBoundingClientRect(), X=e.clientX-r.left, Y=e.clientY-r.top, m=ldMapAt(); if (rm.big || (!m.off && X>=m.x && X<=m.x+m.w && Y>=m.y && Y<=m.y+m.h)){ rm.big=!rm.big; rmKick(); return; }
-      const n=rmHit(X,Y); if (n && n===rm.near) rmOpen(n); else if (n) ldGo(n.x,n.y,n); else if (e.pointerType==='mouse') try{ cv.requestPointerLock()?.catch?.(()=>{}); }catch(_){ } };
+      const n=rmHit(X,Y); if (n && n===rm.near) rmOpen(n); else if (n) ldGo(n.x,n.y,n); else if (e.pointerType==='mouse') ldLock(); };
     on('pointerup', up); on('pointercancel', up); on('wheel', e=>e.preventDefault(), { passive:false });
-    document.addEventListener('pointerlockchange', ()=>rmKick());
+    document.addEventListener('pointerlockchange', ()=>{ since=performance.now(); avg=0; id=null; ldLookShow(); rmKick(); });
   }
 
   // ── Float ──
