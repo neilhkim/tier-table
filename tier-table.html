@@ -12705,7 +12705,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     }
     return out;
   }
-  const SK_F='ui-sans-serif, system-ui, sans-serif';
+  const SK_F='ui-sans-serif, system-ui, sans-serif', SK_BF='500 15px '+SK_F, SK_BL=21;   // the body of a card, and its line height
   // a Reference note's card has room for the note itself, its lines kept as written
   function skNoteFace(g, t){
     const w=SK_W-42, f={ key:'BL', col:noteColorCss(t.noteColor) || (t.category ? catColor(t.category) : 'var(--perm)'), proj:'', pc:null, pw:0, meta:'', due:'', late:false, dw:0 };
@@ -12714,11 +12714,11 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     g.font='700 19px '+SK_F; if (g.measureText(first).width>w*3){ let i=0; while (i<first.length && g.measureText(first.slice(0,i+1)).width<w*2.6) i++; const sp=first.lastIndexOf(' ', i); if (sp>i*.6) i=sp; all.unshift(first.slice(i).trim()); first=first.slice(0,i); }
     f.title=skWrap(g, first, w, 3);
     const more=[String(t.brain||'').trim(), ...(t.notes||[]).map(x=>String(x.text||'').trim())].filter(Boolean); for (const m of more) all.push(...m.split('\n'));
-    g.font='500 13px '+SK_F; f.sub=[]; const MAX=13; let cut=false;
+    g.font=SK_BF; f.sub=[]; const MAX=12; let cut=false;
     for (const l of all){ if (!l.trim()) continue; if (f.sub.length>=MAX){ cut=true; break; } f.sub.push(...skWrap(g, l, w, MAX-f.sub.length)); }
     if (cut && !f.sub[MAX-1].endsWith('…')) f.sub[MAX-1]=skWrap(g, f.sub[MAX-1]+' …', w, 1)[0];
     f.foot=agoText(t.lastRead); f.foot=f.foot[0].toUpperCase()+f.foot.slice(1);
-    f.h=48+f.title.length*24+(f.sub.length ? 8+f.sub.length*18 : 0)+38; return f;
+    f.h=48+f.title.length*24+(f.sub.length ? 8+f.sub.length*SK_BL : 0)+38; return f;
   }
   // what a card says, measured once
   function skFace(g, n){
@@ -12726,13 +12726,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (isPerm(n.t)) return n.face=skNoteFace(g, n.t);
     const t=n.t, k=t.tier ? displayKeyFor(t.tier) : 'BL', w=SK_W-42, days=Math.floor((now()-(t.lastTouched||now()))/864e5), nn=(t.notes||[]).filter(x=>String(x.text||'').trim()).length;
     const more=String(t.text).trim().split('\n').slice(1).join(' ').trim() || String(t.brain||'').trim() || String((t.notes||[]).find(x=>String(x.text||'').trim())?.text||'').trim();
-    const f={ key:k, col:tierVar(k) }; g.font='700 19px '+SK_F; f.title=skWrap(g, n.s, w, 4); g.font='500 13px '+SK_F; f.sub=more ? skWrap(g, more, w, f.title.length>3 ? 2 : 3) : [];
+    const f={ key:k, col:tierVar(k) }; g.font='700 19px '+SK_F; f.title=skWrap(g, n.s, w, 4); g.font=SK_BF; f.sub=more ? skWrap(g, more, w, f.title.length>3 ? 2 : 3) : [];
     g.font='700 11.5px '+SK_F; f.tier=k==='BL' ? 'Backlog' : 'Tier '+k; const tw=g.measureText(f.tier).width; f.tw=tw;
     g.font='700 13px '+SK_F; f.proj=t.project ? '▤ '+(skWrap(g, t.project, w-tw-46, 1)[0]||'') : ''; f.pc=rmProjCol(t); f.pw=f.proj ? g.measureText(f.proj).width+16 : 0;
     g.font='600 11.5px '+SK_F; { const left=w-tw-12-(f.pw ? f.pw+10 : 0), c=t.category ? catLabel(t.category) : ''; f.meta=c && left>=Math.min(60, g.measureText(c).width) ? skWrap(g, c, left, 1)[0]||'' : ''; }
     f.due=t.due ? 'Due '+dueLabel(t.due) : ''; f.late=dueState(t.due)==='late'; f.dw=f.due ? g.measureText(f.due).width+10 : 0;
     f.foot=skWrap(g, [days<1?'touched today':days===1?'touched yesterday':'untouched for '+days+' days', nn && nn+(nn>1?' notes':' note')].filter(Boolean).join(' · '), w-f.dw, 1)[0]||'';
-    f.h=48+f.title.length*24+(f.sub.length ? 8+f.sub.length*18 : 0)+38; return n.face=f;
+    f.h=48+f.title.length*24+(f.sub.length ? 8+f.sub.length*SK_BL : 0)+38; return n.face=f;
   }
   // The words of a card, written once at the size they have when you stand in front of it, and only
   // scaled after that: letters drawn anew at another size every frame are far too slow to fly by.
@@ -12748,7 +12748,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     g.fillStyle=col; g.font='700 11.5px '+SK_F; g.fillText(f.tier,22,v); g.fillStyle=soft; g.font='600 11.5px '+SK_F; if (f.meta) g.fillText(f.meta,22+f.tw+10+(f.pw ? f.pw+10 : 0),v);
     if (f.proj){ const c=rmCol(f.pc), x=22+f.tw+10; g.beginPath(); g.roundRect(x,v-16,f.pw,23,6); g.globalAlpha=.3; g.fillStyle=c; g.fill(); g.globalAlpha=1; g.strokeStyle=c; g.lineWidth=1.4; g.stroke(); g.fillStyle=ink; g.font='700 13px '+SK_F; g.fillText(f.proj,x+8,v+.5); }
     g.fillStyle=ink; g.font='700 19px '+SK_F; v+=8; for (const l of f.title) g.fillText(l,22,v+=24);
-    if (f.sub.length){ g.fillStyle=soft; g.font='500 13px '+SK_F; v+=6; for (const l of f.sub) g.fillText(l,22,v+=18); }
+    if (f.sub.length){ g.fillStyle=soft; g.font=SK_BF; v+=6; for (const l of f.sub) g.fillText(l,22,v+=SK_BL); }
     g.font='600 11.5px '+SK_F; if (f.due){ g.fillStyle=f.late ? '#e0605f' : ink; g.fillText(f.due,22,f.h-18); } g.fillStyle=soft; g.globalAlpha=.85; g.fillText(f.foot,22+f.dw,f.h-18);
     for (const i of [1,2]){ const a=all[i-1], b=all[i]; b.width=Math.ceil(a.width/2); b.height=Math.ceil(a.height/2); const c=b.getContext('2d'); c.imageSmoothingQuality='medium'; c.drawImage(a,0,0,a.width/2,a.height/2); }
     skInk.delete(id); skInk.set(id,{ sig, cv:all }); return all[lv];
