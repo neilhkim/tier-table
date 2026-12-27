@@ -799,6 +799,13 @@
   .proj-topbar .proj-newbtn{ padding:2px 10px; font-size:12px; line-height:1.5; font-weight:800; border-radius:7px;
     background:var(--accent); color:var(--on-accent); border-color:var(--accent); opacity:1; }
   .proj-topbar .proj-newbtn:hover{ background:var(--accent); color:var(--on-accent); filter:brightness(1.1); }
+  /* Under way | Ideas, and the line that marks an idea */
+  .proj-topbar .proj-ideaseg button{ padding:3px 11px; font-size:12px; font-weight:700; white-space:nowrap; }
+  .proj-topbar .proj-ideaseg button.on{ background:var(--v-proj); color:#1b1b1b; }
+  .proj-panel.idea{ border-style:dashed; }
+  .proj-ideabar{ flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:5px 8px; padding:5px 9px; border-bottom:1px solid var(--line-2); color:var(--ink-soft); font:600 12px/1.4 ui-sans-serif,system-ui,sans-serif; }
+  .proj-ideabar span{ flex:1 1 150px; min-width:0; } .proj-panel.folded .proj-ideabar{ border-bottom:0; padding-top:0; } .proj-panel.folded .proj-ideabar span{ flex:0 1 auto; }
+  .proj-ideabar .rl-btn{ flex:0 0 auto; opacity:1; font-weight:800; white-space:nowrap; background:var(--v-proj); border-color:transparent; color:#1b1b1b; }
   .proj-imp{ flex-wrap:wrap; }
   .proj-imp .proj-impbtn{ white-space:nowrap; }
   .proj-imp .vf.pcols-seg{ flex:0 0 auto; flex-wrap:nowrap; }
@@ -898,7 +905,7 @@
   .proj-head .pchip.unset{ opacity:.7; color:var(--muted); font-weight:700; }
   .proj-head .pchip.unset:hover{ opacity:1; }
   .proj-head .pchip.pwait{ max-width:min(210px, 100%); box-sizing:border-box; color:var(--ink); border-color:color-mix(in srgb, #d49a2a 60%, transparent); background:color-mix(in srgb, #d49a2a 30%, transparent); font-family:ui-sans-serif,system-ui,sans-serif; }
-  .proj-panel.folded > :not(.proj-head):not(.proj-peek):not(.proj-edge){ display:none; }
+  .proj-panel.folded > :not(.proj-head):not(.proj-peek):not(.proj-edge):not(.proj-ideabar){ display:none; }
   .proj-panel.folded .proj-head{ border-bottom:0; }
   .proj-panel.folded .proj-peek{ border-bottom:0; }
   /* the summary lines under the header: what matters about the project, readable folded */
@@ -6909,6 +6916,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // points at this ticket through p.ticketId; the ticket's title and the project's name are one
   // fact kept in step in both directions.
   const isProject = t => t && t.kind==='project';
+  // A project idea (p.idea) is a project still being worked out: made and filled in like any other, but drawn
+  // only under Ideas in the Projects view. It and its tickets stay out of the table, the Race, the menus and the
+  // lists of projects, and are not forgotten, until it is started (startProject).
+  const inIdea = t => !!(t && t.project) && projects.some(p=>p.idea && p.name===t.project);
+  const projectsBy = idea => projects.filter(p=>!!p.idea===idea);
+  const liveProjects = () => projectsBy(false);
   function emQuadKey(t){ return (t.emImportance && t.emUrgency) ? (t.emImportance+'-'+t.emUrgency) : null; }
   function emBucketOf(t){
     const q=emQuadKey(t); if (q) return q;
@@ -7165,7 +7178,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let projFilter = null;
   // "No project" (and "+ next actions") would empty the Projects view, so there it is set aside
   // — not cleared: the other views still have it when you go back
-  const pfPaused = () => view==='proj' && PF_SPECIAL(projFilter);
+  const pfPaused = () => view==='proj' && projFilter!=null && (projIdeas || PF_SPECIAL(projFilter));
   const projFilterNow = () => pfPaused() ? null : projFilter;
   const passesProjFilter = t => { const pf=projFilterNow(); return pf==null ? true
     : pf===PF_NONE ? !t.project
@@ -7194,7 +7207,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (relFilter.lowest && childrenOf(t.id).length) return false;                       // lowest = no daughters
     return true;
   };
-  const passesFilter = t => !isPerm(t) && !isProject(t) && !isPJ(t) && passesFilterBase(t);
+  const passesFilter = t => !isPerm(t) && !isProject(t) && !isPJ(t) && !inIdea(t) && passesFilterBase(t);
 
   const $ = s => document.querySelector(s);
   const rowsEl = $('#rows'), boardEl = $('#board');
@@ -7667,7 +7680,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function stopCardPress(b){
     for (const ev of ['pointerdown','mousedown','touchstart','pointerup','mouseup','dblclick','contextmenu']) b.addEventListener(ev, e=>e.stopPropagation());
   }
-  const daysLeft = t => { const fd = displayKeyFor(t.tier)==='BL' ? forgetDaysBL : forgetDays; return fd - (now()-t.lastTouched)/DAY; };
+  const daysLeft = t => { const fd = displayKeyFor(t.tier)==='BL' ? forgetDaysBL : forgetDays; return inIdea(t) ? fd : fd - (now()-t.lastTouched)/DAY; };
 
   // ── render ──
   // Board: rest the pointer on a regular ticket for a moment and its full text shows in a
@@ -10845,7 +10858,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const rbody=$('#sl-results'); if(!rbody) return;
     rbody.innerHTML='';
     const q=slQuery.trim().toLowerCase();
-    const results=tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t))
+    const results=tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t) && !inIdea(t))
       .filter(t=>slPassesAttrOnly(t) && slPassesCatOnly(t))
       .filter(t=>!q||fuzzyHas(t.text, q))
       .sort((a,b)=>a.order-b.order);
@@ -12993,7 +13006,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   const floatTierKey = t => t.tier ? displayKeyFor(t.tier) : 'BL';
   // Only Float's own filters apply. The toolbar filters (e.g. Work) do not reach in here.
   function floatPool(){
-    return tasks.filter(t=>(t.text||'').trim() && (!t.kind || t.kind==='task') && !isPerm(t) && !isProject(t) && !isPJ(t)
+    return tasks.filter(t=>(t.text||'').trim() && (!t.kind || t.kind==='task') && !isPerm(t) && !isProject(t) && !isPJ(t) && !inIdea(t)
       && (!floatTiers || floatTiers.has(floatTierKey(t))) && (!floatCat || t.category===floatCat));
   }
   // Refresh: let every drifting ticket go and start again from a new random spread
@@ -18089,7 +18102,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const text=ln.replace(JR_LOG_RE, '').trim() || ln.trim();
     const items=[];
     ensureProjectTickets();
-    for (const p of projects){
+    for (const p of liveProjects()){
       const pt=projectTicketOf(p); if (!pt) continue;
       items.push({ label:'Project: '+p.name, fn:()=>{
         pt.log=[...(pt.log||[]), { id:newId(), text, at }]; touch(pt); save(); selToast('Copied to the project “'+p.name+'”'); } });
@@ -18682,7 +18695,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // column ranking, and only then how far along each one is — the opposite of the ticket
     // block, where progress is the whole point.
     // The category filter applies here the same way the Projects view applies it.
-    const projRunners=projects
+    const projRunners=liveProjects()
       .filter(pr=>!catFilter || pr.category===catFilter)
       .map(pr=>({ proj:pr, t:projectTicketOf(pr), p:projProgress(pr) }))
       .filter(r=>!(raceHide0 && r.p===0))
@@ -19084,9 +19097,11 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // must not make it look empty to the forget sweep.
   // Reference notes are excluded, so one parked on a project can't keep an empty panel alive
   const projectMembers = name => tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t) && (t.project||null)===name);
-  const projectTasks = name => tasks.filter(t=>passesFilter(t) && (t.project||null)===name);
+  const projectTasks = name => tasks.filter(t=>(t.project||null)===name && !isPerm(t) && !isProject(t) && !isPJ(t) && passesFilterBase(t));
   const projectNames = () => projects.map(p=>p.name);
   const findProject = name => projects.find(p=>p.name===name);
+  let projIdeas = false;        // the Projects view shows the ideas instead of the projects under way (until the page is loaded again)
+  const projModeList = () => projectsBy(projIdeas);
   function uniqueProjectName(base){
     let name=base, n=2;
     const taken=new Set([...projectNames(), ...forgottenProjects.map(p=>p.name), ...completedProjects.map(p=>p.name)]);
@@ -19185,7 +19200,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     delete p.pjNotes;
   }
   // only an empty project is forgotten, and not one whose ticket is set to Never forget
-  const projDaysLeft = p => p.emptySince==null || projectTicketOf(p)?.forgetExempt ? Infinity : forgetDaysProj - (now()-p.emptySince)/DAY;
+  const projDaysLeft = p => p.idea || p.emptySince==null || projectTicketOf(p)?.forgetExempt ? Infinity : forgetDaysProj - (now()-p.emptySince)/DAY;
   // ── project due dates ──
   // Stored as 'YYYY-MM-DD' and compared as calendar days, never as instants: "due today" has
   // to stay true all day, and a timestamp subtraction would flip it over at some hour of the
@@ -19229,7 +19244,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // a project ticket's due date is its project's; any other ticket (not a note) can have its own
   function ticketDue(t){
     if (!t) return null;
-    if (isProject(t)){ const p=projectOf(t); return p ? normYmd(p.due) : null; }
+    if (isProject(t)){ const p=projectOf(t); return p && !p.idea ? normYmd(p.due) : null; }
     return isNote(t) ? null : normYmd(t.due);
   }
   function setDue(t, v){
@@ -19925,7 +19940,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   }
   function showProjectInProjects(name){
     commitDetail();
-    { const p=findProject(name); if (p && !projImpOk(p)) setProjImp({ on:false }); }   // asked for by name: it must show
+    { const p=findProject(name); if (p){ projIdeas=!!p.idea; if (!p.idea && !projImpOk(p)) setProjImp({ on:false }); } }   // asked for by name: it must show
     setView('proj');
     const go=()=>{
       if (!flashProjPanel(name)) openProjectDetail(name);   // filtered or paused out of the columns: its ticket, then
@@ -20055,13 +20070,41 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // a placeholder name, so the panel has something to write into; commitDetail() renames it to
   // whatever title is typed and throws both halves away if the title is left blank.
   function addProject(){
-    const p=newProject(uniqueProjectName('New project'));
+    const p=newProject(uniqueProjectName(projIdeas ? 'New idea' : 'New project')); if (projIdeas) p.idea=true;
     projImpNew.add(p); projects.push(p);  // joins at the right, least important until promoted
     const t=newTask('', null, { kind:'project', category:catFilter||null });
     p.ticketId=t.id;
     tasks.push(t);
     openDetail(t, { isNew:true });
     requestAnimationFrame(()=>detailText.focus());
+  }
+  // An idea becomes a project under way: last in rank until moved, its clocks starting now, so nothing in it
+  // is forgotten for the time it spent as an idea. Its tickets come to the table with it.
+  function startProject(name){
+    const p=findProject(name); if (!p || !p.idea) return;
+    ensureProjectTickets(); delete p.idea; p.emptySince=now(); p.fc=p.fo=null; projImpNew.add(p);
+    projects.splice(projects.indexOf(p),1); projects.push(p);
+    const list=projectMembers(name), pt=projectTicketOf(p);
+    for (const t of list) touch(t);
+    if (pt){ (pt.history ||= []).push({ type:'tag', t:now(), label:'Project started, from an idea' }); touch(pt); }
+    save(); closeProjCardPop(); render(); showProjectInProjects(name);
+    selToast('“'+name+'” is a project now'+(list.length ? ', and its '+(list.length===1 ? 'ticket is' : list.length+' tickets are')+' on the table' : ''));
+  }
+  // …and back again, when it turns out to need more thought
+  async function projectToIdea(name){
+    const p=findProject(name); if (!p || p.idea) return; const n=projectMembers(name).length;
+    if (n && !(await askConfirm('Put “'+name+'” back among the ideas?', 'It leaves the projects under way, and its '+(n===1 ? 'ticket leaves' : n+' tickets leave')+' the table with it, until you start it again. Nothing is deleted.'))) return;
+    ensureProjectTickets(); p.idea=true; p.fc=p.fo=null; projects.splice(projects.indexOf(p),1); projects.push(p);
+    if (projFilter===name) projFilter=null;
+    const pt=projectTicketOf(p); if (pt){ (pt.history ||= []).push({ type:'tag', t:now(), label:'Put back among the project ideas' }); touch(pt); }
+    save(); closeProjCardPop(); render(); showProjectInProjects(name); selToast('“'+name+'” is an idea again');
+  }
+  // the line under an idea's header
+  function projIdeaBar(p, folded){
+    const d=document.createElement('div'); d.className='proj-ideabar'; d.addEventListener('pointerdown', e=>e.stopPropagation());
+    const s=document.createElement('span'); s.textContent=folded ? '💡 Idea' : '💡 Idea. It and its tickets stay off the table until you start it.';
+    const b=document.createElement('button'); b.type='button'; b.className='rl-btn'; b.textContent='▶ Start project'; b.title='Move it to the projects under way';
+    b.onclick=e=>{ e.stopPropagation(); startProject(p.name); }; d.append(s, b); return d;
   }
   // ── column ranking ── the array order is the ranking, so a move is a splice.
   // Leftmost = most important, which is the one thing this view is trying to say.
@@ -20419,7 +20462,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (!ok) return;
     }
 
-    const stamp=now();
+    const stamp=now(); delete p.idea;   // finished is finished, also when it was never started
     if (finishMembers){
       // completeTicket() re-renders and filters `tasks` per call, so the list is snapshotted
       for (const t of [...members]) completeTicket(t);
@@ -20814,7 +20857,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // the chart of every project shown, then the timeline of the one you are looking at: the
     // panel you last clicked or tapped. They scroll together.
     const tl=document.createElement('div'); tl.className='proj-side-tl';
-    const chH=document.createElement('h4'); chH.textContent='All projects';
+    const chH=document.createElement('h4'); chH.textContent=projIdeas ? 'All ideas' : 'All projects';
     chH.title='Each bar runs from the day the project was made to today, or on to its due date. It is filled up to how far along it was: empty at 0%, full at 100%. Each step is a change. After today it stays as it is now.';
     const chart=document.createElement('div'); chart.className='proj-ch';
     const acts=projChartActs(chart, 'side');
@@ -21124,7 +21167,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     }
     // after the last card shown: in front of the project ranked next, which a filter may hide
     const lastAt=projects.findIndex(p=>p.name===panels[end].dataset.project);
-    projDrop={ before: before ? before.dataset.project : projects.slice(lastAt+1).find(p=>p.name!==name)?.name ?? null };
+    projDrop={ before: before ? before.dataset.project : projects.slice(lastAt+1).find(p=>p.name!==name && !!p.idea===projIdeas)?.name ?? null };
     const ins=noteInsEl(), l=Math.max(box.left, seen.left), w=Math.min(box.right, seen.right)-l;
     Object.assign(ins.style, { display:'block', left:l+4+'px', width:Math.max(16, w-8)+'px', height:'3px',
       top:Math.max(seen.top, Math.min(seen.bottom-3, after ? box.bottom+2 : box.top-5))+'px' });
@@ -21323,7 +21366,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // ── the free layout ──
   // A row of columns, as many as you like. Each project keeps its column (proj.fc, 0 = leftmost)
   // and its place in that column's stack (proj.fo), e.g. fc:2, fo:0 = top of the third column.
-  const freeStack = c => projects.filter(p=>p.fc===c).sort((a,b)=>(a.fo||0)-(b.fo||0));
+  const freeStack = c => projModeList().filter(p=>p.fc===c).sort((a,b)=>(a.fo||0)-(b.fo||0));
   // Give every project a column. One with none goes to the bottom of the shortest of the first
   // `per` columns, so when none has one ("Arrange") they fill row by row, in the Sort order.
   function placeFreePanels(per){
@@ -21336,7 +21379,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (p.fx-x0>half){ c++; x0=p.fx; }
       p.fc=c; p.fo=p.fy||0; p.fx=p.fy=null; changed=true;
     }
-    for (const p of sortProjectsForView(projects).filter(p=>p.fc==null)){
+    for (const p of sortProjectsForView(projModeList()).filter(p=>p.fc==null)){
       let best=0;
       for (let i=1; i<per; i++) if (freeStack(i).length<freeStack(best).length) best=i;
       const last=freeStack(best).pop();
@@ -21369,7 +21412,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     panel.before(gap);
     Object.assign(panel.style, { width:r.width+'px', height:r.height+'px', left:r.left+'px', top:r.top+'px' });
     panel.classList.add('fdragging');
-    const extra=freeColEl(Math.max(...projects.map(p=>p.fc||0))+1); extra.classList.add('new'); cols.append(extra);
+    const extra=freeColEl(Math.max(...projModeList().map(p=>p.fc||0))+1); extra.classList.add('new'); cols.append(extra);
     let x=x0, y=y0, since=0, last=performance.now(), raf=0;
     const others = col => [...col.querySelectorAll('.proj-panel')].filter(el=>el!==panel);
     const aim=()=>{
@@ -21517,6 +21560,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // Projects view an unfolded panel is the MEDIUM view: next action, progress, the last timeline
   // lines, definition of done and brainstorm.
   function renderProjectsInto(root, only){
+    const ideas=only ? !!findProject(only)?.idea : projIdeas, projects=projectsBy(ideas), impOk=p=>ideas || projImpOk(p);   // the projects of the side shown
     if (!only) showViewContainer('proj');
     root.innerHTML='';
     const wrap=document.createElement('div'); wrap.className='proj-main';
@@ -21532,7 +21576,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const top=document.createElement('div'); top.className='proj-topbar';
     top.addEventListener('pointerdown', e=>e.stopPropagation());
     const h=document.createElement('h4'); h.textContent='Projects';
-    const add=document.createElement('button'); add.className='rl-btn proj-newbtn'; add.textContent='+ New project'; add.onclick=addProject;
+    const add=document.createElement('button'); add.className='rl-btn proj-newbtn'; add.textContent=ideas ? '+ New idea' : '+ New project'; add.onclick=addProject;
+    if (ideas) add.title='A project like any other, kept here until you start it';
+    const sideSeg=document.createElement('div'); sideSeg.className='vf proj-ideaseg'; sideSeg.setAttribute('role','group'); sideSeg.setAttribute('aria-label','Projects under way or ideas');
+    for (const [k,l,tip] of [[false,'Under way','The projects you are working on'],[true,'💡 Ideas','Projects still being worked out. They stay out of everything else until you start them']]){
+      const b=document.createElement('button'), n=projectsBy(k).length; b.type='button'; b.textContent=l+(n ? ' '+n : ''); b.title=tip; b.classList.toggle('on', ideas===k); b.setAttribute('aria-pressed', String(ideas===k));
+      b.onclick=e=>{ e.stopPropagation(); if (projIdeas===k) return; projIdeas=k; render(); }; sideSeg.append(b);
+    }
     // REMNANT: a .phint line of usage tips sat after these controls; removed to keep the bar one short row
     // Columns: how many columns the panels are laid out in (ranks fill the top row first)
     const rowsBox=document.createElement('div'); rowsBox.className='proj-rows';
@@ -21610,7 +21660,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     }
     sortDir.onclick=e=>{ e.stopPropagation(); projSort={ key:projSort.key, dir:projSort.dir==='asc'?'desc':'asc' }; persist(); renderProjects(); };
     sortBox.append('Sort', sortSel, sortDir);
-    const pcnt=document.createElement('span'); pcnt.className='nv-count proj-count'; const nImp=projects.filter(projImpOk).length;
+    const pcnt=document.createElement('span'); pcnt.className='nv-count proj-count'; const nImp=projects.filter(projImpOk).length; pcnt.hidden=ideas || !projImp.on;   // the count is on the two buttons; this one says how many of them are important
     pcnt.textContent=projImp.on ? nImp+' / '+projects.length : projects.length;
     pcnt.title=projImp.on ? nImp+' of '+projects.length+' projects are this important' : projects.length+(projects.length===1?' project':' projects');
     // Important only, and down to which level
@@ -21633,21 +21683,21 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       openCtxMenu(r.left, r.bottom+4, [...completedProjects].sort((a,b)=>(b.completedAt||0)-(a.completedAt||0)).map(p=>({
         label:'↺ '+p.name+' · '+dayStamp(p.completedAt), fn:()=>reopenProject(p.name) }))
         .concat([{ label:'Open the Completed projects list…', fn:()=>openDrawer('completed-projects') }])); };
-    top.append(h,pcnt,impBox,add,doneP,layBox);
+    top.append(h,sideSeg,pcnt,...(ideas ? [] : [impBox]),add,...(ideas ? [] : [doneP]),layBox);
     if (projLayout==='free') top.append(arrange);
     // every open project as plain text, to paste into an LLM chat
     const llm=document.createElement('button'); llm.className='rl-btn proj-llm'; llm.textContent='⧉ Copy for LLM';
-    llm.title='Copy every project as plain text — status, tickets, notes and timeline, all in full — to paste into an LLM chat.';
+    llm.title='Copy every '+(ideas ? 'idea' : 'project')+' as plain text — status, tickets, notes and timeline, all in full — to paste into an LLM chat.';
     llm.onclick=e=>{ e.stopPropagation(); copyNoteText(llm, projLLMCopy(projects)); };
     // the same with every active ticket, or only the short facts
     const llm2=document.createElement('button'); llm2.className='rl-btn proj-llm'; llm2.textContent='⧉ With tickets…';
     llm2.title='Copy every active project and ticket together for an LLM chat, in full or short'; llm2.onclick=e=>{ e.stopPropagation(); openLLMCopy(llm2); };
-    top.append(rowsBox,sortBox,foldAll,oneBtn,hdrOnly,llm,llm2);
+    top.append(rowsBox,sortBox,foldAll,oneBtn,hdrOnly,llm,...(ideas ? [] : [llm2]));
     if (!only) wrap.append(top);
 
     if (!projects.length){
       const e=document.createElement('div'); e.className='race-empty';
-      e.textContent='No projects yet — use “+ New project”, then drag a ticket in from the right (or right-click a ticket ▸ Project).';
+      e.textContent=ideas ? 'No ideas yet. Use “+ New idea” to work out a project here: it stays out of your projects, and its tickets off the table, until you press “Start project” on it.' : 'No projects yet — use “+ New project”, then drag a ticket in from the right (or right-click a ticket ▸ Project).';
       wrap.append(e);
       return;
     }
@@ -21703,10 +21753,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     let shown = only ? projects.filter(p=>p.name===only)
       : projects.filter(p=>(!catFilter || p.category===catFilter)
       && (projFilterNow()==null || projFilter===p.name));   // filtered to one project: only its column
-    const any=shown.length; if (!only) shown=shown.filter(projImpOk);
+    const any=shown.length; if (!only) shown=shown.filter(impOk);
     if (!shown.length){
       const e=document.createElement('div'); e.className='race-empty';
-      e.textContent=any ? 'No project here is this important ('+impName(projImp.n)+'). Pick a higher number, turn “Important only” off, or set a project’s importance in its card.' : 'Every project is filtered out by the category filter — clear it in the toolbar.';
+      e.textContent=any && !ideas ? 'No project here is this important ('+impName(projImp.n)+'). Pick a higher number, turn “Important only” off, or set a project’s importance in its card.' : 'Every '+(ideas ? 'idea' : 'project')+' is filtered out by the category filter — clear it in the toolbar.';
       wrap.append(e);
       return;
     }
@@ -21993,8 +22043,9 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
           // the mirror of the ticket menu's "Turn into a project…"
           { label:'∞ Never forget', active:!!projectTicketOf(proj)?.forgetExempt, fn:()=>{ ensureProjectTickets(); const pt=projectTicketOf(proj); if (pt) setTicketField(pt, 'forgetExempt', !pt.forgetExempt, pt.forgetExempt ? 'May be forgotten' : 'Never forget'); } },
           { label:'Turn back into a ticket…', fn:()=>projectToTicket(name) },
-          { label:'Complete project…', fn:()=>completeProject(name) },
-          { label:'Delete project', danger:true, fn:()=>deleteProject(name) },
+          proj.idea ? { label:'▶ Start project', fn:()=>startProject(name) } : { label:'💡 Back to ideas…', fn:()=>projectToIdea(name) },
+          ...(proj.idea ? [] : [{ label:'Complete project…', fn:()=>completeProject(name) }]),
+          { label:proj.idea ? 'Delete idea' : 'Delete project', danger:true, fn:()=>deleteProject(name) },
         ]);
       });
 
@@ -22415,6 +22466,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         mkInfo('✓', nDoneAll, nDoneAll+' ticket'+(nDoneAll===1?'':'s')+' completed in this project · click to see them in the full view', ()=>{ projDoneOpen[name]=true; openProjCardPop(name, 'done'); }),
       ]) if (b) head.insertBefore(b, count);
       panel.append(head);
+      if (proj.idea){ panel.classList.add('idea'); panel.append(projIdeaBar(proj, folded)); }
       if (sumBox) panel.append(sumBox);
       const nextBar=projectNextBar(proj);
       if (!nextT && nActs && !full){
@@ -22632,6 +22684,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   }, true);
   // the projects to choose from, by rank; picking one opens its card
   function projCardMenu(x, y){
+    const projects=view==='proj' ? projModeList() : liveProjects();
     if (!projects.length){ openCtxMenu(x, y, [{ label:'No projects yet', fn:()=>{} }]); return; }
     openCtxMenu(x, y, projects.map((p,i)=>({ label:p.name, swatch:projectColorCss(p.color)||null, key:i<9 ? String(i+1) : undefined, fn:()=>openProjCardPop(p.name) })));
   }
@@ -22995,11 +23048,11 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   const recText = r => [firstLine(r.text)||'(untitled)', ...deepText(r, new Set())].join('\n');
   function projLLMText(p, seen=new Set()){
     const NL=String.fromCharCode(10), out=[];
-    const name=p.name, rank=projects.indexOf(p)+1;
+    const name=p.name, rank=projectsBy(!!p.idea).indexOf(p)+1;
     const day = ms => ms ? dayStamp(ms) : '?';
     const pri=PRIORITIES.find(x=>x.key===p.priority), cat=allCats().find(c=>c.key===p.category);
     const pt=projectTicketOf(p);
-    out.push('## Project #'+rank+': '+name);
+    out.push(p.idea ? '## Project idea (not started): '+name : '## Project #'+rank+': '+name);
     const st=[];
     st.push('priority '+(pri ? pri.label : 'not set'));
     if (cat) st.push('category '+cat.label);
@@ -23072,7 +23125,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // the text for the clipboard: a short lead-in for the LLM, then each project
   function projLLMCopy(list){
     const NL=String.fromCharCode(10);
-    const lead='Below is a snapshot of '+(list.length===1 ? 'one of my projects' : 'my '+list.length+' open projects, in order of importance')+', copied '+dayStamp(now())+'.';
+    const lead='Below is a snapshot of '+(list.length && list.every(p=>p.idea) ? (list.length===1 ? 'one of my project ideas, not started yet' : 'my '+list.length+' project ideas, not started yet') : list.length===1 ? 'one of my projects' : 'my '+list.length+' open projects, in order of importance')+', copied '+dayStamp(now())+'.';
     // a ticket with a place of its own in one of these projects is not also copied in another
     const seen=new Set(list.flatMap(p=>projectMembers(p.name).map(t=>String(t.id))));
     return lead+NL+NL+list.map(p=>projLLMText(p, seen)).join(NL+NL+'---'+NL+NL);
@@ -23197,7 +23250,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   const cpSomeday = () => ({ name:'Someday', items:cpRecs(someday.filter(hasTitle)) });
   // Every list there is, whole: the toolbar's filters are left out of it.
   function cpAllLists(){
-    const live=tasks.filter(t=>hasTitle(t) && !isNote(t) && !isProject(t)), byOrder=(a,b)=>a.order-b.order, flag=k=>live.filter(t=>(t.special||[]).includes(k));
+    const live=tasks.filter(t=>hasTitle(t) && !isNote(t) && !isProject(t) && !inIdea(t)), byOrder=(a,b)=>a.order-b.order, flag=k=>live.filter(t=>(t.special||[]).includes(k));
     const L=(name, list, pre)=>({ name, items:cpRecs(list, pre) });
     const dated=tasks.filter(t=>hasTitle(t) && !isNote(t)).flatMap(t=>[t.doOn && { t, d:t.doOn, w:'do on' }, ticketDue(t) && { t, d:ticketDue(t), w:'due' }]).filter(Boolean).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);
     return [
@@ -23207,7 +23260,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         L('Action defined', live.filter(t=>t.action==='defined')), L('Action undefined', live.filter(t=>t.action==='undefined'))]],
       ['Put away', [cpSomeday(), cpForgotten(), cpCompleted()]],
       ['Every ticket ever made', [{ name:'Created', items:oldFirst(createdItems().filter(hasTitle), x=>x.createdAt).map(x=>cpRec(x, dayStamp(x.createdAt), createdStatus(x))) }]],
-      ['Projects', [{ name:'Open projects', items:projects.map(cpProj) }, { name:'Completed projects', items:oldFirst(completedProjects, p=>p.completedAt).map(cpProj) }, { name:'Forgotten projects', items:oldFirst(forgottenProjects, p=>p.forgottenAt).map(cpProj) }]],
+      ['Projects', [{ name:'Open projects', items:liveProjects().map(cpProj) }, { name:'Project ideas', items:projectsBy(true).map(cpProj) }, L('Tickets in project ideas', tasks.filter(t=>hasTitle(t) && !isNote(t) && inIdea(t)).sort(byOrder)), { name:'Completed projects', items:oldFirst(completedProjects, p=>p.completedAt).map(cpProj) }, { name:'Forgotten projects', items:oldFirst(forgottenProjects, p=>p.forgottenAt).map(cpProj) }]],
       ['Notes and routines', [L('Reference notes', oldFirst(tasks.filter(t=>isPerm(t) && hasTitle(t)), t=>t.createdAt)), L('Project notes', oldFirst(tasks.filter(t=>isPJ(t) && hasTitle(t)), t=>t.createdAt)),
         L('Temp notes', oldFirst(tasks.filter(t=>t.kind==='note' && hasTitle(t)), t=>t.createdAt)), { name:'Reminders', items:liveReminders().map(cpRemind) }, { name:'Recurring', items:recurring.map(cpRecur) }]],
     ].map(([g, ls])=>[g, ls.filter(l=>l.items.length)]).filter(g=>g[1].length);
@@ -23285,7 +23338,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   }
   // what: 'both', 'tickets' or 'projects'
   function llmActiveText(what, full){
-    const live=tasks.filter(t=>hasTitle(t) && !isNote(t) && !isProject(t)), withP=what!=='tickets', withT=what!=='projects', out=[];
+    const projects=liveProjects(), live=tasks.filter(t=>hasTitle(t) && !isNote(t) && !isProject(t) && !inIdea(t)), withP=what!=='tickets', withT=what!=='projects', out=[];
     const seen=new Set(live.map(t=>String(t.id))); seen.left=Infinity;   // each has a place of its own below; nothing is cut
     out.push('My active '+(what==='both' ? 'tickets ('+live.length+') and projects ('+projects.length+')' : withT ? 'tickets ('+live.length+')' : 'projects ('+projects.length+')')+'. Today is '+new Date(now()).toLocaleDateString('en-US',{ weekday:'long' })+', '+ymdToday()+'.');
     if (withT) out.push('Tickets are grouped by tier: S is the highest, then A to E; Backlog has no tier yet. Inside a tier the first comes first.');
@@ -25845,7 +25898,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (v==='race') return tasks.filter(t=>passesFilter(t) && !isNote(t))
       .filter(t=>!(raceHide0 && snapPct(t.progress)===0))
       .filter(t=>!(raceHide100 && snapPct(t.progress)===100));
-    if (v==='proj') return tasks.filter(t=>passesFilter(t) && (t.project || isProject(t)));
+    if (v==='proj') return tasks.filter(t=>passesFilter(t) && t.project || inIdea(t) && !isPerm(t) && !isPJ(t) && passesFilterBase(t));
     if (v==='roam') return roamPool();
     if (v==='journal') return completed.slice();
     // Sorts is one flat list of every live ticket, so Find over it is that same list
@@ -25935,6 +25988,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // a project ticket is drawn as its whole panel in Projects, never as a card in any pool
     if (isProject(rec) && projectOf(rec)) return 'proj';
     if (findHas(findPool(view), rec)) return view;
+    if (inIdea(rec) && !isPerm(rec) && !isPJ(rec) && findTask(rec.id)) return 'proj';   // a ticket of a project idea is on its card only
     if (findFilterHidden(view, rec)) return view;     // staying put only costs a filter
     for (const v of FIND_ELSEWHERE) if (v!==view && findHas(findPool(v), rec)) return v;
     return null;
@@ -26105,6 +26159,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     closeFind();
     if (!v){ openDetail(rec); return; }   // nowhere to point at — the sheet is the honest answer
     if (v==='proj' && isProject(rec)){ showProjectInProjects(projectOf(rec).name); return; }
+    if (v==='proj'){ const p=rec.project && findProject(rec.project); if (p) projIdeas=!!p.idea; }
     if (v!==view) setView(v); else renderNoPush();
     requestAnimationFrame(()=>revealTicket(rec, v));
   }
@@ -27128,6 +27183,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   }
   // A small "which project?" chooser, for the places that need a project name and have none yet.
   function pickProjectMenu(x,y,cb){
+    const projects=liveProjects();
     if (!projects.length){ askNotice('There are no projects yet — create one in the Projects view first.'); return; }
     if (x==null || y==null){ x=Math.max(8,innerWidth/2-90); y=Math.max(8,innerHeight/3); }
     ctxNextPos=null;
@@ -27293,7 +27349,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // loose. Available from every ticket menu, not just the ones drawn inside the Projects view.
   function openProjectMenu(t,x,y,onAfter){
     const digitKey = i => (i===9 ? '0' : String(i+1));
-    const items=projects.map((p,i)=>({
+    const items=liveProjects().map((p,i)=>({
       label:p.name,
       key:i<10 ? digitKey(i) : null,
       active:(t.project||null)===p.name,
@@ -27667,6 +27723,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   }
   // from the track's side: tick the projects on it
   function openProjSubPick(tr, x, y){
+    const projects=liveProjects();
     if (!projects.length){ askNotice('There are no projects yet — create one in the Projects view first.'); return; }
     ensureProjectTickets();
     openCtxMenu(x, y, projects.map(p=>{ const on=!!projSubOf(tr, p.ticketId); return { label:p.name, swatch:projectColorCss(p.color)||null, active:on, fn:()=>setProjSub(tr, p.name, !on) }; }));
@@ -32146,7 +32203,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       w.append(b);
     };
     if (draftKind!=='pjnote') mk(null,'None');   // a PJ note cannot exist outside a project
-    for (const p of projects) mk(p.name,p.name);
+    for (const p of projects) if (!p.idea || p.name===draftProject) mk(p.name,(p.idea ? '💡 ' : '')+p.name);
     const add=document.createElement('button'); add.textContent='✚ New…';
     add.onclick=async ()=>{
       const raw=(await askText('Project name:', '',{ raw:true, value:uniqueProjectName('New project') }));
@@ -37601,7 +37658,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // (a filter hiding it is cleared, as Find does), otherwise on the Board.
   function revealRevived(id){
     const rec=findTask(id); if (!rec) return;
-    const v = (findHas(findPool(view), rec) || findFilterHidden(view, rec)) ? view : 'board';
+    const v = (findHas(findPool(view), rec) || findFilterHidden(view, rec)) ? view : inIdea(rec) ? 'proj' : 'board';
+    if (v==='proj'){ const p=rec.project && findProject(rec.project); if (p) projIdeas=!!p.idea; }
     if (v!==view) setView(v); else renderNoPush();
     requestAnimationFrame(()=>revealTicket(rec, v));
   }
@@ -38509,6 +38567,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     projPopEl.querySelector('.pp-row.on, .pp-row')?.focus();
   }
   function renderProjPop(){
+    const projects=liveProjects();
     const w=projPopEl; w.innerHTML='';
     const head=document.createElement('div'); head.className='pp-head';
     head.textContent='Projects'; w.append(head);
@@ -38536,7 +38595,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       list.append(r);
       return r;
     };
-    const live=tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t) && !isNote(t));
+    const live=tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t) && !isNote(t) && !inIdea(t));
     row('All tickets', live.length, null, { title:'No project filter' });
     row('Non-proj', live.filter(t=>!t.project).length, PF_NONE, { title:'Non-project tickets only — those that belong to no project' });
     row('Non-proj + NA (next actions)', live.filter(t=>!t.project || isNextAction(t)).length, PF_NEXT,
@@ -39359,6 +39418,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         ? { name:p, note:'', emptySince:null, category:null, priority:null, progress:0, progressAt:null, dod:'', due:null, color:null, origin:null, ticketId:null, ticket:null, pjNotes:[], doneIds:[] }
         : { name:String(p.name||'').trim(), note:typeof p.note==='string'?p.note:'',
             emptySince:typeof p.emptySince==='number'?p.emptySince:null,
+            ...(p.idea===true ? { idea:true } : {}),   // still an idea, not under way
             category:(typeof p.category==='string' && p.category)?p.category:null,
             // priority is optional: a project that has never been given one stays null, and
             // ranks below every project that has, rather than being guessed at as "medium"
@@ -41880,7 +41940,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       ]);
     });
     b('Project ▾','File them all into a project', x=>selMenu(x, [
-      ...projects.map(p=>({ label:p.name+mark(t=>t.project===p.name), fn:()=>bulk('Project '+p.name, t=>{ if (t.project===p.name) return false; t.project=p.name; t.projectOrder=projOrderForInsert(p.name,null,t.id); }) })),
+      ...liveProjects().map(p=>({ label:p.name+mark(t=>t.project===p.name), fn:()=>bulk('Project '+p.name, t=>{ if (t.project===p.name) return false; t.project=p.name; t.projectOrder=projOrderForInsert(p.name,null,t.id); }) })),
       { label:'No project', fn:()=>bulk('Project cleared', t=>{ if (!t.project) return false; t.project=null; t.projectOrder=null; }) },
     ]));
     // Track: tick to put them all on it; when every one is on it already, the same row takes them off
