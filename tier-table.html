@@ -11260,10 +11260,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function rmHints(){
     const box=$('#roam-view .rm-keys'), el=(t,c,x)=>{ const e=document.createElement(t); if (c) e.className=c; if (x!=null) e.textContent=x; return e; }, deep=rmMode==='deep', L=inLand(), Y=inSky(); box.replaceChildren();
     const rows=Y ? [[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['V'],'mouse look on · off (a click turns it on, Esc off)'],[['Drag'],'look around without it']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
-      ...(L ? [[['N'],rmNotes ? 'show tickets' : 'show Reference notes']] : []),[['Shift'],'run'],...(L ? [[['R'],'dash'],[['Space'],'jump'],[['B'],'stuck? back to a safe spot nearby']] : []),[['↵'],'open'],[['F'],'pick up · put down'],...(rmRN() ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['M'],(rmRN() ? 'notes' : 'tickets')+' wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),...(L ? [[['Click map'],'see it large']] : []),[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']];
+      ...(L ? [[['N'],rmNotes ? 'show tickets' : 'show Reference notes']] : []),[['Shift'],'run'],...(L ? [[['R'],'dash'],[['Space'],'jump · again in the air: over rocks, walls, roofs'],[['B'],'stuck? back to a safe spot nearby']] : []),[['↵'],'open'],[['F'],'pick up · put down'],...(rmRN() ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['M'],(rmRN() ? 'notes' : 'tickets')+' wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),...(L ? [[['Click map'],'see it large']] : []),[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']];
     for (const [ks,l] of rows){ const row=el('div','rm-key'); for (const k of ks) row.append(el('kbd','',k)); row.append(el('span','',l)); box.append(row); }
     $('#roam-view .rm-hint').textContent = Y && rmNotes ? (rmTouch() ? 'Swipe up for the next note, sideways for another category. ' : 'W or ↑ flies to the next note, A and D to another category. ')+'The ones read longest ago come first; stopping at one for a moment counts as reading it.' : Y ? (rmTouch() ? 'Swipe up for the next card, sideways for another constellation. Or use the dial, or tap a card.' : 'W or ↑ flies to the next card, S or ↓ back, A and D to another constellation. Hold to keep flying. Enter opens the card.') : rmTouch() ? (deep ? 'Walk and step aside with the dial, push it all the way to run. Drag the view to look around.' : L ? 'Walk with the dial, and see whom you come across.' : 'Walk with the dial, or tap a ticket to go to it.')
-      : deep ? 'W A S D to walk and step aside, V or a click to look with the mouse and V or Esc to have it back, Shift to run, R to dash, Space to jump. Enter opens the ticket beside you.' : L ? 'Walk with the arrow keys, WASD or HJKL, Shift to run, R to dash, Space to jump. Enter opens the ticket beside you.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.';
+      : deep ? 'W A S D to walk and step aside, V or a click to look with the mouse and V or Esc to have it back, Shift to run, R to dash, Space to jump, twice to get over rocks, walls and roofs. Enter opens the ticket beside you.' : L ? 'Walk with the arrow keys, WASD or HJKL, Shift to run, R to dash, Space to jump, twice to get over rocks, walls and roofs. Enter opens the ticket beside you.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.';
     if (L && rmNotes){ const h=$('#roam-view .rm-hint'); h.textContent=h.textContent.replace('the ticket beside you','the note beside you')+' Stopping beside a note for a moment counts as reading it.'; }
   }
   function renderRoam(){
@@ -11674,6 +11674,58 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     return false;
   }
+  // Heights, in tiles. A roof is as high as its slope at that point.
+  function ldRoofZ(q, x, y){ const e=q[7]<0?0:.32, a=q[0]-e, b=q[2]+e, c=q[1]-e, d=q[3]+e, u=q[2]-q[0]>=q[3]-q[1] ? Math.abs(y-(c+d)/2)/((d-c)/2) : Math.abs(x-(a+b)/2)/((b-a)/2); return q[4]+q[5]*Math.max(0,1-u); }
+  const ldTopOf=(q,x,y)=>q.roof ? ldRoofZ(q.roof,x,y) : q.h??99;
+  const ldOver=(q,x,y,r)=>{ const dx=q.length===3 ? x-q[0] : x-lclamp(x,q[0],q[2]), dy=q.length===3 ? y-q[1] : y-lclamp(y,q[1],q[3]), s=q.length===3 ? q[2]+r : r; return dx*dx+dy*dy<s*s; };
+  const ldWet=(x,y)=>{ const w=land; if (x<1 || y<1 || x>w.N-1 || y>w.N-1) return true; for (const [a,b] of LPT) if (ldAt(w,w.H,x+a*.19,y+b*.19)<LW+.012) return true; return false; };
+  // what your feet would come to rest on, coming from height A
+  function ldFloor(x, y, A){ const w=land, k=(y|0)*w.N+(x|0), i=w.hid[k], l=w.bk[k]; let z=ldAt(w,w.Z,x,y);
+    if (i>=0){ const v=ldRoofZ(w.houses[i].roof,x,y); if (v<=A+.3 && v>z) z=v; }
+    if (l) for (const q of l) if (ldOver(q,x,y,.24)){ const v=ldTopOf(q,x,y); if (v<=A+.3 && v>z) z=v; }
+    return z; }
+  // the top of everything there, for going over it: 99 when there is no over
+  function ldTop(x, y){ if (ldWet(x,y)) return 99; const w=land, k=(y|0)*w.N+(x|0), i=w.hid[k], l=w.bk[k]; let z=ldAt(w,w.Z,x,y);
+    if (i>=0) z=Math.max(z, ldRoofZ(w.houses[i].roof,x,y)); if (l) for (const q of l) if (ldOver(q,x,y,.24)) z=Math.max(z, ldTopOf(q,x,y)); return z; }
+  // the underside of the roof over you, when you are in a house
+  const ldCeil=(x,y,A)=>{ const i=land.hid[(y|0)*land.N+(x|0)]; if (i>=0){ const v=ldRoofZ(land.houses[i].roof,x,y); if (A<v-.3) return v; } return 99; };
+  // is there room for you, with your feet at height A
+  function ldFits(x, y, A){ if (ldWet(x,y)) return false; const w=land, k=(y|0)*w.N+(x|0), i=w.hid[k], l=w.bk[k]; if (ldAt(w,w.Z,x,y)>A+.3) return false;
+    if (i>=0){ const v=ldRoofZ(w.houses[i].roof,x,y); if (v>A+.3 && v<A+1.3) return false; }   // under it or on it, not in it
+    if (l) for (const q of l) if (ldOver(q,x,y,.24) && ldTopOf(q,x,y)>A+.3) return false;
+    return true; }
+  // One step in the air, or up on a rock, a wall or a roof: anything no higher than your feet is no
+  // obstacle. A top just out of reach is caught and climbed, once a jump. On foot up there you cannot go
+  // up what is too steep, and stepping off an edge is a fall.
+  function ldClimb(dx, dy, t){
+    const me=rm.me, air=rm.jz>0, L=Math.hypot(dx,dy), n=Math.ceil(L/6)||1, s=L/n/LT, free=!ldFits(me.x/LT,me.y/LT,rm.az), wet=free && ldWet(me.x/LT,me.y/LT), H=(x,y)=>ldAt(land,land.H,x,y);   // caught in something: let go, but never into the water
+    for (let i=0;i<n;i++){ let went=false;
+      for (const a of [0,.4,-.4,.8,-.8,1.2,-1.2,1.45,-1.45]){
+        const c=Math.cos(a)/n, q=Math.sin(a), X=me.x+(dx*Math.cos(a)-dy*q)*c, Y=me.y+(dx*q+dy*Math.cos(a))*c, x=X/LT, y=Y/LT;
+        if (free ? !ldWet(x,y) || (wet && H(x,y)>H(me.x/LT,me.y/LT)) : ldFits(x,y,rm.az) && (air || ldFloor(x,y,rm.az)-rm.az<=s*1.5+.02)){
+          me.x=X; me.y=Y; went=true; if (!air){ const f=ldFloor(x,y,rm.az); if (rm.az-f>.28) return true; ldStand(f); } break; }
+        if (!a && air && !free && !rm.vt && rm.jv<3 && ldCeil(me.x/LT,me.y/LT,rm.az)>90){
+          const h=ldTop(x,y); if (h-rm.az<=1.05){ const T=Math.max(h, Math.min(ldTop(x+dx/L*.5,y+dy/L*.5), rm.az+1.05)); rm.vt=true; rm.jv=Math.max(rm.jv, Math.sqrt(60*(T-rm.az+.2))); ldFeel('vault'); return true; } }
+      }
+      if (!went) return false; }
+    return true;
+  }
+  const ldStand=f=>{ rm.eo=(rm.eo||0)-(f-rm.az); rm.az=f; };   // the eye follows a step up or down smoothly
+  // ── what a jump and a landing feel like ── bits of the ground fly up, a ring runs out, the view dips,
+  // shakes and widens; a phone buzzes. The harder the landing, the more of it. Not with Muted.
+  function ldBits(n, v, ahead){
+    const x=rm.me.x/LT, y=rm.me.y/LT, w=land, k=(y|0)*w.N+(x|0), h=ldAt(w,w.H,x,y), on=rm.az>ldZ(rm.me.x,rm.me.y)+.15, c=on ? (w.hid[k]>=0 ? 18 : 21) : w.hid[k]>=0 ? 17 : ldAt(w,w.D,x,y)<.75 ? 10 : h>LR ? 7 : 4, L=rm.deb ||= [], t=performance.now();
+    for (let i=0;i<n;i++){ const a=rm.ang+(Math.random()-.5)*(ahead?1.5:4), d=.75+Math.random()*(ahead?.5:1.1), u=v*(.35+Math.random()*.8); L.push({ x:x+Math.cos(a)*d, y:y+Math.sin(a)*d, z:rm.az+.06, vx:Math.cos(a)*u, vy:Math.sin(a)*u, vz:v*(.7+Math.random()*.95), s:.014+Math.random()*.034, c, k:.8+Math.random()*.5, t, L:480+Math.random()*420 }); }
+    if (L.length>140) L.splice(0, L.length-140);
+  }
+  function ldFeel(what, v){
+    if (fxOff()) return; const t=performance.now(), deep=rmMode==='deep', ring=(r,L)=>(rm.rip ||= []).push({ x:rm.me.x/LT, y:rm.me.y/LT, z:rm.az+.04, r, t, L }), shake=(a,L)=>{ rm.shk={ a, L, t }; }, buzz=n=>{ try{ if (rmTouch()) navigator.vibrate?.(n); }catch(_){ } };
+    if (what==='jump'){ buzz(8); if (deep){ rm.punch=.4; ldBits(6,2); } }
+    else if (what==='double'){ buzz([10,18,14]); if (deep){ rm.punch=1.15; rm.roll=(rm.lean=-(rm.lean||1))*.035; rm.rush=t; ring(1.7,380); ldBits(16,3); } else rm.puffs.push({ x:rm.me.x, y:rm.me.y, t, c:'var(--accent)', ring:true }); }
+    else if (what==='vault'){ buzz([18,12,10]); if (deep){ rm.punch=.7; rm.roll=(rm.lean=-(rm.lean||1))*.075; shake(.014,190); ldBits(12,2.6,true); } }
+    else if (what==='bonk'){ buzz(20); if (deep){ rm.punch=-.4; shake(.016,200); } }
+    else if (what==='land'){ if (v<4) return; buzz(Math.round(Math.min(70,v*2.4))); if (deep){ rm.punch=-Math.min(.9,v*.034); ldBits(Math.round(Math.min(40,v*1.4)), 1.5+v*.14); ring(.5+v*.1, 260+v*9); if (v>10.5) shake(Math.min(.04,(v-8)*.0021), 170+v*9); } }
+  }
   function ldClear(ax, ay, bx, by, r){ const w=land, d=Math.hypot(bx-ax,by-ay), n=Math.ceil(d/.2)||1; for (let i=1;i<=n;i++) if (ldBlocked(w, ax+(bx-ax)*i/n, ay+(by-ay)*i/n, r||.26)) return false; return true; }
 
   const LD_A='Alder,Ash,Birch,Bramble,Clover,Cold,Elder,Fallow,Fern,Flint,Fox,Green,Hazel,Heron,Hollow,Juniper,Lark,Linden,Low,Marsh,Mill,Moss,Nether,North,Otter,Quiet,Reed,Rook,Rowan,Salt,Sedge,Sparrow,Still,Thistle,Thorn,West,Willow,Winter,Wren'.split(',');
@@ -11720,9 +11772,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       while (out.length){ let bd=Infinity, ba, bi; for (const a of inn) out.forEach((b,i)=>{ const d=Math.hypot(a.x-b.x,a.y-b.y); if (d<bd){ bd=d; ba=a; bi=i; } }); const b=out.splice(bi,1)[0]; road(ba,b); inn.push(b); }
       for (let i=0;i<P.length;i++) for (let j=0;j<i;j++) if (Math.hypot(P[i].x-P[j].x,P[i].y-P[j].y)<34 && rnd()<.25) road(P[i],P[j]); }
     // things that stand on it
-    const solid=q=>{ const r=q.length===3 ? [q[0]-q[2],q[1]-q[2],q[0]+q[2],q[1]+q[2]] : q;
+    // h: how high its top is, for whoever jumps on it (none = no getting over it: a tree); roof: it is a pitched roof
+    const solid=(q,h,roof)=>{ if (h!=null) q.h=h; if (roof) q.roof=roof; const r=q.length===3 ? [q[0]-q[2],q[1]-q[2],q[0]+q[2],q[1]+q[2]] : q;
       for (let y=Math.max(0,Math.floor(r[1]-.4)); y<=Math.min(N-1,Math.floor(r[3]+.4)); y++) for (let x=Math.max(0,Math.floor(r[0]-.4)); x<=Math.min(N-1,Math.floor(r[2]+.4)); x++) (w.bk[y*N+x] ||= []).push(q); };
-    const zat=(x,y)=>ldZh(ldAt(w,H,x,y)), box=(x0,y0,x1,y1,z0,z1,slot,free)=>{ part((x0+x1)/2,(y0+y1)/2).box.push([x0,y0,x1,y1,z0,z1,slot]); if (!free) solid([x0,y0,x1,y1]); };
+    const zat=(x,y)=>ldZh(ldAt(w,H,x,y)), box=(x0,y0,x1,y1,z0,z1,slot,free)=>{ part((x0+x1)/2,(y0+y1)/2).box.push([x0,y0,x1,y1,z0,z1,slot]); if (free) return null; const q=[x0,y0,x1,y1]; solid(q,z1); return q; };
     const lathe=(x,y,prof,slot,seg,rot)=>part(x,y).lathe.push([x,y,prof,slot,seg||7,rot||0]);
     const spots=[], spot=(x,y)=>spots.push([Math.floor(x)+.5,Math.floor(y)+.5]);
     const house=(p,x0,y0,W,L)=>{
@@ -11730,18 +11783,18 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       for (let j=Math.max(0,(y0-1)*2); j<=(y1+1)*2; j++) for (let k=Math.max(0,(x0-1)*2); k<=(x1+1)*2; k++) if (j<M && k<M){ H[j*M+k]=h0; if (j>=y0*2 && j<=y1*2 && k>=x0*2 && k<=x1*2) D[j*M+k]=0; }   // level ground, and a floor inside
       for (let y=y0;y<y1;y++) for (let x=x0;x<x1;x++) if (x>=0 && y>=0 && x<N && y<N) w.hid[y*N+x]=i;
       const dx=p.x-(x0+x1)/2, dy=p.y-(y0+y1)/2, side=Math.abs(dx)/W>Math.abs(dy)/L ? (dx>0?'e':'w') : (dy>0?'s':'n');
-      const mx=x0+(W>>1)+.5, my=y0+(L>>1)+.5, g=.62, win=[];
+      const mx=x0+(W>>1)+.5, my=y0+(L>>1)+.5, g=.62, win=[], walls=[];
       const wall=(s)=>{
         const hz=s==='n'||s==='s', a0=hz?x0:y0, a1=hz?x1:y1, m=hz?mx:my, o=s==='n'?y0:s==='s'?y1-T:s==='w'?x0:x1-T;
-        const seg=(a,b,za,zz,free)=>hz ? box(a,o,b,o+T,za,zz,17,free) : box(o,a,o+T,b,za,zz,17,free);
+        const seg=(a,b,za,zz,free)=>walls.push(hz ? box(a,o,b,o+T,za,zz,17,free) : box(o,a,o+T,b,za,zz,17,free));
         const pane=a=>{ const e=.03, wn=hz ? [a-.32,o-e,a+.32,o+T+e] : [o-e,a-.32,o+T+e,a+.32]; box(wn[0],wn[1],wn[2],wn[3],z+.75,z+1.3,23,true); win.push([(wn[0]+wn[2])/2,(wn[1]+wn[3])/2,(wn[2]-wn[0])/2+.012,(wn[3]-wn[1])/2+.012,z+1.025]); };
         if (s===side){ seg(a0,m-g,zb,zt); seg(m+g,a1,zb,zt); seg(m-g,m+g,z+1.42,zt,true); if (a1-m-g>1.1) pane((m+g+a1)/2); else if (m-g-a0>1.1) pane((m-g+a0)/2); }
         else { seg(a0,a1,zb,zt); pane((a0+a1)/2); }
       };
       for (const s of 'nsew') wall(s);
-      part((x0+x1)/2,(y0+y1)/2).roof.push([x0,y0,x1,y1,zt,1.15+rnd()*.35,18+(i*2+Math.floor(rnd()*2))%3,i]);
+      part((x0+x1)/2,(y0+y1)/2).roof.push([x0,y0,x1,y1,zt,1.15+rnd()*.35,18+(i*2+Math.floor(rnd()*2))%3,i]); const rf=part((x0+x1)/2,(y0+y1)/2).roof.slice(-1)[0]; for (const q of walls) if (q) q.roof=rf;   // a wall goes up to the roof, gables and all
       const door=side==='s'?[mx,y1]:side==='n'?[mx,y0]:side==='e'?[x1,my]:[x0,my];
-      w.houses.push({ x0,y0,x1,y1,z,win,door });
+      w.houses.push({ x0,y0,x1,y1,z,win,door,roof:rf });
       const n=Math.ceil(Math.hypot(p.x-door[0],p.y-door[1])*2)||1; for (let k=0;k<=n;k++) near(door[0]+(p.x-door[0])*k/n, door[1]+(p.y-door[1])*k/n, 1.6, (q,d)=>{ D[q]=Math.min(D[q],d+.02); });
       spot(x0+1+Math.floor(rnd()*(W-2)), y0+1+Math.floor(rnd()*(L-2)));
     };
@@ -11756,7 +11809,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           let ok=true; for (let y=y0;y<=y0+L;y++) for (let x=x0;x<=x0+W;x++) if (ldAt(w,D,x,y)<.75) ok=false; if (!ok) continue;
           rs.push([x0,y0,x0+W,y0+L]); house(p,x0,y0,W,L); break;
         }
-        lathe(p.x,p.y,[[.62,z-.5],[.62,z+.5],[.44,z+.5],[.44,z+.1],[0,z+.1]],21,9); solid([p.x,p.y,.6]); spot(p.x+1.6,p.y+1.6);
+        lathe(p.x,p.y,[[.62,z-.5],[.62,z+.5],[.44,z+.5],[.44,z+.1],[0,z+.1]],21,9); solid([p.x,p.y,.6],z+.5); spot(p.x+1.6,p.y+1.6);
       } else if (p.kind==='ruins'){
         // a small maze whose walls have partly fallen
         const n=5, s=3, ox=Math.round(p.x-7.5), oy=Math.round(p.y-7.5), seen=new Set([12]), st=[12], open=new Set(), id=(a,b)=>Math.min(a,b)+'-'+Math.max(a,b), deg=new Array(25).fill(0);
@@ -11769,8 +11822,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const n=8+Math.floor(rnd()*3), a0=rnd()*6.28; for (let i=0;i<n;i++){ const a=a0+i/n*6.283, x=p.x+Math.cos(a)*3.7, y=p.y+Math.sin(a)*3.7; if (ldAt(w,D,x,y)<.7) continue; box(x-.32,y-.24,x+.32,y+.24,z-1,z+1.5+rnd()*1.3,21); }
         spot(p.x,p.y);
       } else if (p.kind==='camp'){
-        const a0=rnd()*6.28; for (let i=0;i<3;i++){ const a=a0+i*2.1, x=p.x+Math.cos(a)*3.4, y=p.y+Math.sin(a)*3.4; if (ldAt(w,D,x,y)<1.2) continue; part(x,y).roof.push([x-1,y-.8,x+1,y+.8,z,1.5,18+i%3,-1]); solid([x-1,y-.75,x+1,y+.75]); spot(x+(x>p.x?2:-2),y); }
-        lathe(p.x+1.2,p.y+.6,[[.6,z-.3],[.6,z+.16],[.4,z+.16],[.4,z],[0,z]],21,8); lathe(p.x+1.2,p.y+.6,[[.26,z],[.14,z+.3],[0,z+.62]],22,5); solid([p.x+1.2,p.y+.6,.55]); spot(p.x-1,p.y+1.4);
+        const a0=rnd()*6.28; for (let i=0;i<3;i++){ const a=a0+i*2.1, x=p.x+Math.cos(a)*3.4, y=p.y+Math.sin(a)*3.4; if (ldAt(w,D,x,y)<1.2) continue; const tent=[x-1,y-.8,x+1,y+.8,z,1.5,18+i%3,-1]; part(x,y).roof.push(tent); solid([x-1,y-.75,x+1,y+.75],z+1.5,tent); spot(x+(x>p.x?2:-2),y); }
+        lathe(p.x+1.2,p.y+.6,[[.6,z-.3],[.6,z+.16],[.4,z+.16],[.4,z],[0,z]],21,8); lathe(p.x+1.2,p.y+.6,[[.26,z],[.14,z+.3],[0,z+.62]],22,5); solid([p.x+1.2,p.y+.6,.55],z+.3); spot(p.x-1,p.y+1.4);
       } else {
         const s=rnd()<.5?-1:1, x=p.x+3*s, y=p.y-2.6; box(x-1.2,y-1.2,x+1.2,y+1.2,z-1,z+7,17); box(x-1.5,y-1.5,x+1.5,y+1.5,z+7,z+7.7,21,true); part(x,y).lathe.push([x,y,[[1.9,z+7.7],[0,z+9.6]],18,4,.785]);
         for (const q of [2.6,4.4,6]) box(x-.18,y-1.23,x+.18,y+1.23,z+q-.35,z+q+.35,23,true);
@@ -11782,7 +11835,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const r1=rnd(), r2=rnd(), r3=rnd(), x=tx+.25+r2*.5, y=ty+.25+r3*.5, h=ldAt(w,H,x,y); if (h<LW+.03 || h>LR+.02) continue;
       const f=ldAt(w,F,x,y), pr=lsm(.5,.63,f)*.42+.007; if (r1>pr+.004 || ldAt(w,D,x,y)<1.15 || w.places.some(p=>Math.abs(p.x-x)<p.R*.82 && Math.abs(p.y-y)<p.R*.82)) continue;
       const z=ldZh(h);
-      if (r1>pr){ const s=.35+r2*.5; lathe(x,y,[[s*1.1,z-.3],[s*.95,z+s*.6],[s*.4,z+s*1.1],[0,z+s*1.15]],21,5,r3*6); solid([x,y,s*.9]); continue; }
+      if (r1>pr){ const s=.35+r2*.5; lathe(x,y,[[s*1.1,z-.3],[s*.95,z+s*.6],[s*.4,z+s*1.1],[0,z+s*1.15]],21,5,r3*6); solid([x,y,s*.9],z+s); continue; }
       const s=.8+r2*.55, k=n2(x/21+5,y/21+60)>.5;
       lathe(x,y,[[.12*s,z-.2],[.09*s,z+.8*s]],16,5);
       if (k){ lathe(x,y,[[0,z+.55*s],[.85*s,z+.6*s],[0,z+2.1*s]],14,6,r3*6); lathe(x,y,[[0,z+1.35*s],[.62*s,z+1.4*s],[0,z+2.9*s]],14,6,r3*6+.5); }
@@ -11817,7 +11870,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     }
     land=ldMake(o.seed, o.N, o.cap); const N=land.N, obj=v=>v && typeof v==='object' && !Array.isArray(v) ? v : {};
     Object.assign(land, { spotOf:obj(o.spots), at:obj(o.at), met:new Set(Array.isArray(o.met)?o.met:[]), found:new Set(Array.isArray(o.found)?o.found:[]), mask:new Uint8Array(N*N), expl:0, rev:null, place:null, dirty:true });
-    const m=Array.isArray(o.me) && o.me.every(Number.isFinite) && !ldBlocked(land,o.me[0]/LT,o.me[1]/LT,.18) ? o.me : land.start; land.me=m.slice(); land.home=Array.isArray(o.home) && o.home.length===3 && o.home.every(Number.isFinite) ? o.home : null;
+    const m=Array.isArray(o.me) && o.me.every(Number.isFinite) ? ldStandAt(o.me) : land.start; land.me=m.slice(); rm.az=null; land.home=Array.isArray(o.home) && o.home.length===3 && o.home.every(Number.isFinite) ? o.home : null;
     if (typeof o.fog==='string') try{
       const s=atob(o.fog), n=Math.ceil(N/2), raw=new Uint8Array(N*N); for (let y=0;y<N;y++) for (let x=0;x<N;x++){ const b=(y>>1)*n+(x>>1); raw[y*N+x]=(s.charCodeAt(b>>3)>>(b&7))&1 ? 255 : 0; }
       for (let y=1;y<N-1;y++) for (let x=1;x<N-1;x++){ let t=0; for (let j=-1;j<2;j++) for (let i=-1;i<2;i++) t+=raw[(y+j)*N+x+i]; const v=land.mask[y*N+x]=Math.min(255,t/9*1.15); if (v>110 && land.reach[y*N+x]) land.expl++; }
@@ -11875,6 +11928,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     rmBar(); rmHints(); rmArrange(); rmKick(); 
   }
   const ldUnlock = () => { if (document.pointerLockElement){ rm.relock=true; document.exitPointerLock(); } };
+  // a kept place, or the nearest one where you can stand
+  function ldStandAt(m){ const w=land, x=m[0]/LT, y=m[1]/LT; if (!ldBlocked(w,x,y,.18)) return m; if (x>1 && y>1 && x<w.N-1 && y<w.N-1 && ldAt(w,w.H,x,y)>LR-.004) return m;
+    let b=null, bd=1e9; for (const k of w.tiles){ const X=k%w.N+.5, Y=(k/w.N|0)+.5, d=Math.hypot(X-x,Y-y); if (d<bd){ bd=d; b=[X*LT,Y*LT,m[2]]; } } return b||w.start; }
   // Back on open ground: 'near' the closest free spot, 'random' anywhere, 'start' where the island began, 'home' the place you set.
   function ldFree(x, y){ if (ldBlocked(land,x,y,.5) || land.hid[(y|0)*land.N+(x|0)]>=0 || !land.reach[(y|0)*land.N+(x|0)]) return false; for (const n of rm.nodes.values()) if (Math.hypot(n.x/LT-x,n.y/LT-y)<.9) return false; return true; }
   function ldRespawn(how){
@@ -11884,7 +11940,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!p){ let bd=1e9; const cx=me.x/LT, cy=me.y/LT; for (const k of w.tiles){ const x=k%w.N+.5, y=(k/w.N|0)+.5, d=Math.hypot(x-cx,y-cy); if (d<bd && d>.6 && ldFree(x,y)){ bd=d; p=[x*LT,y*LT]; } } }
     p ||= w.start.slice();
     rm.path=rm.target=rm.hold=rm.snap=rm.dash=rm.sd=rm.faceTo=null; rm.jz=rm.jv=rm.jump=0; rm.trail.length=0;
-    Object.assign(me, { x:p[0], y:p[1], vx:0, vy:0 }); if (p[2]!=null) rm.ang=p[2]; rm.pitch=0; rm.eye=ldZ(me.x,me.y)+1.2; rm.cam.x=me.x; rm.cam.y=me.y-ldZ(me.x,me.y)*LT*LOB;
+    Object.assign(me, { x:p[0], y:p[1], vx:0, vy:0 }); rm.az=null; if (p[2]!=null) rm.ang=p[2]; rm.pitch=0; rm.eye=ldZ(me.x,me.y)+1.2; rm.cam.x=me.x; rm.cam.y=me.y-ldZ(me.x,me.y)*LT*LOB;
     if (!rmStill()){ rm.puffs.push({ x:me.x, y:me.y, t:performance.now(), c:'var(--ink)', ring:true }); } land.place=null; land.saved=0; rmKick();
   }
   function ldSpawnMenu(x, y){
@@ -12021,9 +12077,9 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   function ldCam(){
     const { W, H, me, cam }=rm, k=ldK(), s=1-2*rm.cy/H;
     if (rm.tilt<=0){ const X=2*k*LT/W, Y=2*k*LT/H; LG.vp=new Float32Array([X,0,0,0, 0,Y*LOB,-1/60,0, 0,-Y,0,0, -cam.x/LT*X, cam.y/LT*Y+s, 0, 1]); LG.eye=[cam.x/LT,200,cam.y/LT]; return { fog:0, mask:1, r:0 }; }
-    const e=rm.tilt*rm.tilt*(3-2*rm.tilt), mx=(a,b)=>a+(b-a)*e, fov=1.08+(rm.kick||0)*.17, near=.06, far=140, f=1/Math.tan(fov/2), pt=-Math.atan(1/LOB), D=H/(k*LT)/2*f, z=ldZ(me.x,me.y);
+    const e=rm.tilt*rm.tilt*(3-2*rm.tilt), mx=(a,b)=>a+(b-a)*e, fov=1.08+(rm.kick||0)*.17+(rm.punch||0)*.13, near=.06, far=140, f=1/Math.tan(fov/2), pt=-Math.atan(1/LOB), D=H/(k*LT)/2*f, z=ldZ(me.x,me.y);
     const c0=[me.x/LT, z+Math.sin(-pt)*D, me.y/LT+Math.cos(pt)*D], c1=[me.x/LT, rm.eye+(rm.bob||0), me.y/LT]; let da=((rm.ang+Math.PI/2+Math.PI)%6.28319+6.28319)%6.28319-Math.PI;
-    const E=c0.map((v,i)=>mx(v,c1[i])), a=-Math.PI/2+da*e, p=mx(pt,rm.pitch), cp=Math.cos(p), F=[cp*Math.cos(a),Math.sin(p),cp*Math.sin(a)], R=[-Math.sin(a),0,Math.cos(a)], U=[R[1]*F[2]-R[2]*F[1],R[2]*F[0]-R[0]*F[2],R[0]*F[1]-R[1]*F[0]], dot=(u,v)=>u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
+    const E=c0.map((v,i)=>mx(v,c1[i])), S=rm.shk, su=S ? lclamp((performance.now()-S.t)/S.L,0,1) : 1, sa=S ? S.a*(1-su)*(1-su)*e : 0, a=-Math.PI/2+da*e+sa*Math.sin(su*31+1), p=mx(pt,rm.pitch)+sa*1.5*Math.sin(su*43), cp=Math.cos(p), F=[cp*Math.cos(a),Math.sin(p),cp*Math.sin(a)], R0=[-Math.sin(a),0,Math.cos(a)], U0=[R0[1]*F[2]-R0[2]*F[1],R0[2]*F[0]-R0[0]*F[2],R0[0]*F[1]-R0[1]*F[0]], ro=(rm.roll||0)*e, rc=Math.cos(ro), rs=Math.sin(ro), R=R0.map((v,i)=>v*rc+U0[i]*rs), U=U0.map((v,i)=>v*rc-R0[i]*rs), dot=(u,v)=>u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
     const P=new Float32Array([f*H/W,0,0,0, 0,f,0,0, 0,-s,(far+near)/(near-far),-1, 0,0,2*far*near/(near-far),0]), V=new Float32Array([R[0],U[0],-F[0],0, R[1],U[1],-F[1],0, R[2],U[2],-F[2],0, -dot(R,E),-dot(U,E),dot(F,E),1]);
     LG.vp=ldMul(P,V); LG.eye=E; LG.sky={ F, R, U, p:[W/H/f, 1/f, s, e] }; return { fog:1/mx(420,31), mask:1-e, r:50, a, e };
   }
@@ -12057,6 +12113,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=ldRGB(rmHue(n.t)), met=land.met.has(String(n.t.id)), up=(n===rm.carry?.28:0)+(n.walk?Math.abs(Math.sin(n.walk*7))*.09:0), z=ldZ(n.x,n.y)+up, s=(n===rm.carry?.8:1.12)*(.9+(RM_R[key]||6.5)*.016);
       gl.uniform4f(u.uC,c[0],c[1],c[2],1); at(x,z,y,s,s,s); mesh(LG.pawn); if (!met && n!==rm.carry){ gl.uniform4f(u.uC,...LG.lit,2); mesh(LG.mark); }
     }
+    if (deep && rm.deb) for (const p of rm.deb){ const q=P[p.c], z=p.s*Math.min(1,(p.L-(performance.now()-p.t))/160); if (z<=0) continue; gl.uniform4f(u.uC,Math.min(1,q[0]*p.k),Math.min(1,q[1]*p.k),Math.min(1,q[2]*p.k),1); at(p.x,p.z,p.y,z,z,z); mesh(LG.unit); }
     at(0,0,0,1,1,1); gl.uniform4f(u.uC,0,0,0,0); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(u.uH,rm.roofOf??-9); gl.uniform1f(u.uHA,deep?1:1-(rm.roof||0)); for (const c of draw) if (c.r) mesh(c.r);
     gl.bindVertexArray(null);
   }
@@ -12117,6 +12174,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   function ldRelock(){ if (!rm.relock) return; rm.relock=false; ldLock(); }
   function landStep(dt, t){
     const { me, cam }=rm, still=rmStill(), ease=k=>still ? 1 : 1-Math.exp(-dt*k), deep=rmMode==='deep'; let busy=LG.more;
+    if (rm.az==null || rm.lx!==me.x || rm.ly!==me.y){ rm.az=ldZ(me.x,me.y); rm.jz=rm.jv=rm.jn=rm.eo=0; rm.hi=ldBlocked(land,me.x/LT,me.y/LT,.24); }   // put down somewhere else
     const tw=deep?1:0; if (rm.tilt!==tw){ rm.tilt=still ? tw : lclamp(rm.tilt+(deep?1:-1)*dt/1.1,0,1); busy=true; }
     if (rmWander && !rm.paused){ rmStroll(dt, t); busy=true; }
     if (!detail.hidden){ rm.keys.clear(); rm.stick=rm.tap=null; ldUnlock(); }
@@ -12127,7 +12185,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // letting go finishes the step under way: to the next line of the grid from above, to a whole step in 3D
     if (keyed){ const w=[wx/V,wy/V]; if (!rm.sd || Math.hypot(w[0]-rm.sd[0],w[1]-rm.sd[1])>.3) rm.sl=0; rm.sd=w; rm.snap=null; }
     else if (rm.sd){ const [a,b]=rm.sd, S=LD_STEP, to=(p,w)=>Math.abs(w)<.01 ? p : (w>0 ? Math.ceil(p/S-.02) : Math.floor(p/S+.02))*S, rest=S-(rm.sl||0)%S; rm.sd=null; if (!wx && !wy && !rm.path && !rm.target) rm.snap=deep ? { x:me.x+a*rest, y:me.y+b*rest, end:t+120, v:V } : { x:to(me.x,a), y:to(me.y,b), end:t+120, v:V }; }
-    if (rm.snap){ const q=rm.snap, a=q.x-me.x, b=q.y-me.y, d=Math.hypot(a,b); if (wx||wy||rm.path||rm.target||t>q.end||d<.05){ rm.snap=null; if (d<.05){ me.x=q.x; me.y=q.y; } } else { const v=Math.min(q.v, d/Math.max(dt,.001)); wx=a/d*v; wy=b/d*v; } }
+    if (rm.snap){ const q=rm.snap, a=q.x-me.x, b=q.y-me.y, d=Math.hypot(a,b); if (wx||wy||rm.path||rm.target||t>q.end||d<.05){ rm.snap=null; if (d<.05 && !ldBlocked(land,q.x/LT,q.y/LT,.24)){ me.x=rm.lx=q.x; me.y=rm.ly=q.y; } } else { const v=Math.min(q.v, d/Math.max(dt,.001)); wx=a/d*v; wy=b/d*v; } }
     if (!deep && rm.hold && rm.hold.live){ const [x,y]=ldUnder(rm.hold.x,rm.hold.y); rm.target={ x, y }; rm.path=null; }
     if (rm.path && rm.pathTo && Math.hypot(rm.pathTo.x-me.x,rm.pathTo.y-me.y)<44 && ldHouse(me.x,me.y)===ldHouse(rm.pathTo.x,rm.pathTo.y)){ rm.path=null; stop=true; rm.faceTo=rm.pathTo; }
     const go=rm.path ? rm.path[0] : rm.target ? [rm.target.x,rm.target.y] : null;
@@ -12140,8 +12198,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (wx||wy) rm.faceTo=null;
     { const k=rm.target && rm.target.far && !stop ? ease(12) : 1; me.vx+=(wx-me.vx)*k; me.vy+=(wy-me.vy)*k; } const sp=Math.hypot(me.vx,me.vy), ox=me.x, oy=me.y;
     if (sp>2){
-      if (rm.target && rm.target.far){ me.x+=me.vx*dt; me.y+=me.vy*dt; } else ldMove(me.vx*dt, me.vy*dt);
-      if (deep && !(rm.target && rm.target.far)) for (const n of rm.nodes.values()){ if (n===rm.carry) continue; const a=me.x-n.x, b=me.y-n.y, d=Math.hypot(a,b), R=25; if (d<R && d>.01){ const c=(me.x-ox)*b-(me.y-oy)*a, q=(c<0?-1:1)*Math.min(R-d,8), x=n.x+a/d*R+b/d*q, y=n.y+b/d*R-a/d*q; if (!ldBlocked(land,x/LT,y/LT,.24)){ me.x=x; me.y=y; } } }   // figures are solid: you slide round them
+      if (rm.target && rm.target.far){ me.x+=me.vx*dt; me.y+=me.vy*dt; } else if (rm.jz>0 || rm.hi || ldBlocked(land,me.x/LT,me.y/LT,.24)) ldClimb(me.vx*dt, me.vy*dt, t); else ldMove(me.vx*dt, me.vy*dt);
+      if (deep && !(rm.target && rm.target.far)) for (const n of rm.nodes.values()){ if (n===rm.carry || rm.az>ldZ(n.x,n.y)+.9) continue; const a=me.x-n.x, b=me.y-n.y, d=Math.hypot(a,b), R=25; if (d<R && d>.01){ const c=(me.x-ox)*b-(me.y-oy)*a, p=Math.min(R-d, Math.max(3,sp*dt*1.05)), q=(c<0?-1:1)*Math.min(p,8), x=me.x+a/d*p+b/d*q, y=me.y+b/d*p-a/d*q; if (rm.jz>0 || rm.hi ? ldFits(x/LT,y/LT,rm.az) : !ldBlocked(land,x/LT,y/LT,.24)){ me.x=x; me.y=y; } } }   // figures are solid: you slide round them
       busy=true; const went=Math.hypot(me.x-ox,me.y-oy); if (went<sp*dt*.2){ me.vx*=.5; me.vy*=.5; rm.stall=(rm.stall||0)+dt; if (rm.stall>.35 && !rm.hold){ rm.target=rm.path=null; rm.stall=0; } } else rm.stall=0;
       if (sp>30){ rm.walked=true; if (!deep){ rm.ang=Math.atan2(me.vy,me.vx); } }
       rm.steps=(rm.steps||0)+went; rm.sl=(rm.sl||0)+went; if (!still && !deep) rm.trail.push([me.x,me.y,t]);
@@ -12149,19 +12207,36 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     { const f=rm.face, q=deep?1:ease(45), fx=Math.cos(rm.ang), fy=Math.sin(rm.ang); f.x+=(fx-f.x)*q; f.y+=(fy-f.y)*q; }
     while (rm.trail.length && t-rm.trail[0][2]>(rm.dash||t<(rm.dashNext||0)?240:run?150:80)) rm.trail.shift(); if (rm.trail.length) busy=true;
     if (rm.puffs.length){ rm.puffs=rm.puffs.filter(p=>t-p.t<420); rm.now=t; busy=true; }
-    // the jump: up fast, down faster
-    if (rm.jump && !rm.jz && t-rm.jump<160){ rm.jump=0; rm.jz=.001; rm.jv=8.2; }
-    if (rm.jz){ rm.jv-=(rm.jv>0?30:44)*dt; rm.jz+=rm.jv*dt; busy=true; if (rm.jz<=0){ rm.jz=rm.jv=0; rm.thud=t; if (!still && !deep){ rm.puffs.push({ x:me.x, y:me.y, t, c:'var(--ink-soft)' }); rm.now=t; } } }
-    const thud=still || !rm.thud ? 1 : (t-rm.thud)/130; if (thud<1) busy=true; else rm.thud=0;
+    // the jump: up fast, down faster; once more in the air; onto whatever is below your feet
+    { const x=me.x/LT, y=me.y/LT;
+      if (rm.jump && t-rm.jump<160){ const first=!rm.jz || (!rm.jn && t-(rm.coy||0)<110);
+        if (first || rm.jn<2){ rm.jump=0; rm.vt=false; rm.jn=first?1:2; rm.jv=first?8.2:8.8; rm.jz=Math.max(rm.jz||0,.001); ldFeel(first?'jump':'double'); } }
+      const f=ldFloor(x,y,rm.az);
+      if (rm.target && rm.target.far){ rm.az=ldZ(me.x,me.y); rm.jz=rm.jv=rm.jn=0; }
+      else if (rm.jz>0){
+        rm.jv=Math.max(-36, rm.jv-(rm.jv>0?30:44)*dt); let a=rm.az+rm.jv*dt; const top=ldCeil(x,y,rm.az); busy=true;
+        if (a+1.32>top){ a=Math.max(f,top-1.32); if (rm.jv>0){ rm.jv=-.5; ldFeel('bonk'); } }
+        if (a>f){ rm.az=a; rm.jz=a-f; }
+        else { rm.az=a; ldStand(f); if (rm.jv>0) rm.jz=.001; else { const v=-rm.jv; rm.jz=rm.jv=rm.jn=0; rm.vt=false; rm.thud=t; rm.thV=v; if (!still && !deep){ rm.puffs.push({ x:me.x, y:me.y, t, c:'var(--ink-soft)' }); rm.now=t; } ldFeel('land',v); } }
+      } else if (rm.hi && rm.az-f>.28){ rm.jz=rm.az-f; rm.jv=0; rm.jn=0; rm.vt=false; rm.coy=t; busy=true; }   // off the edge
+      else ldStand(f);
+      rm.hi=rm.jz>0 || rm.az>ldZ(me.x,me.y)+.15 || ldBlocked(land,x,y,.24); rm.lx=me.x; rm.ly=me.y; }
+    if (rm.deb?.length){ rm.deb=rm.deb.filter(p=>t-p.t<p.L); for (const p of rm.deb){ p.vz-=18*dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt; const g=ldZ(p.x*LT,p.y*LT); if (p.z<g && p.vz<0 && rm.az<g+.5){ p.z=g; p.vz*=-.3; p.vx*=.5; p.vy*=.5; } } busy=true; }
+    if (rm.rip?.length){ rm.rip=rm.rip.filter(p=>t-p.t<p.L); busy=true; }
+    if (rm.shk){ if (t-rm.shk.t>rm.shk.L) rm.shk=null; busy=true; } if (rm.rush){ if (t-rm.rush>280) rm.rush=0; busy=true; }
+    for (const [k,q] of [['punch',9],['roll',8]]) if (rm[k]){ rm[k]*=1-ease(q); if (Math.abs(rm[k])<.004) rm[k]=0; busy=true; }
+    const thud=still || !rm.thud ? 1 : (t-rm.thud)/(110+(rm.thV||10)*7); if (thud<1) busy=true; else rm.thud=0;
     { const v=still || !deep ? 0 : rm.dash ? 1 : run && sp>250 ? .5 : 0, q=v-(rm.kick||0); if (Math.abs(q)>.01){ rm.kick=(rm.kick||0)+q*ease(18); busy=true; } else rm.kick=v; }   // the view widens as you speed up
     if (deep && busy) rm.skyT=(rm.skyT||0)+dt;
     const gz=ldZ(me.x,me.y), c=deep ? 1 : ease(rm.target&&rm.target.far?14:32), py=me.y-gz*LT*LOB; cam.x+=(me.x-cam.x)*c; cam.y+=(py-cam.y)*c; if (Math.hypot(me.x-cam.x,py-cam.y)>.3) busy=true; else { cam.x=me.x; cam.y=py; }
-    { const e=gz+1.2-(rm.eye??gz+1.2); if (Math.abs(e)>.004){ rm.eye=Math.max(rm.eye+e*ease(26), gz+1); busy=true; } else rm.eye=gz+1.2; rm.bob=(rm.jz||0)+(still ? 0 : (rm.jz ? 0 : Math.abs(Math.sin(rm.steps/24))*.055*Math.min(1,sp/200))-(thud<1 ? Math.sin(thud*Math.PI)*.17 : 0)); }
+    { const e=rm.eo||0; if (Math.abs(e)>.004){ rm.eo=lclamp(e*(1-ease(26)),-1.2,.6); busy=true; } else rm.eo=0; rm.eye=rm.az+1.2+rm.eo; if (rm.jz>0) busy=true;
+      rm.bob=(still ? 0 : (rm.jz ? 0 : Math.abs(Math.sin(rm.steps/24))*.055*Math.min(1,sp/200))-(thud<1 ? Math.sin(thud*Math.PI)*Math.min(.52,.04+(rm.thV||10)*.017) : 0)); }
     if (rm.carry){ const n=rm.carry, l=Math.hypot(rm.face.x,rm.face.y)||1, r=deep?46:29, x=me.x+rm.face.x/l*r, y=me.y+rm.face.y/l*r, q=deep?1:ease(20); if (Math.hypot(x-n.x,y-n.y)>.4){ n.x+=(x-n.x)*q; n.y+=(y-n.y)*q; busy=true; } }
     for (const n of rm.nodes.values()) if (n.back && n!==rm.carry){ const q=ease(9); n.x+=(n.tx-n.x)*q; n.y+=(n.ty-n.y)*q; busy=true; if (Math.hypot(n.tx-n.x,n.ty-n.y)<.5){ n.x=n.tx; n.y=n.ty; n.back=false; } }
     if (!(rm.target && rm.target.far) || Math.hypot(rm.target.x-me.x,rm.target.y-me.y)<200) ldReveal();
     // the roof over your head opens, seen from above
-    const hs=ldHouse(me.x,me.y); if (hs>=0 && hs!==rm.roofOf && (rm.roof||0)<.05){ rm.roofOf=hs; rm.roof=0; } { const v=hs>=0 && hs===rm.roofOf ? 1 : 0, q=v-(rm.roof||0); if (Math.abs(q)>.01){ rm.roof=(rm.roof||0)+q*ease(9); busy=true; } else rm.roof=v; }
+    let hs=ldHouse(me.x,me.y); if (hs>=0 && rm.az>land.houses[hs].roof[4]-.3) hs=-1;   // on the roof is not in the house
+    if (hs>=0 && hs!==rm.roofOf && (rm.roof||0)<.05){ rm.roofOf=hs; rm.roof=0; } { const v=hs>=0 && hs===rm.roofOf ? 1 : 0, q=v-(rm.roof||0); if (Math.abs(q)>.01){ rm.roof=(rm.roof||0)+q*ease(9); busy=true; } else rm.roof=v; }
     // whom you see, whom you are beside, and whom you meet
     let near=null, nd=1e9; const wood=ldAt(land,land.F,me.x/LT,me.y/LT)>.55, fade=ease(8), fx=Math.cos(rm.ang), fy=Math.sin(rm.ang);
     for (const n of rm.nodes.values()){
@@ -12246,11 +12321,14 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       };
       for (const n of rm.nodes.values()) if (n!==rm.carry) dot(n);
       for (const p of rm.puffs){ const q=P(p.x,p.y), v=lclamp((rm.now-p.t)/420,0,1), e=1-(1-v)*(1-v), c=rmCol(p.c); g.globalAlpha=1-v; if (p.ring){ g.strokeStyle=c; g.lineWidth=2; g.beginPath(); g.arc(q[0],q[1],(10+26*e)*zr,0,6.2832); g.stroke(); } else { g.fillStyle=c; for (let i=0;i<8;i++){ const a=i*.7854+.3, d=(6+26*e)*zr, z=(4.5-3*v)*zr; g.fillRect(q[0]+Math.cos(a)*d-z/2,q[1]+Math.sin(a)*d-z/2,z,z); } } }
-      { const q=P(me.x,me.y), th=rm.thud ? Math.sin(lclamp((performance.now()-rm.thud)/130,0,1)*Math.PI) : 0, u=lclamp((Math.abs(me.vx)-Math.abs(me.vy))/3600,-.26,.26)+th*.24, w=20*(1+u), h=20*(1-u); if (rm.jz){ g.globalAlpha=.28; g.fillStyle=ink; g.beginPath(); g.ellipse(q[0],q[1]+8,9,4,0,0,6.2832); g.fill(); q[1]-=rm.jz*26*Math.max(.7,k); } q[1]+=th*3; g.globalAlpha=1; g.beginPath(); g.roundRect(q[0]-w/2,q[1]-h/2,w,h,4.5); g.fillStyle=ink; g.fill(); g.lineWidth=3; g.strokeStyle=bg; g.stroke(); }
+      { const q=P(me.x,me.y,Math.max(0,(rm.az??0)-(rm.jz||0)-ldZ(me.x,me.y))), th=rm.thud ? Math.sin(lclamp((performance.now()-rm.thud)/130,0,1)*Math.PI) : 0, u=lclamp((Math.abs(me.vx)-Math.abs(me.vy))/3600,-.26,.26)+th*.24, w=20*(1+u), h=20*(1-u); if (rm.jz){ g.globalAlpha=.28; g.fillStyle=ink; g.beginPath(); g.ellipse(q[0],q[1]+8,9,4,0,0,6.2832); g.fill(); q[1]-=rm.jz*26*Math.max(.7,k); } q[1]+=th*3; g.globalAlpha=1; g.beginPath(); g.roundRect(q[0]-w/2,q[1]-h/2,w,h,4.5); g.fillStyle=ink; g.fill(); g.lineWidth=3; g.strokeStyle=bg; g.stroke(); }
       if (rm.carry) dot(rm.carry);
     } else if (rm.tilt>=1){
       for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>b.d-a.d)){
         if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; const L=lines(n), y0=Math.max((rm.hudY||18)+50,q[1]-L.length*15.5-6-(n.t.project?20:0)); L.forEach((s,i)=>text(s,q[0],y0+i*15.5,n===rm.near?ink:soft,n.lab)); rmTag(g,n,q[0],y0+L.length*15.5+1,n.lab); }
+      { const now1=performance.now(), M=LG.vp, P3=(x,y,z)=>{ const q=M[3]*x+M[7]*z+M[11]*y+M[15]; return q<.12 ? null : [((M[0]*x+M[4]*z+M[8]*y+M[12])/q+1)*W/2,(1-(M[1]*x+M[5]*z+M[9]*y+M[13])/q)*H/2]; };
+        for (const p of rm.rip||[]){ const u=lclamp((now1-p.t)/p.L,0,1), r=p.r*(1-(1-u)*(1-u)); g.globalAlpha=(1-u)*.75; g.strokeStyle=ink; g.lineWidth=1+4*(1-u); g.beginPath(); let pen=false; for (let i=0;i<=40;i++){ const a=i*.15708, x=p.x+Math.cos(a)*r, y=p.y+Math.sin(a)*r, gz=ldZ(x*LT,y*LT)+.04, q=P3(x,y,Math.abs(gz-p.z)<.7 && rm.az-gz<.5 ? gz : p.z); if (!q){ pen=false; continue; } if (pen) g.lineTo(q[0],q[1]); else g.moveTo(q[0],q[1]); pen=true; } g.stroke(); }
+        const fall=rm.jz>0 && rm.jv<-15 ? Math.min(1,(-rm.jv-15)/14) : 0, v=Math.max(rm.rush ? 1-(now1-rm.rush)/280 : 0, fall); if (v>0 && !fxOff()){ const R1=Math.hypot(W,H)/2; g.strokeStyle=ink; g.lineCap='round'; for (let i=0;i<26;i++){ const a=i*.2417+((i*7919)%13)*.017, o=.56+((i*31)%17)/17*.24+(1-v)*.16, z=o+.1+((i*13)%7)/7*.16; g.globalAlpha=v*.34; g.lineWidth=1+((i*5)%3)*.6; g.beginPath(); g.moveTo(W/2+Math.cos(a)*R1*o,H/2+Math.sin(a)*R1*o); g.lineTo(W/2+Math.cos(a)*R1*z,H/2+Math.sin(a)*R1*z); g.stroke(); } } g.globalAlpha=1; }
       if (!rm.big) ldHud(g, text, ink, soft, acc, bg, FONT);
       if (document.pointerLockElement){ g.globalAlpha=.6; g.fillStyle=ink; g.beginPath(); g.arc(W/2,rm.cy,2,0,6.2832); g.fill(); }
     }
