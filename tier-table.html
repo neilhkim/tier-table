@@ -4,6 +4,13 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<script>
+  // Settings: whole app size, on a phone or tablet. Kept on this device; set before anything is drawn.
+  window.ttAppSize=pct=>{ const v=Math.max(70, Math.min(150, +pct||100))/100;
+    document.querySelector('meta[name="viewport"]').content = v===1 ? 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no'
+      : 'initial-scale='+v+', minimum-scale='+v+', maximum-scale='+v+', user-scalable=no'; };
+  try{ const v=+localStorage.getItem('tier-table-app-size'); if (v && v!==100 && matchMedia('(pointer:coarse)').matches) ttAppSize(v); }catch(_){ }
+</script>
 <title>Tier Table</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232f2f36'/%3E%3Cstop offset='1' stop-color='%231b1b1f'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Crect x='11' y='11' width='8' height='42' rx='4' fill='%23e8b45f'/%3E%3Crect x='24' y='14' width='30' height='8' rx='4' fill='%23e06a63'/%3E%3Crect x='24' y='28' width='24' height='8' rx='4' fill='%23dcbf51'/%3E%3Crect x='24' y='42' width='18' height='8' rx='4' fill='%2379b874'/%3E%3C/svg%3E" />
 <link rel="shortcut icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232f2f36'/%3E%3Cstop offset='1' stop-color='%231b1b1f'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Crect x='11' y='11' width='8' height='42' rx='4' fill='%23e8b45f'/%3E%3Crect x='24' y='14' width='30' height='8' rx='4' fill='%23e06a63'/%3E%3Crect x='24' y='28' width='24' height='8' rx='4' fill='%23dcbf51'/%3E%3Crect x='24' y='42' width='18' height='8' rx='4' fill='%2379b874'/%3E%3C/svg%3E" />
@@ -307,7 +314,7 @@
   /* Stacked board: Backlog is an ordinary row, but sized by its own knobs (dragged from its
      own cards' grips), so it can be wider or shorter than the tiers above. */
   #rows:not(.transposed) .row.backlog{ --card-w:var(--bl-card-w,1); height:auto; }
-  /* --bl-cols wide (Settings ▸ Backlog columns): 1st ticket row 1 col 1, 2nd col 2, …, then
+  /* --bl-cols wide (Settings ▸ Board): 1st ticket row 1 col 1, 2nd col 2, …, then
      the next row; the row grows downward to fit */
   #rows:not(.transposed) .row.backlog .track{ display:grid; align-content:start; gap:5px;
     grid-template-columns:repeat(var(--bl-cols,3), calc(148px * var(--scale) * var(--card-w,1)));
@@ -3113,7 +3120,7 @@
   /* the one state worth interrupting for: it will not fix itself */
   .cloud-ind.failed{ opacity:1; color:#ffb0b0; border-color:rgba(224,96,95,.5); background:rgba(224,96,95,.14); }
   .cloud-ind.ok{ color:var(--tag-started); border-color:var(--line); }
-  /* Settings ▸ Cloud sync */
+  /* Settings ▸ Sync and data */
   .ghbox{ display:flex; flex-direction:column; gap:8px; background:var(--row-bg);
     border:1px solid var(--line-2); border-radius:10px; padding:10px; }
   .ghrow{ display:flex; align-items:center; gap:9px; }
@@ -3742,7 +3749,56 @@
   .hist-restore:hover{ color:var(--accent); border-color:var(--accent); }
 
   .setting{ display:grid; grid-template-columns:1fr auto; gap:3px 8px; align-items:center; margin-bottom:14px; }
-  .theme-settings-gap{ height:8px; }
+  /* Settings: folded groups, one line per setting. Numbers are stepped with − and + (a finger that
+     scrolls past a slider would move it); with a mouse there is a slider beside them too. */
+  #settings .sheet{ padding-top:0; padding-bottom:10px; scrollbar-width:thin; scrollbar-color:color-mix(in srgb, var(--muted) 60%, transparent) transparent; }
+  #settings h3{ position:sticky; top:0; z-index:2; margin:0; padding:14px 0 12px; background:var(--surface); }   /* the × stays in reach */
+  .st-sec > summary{ scroll-margin-top:56px; } .st-sec, .st-sub{ scroll-margin-top:56px; }
+  .st-sec{ border-top:1px solid var(--line); }
+  .st-sec > summary, .st-sub > summary{ cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; color:var(--ink); }
+  .st-sec > summary{ min-height:42px; font:700 13.5px/1.2 ui-sans-serif,system-ui,sans-serif; }
+  .st-sub > summary{ min-height:34px; font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); }
+  .st-sec > summary::-webkit-details-marker, .st-sub > summary::-webkit-details-marker{ display:none; }
+  .st-sec > summary::before, .st-sub > summary::before{ content:"▸"; flex:0 0 12px; color:var(--muted); font-size:11px; }
+  .st-sec[open] > summary::before, .st-sub[open] > summary::before{ content:"▾"; }
+  .st-sec[open] > summary{ color:var(--accent); }
+  .st-body{ display:flex; flex-direction:column; gap:10px; padding:2px 0 16px 20px; }
+  .st-row{ display:flex; align-items:center; gap:10px; min-height:32px; }
+  .st-row > label{ flex:1 1 0; min-width:0; font:500 13px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--ink); }
+  .st-row > input[type=range]{ flex:0 1 170px; min-width:0; accent-color:var(--accent); cursor:pointer; margin:0; }
+  .st-row > select{ flex:0 0 auto; font:600 13px/1.2 ui-sans-serif,system-ui,sans-serif; padding:7px 9px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); cursor:pointer; }
+  .st-num{ flex:0 0 auto; display:inline-flex; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); overflow:hidden; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  .st-num button{ border:0; background:transparent; color:var(--ink-soft); cursor:pointer; min-width:32px; height:30px; padding:0; font:700 15px/1 ui-sans-serif,system-ui,sans-serif; touch-action:manipulation; }
+  .st-num button:hover{ color:var(--ink); background:rgba(128,128,128,.16); }
+  .st-num .val{ min-width:58px; color:var(--ink); font-size:12.5px; font-variant-numeric:tabular-nums; border-left:1px solid var(--line); border-right:1px solid var(--line); }
+  .st-num .val.moved{ color:var(--accent); }
+  .st-num .val[tabindex]{ cursor:default; pointer-events:none; }
+  .st-sw{ appearance:none; -webkit-appearance:none; flex:0 0 40px; width:40px; height:24px; margin:0; border-radius:12px; background:var(--line); position:relative; cursor:pointer; transition:background .15s; }
+  .st-sw::after{ content:""; position:absolute; left:3px; top:3px; width:18px; height:18px; border-radius:50%; background:var(--ink-soft); transition:left .15s, background .15s; }
+  .st-sw:checked{ background:var(--accent); }
+  .st-sw:checked::after{ left:19px; background:var(--on-accent); }
+  .st-sw:focus-visible, .st-sec > summary:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  #settings .seg{ border:0; border-radius:0; overflow:visible; gap:6px; }
+  #settings .ghnote:empty{ display:none; }
+  #settings .st-row .seg{ justify-content:flex-end; }
+  #st-views{ display:flex; flex-direction:column; }
+  .st-view{ display:flex; align-items:center; gap:4px; min-height:36px; border-bottom:1px solid var(--line-2); }
+  .st-view:last-child{ border-bottom:0; }
+  .st-view label{ flex:1 1 auto; min-width:0; font:600 13px/1.2 ui-sans-serif,system-ui,sans-serif; color:var(--vh, var(--ink)); cursor:pointer; padding:8px 0; }
+  .st-view.off label{ opacity:.45; }
+  .st-mv{ flex:0 0 34px; height:30px; border:0; border-radius:7px; background:transparent; color:var(--ink-soft); cursor:pointer; font-size:11px; }
+  .st-mv:hover{ background:rgba(128,128,128,.16); color:var(--ink); }
+  .st-mv:disabled{ opacity:.2; cursor:default; }
+  .st-view .st-sw{ margin-left:6px; }
+  .st-view .st-sw:checked{ background:color-mix(in srgb, var(--ink-soft) 45%, transparent); } .st-view .st-sw:checked::after{ background:var(--ink); }   /* a long list of them: quiet */
+  .st-touch{ display:none !important; }
+  @media (pointer:coarse){
+    .st-touch{ display:flex !important; } .keys.st-touch{ display:block !important; } .st-mouse{ display:none !important; }
+    .st-row > input[type=range]{ display:none; }
+    .st-sec > summary{ min-height:46px; } .st-num button{ min-width:42px; height:38px; } .st-num .val{ min-width:64px; } #settings .seg button{ padding:11px 12px; }
+    #settings .seg .tier-btn{ width:36px; height:36px; padding:0; }
+  }
+  @media (max-width:560px){ .st-row > input[type=range]{ display:none; } .st-body{ padding-left:4px; } .st-row{ flex-wrap:wrap; justify-content:flex-end; } .st-row > label{ flex:1 1 84px; } }
   .setting label{ font-weight:700; font-size:11px; line-height:1; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft); }
   .setting .val{ color:var(--accent); font-weight:800; font-variant-numeric:tabular-nums; }
   .setting input[type=range]{ grid-column:1 / -1; width:100%; accent-color:var(--accent); cursor:pointer; margin:2px 0 0; }
@@ -4138,6 +4194,9 @@
   .catman-n{ flex:0 0 auto; font:700 10.5px/1 ui-monospace,monospace; color:var(--muted); background:rgba(128,128,128,.14); border-radius:9px; padding:3px 7px; }
   .catman-del{ flex:0 0 auto; border:0; background:transparent; color:var(--muted); cursor:pointer; font-weight:800; padding:3px 6px; border-radius:5px; }
   .catman-del:hover{ color:#e0605f; background:rgba(224,96,95,.14); }
+  .catman-mv{ display:none; flex:0 0 auto; border:0; background:transparent; color:var(--ink-soft); cursor:pointer; width:28px; height:32px; padding:0; font-size:11px; border-radius:6px; }
+  .catman-mv:disabled{ opacity:.2; }
+  @media (pointer:coarse){ .catman-mv{ display:block; } .catman-hx{ display:none; } .catman-sw{ flex-basis:22px; width:22px; height:22px; } }   /* no dragging a category with a finger: arrows */
   .catman-mini{ padding:2px 7px; font-size:11px; }
   .catman-body{ display:flex; flex-direction:column; gap:1px; padding:0 6px 6px 29px; }
   .catman-empty{ font-size:11.5px; color:var(--muted); font-style:italic; padding:2px 0; }
@@ -5772,7 +5831,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     <button id="b-copylists" class="tbtn" title="Copy lists as plain text: any tier, all active tickets, Someday, Forgotten, Completed, projects, notes…">⧉ Copy</button>
     <button id="b-import" class="tbtn" title="Import journal entries, projects, tickets, upcoming, track entries and more from JSON on the clipboard">⤓ Import</button>
     <!-- REMNANT: <button id="b-update" class="tbtn">Forget</button> — the sweep runs on its own every minute -->
-    <!-- REMNANT: Save / Load / Clear all buttons — Save and Load now live in Settings ▸ Data; Clear all is gone -->
+    <!-- REMNANT: Save / Load / Clear all buttons — Save and Load now live in Settings ▸ Sync and data; Clear all is gone -->
     <button id="streak" class="tbtn cold"><span id="streak-ico" aria-hidden="true">🔥</span><span id="streak-n">0</span><span id="streak-left"></span></button>
     <input id="load-file" type="file" accept="application/json,.json" hidden />
   </div></div>
@@ -5999,51 +6058,79 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   <div id="settings" class="overlay" hidden>
     <div class="sheet">
       <h3><span>Settings</span><span class="x" id="settings-x">×</span></h3>
-      <div class="field-label" style="margin-top:0">Theme</div>
-      <div class="seg" id="theme-row"></div>
-      <div class="theme-settings-gap" aria-hidden="true"></div>
-      <div class="setting"><label>Font density</label><span class="val" id="font-val">100%</span>
-        <input id="font" type="range" min="55" max="180" step="5" value="100" /></div>
-      <div class="setting"><label>Zoom</label><span class="val" id="zoom-val">100%</span>
-        <input id="zoom" type="range" min="55" max="150" step="5" value="100" /></div>
-      <div class="setting"><label>Ticket width</label><span class="val" id="width-val">100%</span>
-        <input id="width" type="range" min="60" max="220" step="5" value="100" /></div>
-      <div class="setting"><label>Tier row height</label><span class="val" id="rowh-val">100%</span>
-        <input id="rowh" type="range" min="25" max="220" step="5" value="100" /></div>
-      <div class="setting"><label>Read-aloud language</label>
+      <details class="st-sec" data-s="look" open><summary>Look</summary><div class="st-body">
+      <div class="st-row"><label>Theme</label><div class="seg" id="theme-row"></div></div>
+      <div class="st-row"><label for="st-gray">Muted colours</label><input type="checkbox" class="st-sw" id="st-gray" /></div>
+      <div class="st-row st-n st-touch"><label for="appsize">Whole app size</label>
+        <input id="appsize" type="range" min="70" max="150" step="5" value="100" data-def="100" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="Whole app size: less">−</button><button type="button" class="val" id="appsize-val" title="Back to 100%">100%</button><button type="button" data-d="1" aria-label="Whole app size: more">+</button></span></div>
+      <div class="st-row st-n"><label for="font">Ticket text size</label>
+        <input id="font" type="range" min="55" max="180" step="5" value="100" data-def="100" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="Ticket text size: less">−</button><button type="button" class="val" id="font-val" title="Back to 100%">100%</button><button type="button" data-d="1" aria-label="Ticket text size: more">+</button></span></div>
+      <div class="st-row st-n"><label for="zoom">Board size</label>
+        <input id="zoom" type="range" min="55" max="150" step="5" value="100" data-def="100" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="Board size: less">−</button><button type="button" class="val" id="zoom-val" title="Back to 100%">100%</button><button type="button" data-d="1" aria-label="Board size: more">+</button></span></div>
+      </div></details>
+      <details class="st-sec" data-s="views"><summary>Views and menus</summary><div class="st-body">
+      <div class="ghnote small">Which views are on the bar, and in what order.</div>
+      <div id="st-views"></div>
+      <div class="seg"><button id="s-cats">Categories…</button><button id="s-ctx">Ticket menu…</button></div>
+      </div></details>
+      <details class="st-sec" data-s="board"><summary>Board</summary><div class="st-body">
+      <div class="st-row"><label>Tiers shown</label><div class="seg" id="tier-layout"></div></div>
+      <div class="st-row"><label>Tickets in a hidden tier</label><div class="seg" id="tier-overflow"></div></div>
+      <div class="ghnote small" id="tier-overflow-note"></div>
+      <div class="st-row"><label for="show-row-btns">Buttons at the end of each tier row</label><input type="checkbox" class="st-sw" id="show-row-btns" checked /></div>
+      <div class="st-row st-n"><label for="width">Ticket width</label>
+        <input id="width" type="range" min="60" max="220" step="5" value="100" data-def="100" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="Ticket width: less">−</button><button type="button" class="val" id="width-val" title="Back to 100%">100%</button><button type="button" data-d="1" aria-label="Ticket width: more">+</button></span></div>
+      <div class="st-row st-n"><label for="rowh">Tier row height</label>
+        <input id="rowh" type="range" min="25" max="220" step="5" value="100" data-def="100" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="Tier row height: less">−</button><button type="button" class="val" id="rowh-val" title="Back to 100%">100%</button><button type="button" data-d="1" aria-label="Tier row height: more">+</button></span></div>
+      <div class="st-row st-n"><label for="colw">Column width (Columns view)</label>
+        <input id="colw" type="range" min="60" max="220" step="5" value="100" data-def="100" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="Column width (Columns view): less">−</button><button type="button" class="val" id="colw-val" title="Back to 100%">100%</button><button type="button" data-d="1" aria-label="Column width (Columns view): more">+</button></span></div>
+      <div class="st-row st-n"><label for="blcols">Backlog: columns</label>
+        <input id="blcols" type="range" min="1" max="8" step="1" value="3" data-def="3" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="Backlog: columns: less">−</button><button type="button" class="val" id="blcols-val" title="Back to 3">3</button><button type="button" data-d="1" aria-label="Backlog: columns: more">+</button></span></div>
+      <div class="st-row st-n"><label for="blw">Backlog: ticket width</label>
+        <input id="blw" type="range" min="60" max="220" step="5" value="100" data-def="100" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="Backlog: ticket width: less">−</button><button type="button" class="val" id="blw-val" title="Back to 100%">100%</button><button type="button" data-d="1" aria-label="Backlog: ticket width: more">+</button></span></div>
+      <div class="st-row st-n"><label for="blh">Backlog: ticket height</label>
+        <input id="blh" type="range" min="0" max="1600" step="50" value="100" data-def="100" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="Backlog: ticket height: less">−</button><button type="button" class="val" id="blh-val" title="Back to 100%">100%</button><button type="button" data-d="1" aria-label="Backlog: ticket height: more">+</button></span></div>
+      </div></details>
+      <details class="st-sec" data-s="forget"><summary>Forgetting</summary><div class="st-body">
+      <div class="ghnote small">A ticket nobody touches for this long moves to Forgotten.</div>
+      <div class="st-row st-n"><label for="forget">On the board</label>
+        <input id="forget" type="range" min="1" max="30" step="1" value="7" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="On the board: less">−</button><button type="button" class="val" id="forget-val" tabindex="-1">7 days</button><button type="button" data-d="1" aria-label="On the board: more">+</button></span></div>
+      <div class="st-row st-n"><label for="forget-bl">In the Backlog</label>
+        <input id="forget-bl" type="range" min="1" max="30" step="1" value="3" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="In the Backlog: less">−</button><button type="button" class="val" id="forget-bl-val" tabindex="-1">3 days</button><button type="button" data-d="1" aria-label="In the Backlog: more">+</button></span></div>
+      <div class="st-row st-n"><label for="forget-proj">An empty project</label>
+        <input id="forget-proj" type="range" min="1" max="90" step="1" value="7" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="An empty project: less">−</button><button type="button" class="val" id="forget-proj-val" tabindex="-1">7 days</button><button type="button" data-d="1" aria-label="An empty project: more">+</button></span></div>
+      </div></details>
+      <details class="st-sec" data-s="write"><summary>Writing and Journal</summary><div class="st-body">
+      <div class="st-row"><label for="rt-md">Style Markdown while typing (brainstorms, notes)</label><input type="checkbox" class="st-sw" id="rt-md" /></div>
+      <div class="ghnote small" id="rt-note"></div>
+      <div class="st-row"><label for="jr-timeline">JList as a timeline</label><input type="checkbox" class="st-sw" id="jr-timeline" checked /></div>
+      <div class="st-row"><label for="tts-lang">Read-aloud language</label>
         <select id="tts-lang"><option value="ko">Korean</option><option value="koen">Korean + English</option></select></div>
-      <div class="setting"><label>Backlog columns (Board view)</label><span class="val" id="blcols-val">3</span>
-        <input id="blcols" type="range" min="1" max="8" step="1" value="3" /></div>
-      <div class="setting"><label>Column width (Columns view)</label><span class="val" id="colw-val">100%</span>
-        <input id="colw" type="range" min="60" max="220" step="5" value="100" /></div>
-      <div class="setting"><label>Daughter width</label><span class="val" id="subw-val">85%</span>
-        <input id="subw" type="range" min="50" max="100" step="5" value="85" /></div>
-      <div class="setting"><label>Forget after (board)</label><span class="val" id="forget-val">7 days</span>
-        <input id="forget" type="range" min="1" max="30" step="1" value="7" /></div>
-      <div class="setting"><label>Forget after (backlog)</label><span class="val" id="forget-bl-val">3 days</span>
-        <input id="forget-bl" type="range" min="1" max="30" step="1" value="3" /></div>
-      <div class="setting"><label>Forget after (empty project)</label><span class="val" id="forget-proj-val">7 days</span>
-        <input id="forget-proj" type="range" min="1" max="90" step="1" value="7" /></div>
-      <!-- REMNANT: "Expire archives after" slider — archives never expire on their own now
-      <div class="setting"><label>Expire archives after</label><span class="val" id="archive-val">30 days</span>
-        <input id="archive-days" type="range" min="7" max="365" step="1" value="30" /></div>
-      -->
-      <div class="field-label" style="margin-top:2px">Data</div>
+      <details class="st-sub" id="st-marks"><summary>Marks you can type: bold, lists, colours, links…</summary>
+        <div class="fmt-help" id="fmt-help"></div></details>
+      </div></details>
+      <details class="st-sec" data-s="data"><summary>Sync and data</summary><div class="st-body">
+      <div class="ghnote" id="gh-state">Not connected — this browser is saving locally only.</div>
       <div class="seg">
+        <button id="s-pull" title="Fetch the latest table from the cloud, discarding unpushed local changes">Pull now</button>
+        <button id="s-reload" title="Load the page again: the newest version of the app">Reload the app</button>
         <button id="s-save" title="Download the whole table as a JSON file">Export JSON</button>
         <button id="s-load" title="Load a table from a JSON file">Import JSON</button>
-        <button id="s-pull" title="Fetch the latest table from the cloud, discarding unpushed local changes">Pull now</button>
-        <button id="s-shrink" title="Re-encode pasted images that are larger than they need to be">Compress images</button>
-        <button id="s-images" title="Every pasted image, biggest first — remove them, or swap one for a sentence">Manage images…</button>
       </div>
-      <div class="setting"><label>Image quality</label><span class="val" id="imgq-val">85%</span>
-        <input id="imgq" type="range" min="60" max="95" step="5" value="85" /></div>
-      <div class="ghnote small">Lower means a smaller save file. Pasted screenshots are re-encoded at this
-        quality; 85% keeps text in a diagram readable at about a seventh of PNG's size.</div>
-      <div class="ghnote small" id="s-shrink-note"></div>
-      <div class="field-label" style="margin-top:2px">Cloud sync</div>
+      <details class="st-sub" id="st-conn"><summary>Cloud connection</summary>
       <div class="ghbox">
-        <div class="ghnote" id="gh-state">Not connected — this browser is saving locally only.</div>
         <div class="ghrow">
           <label for="gh-token">Access token</label>
           <input id="gh-token" type="password" autocomplete="off" spellcheck="false"
@@ -6063,36 +6150,43 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         </div>
         <div class="seg">
           <button id="gh-save" title="Keep these in this browser and start syncing">Save &amp; connect</button>
-          <button id="gh-test" title="Check the token can read the file, without changing anything">Test</button>
           <button id="gh-forget" title="Remove the token from this browser — your table stays">Forget token</button>
         </div>
         <div class="ghnote small">The token is stored in this browser only — never in the file, never in the repo.
           Each device asks once. Use a fine-grained PAT with <b>Contents: read and write</b>, scoped to that one repo.</div>
+      </div></details>
+      </div></details>
+      <details class="st-sec" data-s="img"><summary>Images</summary><div class="st-body">
+      <div class="seg">
+        <button id="s-images" title="Every pasted image, biggest first — remove them, or swap one for a sentence">Manage images…</button>
+        <button id="s-shrink" title="Re-encode pasted images that are larger than they need to be">Compress images</button>
       </div>
-      <div class="field-label" style="margin-top:2px">Tiers shown</div>
-      <div class="seg" id="tier-layout"></div>
-      <div class="field-label" style="margin-top:8px">Tickets in a hidden tier</div>
-      <div class="seg" id="tier-overflow"></div>
-      <div class="ghnote small" id="tier-overflow-note"></div>
-      <div class="setting"><label><input type="checkbox" id="show-row-btns" checked style="margin-right:6px">Show tier row buttons (list / random focus / reorder / undo reorder)</label></div>
-      <div class="setting"><label><input type="checkbox" id="jr-timeline" checked style="margin-right:6px">JList as a timeline</label></div>
-      <div class="setting"><label><input type="checkbox" id="rt-md" style="margin-right:6px">Markdown styling in brainstorms and notes</label></div>
-      <div class="ghnote small" id="rt-note"></div>
-      <div class="field-label" style="margin-top:2px">Marking up text</div>
-      <div class="ghnote small">Journal fields and a ticket's brainstorm read the marks below. What is
-        saved is always exactly what you type — the marks are only interpreted when the field is
-        put down, and typing in it again shows the plain text back.</div>
-      <div class="fmt-help" id="fmt-help"></div>
-      <div class="keys" style="margin-top:14px">
-        <kbd>wheel</kbd> scrolls the board · <kbd>Shift</kbd>+wheel scrolls the row under the cursor sideways<br>
-        <kbd>Ctrl</kbd>+wheel = font · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+wheel over a card = that card<br>
-        drag empty space to pan · click an empty spot in a row to add — the new ticket opens in the full editor<br>
-        adding daughters / sisters: <kbd>Enter</kbd> starts the next one · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> creates them all · <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> reorders<br>
-        on touch: drag anywhere (a ticket too) to scroll · hold a ticket for its menu, then keep dragging to move it · tap to open<br>
-        drag the side rails to scroll through tiers · tap a tier label to add a ticket there<br>
-        <kbd>?</kbd> lists every shortcut · <kbd>f</kbd> hints on what can be clicked · <kbd>g</kbd> hints on what has a right-click menu · <kbd>q</kbd> hints on the buttons only, the view tabs with one letter each · <kbd>1</kbd>–<kbd>4</kbd> open the first four views · <kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>3</kbd> open the first three items<br>
-        right-click a track note, a project timeline line or a ticket log entry to move or copy it to a track, a project timeline or a ticket's log
+      <div class="ghnote small" id="s-shrink-note"></div>
+      <div class="st-row st-n"><label for="imgq">Quality of pasted images</label>
+        <input id="imgq" type="range" min="60" max="95" step="5" value="85" data-def="85" />
+        <span class="st-num"><button type="button" data-d="-1" aria-label="Quality of pasted images: less">−</button><button type="button" class="val" id="imgq-val" title="Back to 85%">85%</button><button type="button" data-d="1" aria-label="Quality of pasted images: more">+</button></span></div>
+      <div class="ghnote small">Lower makes a smaller save file. 85% keeps text in a screenshot readable.</div>
+      </div></details>
+      <details class="st-sec" data-s="back"><summary>Put things back</summary><div class="st-body">
+      <div class="seg" id="st-back">
+        <button data-b="sizes">All sizes</button><button data-b="panels">Moved panels</button><button data-b="views">View order</button><button data-b="mine">My ticket layout</button>
       </div>
+      <div class="ghnote small">Sizes, order and layout can be undone right after. Panels: Doing, Scratch pad, the bottom bar and the toolbar’s handle.</div>
+      </div></details>
+      <details class="st-sec" data-s="help"><summary>Help</summary><div class="st-body">
+      <div class="keys st-touch">
+        tap a ticket to open it · tap a tier’s label to add one there<br>
+        hold a ticket for its menu, then keep dragging to move it<br>
+        hold a ticket’s right or bottom edge, then drag, to resize them all<br>
+        hold a ticket ▸ Select to pick several
+      </div>
+      <div class="keys st-mouse">
+        <kbd>Ctrl</kbd>+wheel: ticket text · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+wheel over a ticket: that one only<br>
+        <kbd>Shift</kbd>+wheel: the row under the mouse, sideways · drag empty space to pan<br>
+        drag a ticket’s right or bottom edge to resize them all
+      </div>
+      <div class="seg st-mouse"><button id="s-keys">All shortcuts (?)</button></div>
+      </div></details>
     </div>
   </div>
 
@@ -23063,7 +23157,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (Array.isArray(x)){ for (const y of x) walk(y, kind); return; }
       if (typeof x==='string' && x.trim()){ out.push({ kind:kind||(pick && !['journal','track'].includes(pick) ? pick : 'ticket'), o:{ title:x } }); return; }
       if (!isObj(x)){ out.push({ kind:null, o:{}, err:'not an item: '+String(JSON.stringify(x)).slice(0,40) }); return; }
-      if (x.kind==='tier-table') throw new Error('This is a whole saved table. Load it with Settings ▸ Import JSON instead.');
+      if (x.kind==='tier-table') throw new Error('This is a whole saved table. Load it with Settings ▸ Sync and data ▸ Import JSON instead.');
       if (dayMap(x)){ for (const d in x) walk({ day:d, ...x[d] }, 'journal'); return; }
       const said=x.type ?? null, keys=Object.keys(x).filter(k=>k!=='type');
       // lists by kind: every key names a kind and holds a list (or days)
@@ -25966,6 +26060,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // first paint: syncViewSwitch() cannot run this early (journalScope is declared further down)
   document.querySelectorAll('#viewswitch button').forEach(b=>{ b.hidden=vsHidden.has(b.dataset.v) && !b.classList.contains('on'); });
   // Drag a view button to reorder the view menu. The order is kept in this browser.
+  const VS_FIRST=[...document.querySelectorAll('#viewswitch button')];   // the built-in order
+  const saveViewOrder=()=>{ try{ localStorage.setItem('tier-table-view-order', JSON.stringify([...document.querySelectorAll('#viewswitch button')].map(x=>x.dataset.v))); }catch(_){ } };
   (()=>{
     const vs=$('#viewswitch'), KEY='tier-table-view-order';
     try{
@@ -26002,7 +26098,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
           setTimeout(()=>b.removeEventListener('click', eat, true), 0);
           if (target){
             target.classList.contains('vs-after') ? target.after(b) : target.before(b);
-            try{ localStorage.setItem(KEY, JSON.stringify([...vs.querySelectorAll('button')].map(x=>x.dataset.v))); }catch(_){ }
+            saveViewOrder();
           }
           clear();
         };
@@ -26428,6 +26524,9 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       // the opposite of a star: drawn dark until turned off (it does not wear off); the same mark as "not important"
       { mid:'dim', label:'Darkened (not important)', active:isDim(t), fn:after(()=>{ if (isDim(t)) t.emImportance=null; else { t.emImportance='low'; t.highlight=0; } render(); }) },
     ];
+    if (matchMedia('(pointer:coarse)').matches) items.push({ mid:'textsize', label:'Text size on its card ▸', submenu:true, fn:()=>{
+      const group=selHas(t.id) && selIds.size>1 ? selTickets() : [t];
+      openCtxMenu(null, null, [[.7,'Smallest'],[.85,'Small'],[1,'Normal'],[1.25,'Large'],[1.6,'Largest']].map(([v,l])=>({ label:l, active:Math.abs((t.cf||1)-v)<.01, fn:()=>{ for (const x of group) x.cf=v; save(); renderNoPush(); if (onAfter) onAfter(); } }))); } });
     if (!isProject(t)) items.push({ mid:'tier', label:t.tier ? ('Set tier: '+t.tier+' ▸') : 'Set tier ▸', fn:()=>openTierMenu(t,null,null,onAfter) });
     {   // notes and tickets alike can be coloured
       items.push({ mid:'colour', label:t.noteColor ? ('Colour: '+noteColorLabel(t.noteColor)+' ▸') : 'Colour ▸',
@@ -26538,7 +26637,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // and hidden ahead of time. A row's id, not its label, is what is remembered: labels change
   // with the ticket ("Set tier: S ▸").
   const CTX_CATALOG = [
-    ['select','Select (pick several)'], ['shrink','Shrink for an hour'], ['shrinkrest','Shrink all but this'], ['star1','Starred'], ['dim','Darkened (not important)'],
+    ['select','Select (pick several)'], ['shrink','Shrink for an hour'], ['shrinkrest','Shrink all but this'], ['star1','Starred'], ['dim','Darkened (not important)'], ['textsize','Text size on its card (touch screens)'],
     ['tier','Set tier'], ['colour','Colour (notes)'], ['flag','Set work status'],
     ['category','Category'], ['effort','Effort'], ['willing','Willingness'],
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
@@ -30051,13 +30150,21 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // ── zoom / font / forget ──
   let zoomPct=100, fontPct=100, widthPct=100, rowhPct=100, subWPct=85, colWPct=100, blWPct=100, blHPct=100;
   // Backlog's own card width, dragged from its cards' grips
-  function setBlH(p){ blHPct=clamp(p,0,1600); document.documentElement.style.setProperty('--bl-h',blHPct/100); }
-  function setBlW(p){ blWPct=clamp(p,60,220); document.documentElement.style.setProperty('--bl-card-w',blWPct/100); }
+  const stShow=(id, v, txt)=>{ $('#'+id).value=v; const o=$('#'+id+'-val'), d=$('#'+id).dataset.def; o.textContent=txt; o.classList.toggle('moved', d!=null && +d!==+v); };
+  function setBlH(p){ blHPct=clamp(p,0,1600); document.documentElement.style.setProperty('--bl-h',blHPct/100); stShow('blh', blHPct, blHPct+'%'); }
+  function setBlW(p){ blWPct=clamp(p,60,220); document.documentElement.style.setProperty('--bl-card-w',blWPct/100); stShow('blw', blWPct, blWPct+'%'); }
+  $('#blh').oninput=()=>{ setBlH(+$('#blh').value); persist(); };
+  $('#blw').oninput=()=>{ setBlW(+$('#blw').value); persist(); };
+  // Ticket text and board size: this device's own, so a phone can have larger text than a desktop
+  const BSZ_KEY='tier-table-board-size';
+  let boardSize0={ z:100, f:100 };
+  try{ const v=JSON.parse(localStorage.getItem(BSZ_KEY)||'null'); if (v && +v.z && +v.f) boardSize0={ z:+v.z, f:+v.f }; }catch(_){ }
+  const boardSizeSave=()=>{ try{ localStorage.setItem(BSZ_KEY, JSON.stringify({ z:zoomPct, f:fontPct })); }catch(_){ } };
   const zoomS=$('#zoom'), fontS=$('#font'), forgetS=$('#forget'), widthS=$('#width'), rowhS=$('#rowh'), colwS=$('#colw');
-  function setZoom(p){ zoomPct=clamp(p,55,150); document.documentElement.style.setProperty('--scale',zoomPct/100); zoomS.value=zoomPct; $('#zoom-val').textContent=zoomPct+'%'; }
-  function setFont(p){ fontPct=clamp(p,55,180); document.documentElement.style.setProperty('--font-scale',fontPct/100); fontS.value=fontPct; $('#font-val').textContent=fontPct+'%'; }
-  function setWidth(p){ widthPct=clamp(p,60,220); document.documentElement.style.setProperty('--card-w',widthPct/100); widthS.value=widthPct; $('#width-val').textContent=widthPct+'%'; }
-  function setColW(p){ colWPct=clamp(p,60,220); document.documentElement.style.setProperty('--col-w',colWPct/100); colwS.value=colWPct; $('#colw-val').textContent=colWPct+'%'; }
+  function setZoom(p){ zoomPct=clamp(p,55,150); document.documentElement.style.setProperty('--scale',zoomPct/100); stShow('zoom', zoomPct, zoomPct+'%'); boardSizeSave(); }
+  function setFont(p){ fontPct=clamp(p,55,180); document.documentElement.style.setProperty('--font-scale',fontPct/100); stShow('font', fontPct, fontPct+'%'); boardSizeSave(); }
+  function setWidth(p){ widthPct=clamp(p,60,220); document.documentElement.style.setProperty('--card-w',widthPct/100); stShow('width', widthPct, widthPct+'%'); }
+  function setColW(p){ colWPct=clamp(p,60,220); document.documentElement.style.setProperty('--col-w',colWPct/100); stShow('colw', colWPct, colWPct+'%'); }
   function setRowH(p){
     rowhPct=clamp(p,25,220);
     document.documentElement.style.setProperty('--row-h',rowhPct/100);
@@ -30068,14 +30175,14 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // grid needs to flatten to one strip.
     document.body.classList.toggle('compact-rows', rowhPct<115);
     document.body.classList.toggle('ultra-rows', rowhPct<45);
-    rowhS.value=rowhPct; $('#rowh-val').textContent=rowhPct+'%';
+    stShow('rowh', rowhPct, rowhPct+'%');
   }
   zoomS.oninput=()=>setZoom(+zoomS.value);
   fontS.oninput=()=>setFont(+fontS.value);
   widthS.oninput=()=>{ setWidth(+widthS.value); persist(); };
   colwS.oninput=()=>{ setColW(+colwS.value); persist(); };
   let blCols=3;
-  function setBlCols(n){ blCols=clamp(n,1,8); document.documentElement.style.setProperty('--bl-cols',blCols); $('#blcols').value=blCols; $('#blcols-val').textContent=blCols; }
+  function setBlCols(n){ blCols=clamp(n,1,8); document.documentElement.style.setProperty('--bl-cols',blCols); stShow('blcols', blCols, blCols); }
   $('#blcols').oninput=()=>{ setBlCols(+$('#blcols').value); persist(); };
   // 'ko' reads everything in a Korean voice; 'koen' switches to English for Latin runs
   let ttsLang='ko';
@@ -30089,9 +30196,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   forgetBlS.oninput=()=>{ forgetDaysBL=+forgetBlS.value; $('#forget-bl-val').textContent=forgetDaysBL+(forgetDaysBL===1?' day':' days'); render(); };
   const forgetProjS=$('#forget-proj');
   forgetProjS.oninput=()=>{ forgetDaysProj=+forgetProjS.value; $('#forget-proj-val').textContent=forgetDaysProj+(forgetDaysProj===1?' day':' days'); render(); };
-  const subwS=$('#subw');
-  function setSubW(p){ subWPct=clamp(p,50,100); document.documentElement.style.setProperty('--sub-w',subWPct/100); subwS.value=subWPct; $('#subw-val').textContent=subWPct+'%'; }
-  subwS.oninput=()=>{ setSubW(+subwS.value); persist(); };
+  function setSubW(p){ subWPct=clamp(p,50,100); document.documentElement.style.setProperty('--sub-w',subWPct/100); }   // dragged from a daughter's own edge
   /* ── REMNANT: archive expiry ──
      Archives no longer expire on their own: forgotten tickets stay until you remove them,
      completed tickets are never removed, and deletion is immediate and permanent.
@@ -31025,8 +31130,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const b=$('#b-settings');
     if (b && b.onclick) b.onclick();
     else { renderFmtHelp(); const s=$('#settings'); if (s) s.hidden=false; }
-    const w=$('#fmt-help');
-    if (w) requestAnimationFrame(()=>w.scrollIntoView({ block:'center' }));
+    const w=$('#st-marks');
+    if (w){ w.open=true; w.closest('.st-sec').open=true; requestAnimationFrame(()=>w.scrollIntoView({ block:'start' })); }
   }
   function renderFmtHelp(){
     const w=$('#fmt-help');
@@ -37551,7 +37656,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
 
   /* ── REMNANT: forgotten backup / import ──
      The Forgotten drawer no longer backs up or imports; it just revives, deletes one, or
-     removes them all. Whole-table export/import lives in Settings ▸ Data instead.
+     removes them all. Whole-table export/import lives in Settings ▸ Sync and data instead.
   // ── forgotten backup / import ──
   function backupForgotten(){
     if (!forgotten.length){ askNotice('Nothing forgotten to back up.'); return; }
@@ -37999,7 +38104,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         pick.onchange=()=>{ c.color=pick.value; afterCatChange(); };
         sw.append(pick); sw.title='Change colour';
         const hx=document.createElement('input'); hx.type='text'; hx.value=pick.value; hx.maxLength=7; hx.title='Hex code — Enter to save';
-        hx.style.cssText='width:64px;padding:1px 4px;font-size:11px;background:var(--surface-2);border:1px solid var(--line);border-radius:5px;color:var(--ink-soft)';
+        hx.className='catman-hx'; hx.style.cssText='width:64px;padding:1px 4px;font-size:11px;background:var(--surface-2);border:1px solid var(--line);border-radius:5px;color:var(--ink-soft)';
         hx.onkeydown=e=>{ if (e.key!=='Enter') return; let v=hx.value.trim(); if (/^[0-9a-f]{6}$/i.test(v)) v='#'+v;
           if (/^#[0-9a-f]{6}$/i.test(v)){ c.color=v.toLowerCase(); afterCatChange(); } else hx.style.borderColor='#e0605f'; };
         pick.addEventListener('input', ()=>{ hx.value=pick.value; });
@@ -38042,6 +38147,11 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       }
       const n=document.createElement('span'); n.className='catman-n'; n.textContent=items.length; n.title=items.length+(catManRef ? ' note' : ' live ticket')+(items.length===1?'':'s');
       head.append(n);
+      if (c && !c.builtin && !catmanAZ){
+        const mine=catsFor(catManRef).filter(x=>!x.builtin), i=mine.indexOf(c);
+        for (const [d,g,w] of [[-1,'▲','up'],[1,'▼','down']]){ const m=document.createElement('button'); m.className='catman-mv'; m.textContent=g; m.title='Move '+w; m.setAttribute('aria-label', 'Move '+c.label+' '+w);
+          const to=mine[i+d]; m.disabled=!to; m.onclick=()=>moveUserCat(c.key, to.key, d>0); head.append(m); }
+      }
       if (c && !c.builtin){
         const del=document.createElement('button'); del.className='catman-del'; del.textContent='✕'; del.title='Delete this category';
         del.onclick=()=>{ const r=del.getBoundingClientRect(); askDeleteCategory(c.key, r.left, r.bottom+4); };
@@ -38400,7 +38510,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   try{ const v=localStorage.getItem('tier-table-jr-timeline'); if(v!=null) jrTimeline=(v==='1'); }catch(_){}
   $('#jr-timeline').onchange=e=>{ jrTimeline=e.target.checked; applyJrTimeline(); if (view==='journal' || view==='jlist') renderJournal(); };
   applyJrTimeline();
-  // ── Settings ▸ Cloud sync ──
+  // ── Settings ▸ Sync and data ──
   // The token never goes into the save file, so none of this rides the ordinary persist()
   // path: it is written straight to localStorage and read back on the next load.
   const ghTokenEl=$('#gh-token'), ghOwnerEl=$('#gh-owner'), ghRepoEl=$('#gh-repo'),
@@ -38452,22 +38562,6 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       // cloud and then pushed, as at start-up. A plain load would replace it with the cloud copy.
       if (pushPending) syncPull('token'); else cloudLoad({ silent:true });
     };
-    $('#gh-test').onclick=async ()=>{
-      const typed=ghTokenEl.value.trim();
-      const before={ ...gh };
-      gh={ owner: ghOwnerEl.value.trim()||GH_DEFAULTS.owner,
-           repo:  ghRepoEl.value.trim()||GH_DEFAULTS.repo,
-           path:  ghPathEl.value.trim()||GH_DEFAULTS.path,
-           token: typed || gh.token };
-      if (!gh.token){ gh=before; ghNote('Paste a token first.', 'bad'); ghTokenEl.focus(); return; }
-      ghNote('Checking…');
-      const ok=await ghProbe();
-      gh=before;                                     // Test changes nothing; Save is what commits
-      if (ok.ok) ghNote(ok.missing
-        ? 'Token works. That file does not exist yet — it is created on the first push.'
-        : 'Token works, and the file is readable.', 'good');
-      else ghNote('No: '+ok.why, 'bad');
-    };
     $('#gh-forget').onclick=async ()=>{
       if (ghConfigured() && !(await askConfirm('Forget the cloud token on this device?\n\n'
             + 'Your table stays exactly as it is here, but this browser will stop syncing '
@@ -38497,21 +38591,88 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       return { ok:false, why:(err && err.message) || 'network error' };
     }
   }
-  $('#b-settings').onclick=()=>{ renderTierLayout(); renderTierOverflow(); renderThemeRow(); renderFmtHelp(); $('#show-row-btns').checked=showRowBtns; syncGhFields(); syncImgQuality(); settings.hidden=false; };
+  $('#b-settings').onclick=()=>{ renderTierLayout(); renderTierOverflow(); renderThemeRow(); renderFmtHelp(); $('#show-row-btns').checked=showRowBtns; syncGhFields(); syncImgQuality(); $('#st-gray').checked=grayMode; renderStViews(); $('#st-conn').open=!ghConfigured(); settings.hidden=false; };
+  // which groups are open, kept on this device
+  {
+    const KEY='tier-table-settings-open', secs=[...settings.querySelectorAll('.st-sec')];
+    try{ const v=JSON.parse(localStorage.getItem(KEY)||'null'); if (Array.isArray(v)) for (const d of secs) d.open=v.includes(d.dataset.s); }catch(_){ }
+    for (const d of secs) d.addEventListener('toggle', ()=>{ try{ localStorage.setItem(KEY, JSON.stringify(secs.filter(x=>x.open).map(x=>x.dataset.s))); }catch(_){ } });
+  }
+  // − and +: one step a press, on and on while held. The number itself goes back to the usual size.
+  for (const row of settings.querySelectorAll('.st-n')){
+    const inp=row.querySelector('input'), put=v=>{ inp.value=v; inp.dispatchEvent(new Event('input')); };
+    let t=0, held=false; const stop=()=>{ clearTimeout(t); t=0; };
+    row.addEventListener('contextmenu', e=>e.preventDefault());
+    row.querySelectorAll('[data-d]').forEach(b=>{
+      const step=()=>put(+inp.value+(+b.dataset.d)*(+inp.step));
+      b.addEventListener('pointerdown', e=>{ if (e.button!==0) return; held=false; stop(); const again=()=>{ held=true; step(); t=setTimeout(again, 90); }; t=setTimeout(again, 420); });
+      for (const ev of ['pointerup','pointercancel','pointerleave']) b.addEventListener(ev, stop);
+      b.onclick=()=>{ stop(); if (held){ held=false; return; } step(); };
+    });
+    if (inp.dataset.def!=null) row.querySelector('.val').onclick=()=>put(inp.dataset.def);
+  }
+  $('#st-gray').onchange=()=>$('#b-gray').click();
+  let appSize=100; try{ appSize=+localStorage.getItem('tier-table-app-size')||100; }catch(_){ }
+  function setAppSize(v){ appSize=clamp(v,70,150); try{ localStorage.setItem('tier-table-app-size', appSize); }catch(_){ } stShow('appsize', appSize, appSize+'%'); window.ttAppSize(appSize); }
+  stShow('appsize', appSize, appSize+'%');
+  $('#appsize').oninput=()=>setAppSize(+$('#appsize').value);
+  // the views: on or off the bar, and their order (a finger cannot drag the tabs: the page scrolls instead)
+  function renderStViews(){
+    const w=$('#st-views'), btns=[...document.querySelectorAll('#viewswitch button')]; w.innerHTML='';
+    btns.forEach((b,i)=>{
+      const v=b.dataset.v, name=b.textContent.trim(), row=document.createElement('div'); row.className='st-view'+(vsHidden.has(v) ? ' off' : '');
+      row.style.setProperty('--vh', 'var(--v-'+v+')');
+      const mv=(d,t)=>{ const x=document.createElement('button'); x.type='button'; x.className='st-mv'; x.textContent=t; x.disabled=!btns[i+d]; x.setAttribute('aria-label', name+(d<0 ? ': earlier' : ': later'));
+        x.onclick=()=>{ d<0 ? btns[i-1].before(b) : btns[i+1].after(b); saveViewOrder(); renderStViews(); w.children[i+d]?.querySelectorAll('.st-mv')[d<0 ? 0 : 1].focus({ preventScroll:true }); }; return x; };
+      const lab=document.createElement('label'), cb=document.createElement('input'); cb.type='checkbox'; cb.className='st-sw'; cb.id='st-v-'+v; cb.checked=!vsHidden.has(v); lab.htmlFor=cb.id; lab.textContent=name;
+      cb.onchange=()=>{
+        if (cb.checked) vsHidden.delete(v); else if (btns.filter(x=>!vsHidden.has(x.dataset.v)).length>1) vsHidden.add(v); else cb.checked=true;   // one always stays
+        try{ localStorage.setItem(VS_HIDDEN_KEY, JSON.stringify([...vsHidden])); }catch(_){ }
+        row.classList.toggle('off', !cb.checked); syncViewSwitch();
+      };
+      row.append(lab, mv(-1,'▲'), mv(1,'▼'), cb); w.append(row);
+    });
+  }
+  $('#s-cats').onclick=()=>{ settings.hidden=true; openCatManager(); };
+  $('#s-ctx').onclick=()=>{ settings.hidden=true; openCtxCustomizer(); };
+  $('#s-keys').onclick=()=>{ settings.hidden=true; openKbHelp(); };
+  $('#s-reload').onclick=()=>{ persistNow(); location.reload(); };
+  // Put things back, each with an Undo
+  const ST_BACK={
+    sizes(){
+      const was=[appSize, fontPct, zoomPct, widthPct, rowhPct, colWPct, subWPct, blCols, blWPct, blHPct, projPanelSize, projSideW, { ...remindSize }], cf=tasks.filter(t=>t.cf && t.cf!==1).map(t=>[t, t.cf]);
+      const put=([a,f,z,w,rh,cw,sw,bc,bw,bh,pp,ps,rs])=>{ if (a!==appSize) setAppSize(a); setFont(f); setZoom(z); setWidth(w); setRowH(rh); setColW(cw); setSubW(sw); setBlCols(bc); setBlW(bw); setBlH(bh); projPanelSize=pp; projSideW=ps; remindSize=rs; remindSizeSave(); };
+      put([100,100,100,100,100,100,85,3,100,100,null,null,{ w:null, h:null }]); for (const [t] of cf) t.cf=1;
+      const done=()=>{ if (cf.length) save(); else persist(); renderNoPush(); };
+      done(); return ['Every size is back to normal', ()=>{ put(was); for (const [t,v] of cf) t.cf=v; done(); }];
+    },
+    panels(){
+      for (const el of [...document.querySelectorAll('.fpanel-grip'), $('#nextup'), collapseBtn]) el.dispatchEvent(new MouseEvent('dblclick', { bubbles:false, cancelable:true }));   // what a double-click on each does
+      return ['Moved panels are back in their places'];
+    },
+    views(){
+      const vs=$('#viewswitch'), was=[...vs.querySelectorAll('button')], order=v=>{ for (const b of v) vs.append(b); saveViewOrder(); renderStViews(); };
+      order(VS_FIRST); return ['The views are in their first order', ()=>order(was)];
+    },
+    mine(){
+      const was=dsecLayout.mine, put=m=>{ dsecLayout.mine=m; dsecSave(); dsecApply(); };
+      put({ order:[...DSEC_ORDER], folded:[] }); return ['Mine is back to the default order, all open', ()=>put(was)];
+    },
+  };
+  $('#st-back').onclick=e=>{ const k=e.target.closest('button')?.dataset.b; if (!k) return; const [msg, undo]=ST_BACK[k](); undo ? showCatUndo(msg, undo) : selToast(msg); };
   $('#imgmgr-x').onclick=()=>$('#imgmgr').hidden=true;
   $('#imgmgr').addEventListener('pointerdown', e=>{ if(e.target===$('#imgmgr')) $('#imgmgr').hidden=true; });
   imgmgrSortEl().onchange=()=>{ imgmgrSort=imgmgrSortEl().value; renderImgMgr(); };
   const imgsBtn=$('#s-images');
   if (imgsBtn) imgsBtn.onclick=()=>{ settings.hidden=true; openImgMgr(); };
-  const imgqEl=$('#imgq'), imgqVal=$('#imgq-val');
+  const imgqEl=$('#imgq');
   function syncImgQuality(){
     if (!imgqEl) return;
-    imgqEl.value=Math.round(imgQuality*100);
-    imgqVal.textContent=Math.round(imgQuality*100)+'%';
+    stShow('imgq', Math.round(imgQuality*100), Math.round(imgQuality*100)+'%');
   }
   if (imgqEl) imgqEl.oninput=()=>{
     imgQuality=(+imgqEl.value)/100;
-    imgqVal.textContent=imgqEl.value+'%';
+    syncImgQuality();
     save();
   };
   syncImgQuality();
@@ -38567,7 +38728,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
 
   // ── cloud status indicator ──
   // Push and Pull are no longer buttons: pushing is automatic after every change and pulling
-  // happens on load (or from Settings ▸ Data). This just reports what the sync is doing.
+  // happens on load (or from Settings ▸ Sync and data). This just reports what the sync is doing.
   const cloudInd=$('#cloud-status'), cloudTxt=$('#cloud-status-txt');
   function setCloudStatus(state, text, title){
     if (!cloudInd) return;
@@ -38582,7 +38743,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   }
   // Click = push now. The chip only ever reports on work waiting to LEAVE this device, so the
   // action behind it is a push and never a pull: pulling here would replace the very changes
-  // the chip is telling you are still local. (The manual pull stays in Settings ▸ Data, where
+  // the chip is telling you are still local. (The manual pull stays in Settings ▸ Sync and data, where
   // it can warn about exactly that.) The debounce is a courtesy to the network, not a rule —
   // when someone is about to close the laptop and wants the phone to have this, they can say so.
   if (cloudInd) cloudInd.onclick=()=>{
@@ -38602,7 +38763,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // With no token this device is not syncing at all, and saying "synced" would be a lie
     // that reads as "your work is safe elsewhere". It is saved locally and nowhere else.
     if (!ghConfigured()){
-      setCloudStatus('off','Local only','Saved in this browser only — add a token in Settings ▸ Cloud sync to sync');
+      setCloudStatus('off','Local only','Saved in this browser only — add a token in Settings ▸ Sync and data to sync');
       return;
     }
     // "unsaved" was a small lie that read as a warning: the work IS saved, in this browser,
@@ -38678,7 +38839,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // its place in the Journal, Track and Books, the Projects view's Columns and panel sizes, and the board's
     // card and row sizes), which stays as it was here
     const here = opts && opts.keepView ? { view, booksWindow, trackSel, journalOnly, journalScope, journalAnchor, projCols,
-      projSideW, projPanelSize, projCollapsed, sizes:[widthPct, rowhPct, blWPct, blHPct, colWPct, subWPct] } : null;
+      projSideW, projPanelSize, projCollapsed, sizes:[widthPct, rowhPct, blWPct, blHPct, colWPct, subWPct, blCols] } : null;
     dataVer++;   // the lists are about to be replaced: any pending undo is stale
     if (mode==='new'){ tasks=[]; forgotten=[]; completed=[]; deleted=[]; graveyard=[]; someday=[]; nextId=1; }
     const shift= mode==='add'?nextId:0;
@@ -39112,7 +39273,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (here){
       ({ view, booksWindow, trackSel, journalOnly, journalScope, journalAnchor, projCols, projSideW, projPanelSize, projCollapsed }=here);
       // the sizes set on this device: card width and row height, the Backlog's width and height, columns, daughters
-      const [w, rh, bw, bh, cw, sw]=here.sizes; setWidth(w); setRowH(rh); setBlW(bw); setBlH(bh); setColW(cw); setSubW(sw);
+      const [w, rh, bw, bh, cw, sw, bc]=here.sizes; setBlCols(bc); setWidth(w); setRowH(rh); setBlW(bw); setBlH(bh); setColW(cw); setSubW(sw);
     }
     { let kept=0;   // before the sweep, so none of them is forgotten by it
       for (const t of [...tasks, ...someday]) if (t && !forgetChosen(t) && keepWilling(t)) kept++;
@@ -39149,7 +39310,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // The token is NOT in this file. It used to be, and that is exactly why it kept dying:
   // a secret committed to a repo gets found and revoked, so it had to be reissued every
   // few weeks. It now lives in the browser's own storage, typed in once per device through
-  // Settings ▸ Cloud sync — which also makes this file safe to commit and to share.
+  // Settings ▸ Sync and data — which also makes this file safe to commit and to share.
   //
   // Per device is the point rather than a cost: this table is read on two laptops and a
   // phone, and each of them asks for the token once and then remembers it.
@@ -39634,7 +39795,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       setCloudStatus('ok','Synced','Pulled '+shortWhen(now()));
     }catch(err){
       setCloudStatus('failed','Pull failed','Pull failed: '+err.message+(/^HTTP 40[13]/.test(err.message)
-        ? '\n\nThe token on this device no longer works. Paste a new one in Settings ▸ Cloud sync — your edits here are kept and merged.' : ''));
+        ? '\n\nThe token on this device no longer works. Paste a new one in Settings ▸ Sync and data — your edits here are kept and merged.' : ''));
       if (!silent) askNotice('Cloud pull failed: '+err.message);
       else console.warn('Cloud pull failed:', err.message);
       return false;
@@ -39642,7 +39803,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     return true;
   }
   // REMNANT: ☁ Push / ☁ Pull were clickable buttons here. Push is automatic; a manual pull
-  // lives in Settings ▸ Data as the one escape hatch when the boot pull fails.
+  // lives in Settings ▸ Sync and data as the one escape hatch when the boot pull fails.
   $('#s-pull').onclick=async ()=>{
     if (pushPending && !(await askConfirm('Pull now? Local changes that have not been pushed yet will be replaced by the cloud copy.'))) return;
     cloudLoad();
@@ -39983,7 +40144,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   (function boot(){
     tasks=[]; forgotten=[]; completed=[]; deleted=[]; nextId=1;
     setView('board');
-    setFont(100); setZoom(100); setWidth(widthPct); setRowH(rowhPct); setColW(colWPct); setSubW(subWPct); renderCatFilterButtons();
+    { const { z, f }=boardSize0; setFont(f); setZoom(z); } setWidth(widthPct); setRowH(rowhPct); setColW(colWPct); setSubW(subWPct); renderCatFilterButtons();
     // This browser's own copy comes first. It used to be written and never read: every load
     // started empty and waited on the cloud, so with no token a reload lost everything, and a
     // failed pull left an empty table that was then written over the copy itself. Read first,
@@ -40014,7 +40175,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         syncPull('boot');
       } else cloudLoad({ silent:true });
     } else {
-      setCloudStatus('off','Local only','No cloud token on this device — Settings ▸ Cloud sync');
+      setCloudStatus('off','Local only','No cloud token on this device — Settings ▸ Sync and data');
     }
   })();
   // Fold the Scratch / Project bar down to a small tab when it sits over something. Kept on this device.
