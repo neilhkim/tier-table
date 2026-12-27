@@ -203,6 +203,7 @@
   #roam-view .rm-knob{ position:relative; width:46px; height:46px; border-radius:13px; background:var(--ink); opacity:.8; transition:transform .16s cubic-bezier(.2,.8,.2,1), opacity .16s; pointer-events:none; }
   #roam-view .rm-stick.on{ border-color:var(--v-roam); } #roam-view .rm-stick.on .rm-knob{ opacity:1; transition:opacity .16s; }
   #roam-view .rm-pad{ right:14px; grid-template-columns:repeat(3,56px); gap:9px 8px; transition:opacity .16s; }
+  #roam-view:not(.in-sky) .rm-gaze{ display:none; } #roam-view .rm-gaze.on{ background:var(--v-roam); border-color:transparent; color:#16161a; }
   #roam-view:not(.in-deep) .rm-look{ display:none; } @media (pointer:coarse){ #roam-view .rm-look{ display:none; } }
   #roam-view .rm-free{ display:none; position:absolute; top:var(--hud, 60px); left:50%; transform:translateX(-50%); padding:6px 12px; border-radius:999px; background:color-mix(in srgb, var(--bg) 80%, transparent); color:var(--ink); font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; pointer-events:none; } #roam-view.looking .rm-free{ display:block; } #roam-view.in-deep .rm-place{ top:max(17%, calc(var(--hud, 0px) + 34px)); }
   #roam-view .rm-pad.off{ opacity:.38; }
@@ -11301,12 +11302,13 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     document.querySelectorAll('#roam-view .rm-sort [data-k]').forEach(b=>{ const on=b.dataset.k===rmLayout; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     const w=$('#roam-view .rm-wan'); w.classList.toggle('on', rmWander); w.setAttribute('aria-pressed', rmWander);
     const tm=$('#roam-view .rm-time'); tm.hidden=!rmWander; tm.textContent=rm.paused ? 'Resume' : 'Pause'; tm.title=(rm.paused ? 'Let the tickets walk on' : 'Stop every ticket where it stands')+(inLand() ? '  ( P )' : '  ( Space )'); tm.classList.toggle('on', !!rm.paused);
-    const hid=$('#roam-view .rm-hid'), gone=rm.gone.size ? roamPool().filter(t=>rm.gone.has(t.id)).length : 0; hid.hidden=!gone; hid.textContent=gone+' hidden · Show';
+    const hid=$('#roam-view .rm-hid'), gz=$('#roam-view .rm-gaze'), gone=rm.gone.size ? roamPool().filter(t=>rm.gone.has(t.id)).length : 0; gz.classList.toggle('on', sk.free); gz.setAttribute('aria-pressed', sk.free); gz.textContent=sk.free ? 'Back to my card' : 'Look around'; gz.title=sk.free ? 'Back to the card you were at  ( V or Esc )' : 'Drift about and see what is nearby, without going to a card  ( V, or drag the sky )';
+    hid.hidden=!gone; hid.textContent=gone+' hidden · Show';
     const i=RM_GAPS.indexOf(rmGap), [a,z]=document.querySelectorAll('#roam-view .rm-gap button'); a.disabled=i===0; z.disabled=i===RM_GAPS.length-1; }
   // Hide the ticket beside you from Explore only: the ticket itself is not touched, and is on every
   // other view as before. They come back with Z (one by one), the “hidden · Show” button, or a reload.
   function rmHide(){
-    const n=rm.near; if (!n || rm.tw || (inSky() && !sk.there)) return;
+    const n=rm.near; if (!n || rm.tw || (inSky() && !sk.there && !sk.free)) return;
     const id=n.t.id, prev=rm.undo?.hide ? rm.undo : null;
     if (rm.carry===n) rm.carry=null;
     rm.gone.set(id, n); rm.nodes.delete(id); rm.near=null; if (rm.hover===n) rm.hover=null; rm.walked=true;
@@ -11374,7 +11376,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Complete or delete the ticket beside you, with an Undo on screen (the toolbar may be hidden)
   function rmAct(what){
     const n=rm.near; if (what==='done' && n && isPerm(n.t)) return;   // a note is not a thing to complete
-    if (!n || (rm.actAt && now()-rm.actAt<350) || (inSky() && !sk.there)) return;   // a double press must not take the next ticket too
+    if (!n || (rm.actAt && now()-rm.actAt<350) || (inSky() && !sk.there && !sk.free)) return;   // a double press must not take the next ticket too
     rm.actAt=now(); rm.target=rm.hold=null; rm.carry=null; rm.walked=true;   /* the hint has done its work, and the Undo goes there */
     const name=undoName(n.t);
     if (what==='done') completeTicket(n.t); else deleteTicket(n.t);
@@ -11388,10 +11390,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function rmHints(){
     for (const [q,k,l] of [['.rm-open-b','↵','E'],['.rm-hide-b','Q','T']]){ const b=$('#roam-view '+q); if (!b) continue; const x=inLand() ? l : k; b.querySelector('kbd').textContent=x; b.title=b.title.replace(/\( .+ \)$/, '( '+(x==='↵' ? 'Enter' : x)+' )'); }
     const box=$('#roam-view .rm-keys'), el=(t,c,x)=>{ const e=document.createElement(t); if (c) e.className=c; if (x!=null) e.textContent=x; return e; }, deep=rmMode==='deep', L=inLand(), Y=inSky(); box.replaceChildren();
-    const rows=Y ? [[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['V'],'mouse look on · off (a click turns it on, Esc off)'],[['Drag'],'look around without it']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
+    const rows=Y && sk.free ? [[['A','D'],'drift left · right (or ← →)'],[['W','S'],'nearer · farther'],[['↑','↓'],'up · down'],[['Shift'],'faster, while held'],[['Drag'],'move the sky'],[['Scroll'],'nearer · farther'],[['Click'],'fly to that card'],[['↵'],'open the one in the middle'],...(rmNotes ? [] : [[['C'],'complete it']]),[['X'],'delete it'],[['Z'],'undo'],[['V','Esc'],'back to my card']]
+      : Y ? [[['V'],'look around (or drag the sky)'],[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['V'],'mouse look on · off (a click turns it on, Esc off)'],[['Drag'],'look around without it']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
       ...(L ? [[['N'],rmNotes ? 'show tickets' : 'show Reference notes']] : []),[['Shift'],'run'],...(L ? [[['Q'],'dash'],[['Space'],'jump · again in the air: over rocks, walls, roofs'],[['B'],'stuck? back to a safe spot nearby']] : []),[[L ? 'E' : '↵'],'open'],[['F'],'pick up · put down'],...(rmRN() ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[[L ? 'T' : 'Q'],'hide from here'],[['M'],(rmRN() ? 'notes' : 'tickets')+' wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),...(L ? [[['Click map'],'see it large']] : []),[['1','2','3','4'],'rooms · land · 3D · sky'],[[L ? '0' : 'E'],L ? 'leave (E comes back)' : 'leave · come back']];
     for (const [ks,l] of rows){ const row=el('div','rm-key'); for (const k of ks) row.append(el('kbd','',k)); row.append(el('span','',l)); box.append(row); }
-    $('#roam-view .rm-hint').textContent = Y && rmNotes ? (rmTouch() ? 'Swipe up for the next note, sideways for another category. ' : 'W or ↑ flies to the next note, A and D to another category. ')+'The ones read longest ago come first; stopping at one for a moment counts as reading it.' : Y ? (rmTouch() ? 'Swipe up for the next card, sideways for another constellation. Or use the dial, or tap a card.' : 'W or ↑ flies to the next card, S or ↓ back, A and D to another constellation. Hold to keep flying. Enter opens the card.') : rmTouch() ? (deep ? 'Walk and step aside with the dial, push it all the way to run. Drag the view to look around.' : L ? 'Walk with the dial, and see whom you come across.' : 'Walk with the dial, or tap a ticket to go to it.')
+    $('#roam-view .rm-hint').textContent = Y && rmNotes ? (rmTouch() ? 'Swipe up for the next note, sideways for another category. ' : 'W or ↑ flies to the next note, A and D to another category. ')+'The ones read longest ago come first; stopping at one for a moment counts as reading it.' : Y ? (rmTouch() ? 'Swipe up for the next card, sideways for another constellation. Two fingers, or Look around, to drift about freely.' : 'W or ↑ flies to the next card, S or ↓ back, A and D to another constellation. Hold to keep flying. Drag the sky to look around. Enter opens the card.') : rmTouch() ? (deep ? 'Walk and step aside with the dial, push it all the way to run. Drag the view to look around.' : L ? 'Walk with the dial, and see whom you come across.' : 'Walk with the dial, or tap a ticket to go to it.')
       : deep ? 'W A S D to walk and step aside, V or a click to look with the mouse and V or Esc to have it back, Shift to run, Q to dash, Space to jump, twice to get over rocks, walls and roofs. E opens the ticket beside you.' : L ? 'Walk with the arrow keys, WASD or HJKL, Shift to run, Q to dash, Space to jump, twice to get over rocks, walls and roofs. E opens the ticket beside you.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.';
     if (L && rmNotes){ const h=$('#roam-view .rm-hint'); h.textContent=h.textContent.replace('the ticket beside you','the note beside you')+' Stopping beside a note for a moment counts as reading it.'; }
   }
@@ -11416,9 +11419,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const nw=mk('button','rm-shuf rm-new','New island'); nw.title='Start over on another island, with every ticket hidden again'; nw.onclick=()=>{ nw.blur(); ldNew(); };
       const sp=mk('button','rm-shuf rm-new','Respawn ▾'); sp.title='Stuck, or lost? Go to a safe spot nearby  ( B ), a random place, or a place you set'; sp.onclick=()=>{ sp.blur(); const q=sp.getBoundingClientRect(); ldSpawnMenu(q.left, q.bottom+4); };
       const lk=mk('button','rm-shuf rm-look','Mouse look'); lk.title='Turn with the mouse  ( V to start and stop, Esc stops too )'; lk.onclick=()=>{ lk.blur(); ldLook(); };
+      const gz=mk('button','rm-shuf rm-gaze','Look around'); gz.onclick=()=>{ gz.blur(); skGaze(); };
       const wh=mk('div','rm-lay rm-what'); wh.setAttribute('role','group'); wh.setAttribute('aria-label','Tickets or Reference notes');
       for (const [k,l,t] of [['t','Tickets','Explore among your tickets'],['n','Notes','Explore among your Reference notes; Sky shows those read longest ago first']]){ const b=mk('button','',l); b.dataset.w=k; b.title=t+'  ( N switches )'; b.onclick=()=>{ b.blur(); skWhat(k==='n'); }; wh.append(b); }
-      bar.append(md, wh, lay, sh, wa, tm, gap, lk, sp, nw, hid, mk('span','rm-seen'));
+      bar.append(md, wh, lay, sh, wa, tm, gap, lk, gz, sp, nw, hid, mk('span','rm-seen'));
       const cap=mk('div','rm-cap'), tx=mk('div','rm-cap-tx'), ti=mk('div','rm-cap-t'), me=mk('div','rm-cap-m'); { const row=mk('div','rm-cap-r'); row.append(mk('span','rm-cap-p'), me); tx.append(ti, row, mk('div','rm-cap-n')); }
       tx.setAttribute('aria-live','polite');
       const cb=(cls,txt,key,title,fn)=>{ const b=mk('button','btn'+cls,txt); b.title=title+'  ( '+key+' )'; b.setAttribute('aria-label', title); b.append(mk('kbd','',key==='Enter'?'↵':key)); b.onclick=()=>{ b.blur(); fn(); }; return b; };
@@ -11752,6 +11756,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Arrows, WASD and HJKL (by key position, so any keyboard language) walk; Enter opens. A key after g,
   // a hint letter or a mark is not taken, and nothing is while a sheet is open or a field has the caret.
   const RM_KEYS={ ArrowUp:'u', KeyW:'u', ArrowDown:'d', KeyS:'d', ArrowLeft:'l', KeyA:'l', ArrowRight:'r', KeyD:'r', KeyK:'u', KeyJ:'d', KeyH:'l', KeyL:'r' };
+  const SK_LIFT={ ArrowUp:'up', KeyK:'up', ArrowDown:'dn', KeyJ:'dn' };   // looking around in Sky, these go up and down; W and S nearer and farther
   // In Land and 3D the keys round W A S D do what you do most, also while Shift is held to run: Q dash,
   // E open, F pick up, C complete, V look. Ctrl stays free: Ctrl+W closes the tab, and W is held to walk.
   const LD_KEYS={ Space:'jump', KeyQ:'dash', KeyR:'dash', KeyE:'open', KeyF:'carry', KeyC:'done', KeyT:'hide' };
@@ -11759,16 +11764,17 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (view!=='roam' || !rm.built) return;
     if (e.key==='Shift') rm.fast=true;
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    const Y=inSky(), G=inLand(), d=RM_KEYS[e.code] || (Y && e.code==='Space' ? (e.shiftKey?'d':'u') : null), act=G && LD_KEYS[e.code] ? LD_KEYS[e.code] : rmMode==='deep' && e.code==='KeyV' ? 'look' : e.shiftKey || (Y && /^Key[MF]$/.test(e.code)) ? null : { Digit1:'rooms', Digit2:'land', Digit3:'deep', Digit4:'sky', KeyC:'done', KeyX:'del', Delete:'del', KeyZ:'undo', KeyM:'wander', KeyF:'carry', KeyQ:'hide', ...((Y || G) && { KeyN:'what' }), ...(G && { KeyB:'safe' }), Digit0:'leave', KeyP:'time', Space:'time', Escape:rm.carry ? 'cancel' : rm.big ? 'map' : null }[e.code]; if (!d && !act && e.key!=='Enter') return;
+    const Y=inSky(), G=inLand(), d=RM_KEYS[e.code] || (Y && e.code==='Space' ? (e.shiftKey?'d':'u') : null), act=G && LD_KEYS[e.code] ? LD_KEYS[e.code] : rmMode==='deep' && e.code==='KeyV' ? 'look' : Y && (e.code==='KeyV' || (sk.free && e.code==='Escape')) ? 'gaze' : e.shiftKey || (Y && /^Key[MF]$/.test(e.code)) ? null : { Digit1:'rooms', Digit2:'land', Digit3:'deep', Digit4:'sky', KeyC:'done', KeyX:'del', Delete:'del', KeyZ:'undo', KeyM:'wander', KeyF:'carry', KeyQ:'hide', ...((Y || G) && { KeyN:'what' }), ...(G && { KeyB:'safe' }), Digit0:'leave', KeyP:'time', Space:'time', Escape:rm.carry ? 'cancel' : rm.big ? 'map' : null }[e.code]; if (!d && !act && e.key!=='Enter') return;
     const el=document.activeElement;
     if (kbTyping(el) || kbSheetOpen() || kbHints || kbSemi || kbMarkPend || $('#gm-ov') || (kbG && Date.now()-kbG<KB_G_MS)) return;
     if (d && e.code==='Space' && el?.closest('button, a, [role="button"]')) return;
+    if (d && Y && sk.free){ e.preventDefault(); e.stopImmediatePropagation(); rm.fast=e.shiftKey; rm.keys.add(SK_LIFT[e.code] || d); rmKick(); return; }
     if (d){ e.preventDefault(); e.stopImmediatePropagation(); rm.keys.add(d); rm.fast=e.shiftKey; if (G && !e.repeat) ldTap(d); if (Y && !e.repeat){ skMove(d); sk.hold={ d, t:performance.now()+260 }; } rmKick(); return; }
     if ((act==='jump' || (act==='time' && e.code==='Space')) && el?.closest('button, a, [role="button"]')) return;   // Space presses a focused button
-    if (act){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) /^(rooms|land|deep|sky)$/.test(act) ? rmSetMode(act) : act==='what' ? skWhat(!rmNotes) : act==='map' ? (rm.big=false, rmKick()) : act==='carry' ? rmCarry() : act==='hide' ? rmHide() : act==='jump' ? ldJump() : act==='dash' ? ldDash() : act==='open' ? rmOpen(rm.near) : act==='leave' ? setView(roamBack) : act==='safe' ? ldRespawn('near') : act==='look' ? ldLook() : act==='time' ? rmTime() : act==='cancel' ? rmPut(true) : act==='wander' ? rmSetWander(!rmWander) : act==='undo' ? rmUndo() : rmAct(act); return; }
+    if (act){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) /^(rooms|land|deep|sky)$/.test(act) ? rmSetMode(act) : act==='what' ? skWhat(!rmNotes) : act==='gaze' ? skGaze() : act==='map' ? (rm.big=false, rmKick()) : act==='carry' ? rmCarry() : act==='hide' ? rmHide() : act==='jump' ? ldJump() : act==='dash' ? ldDash() : act==='open' ? rmOpen(rm.near) : act==='leave' ? setView(roamBack) : act==='safe' ? ldRespawn('near') : act==='look' ? ldLook() : act==='time' ? rmTime() : act==='cancel' ? rmPut(true) : act==='wander' ? rmSetWander(!rmWander) : act==='undo' ? rmUndo() : rmAct(act); return; }
     if (rm.near && !e.repeat && !el?.closest('button, a, [role="button"]')){ e.preventDefault(); e.stopImmediatePropagation(); rmOpen(rm.near); }
   }, true);
-  window.addEventListener('keyup', e=>{ if (e.key==='Shift') rm.fast=false; const d=RM_KEYS[e.code]; if (d) rm.keys.delete(d); if (e.code==='Space' && inSky()){ rm.keys.delete('u'); rm.keys.delete('d'); } }, true);
+  window.addEventListener('keyup', e=>{ if (e.key==='Shift') rm.fast=false; const d=RM_KEYS[e.code]; if (d) rm.keys.delete(d); if (SK_LIFT[e.code]) rm.keys.delete(SK_LIFT[e.code]); if (e.code==='Space' && inSky()){ rm.keys.delete('u'); rm.keys.delete('d'); } }, true);
   window.addEventListener('blur', ()=>{ rm.keys.clear(); rm.fast=false; });
   window.addEventListener('pagehide', ()=>{ if (rm.inLand) ldSave(); });
 
@@ -12566,7 +12572,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // names the next one and the camera leaves at once, from wherever it is and at the speed it has, so
   // presses never queue up or get lost, and it always comes to rest dead in front of the card named.
   const inSky = () => rmMode==='sky', SK_D=520, SK_DZ=430, SK_GX=2700, SK_W=340;   // how far you stand from a card; from one card to the next; between constellations; a card's width
-  const sk={ on:false, gs:[], at:rm.skAt, gi:0, i:0, last:{}, back:null, c:{ x:0,y:0,z:0,vx:0,vy:0,vz:0 }, w:24, hold:null, jd:null, there:false, tall:null, sig:'', dust:null, wa:0, wx:0, wt:0 };
+  const sk={ on:false, gs:[], at:rm.skAt, gi:0, i:0, last:{}, back:null, c:{ x:0,y:0,z:0,vx:0,vy:0,vz:0 }, w:24, hold:null, jd:null, there:false, tall:null, sig:'', dust:null, wa:0, wx:0, wt:0, free:false, ft:{ x:0, y:0, z:0 } };
   // ── the sky of Reference notes ── a constellation for each category, the notes in it from the one read
   // longest ago (never read comes first). The order is taken when you come in, so a note you have just
   // read keeps its place until you leave.
@@ -12611,7 +12617,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   }
   function skyArrange(){
     const all=roamPool(), pool=all.filter(t=>!rm.gone.has(t.id)), by=new Map(pool.map(t=>[t.id,t])), first=!sk.on, plan=rmNotes ? skNotesPlan(all) : rmPlan(all), old=sk.gs[sk.gi]?.key;
-    if (first){ sk.on=true; rm.nodes.clear(); rm.near=rm.hover=rm.carry=null; rm.trail.length=0; rm.tw=0; rm.anchor=rm.target=rm.path=null; }
+    if (first){ sk.free=false; sk.on=true; rm.nodes.clear(); rm.near=rm.hover=rm.carry=null; rm.trail.length=0; rm.tw=0; rm.anchor=rm.target=rm.path=null; }
     const rank=t=>{ const i=t.tier ? TIER_UNIVERSE.indexOf(displayKeyFor(t.tier)) : -1; return i<0 ? 99 : i; };
     const src=plan.rooms.length ? plan.rooms : plan.rings.length ? plan.rings : [{ label:'Every ticket', ids:[...plan.pos.keys()] }];
     sk.gs=src.map(r=>{ const ts=r.ids.map(id=>by.get(id)).filter(Boolean);
@@ -12636,7 +12642,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (n){
       sk.at=n.t.id; sk.gi=n.gi; sk.i=n.i; rm.skAt=sk.at; if (!first) sk.w=24;
       if (first){ Object.assign(c, { x:n.tx, y:n.ty, z:n.tz-SK_D-(rmStill()?0:1500), vx:0, vy:0, vz:0 }); sk.w=11; }   // you come in from a way off
-      else if (same){ const dx=n.tx-n.x, dy=n.ty-n.y, dz=n.tz-n.z; if (dx||dy||dz){ for (const m of rm.nodes.values()){ m.x+=dx; m.y+=dy; m.z+=dz; } c.x+=dx; c.y+=dy; c.z+=dz; } }   // your card stays where it is; the sky moves round it
+      else if (same){ const dx=n.tx-n.x, dy=n.ty-n.y, dz=n.tz-n.z; if (dx||dy||dz){ for (const m of rm.nodes.values()){ m.x+=dx; m.y+=dy; m.z+=dz; } c.x+=dx; c.y+=dy; c.z+=dz; sk.ft.x+=dx; sk.ft.y+=dy; sk.ft.z+=dz; } }   // your card stays where it is; the sky moves round it
     }
     for (const k of ['near','hover']) if (rm[k] && !rm.nodes.has(rm[k].t.id)) rm[k]=null;
     sk.sig=''; rmBar(); rmEmpty(all.length); rm.capFor=0;
@@ -12644,16 +12650,44 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // fly to a card. A short hop takes about a quarter of a second, the longest flight under half of one
   function skGo(gi, i){
     const g=sk.gs[gi], n=g && rm.nodes.get(g.ids[i]); if (!n) return;
-    const c=sk.c, d=Math.hypot(n.tx-c.x, n.ty-c.y, n.tz-SK_D-c.z);
+    const c=sk.c, d=Math.hypot(n.tx-c.x, n.ty-c.y, n.tz-SK_D-c.z); skFreeEnd();
     sk.gi=gi; sk.i=i; sk.at=rm.skAt=n.t.id; sk.last[g.key]=sk.at; sk.back=null; sk.there=false; sk.w=d<1500 ? 24 : Math.max(14, 24-2.6*Math.log2(d/1500)); rm.walked=true; rmKick();
+  }
+  // ── Looking around ── You let go of the card you are at and drift: sideways, up, down, nearer, farther,
+  // stopping anywhere. The card nearest the middle is the one the buttons and Enter mean, and you need not go
+  // to it. V or Esc takes you back to your card; pressing a card flies to that one.
+  function skGaze(on=!sk.free){
+    if (on===sk.free || !inSky()) return; const c=sk.c; sk.hold=sk.jd=null; rm.keys.clear();
+    if (on){ if (!rm.nodes.size) return; const n=rm.nodes.get(sk.at); sk.free=true; sk.there=false; sk.ft={ x:n?n.tx:c.x, y:n?n.ty:c.y, z:(n?n.tz-SK_D:c.z)-(sk.tall?240:360) }; rm.walked=true; rmBar(); rmHints(); rmKick(); }   // a step back, so the neighbours come into sight
+    else { const n=rm.nodes.get(sk.at); if (n) skGo(n.gi, n.i); else skFreeEnd(); }
+  }
+  function skFreeEnd(){ if (!sk.free) return; sk.free=false; rm.keys.clear(); rmBar(); rmHints(); }
+  // the sky follows the finger as far as a card at the distance of the one in the middle would
+  function skPan(dx, dy){ const V=skFrame(), z=Math.max(400, Math.min(2600, (rm.near ? rm.near.z-sk.c.z : 1100))), k=z/(V.s*SK_D); sk.ft.x-=dx*k; sk.ft.y-=dy*k; rmKick(); }
+  // the card nearest the middle; the one it was keeps a little advantage, so it does not flicker between two
+  function skEye(){
+    const V=skFrame(); let b=null, bs=1; for (const n of rm.nodes.values()){ const q=n.q; if (!q || q[2]<SK_W*.11) continue;
+      const v=Math.hypot(q[0]-V.cx, (q[1]-V.cy)*1.2)/(q[2]*1.5+40)*(n===rm.near ? .75 : 1); if (v<bs){ bs=v; b=n; } }
+    return b;
+  }
+  function skFreeStep(dt){
+    const K=rm.keys, J=rm.stick, f=sk.ft, c=sk.c, v=(rm.fast?2600:1150)*dt; let busy=false;
+    let x=(K.has('r')?1:0)-(K.has('l')?1:0), y=(K.has('dn')?1:0)-(K.has('up')?1:0), z=(K.has('u')?1:0)-(K.has('d')?1:0);
+    if (J){ x+=J.x*Math.abs(J.x)*1.3; z-=J.y*Math.abs(J.y)*1.3; }
+    if (x||y||z||J){ f.x+=x*v; f.y+=y*v; f.z+=z*v; busy=true; }
+    let far=0; for (const n of rm.nodes.values()) if (n.tz>far) far=n.tz;
+    f.x=Math.max(-1300, Math.min((sk.gs.length-1)*SK_GX+1300, f.x)); f.y=Math.max(-1300, Math.min(1300, f.y)); f.z=Math.max(-2600, Math.min(far-200, f.z));
+    for (const [p,q] of [['x','vx'],['y','vy'],['z','vz']]){ const d=c[p]-f[p]; if (rmStill() || (Math.abs(d)<.35 && Math.abs(c[q])<9)){ c[p]=f[p]; c[q]=0; continue; } const w=13, e=Math.exp(-w*dt), g=(c[q]+w*d)*dt; c[p]=f[p]+(d+g)*e; c[q]=(c[q]-w*g)*e; busy=true; }
+    return busy;
   }
   // u: the next card in, on past the end into the next constellation; d: back the way you came;
   // l, r: the constellation beside this one, at the card you left it at
   function skMove(d){
+    if (sk.free && rm.near){ sk.gi=rm.near.gi; sk.i=rm.near.i; }   // from where you are looking
     const N=sk.gs.length, g=sk.gs[sk.gi]; if (!N) return;
     if (d==='u') sk.i+1<g.ids.length ? skGo(sk.gi, sk.i+1) : skGo((sk.gi+1)%N, 0);
     else if (d==='d'){ if (sk.i>0) skGo(sk.gi, sk.i-1); else { const p=(sk.gi+N-1)%N; skGo(p, sk.gs[p].ids.length-1); } }
-    else if (N>1){ sk.last[g.key]=sk.at; const p=(sk.gi+(d==='r'?1:N-1))%N; skGo(p, Math.max(0, sk.gs[p].ids.indexOf(sk.last[sk.gs[p].key]))); }
+    else if (N>1){ sk.last[g.key]=g.ids[sk.i]; const p=(sk.gi+(d==='r'?1:N-1))%N; skGo(p, Math.max(0, sk.gs[p].ids.indexOf(sk.last[sk.gs[p].key]))); }
   }
   const skRate = d => d==='l'||d==='r' ? 260 : rm.fast ? 55 : 110;   // ms a card, while a key is held
   function skyStep(dt, t){
@@ -12663,15 +12697,16 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (sk.hold && !rm.keys.has(sk.hold.d)) sk.hold=null;
     if (sk.hold){ busy=true; if (t>=sk.hold.t){ skMove(sk.hold.d); sk.hold.t=t+skRate(sk.hold.d); } }
     const J=rm.stick, jm=J ? Math.hypot(J.x,J.y) : 0, jd=jm<(sk.jd?.3:.45) ? null : Math.abs(J.y)>=Math.abs(J.x) ? (J.y<0?'u':'d') : (J.x<0?'l':'r');
-    if (jd!==(sk.jd?.d||null)){ sk.jd=jd ? { d:jd, t:t+300 } : null; if (jd) skMove(jd); }
+    if (sk.free); else if (jd!==(sk.jd?.d||null)){ sk.jd=jd ? { d:jd, t:t+300 } : null; if (jd) skMove(jd); }
     else if (jd && t>=sk.jd.t){ skMove(jd); sk.jd.t=t+(jd==='l'||jd==='r' ? 320 : jm>.9 ? 100 : 170); }
     if (J) busy=true;
     for (const n of rm.nodes.values()){
       const dx=n.tx-n.x, dy=n.ty-n.y, dz=n.tz-n.z; if (dx||dy||dz){ if (Math.abs(dx)+Math.abs(dy)+Math.abs(dz)<.6){ n.x=n.tx; n.y=n.ty; n.z=n.tz; } else { const q=ease(15); n.x+=dx*q; n.y+=dy*q; n.z+=dz*q; } busy=true; }
       if (n.a<1){ n.a=still||n.a>.98 ? 1 : n.a+(1-n.a)*ease(9); busy=true; }
     }
-    const n=rm.nodes.get(sk.at)||null;
-    if (n){
+    let n=rm.nodes.get(sk.at)||null;
+    if (sk.free){ if (skFreeStep(dt)) busy=true; if (sk.readFor){ sk.readFor=null; clearTimeout(sk.readT); } const e=skEye(); n=e; }
+    else if (n){
       // a critically damped spring, solved exactly: no overshoot, and the frame rate makes no difference
       const go=(p,v,to,w)=>{ const d=c[p]-to; if (still || (Math.abs(d)<.35 && Math.abs(c[v])<9)){ c[p]=to; c[v]=0; return; } const e=Math.exp(-w*dt), q=(c[v]+w*d)*dt; c[p]=to+(d+q)*e; c[v]=(c[v]-w*q)*e; busy=true; };
       go('x','vx',n.tx,sk.w*1.12); go('y','vy',n.ty,sk.w*1.12); go('z','vz',n.tz-SK_D,sk.w);   // sideways a touch ahead, so you clear the card you leave
@@ -12680,7 +12715,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (sk.there && !rm.seen.has(n.t.id)){ rm.seen.add(n.t.id); busy=true; }
       if (!busy && sk.saved!==sk.at){ sk.saved=sk.at; rmSave(); }
     }
-    if (n!==rm.near || rm.capFor!==rmCapKey(n)){ rm.near=n; rmCaption(); }
+    if (n!==rm.near || rm.capFor!==rmCapKey(n)){ if (n!==rm.near) busy=true; rm.near=n; rmCaption(); }
     const live=rm.nodes.size; let seen=0; for (const id of rm.nodes.keys()) if (rm.seen.has(id)) seen++;
     const st=live ? 'Seen '+seen+' of '+live : ''; if (rm.seenTx!==st) $('#roam-view .rm-seen').textContent=rm.seenTx=st;
     if (rm.walked) $('#roam-view .rm-hint').classList.add('off');
@@ -12688,11 +12723,11 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   }
   // the name of the constellation you are in, always in sight, with its neighbours either side
   function skHud(){
-    const e=$('#roam-view .rm-sky'), N=sk.gs.length, g=sk.gs[sk.gi], sig=N ? sk.gi+'|'+sk.i+'|'+rm.bb+'|'+sk.gs.map(g=>g.label+g.ids.length).join() : '-'; if (sk.sig===sig) return; sk.sig=sig;
+    const e=$('#roam-view .rm-sky'), N=sk.gs.length, on=sk.free && rm.near, gi=on ? on.gi : Math.min(sk.gi, N-1), ci=on ? on.i : sk.i, g=sk.gs[gi], sig=N ? gi+'|'+ci+'|'+rm.bb+'|'+sk.gs.map(g=>g.label+g.ids.length).join() : '-'; if (sk.sig===sig) return; sk.sig=sig;
     e.hidden=!N; if (!N) return; e.style.top=(rm.bb+8)+'px';
     const [a,m,b]=e.children, side=(x,q)=>{ x.style.visibility=N>1 ? '' : 'hidden'; x.querySelector('span').textContent=q.label; x.style.setProperty('--c', q.color); x.setAttribute('aria-label', 'Fly to '+q.label); };
-    side(a, sk.gs[(sk.gi+N-1)%N]); side(b, sk.gs[(sk.gi+1)%N]);
-    m.style.setProperty('--c', g.color); m.querySelector('b').textContent=g.label; m.querySelector('span').textContent=(sk.i+1)+' / '+g.ids.length; m.querySelector('i').style.width=(g.ids.length>1 ? sk.i/(g.ids.length-1)*100 : 100)+'%';
+    side(a, sk.gs[(gi+N-1)%N]); side(b, sk.gs[(gi+1)%N]);
+    m.style.setProperty('--c', g.color); m.querySelector('b').textContent=g.label; m.querySelector('span').textContent=(ci+1)+' / '+g.ids.length; m.querySelector('i').style.width=(g.ids.length>1 ? ci/(g.ids.length-1)*100 : 100)+'%';
   }
   // Find, and a tap on a card
   function skTo(rec){ const n=[...rm.nodes.values()].find(x=>String(x.t.id)===String(rec.id)); if (!n) return false; skGo(n.gi, n.i); return true; }
@@ -12759,7 +12794,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     return { cx:rm.W/2, cy:top+room/2, s:Math.max(touch && rm.W<760 ? .78 : .5, Math.min(1.3, (rm.W-(touch && rm.W>=620 ? 400 : 34))/SK_W, room/(rmNotes ? 420 : 236))) };
   }
   function skyDraw(){
-    const { W, H }=rm, g=$('#roam-view .rm-cv').getContext('2d'), c=sk.c, V=skFrame(), F=V.s*SK_D, cur=rm.nodes.get(sk.at);
+    const { W, H }=rm, g=$('#roam-view .rm-cv').getContext('2d'), c=sk.c, V=skFrame(), F=V.s*SK_D, cur=sk.free ? rm.near : rm.nodes.get(sk.at);
     const rgb=s=>ldRGB(s), css=v=>'rgb('+v.map(x=>Math.round(x*255)).join()+')', mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);
     const bg=rgb('var(--bg)'), sf=rgb('var(--surface)'), lc=rmCol('var(--line)'), la=+(lc.match(/[,\/]\s*([\d.]+)\)$/)&&/rgba|\//.test(lc) ? lc.match(/([\d.]+)\)$/)[1] : 1), ln=mix(bg,mix(bg,rgb('var(--line)'),la),1), ink=rmCol('var(--ink)'), soft=rmCol('var(--ink-soft)'), G=sk.gs[sk.gi];
     sk.more=false; skNew=0; g.imageSmoothingEnabled=true; g.imageSmoothingQuality='low';
@@ -12784,7 +12819,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     }
     // the names of the constellations you are not in, over where each begins
     g.textAlign='center'; g.textBaseline='alphabetic';
-    sk.gs.forEach((o,i)=>{ if (i===sk.gi) return; const n=rm.nodes.get(o.ids[0]), z=n ? n.z-c.z : 0; if (z<700) return; const q=P(i*SK_GX, n.y-420, z); if (q[0]<-150||q[0]>W+150||q[1]<rm.bb+70||q[1]>H) return; g.globalAlpha=.85*fog(z); g.fillStyle=rmCol(o.color); g.font='800 '+Math.max(11.5,Math.min(26,64*F/z)).toFixed(1)+'px '+SK_F; g.fillText(o.label,q[0],q[1]); });
+    sk.gs.forEach((o,i)=>{ if (i===sk.gi && !sk.free) return; const n=rm.nodes.get(o.ids[0]), z=n ? n.z-c.z : 0; if (z<700) return; const q=P(i*SK_GX, n.y-420, z); if (q[0]<-150||q[0]>W+150||q[1]<rm.bb+70||q[1]>H) return; g.globalAlpha=.85*fog(z); g.fillStyle=rmCol(o.color); g.font='800 '+Math.max(11.5,Math.min(26,64*F/z)).toFixed(1)+'px '+SK_F; g.fillText(o.label,q[0],q[1]); });
     // far cards are stars; near ones are cards. Far to near, so what is close covers what is behind it
     const see=[]; for (const n of rm.nodes.values()){ n.q=null; const z=n.z-c.z; if (z<NEAR||z>7600) continue; const s=F/z, q=P(n.x,n.y,z); if (q[0]+SK_W/2*s<-10||q[0]-SK_W/2*s>W+10||q[1]+(rmNotes?215:130)*s<-10||q[1]-(rmNotes?215:130)*s>H+10) continue; see.push([z,n,q[0],q[1],s]); }
     see.sort((a,b)=>b[0]-a[0]);
@@ -12810,17 +12845,29 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   function skHit(x, y){ let b=null; for (const n of rm.nodes.values()){ const q=n.q; if (q && Math.abs(x-q[0])<=q[2] && Math.abs(y-q[1])<=q[3] && (!b || q[4]<b.q[4])) b=n; } return b; }
   // mouse and touch: the wheel or a swipe goes card by card, a tap flies to the card under it
   function skPointer(cv){
-    let id=null, p=null, went=false, far=0; const on=(t,fn,o)=>cv.addEventListener(t, e=>{ if (!inSky()) return; e.stopImmediatePropagation(); fn(e); }, o), at=e=>{ const r=cv.getBoundingClientRect(); return { x:e.clientX-r.left, y:e.clientY-r.top }; };
+    let id=null, p=null, went=false, far=0, vx=0, vy=0, pt=0; const two=new Map(), on=(t,fn,o)=>cv.addEventListener(t, e=>{ if (!inSky()){ two.clear(); return; } e.stopImmediatePropagation(); fn(e); }, o), at=e=>{ const r=cv.getBoundingClientRect(); return { x:e.clientX-r.left, y:e.clientY-r.top }; };
     const swipe=(dx,dy)=>skMove(Math.abs(dy)>=Math.abs(dx) ? (dy<0?'u':'d') : (dx<0?'r':'l'));   // up: on; sideways: the sky follows your finger
-    on('pointerdown', e=>{ if ((e.pointerType==='mouse' && e.button!==0) || id!=null) return; id=e.pointerId; p=at(e); went=false; far=0; try{ cv.setPointerCapture(id); }catch(_){ } });
+    const pair=()=>{ const [a,b]=[...two.values()]; return { x:(a.x+b.x)/2, y:(a.y+b.y)/2, d:Math.hypot(a.x-b.x,a.y-b.y)||1 }; };
+    on('pointerdown', e=>{ if (e.pointerType==='mouse' && e.button!==0) return; if (e.pointerType!=='mouse') two.set(e.pointerId, at(e)); try{ cv.setPointerCapture(e.pointerId); }catch(_){ }
+      if (two.size===2){ went=true; skGaze(true); return; }   // two fingers: look around, and spread them to come nearer
+      if (id!=null) return; id=e.pointerId; p=at(e); went=false; far=vx=vy=0; pt=performance.now(); });
     on('pointermove', e=>{ const q=at(e);
+      if (two.size>=2 && two.has(e.pointerId)){ const o=pair(); two.set(e.pointerId, q); const n=pair(); if (two.size===2 && sk.free){ skPan(n.x-o.x, n.y-o.y); sk.ft.z+=Math.log(n.d/o.d)*1100; } p=q; vx=vy=0; return; }
+      if (two.has(e.pointerId)) two.set(e.pointerId, q);
       if (e.pointerId!==id){ if (e.pointerType==='mouse'){ const n=skHit(q.x,q.y); if (n!==rm.hover){ rm.hover=n; cv.style.cursor=n?'pointer':''; rmKick(); } } return; }
-      const dx=q.x-p.x, dy=q.y-p.y; far=Math.max(far, Math.hypot(dx,dy)); if (Math.abs(dy)>=Math.abs(dx) ? Math.abs(dy)>(went?72:46) : Math.abs(dx)>(went?150:56)){ swipe(dx,dy); went=true; p=q; } });
-    const up=e=>{ if (e.pointerId!==id) return; id=null; if (e.type==='pointercancel' || went) return; const q=at(e);
+      const dx=q.x-p.x, dy=q.y-p.y; far=Math.max(far, Math.hypot(dx,dy));
+      if (!sk.free && e.pointerType==='mouse' && far>10){ skGaze(true); cv.style.cursor='grabbing'; }   // dragging the sky with the mouse
+      if (sk.free){ if (!went && far<=8) return; went=true; const t=performance.now(), k=Math.max(8, t-pt); vx=vx*.6+dx/k*.4; vy=vy*.6+dy/k*.4; pt=t; skPan(dx,dy); p=q; return; }
+      if (Math.abs(dy)>=Math.abs(dx) ? Math.abs(dy)>(went?72:46) : Math.abs(dx)>(went?150:56)){ swipe(dx,dy); went=true; p=q; } });
+    const up=e=>{ two.delete(e.pointerId); if (e.pointerId!==id) return; id=null; if (e.pointerType==='mouse') cv.style.cursor='';
+      if (sk.free && went){ if (performance.now()-pt<60 && Math.hypot(vx,vy)>.25) skPan(vx*170, vy*170); return; }   // let go while moving: it glides on a little
+      if (e.type==='pointercancel' || went) return; const q=at(e);
       if (far>18){ swipe(q.x-p.x,q.y-p.y); return; }   // a short flick counts too
-      const n=skHit(q.x,q.y); if (!n) return; if (n===rm.near){ if (sk.there) rmOpen(n); } else skGo(n.gi,n.i); };
+      const n=skHit(q.x,q.y); if (!n) return; if (n===rm.near && !sk.free){ if (sk.there) rmOpen(n); } else skGo(n.gi,n.i); };
     on('pointerup', up); on('pointercancel', up);
-    on('wheel', e=>{ e.preventDefault(); const k=e.deltaMode===1 ? 34 : e.deltaMode===2 ? 300 : 1, dy=-e.deltaY*k, dx=e.deltaX*k, t=performance.now(), side=Math.abs(dx)>Math.abs(dy), v=side?dx:dy; if (t-sk.wt>250 || sk.ws!==side) sk.wa=0; sk.ws=side; sk.wt=t; if (!v) return;
+    on('wheel', e=>{ e.preventDefault(); const k=e.deltaMode===1 ? 34 : e.deltaMode===2 ? 300 : 1, dy=-e.deltaY*k, dx=e.deltaX*k;
+      if (sk.free){ sk.ft.z+=lclamp(dy,-240,240)*2; sk.ft.x+=dx*1.5; rmKick(); return; }
+      const t=performance.now(), side=Math.abs(dx)>Math.abs(dy), v=side?dx:dy; if (t-sk.wt>250 || sk.ws!==side) sk.wa=0; sk.ws=side; sk.wt=t; if (!v) return;
       const go=()=>skMove(side ? (v>0?'r':'l') : (v>0?'u':'d')); if (Math.abs(v)>=60 && !side){ sk.wa=0; go(); return; }   // a notch of a mouse wheel is one card, always
       if (sk.wa*v<0) sk.wa=0; sk.wa+=v; if (Math.abs(sk.wa)>=(side?120:90) && t-(sk.wg||0)>(side?380:110)){ sk.wa=0; sk.wg=t; go(); } }, { passive:false });
   }
