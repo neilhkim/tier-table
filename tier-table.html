@@ -4452,6 +4452,16 @@
   .tk-dot.all{ background:conic-gradient(#6f97f0, #6cc36f, #f0b429, #ef7a5a, #e477b8, #a07ae6, #6f97f0); }
   .tk-row .tk-nm{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .tk-row .tk-n{ flex:0 0 auto; font:700 10px/1 ui-monospace,monospace; color:var(--muted); }
+  /* under a track's name: its subtracks and projects, and how often it is logged */
+  .tk-row.has-meta{ flex-wrap:wrap; row-gap:3px; } .tk-row.has-meta .tk-nm{ flex:1 1 0; }
+  .tk-meta{ flex:1 0 100%; min-width:0; box-sizing:border-box; padding-left:18px; display:flex; flex-wrap:wrap; gap:2px 7px; font:600 11px/1.35 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); }
+  .tk-meta span{ white-space:nowrap; } .tk-meta .br{ flex:1 0 100%; height:0; } .tk-meta .use{ color:var(--ink); } .tk-meta .quiet{ color:var(--muted); font-style:italic; }
+  .tk-meta .done{ color:var(--tk-done); } .tk-row.on .tk-meta, .tk-row.on .tk-meta span{ color:#1b1b1f; }
+  #track-view{ --tk-done:color-mix(in srgb, #4caf7a 65%, var(--ink)); }
+  /* a subtrack that is a project: solid border, and whether the project is complete */
+  .tk-subchip.sub.proj{ border-style:solid; opacity:1; }
+  .tk-pst{ display:inline-block; margin-left:7px; padding:0 7px; border-radius:999px; border:1px solid currentColor; font:700 11px/1.5 ui-sans-serif,system-ui,sans-serif; white-space:nowrap; }
+  .tk-pst.open{ color:var(--ink); } .tk-pst.done{ background:#6cc36f; border-color:#6cc36f; color:#1b1b1f; } .tk-pst.other{ color:var(--ink-soft); border-style:dashed; }
   .tk-main{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:12px; }
   /* everything above the timeline, pinned while the timeline scrolls under it */
   .tk-top{ position:sticky; top:0; z-index:5; display:flex; flex-direction:column; gap:12px;
@@ -27632,6 +27642,50 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     p=findProject(s.name); return p && projectTicketOf(p) ? of(p) : null;               // its ticket was made anew
   }
   const subGlyph = s => s.pid!=null ? '▤ ' : '◐ ';
+  // How the project of a subtrack stands: { k:'open'|'done'|'other', txt }, null for a subtrack that is no project.
+  function subProjState(s){
+    if (s.pid==null) return null; const g=trackProjOf(s);
+    if (!g) return { k:'other', txt:'project gone' };
+    if (g.p && completedProjects.includes(g.p)) return { k:'done', txt:'✓ complete' };
+    if (g.p && forgottenProjects.includes(g.p)) return { k:'other', txt:'forgotten' };
+    if (!g.p) return g.pt.completedAt ? { k:'done', txt:'✓ complete' } : { k:'other', txt:'a ticket now' };
+    return g.p.idea ? { k:'other', txt:'idea, not started' } : { k:'open', txt:'incomplete · '+projProgress(g.p)+'%' };
+  }
+  // How often a track is logged: the days with a note on it or something completed on it (plans and open
+  // tickets are not yet use), over the last 90 days, or since its first entry when that is less.
+  function trackUse(evs){
+    const today=todayKey(), days=[...new Set(evs.filter(e=>!e.plan && (e.kind==='note' || e.state==='done') && e.day<=today).map(e=>e.day))].sort(), ago=k=>Math.round((dayKeyToMs(today)-dayKeyToMs(k))/DAY);
+    if (!days.length) return { rate:'', last:'nothing logged yet', tip:'Nothing logged yet' };
+    const d=ago(days.at(-1)), W=Math.max(14, Math.min(90, ago(days[0])+1)), n=days.filter(k=>ago(k)<W).length, wk=Math.round(n/W*7), mo=Math.round(n/W*30.4);
+    const last=d===0 ? 'today' : d===1 ? 'yesterday' : d<14 ? d+' days ago' : d<60 ? Math.round(d/7)+' weeks ago' : d<730 ? Math.round(d/30.4)+' months ago' : Math.round(d/365)+' years ago';
+    return { rate:!n ? '' : n/W*7>=.95 ? wk+'×/week' : mo>=1 ? mo+'×/month' : n+'× in 3 months', last:n ? last : 'last '+last,
+      tip:'Logged on '+n+(n===1?' day':' days')+' of the last '+W+', '+days.length+(days.length===1?' day':' days')+' in all. Last: '+last+' ('+days.at(-1)+')' };
+  }
+  // ── the marks of the tracks ── the lines under a name in the sidebar and the state on a project's chip.
+  // Never stored: worked out from the data when drawn, and again in place (trackMarksSoon) after every
+  // change, each minute and on coming back to the page, also while something is being typed.
+  function trackRowFill(b, tr){
+    const evs=trackEvents(tr), subs=trackSubs(tr), u=trackUse(evs), st=subs.map(subProjState), many=k=>st.filter(x=>x?.k===k).length, m=b.querySelector('.tk-meta'), open=many('open'), done=many('done');
+    const sig=JSON.stringify([evs.length, u, subs.map(s=>s.name), st]); if (b._sig===sig) return; b._sig=sig;
+    b.querySelector('.tk-n').textContent=evs.length||''; b.querySelector('.tk-n').title=evs.length+(evs.length===1 ? ' entry' : ' entries');
+    m.replaceChildren(); const add=(t, c)=>{ const s=document.createElement('span'); if (c) s.className=c; s.textContent=t; m.append(s); };
+    if (subs.length) add(subs.length+(subs.length===1 ? ' subtrack' : ' subtracks')); if (open) add('▤ '+open+' open'); if (done) add('✓ '+done+' done', 'done');
+    if (subs.length) add('', 'br'); if (u.rate) add(u.rate, 'use'); add(u.last, u.rate ? '' : 'quiet');
+    b.title=[u.tip, ...subs.map((s,i)=>(st[i] ? '▤ ' : '◐ ')+(s.name||'(untitled)')+(st[i] ? ': '+st[i].txt : '')), '', b._tip].join('\n');
+  }
+  function trackChipFill(c, s){
+    const st=subProjState(s); if (!st) return; const e=c.querySelector('.tk-pst'); if (e.textContent!==st.txt) e.textContent=st.txt; e.className='tk-pst '+st.k;
+  }
+  var trackMarksT=0;   // var: save() can run before this line does
+  function trackMarksSoon(){
+    if (view!=='track' || trackMarksT) return;
+    trackMarksT=setTimeout(()=>{ trackMarksT=0; if (view!=='track') return;
+      for (const b of document.querySelectorAll('#track-view .tk-row')) if (b._tr && !b._tr.deletedAt){ const tr=trackById(b._tr.id); if (tr) trackRowFill(b, tr); }
+      for (const c of document.querySelectorAll('#track-view .tk-subchip.proj')){ const s=trackSubs(trackById(c._tid)||{}).find(x=>x.id===c._sid); if (s) trackChipFill(c, s); }
+    }, 250);
+  }
+  setInterval(trackMarksSoon, 60000);
+  document.addEventListener('visibilitychange', ()=>{ if (!document.hidden) trackMarksSoon(); });
   const subClosed = s => s.pid!=null && !trackProjOf(s)?.live;
   const projSubOf = (tr, pid) => trackSubs(tr).find(s=>s.pid!=null && String(s.pid)===String(pid)) || null;
   const tracksOfProject = name => { const p=findProject(name); return p && p.ticketId!=null ? liveTracks().filter(tr=>projSubOf(tr, p.ticketId)) : []; };
@@ -28142,7 +28196,6 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const all=liveTracks(), live=all.filter(t=>!t.hidden), hid=all.filter(t=>t.hidden);
     if (trackSel!==TRACK_ALL && !trackById(trackSel)) trackSel = live.length ? live[0].id : null;
     if (trackSel===TRACK_ALL && !live.length) trackSel=null;
-    const evCount = tr => trackEvents(tr).length;
     let dragTrack=null;
 
     // ── the rail: every track, and All ──
@@ -28192,13 +28245,14 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       rail.append(b);
       return b;
     };
+    const railMarks=(b, tr, tip)=>{ const m=document.createElement('span'); m.className='tk-meta'; b.classList.add('has-meta'); b.append(m); b._tr=tr; b._tip=tip; trackRowFill(b, tr); };
     if (live.length>1) railRow('All tracks', null, 0, trackSel===TRACK_ALL,
       ()=>{ trackSel=TRACK_ALL; persist(); renderTrackView(); });
     for (const tr of live){
-      const b=railRow(tr.name||'(untitled track)', tr.color, evCount(tr), String(trackSel)===String(tr.id),
+      const b=railRow(tr.name||'(untitled track)', tr.color, 0, String(trackSel)===String(tr.id),
         ()=>{ trackSel=tr.id; trackEditNote=null; trackEditDraft=null; persist(); renderTrackView(); },
         e=>openTrackMenu(tr, e.clientX, e.clientY));
-      b.title='Drag to reorder. Right-click to rename, recolour, hide or delete';
+      railMarks(b, tr, 'Drag to reorder. Right-click to rename, recolour, hide or delete');
       b.draggable=true;
       b.ondragstart=e=>{ dragTrack=tr; e.dataTransfer.effectAllowed='move'; };
       b.ondragend=()=>{ dragTrack=null; };
@@ -28224,10 +28278,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         renderTrackView(); };
       rail.append(f);
       if (open) for (const tr of hid){
-        const b=railRow(tr.name||'(untitled track)', tr.color, evCount(tr), String(trackSel)===String(tr.id),
+        const b=railRow(tr.name||'(untitled track)', tr.color, 0, String(trackSel)===String(tr.id),
           ()=>{ trackSel=tr.id; trackEditNote=null; trackEditDraft=null; persist(); renderTrackView(); },
           e=>openTrackMenu(tr, e.clientX, e.clientY), 'tk-hid');
-        b.title='Hidden — right-click to show it again';
+        railMarks(b, tr, 'Hidden — right-click to show it again');
       }
     }
     root.append(rail);
@@ -28352,8 +28406,9 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         chip('Main', tr.color, 'main', 'Entries on the main track (no subtrack). Click to show or hide them');
         for (const s of subs){
           const c=chip((s.pid!=null ? '▤ ' : '')+(s.name||'(untitled)'), s.color, String(s.id), s.pid!=null
-            ? 'A project'+(subClosed(s) ? ' (closed)' : '')+': its timeline is this subtrack. Click to show or hide its entries. Right-click to open it, recolour it or take it off the track'
+            ? 'A project: its timeline is this subtrack. Click to show or hide its entries. Right-click to open it, recolour it or take it off the track'
             : 'Click to show or hide its entries. Right-click to copy, rename, recolour or delete it');
+          if (s.pid!=null){ const e=document.createElement('span'); c.classList.add('proj'); c._tid=tr.id; c._sid=s.id; c.append(e); e.className='tk-pst'; trackChipFill(c, s); }
           c.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openSubMenu(tr, s, ev.clientX, ev.clientY); });
         }
       }
@@ -39137,6 +39192,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (view==='remind'){ try{ urgentPush=true; }catch(_){ /* still starting up */ } }
     if (tasks.some(isPJ) && foldPjNotes()) queueMicrotask(()=>render());
     persistNow(); markPushPending(); syncUndoBtn();
+    try{ trackMarksSoon(); }catch(_){ /* still starting up */ }
   }
   function applyState(s, mode, opts){
     // keepView: the cloud's copy is taken whole, except where this device was looking (the view,
