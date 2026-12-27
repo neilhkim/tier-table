@@ -11909,7 +11909,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       Object.assign(rm.me, { x:land.me[0], y:land.me[1], vx:0, vy:0 }); rm.ang=land.me[2]; rm.pitch=0; rm.tilt=rmMode==='deep'?1:0; rm.eye=ldZ(rm.me.x,rm.me.y)+1.2;
       rm.cam.x=rm.me.x; rm.cam.y=rm.me.y-ldZ(rm.me.x,rm.me.y)*LT*LOB; land.place=null; land.rev=null;
     }
-    for (const id of [...rm.nodes.keys()]) if (!live.has(id)) rm.nodes.delete(id);
+    for (const [id,n] of [...rm.nodes]) if (!live.has(id)){
+      if (rmMode==='deep' && !fxOff() && !tasks.some(t=>t.id===id) && completed.some(c=>c.id===id && !c.notDone)) ldAscend(n);   // finished: however it was done
+      rm.nodes.delete(id); }
     for (const t of pool){
       const [x,y]=ldSpot(t); let n=rm.nodes.get(t.id);
       if (!n){ n={ x, y, a:0, lab:0 }; rm.nodes.set(t.id, n); }
@@ -11917,6 +11919,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       n.t=t; n.tx=x; n.ty=y; n.room=null; const s=String(t.text).trim().split('\n')[0]; if (n.s!==s){ n.s=s; n.lines=null; }
     }
     for (const k of ['near','hover','carry']) if (rm[k] && !rm.nodes.has(rm[k].t.id)) rm[k]=null;
+    if (rm.asc) rm.asc=rm.asc.filter(a=>!rm.nodes.has(a.id));   // taken back with Undo
     rm.rooms=[]; rm.rings=[]; rmBar(); rmEmpty(all.length); rm.capFor=0;
   }
   function rmSetMode(m){
@@ -11924,7 +11927,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if ((m==='land' || m==='deep') && !ldGLOk()){ selToast('This browser cannot draw the land (it has no WebGL)'); return; }
     if (inLand()) ldSave();
     const kind=x=>x==='deep' ? 'land' : x; if (kind(m)!==kind(rmMode)){ rm.nodes.clear(); rm.near=rm.hover=rm.carry=null; rm.trail.length=0; rm.puffs.length=0; rm.tw=0; rm.inLand=sk.on=false; $('#roam-view .rm-cv').style.cursor=''; }
-    rmMode=m; rmSave(); rm.target=rm.path=rm.hold=null; rm.keys.clear(); rm.big=false; ldUnlock(); rm.relock=false; rm.walked=false; rm.snap=rm.dash=rm.sd=null; rm.jz=rm.jv=rm.jump=0; $('#roam-view .rm-hint').classList.remove('off');
+    rmMode=m; rmSave(); rm.target=rm.path=rm.hold=null; rm.keys.clear(); rm.big=false; ldUnlock(); rm.relock=false; rm.look0=null; rm.asc=rm.deb=rm.rip=null; rm.walked=false; rm.snap=rm.dash=rm.sd=null; rm.jz=rm.jv=rm.jump=0; $('#roam-view .rm-hint').classList.remove('off');
     rmBar(); rmHints(); rmArrange(); rmKick(); 
   }
   const ldUnlock = () => { if (document.pointerLockElement){ rm.relock=true; document.exitPointerLock(); } };
@@ -12083,6 +12086,25 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const P=new Float32Array([f*H/W,0,0,0, 0,f,0,0, 0,-s,(far+near)/(near-far),-1, 0,0,2*far*near/(near-far),0]), V=new Float32Array([R[0],U[0],-F[0],0, R[1],U[1],-F[1],0, R[2],U[2],-F[2],0, -dot(R,E),-dot(U,E),dot(F,E),1]);
     LG.vp=ldMul(P,V); LG.eye=E; LG.sky={ F, R, U, p:[W/H/f, 1/f, s, e] }; return { fog:1/mx(420,31), mask:1-e, r:50, a, e };
   }
+  // ── a finished ticket goes up to heaven ── it ducks, wings open, a ring settles over its head, and it
+  // rises: slowly at first, then away into the sky, where it turns into a star. Feathers come down.
+  const AS_UP=4600, AS_STAR=800;
+  function ldAscend(n){
+    const c=ldRGB(rmHue(n.t)), a={ id:n.t.id, x:n.x/LT, y:n.y/LT, z:ldZ(n.x,n.y), c, s:1.12*(.9+(RM_R[n.t.tier ? displayKeyFor(n.t.tier) : 'BL']||6.5)*.016), t:performance.now(), f:0, dir:Math.atan2(n.y-rm.me.y,n.x-rm.me.x) };
+    (rm.asc ||= []).push(a); const d=Math.hypot(n.x-rm.me.x,n.y-rm.me.y)/LT; if (rm.look0==null && d<9 && Math.cos(ldTurn(rm.ang,a.dir))>.2) rm.look0=rm.pitch;   // you look up after it, unless you steer
+    rmKick();
+  }
+  function ldAscAt(a, t){ const u=(t-a.t)/1000, q=lclamp((u-.3)/1.1,0,1), h=1.25*(1-Math.pow(1-q,3))+(u>1.4 ? 1.5*Math.pow(u-1.4,2.6) : 0), v=u>1.4 ? u-1.4 : 0, away=Math.max(0,h-1.25)*.85;
+    return { x:a.x+Math.cos(a.dir)*away, y:a.y+Math.sin(a.dir)*away, z:a.z+h, sq:u<.35 ? 1-.24*Math.sin(Math.PI*u/.35) : 1, open:lclamp((u-.1)/.45,0,1), flap:.3+.6*Math.sin(u*10+v*v*2.4), u }; }
+  // the wings and the ring over the head, turned to you
+  function ldWings(a, p){
+    const A=[], B=[], w=Math.atan2(p.y-LG.eye[2],p.x-LG.eye[0]), F=[Math.cos(w),Math.sin(w)], S=[-F[1],F[0]], c=Math.cos(p.flap), s=Math.sin(p.flap), k=a.s*p.open, z=p.z+.52*a.s*p.sq, nn=[-F[0]*.5,.75,-F[1]*.5], dk=[F[0]*.8,-.2,F[1]*.8];
+    for (const d of [1,-1]){ const P=(r,v,b)=>{ const l=(r*c-v*s*.35)*k, h=(r*s+v)*k, q=(.07+r*.2+(b||0))*k; return [p.x+S[0]*l*d+F[0]*q, z+h, p.y+S[1]*l*d+F[1]*q]; };
+      ldTri(A,P(.08,.1),P(.5,.44),P(1.18,.36),nn,0,-1); ldTri(A,P(.08,.1),P(1.18,.36),P(.95,.02),nn,0,-1); ldTri(A,P(.08,.1),P(.95,.02),P(.68,-.16),nn,0,-1); ldTri(A,P(.08,.1),P(.68,-.16),P(.34,-.26),nn,0,-1);
+      ldTri(B,P(.1,.06,.02),P(.8,.16,.02),P(.6,-.06,.02),dk,0,-1); }
+    const H=[], hz=p.z+1.16*a.s*p.sq+.05, r0=.15*a.s*p.open, r1=.215*a.s*p.open; for (let i=0;i<12;i++){ const b=i*.5236, e=b+.5236, Q=(g,r)=>[p.x+Math.cos(g)*r,hz,p.y+Math.sin(g)*r]; ldQuad(H,Q(b,r0),Q(b,r1),Q(e,r1),Q(e,r0),[0,1,0],0,-1); }
+    return [A,B,H];
+  }
   function ldGL(){
     const gl=LG.gl; if (!gl || !land) return; const cv=gl.canvas, q=Math.min(rm.d, rm.tilt>0?1.5:2), w=Math.round(rm.W*q), h=Math.round(rm.H*q), N=land.N; if (cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; }
     if (LG.reset){
@@ -12113,7 +12135,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=ldRGB(rmHue(n.t)), met=land.met.has(String(n.t.id)), up=(n===rm.carry?.28:0)+(n.walk?Math.abs(Math.sin(n.walk*7))*.09:0), z=ldZ(n.x,n.y)+up, s=(n===rm.carry?.8:1.12)*(.9+(RM_R[key]||6.5)*.016);
       gl.uniform4f(u.uC,c[0],c[1],c[2],1); at(x,z,y,s,s,s); mesh(LG.pawn); if (!met && n!==rm.carry){ gl.uniform4f(u.uC,...LG.lit,2); mesh(LG.mark); }
     }
-    if (deep && rm.deb) for (const p of rm.deb){ const q=P[p.c], z=p.s*Math.min(1,(p.L-(performance.now()-p.t))/160); if (z<=0) continue; gl.uniform4f(u.uC,Math.min(1,q[0]*p.k),Math.min(1,q[1]*p.k),Math.min(1,q[2]*p.k),1); at(p.x,p.z,p.y,z,z,z); mesh(LG.unit); }
+    if (deep && rm.asc) for (const a of rm.asc){ const now1=performance.now(); if (now1-a.t>AS_UP) continue; const p=ldAscAt(a,now1); gl.uniform4f(u.uC,...a.c,1); at(p.x,p.z,p.y,a.s*(2-p.sq),a.s*p.sq,a.s*(2-p.sq)); mesh(LG.pawn);
+      if (!LG.dyn){ const v=gl.createVertexArray(), b=gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER,b); for (const [i,n,o] of [[0,3,0],[1,3,12],[2,2,24]]){ gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,n,gl.FLOAT,false,32,o); } LG.dyn={ v, b }; }
+      at(0,0,0,1,1,1); ldWings(a,p).forEach((T,i)=>{ gl.bindVertexArray(LG.dyn.v); gl.bindBuffer(gl.ARRAY_BUFFER,LG.dyn.b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(T),gl.DYNAMIC_DRAW); if (i===2) gl.uniform4f(u.uC,.95,.76,.36,2); else if (i) gl.uniform4f(u.uC,.74,.77,.86,1); else gl.uniform4f(u.uC,.93,.94,.98,1); gl.drawArrays(gl.TRIANGLES,0,T.length/8); }); }
+    if (deep && rm.deb) for (const p of rm.deb){ const q=p.rgb||P[p.c], z=p.s*Math.min(1,(p.L-(performance.now()-p.t))/160); if (z<=0) continue; gl.uniform4f(u.uC,Math.min(1,q[0]*p.k),Math.min(1,q[1]*p.k),Math.min(1,q[2]*p.k),1); if (p.g) at(p.x,p.z,p.y,z*1.7,z*.35,z); else at(p.x,p.z,p.y,z,z,z); mesh(LG.unit); }
     at(0,0,0,1,1,1); gl.uniform4f(u.uC,0,0,0,0); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(u.uH,rm.roofOf??-9); gl.uniform1f(u.uHA,deep?1:1-(rm.roof||0)); for (const c of draw) if (c.r) mesh(c.r);
     gl.bindVertexArray(null);
   }
@@ -12221,7 +12246,12 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       } else if (rm.hi && rm.az-f>.28){ rm.jz=rm.az-f; rm.jv=0; rm.jn=0; rm.vt=false; rm.coy=t; busy=true; }   // off the edge
       else ldStand(f);
       rm.hi=rm.jz>0 || rm.az>ldZ(me.x,me.y)+.15 || ldBlocked(land,x,y,.24); rm.lx=me.x; rm.ly=me.y; }
-    if (rm.deb?.length){ rm.deb=rm.deb.filter(p=>t-p.t<p.L); for (const p of rm.deb){ p.vz-=18*dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt; const g=ldZ(p.x*LT,p.y*LT); if (p.z<g && p.vz<0 && rm.az<g+.5){ p.z=g; p.vz*=-.3; p.vx*=.5; p.vy*=.5; } } busy=true; }
+    if (rm.deb?.length){ rm.deb=rm.deb.filter(p=>t-p.t<p.L); for (const p of rm.deb){ p.vz-=(p.g||18)*dt; if (p.g){ const k=1-Math.min(1,dt*2.2); p.vx*=k; p.vy*=k; p.vz=Math.max(p.vz,-.75); p.x+=Math.sin(t/260+p.s*900)*dt*.35; } p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt; const g=ldZ(p.x*LT,p.y*LT); if (p.z<g && p.vz<0 && rm.az<g+.5){ p.z=g; p.vz*=-.3; p.vx*=.5; p.vy*=.5; } } busy=true; }
+    if (rm.asc?.length){ rm.asc=rm.asc.filter(a=>t-a.t<AS_UP+AS_STAR); busy=true;
+      for (const a of rm.asc){ const p=ldAscAt(a,t); if (!a.go && p.u>.3){ a.go=true; rm.punch=Math.max(rm.punch||0,.35); (rm.rip ||= []).push({ x:a.x, y:a.y, z:a.z+.04, r:1.5, t:performance.now(), L:460 }); }
+        if (p.u>.35 && p.u<3.6 && t>a.f){ a.f=t+(p.u<1.4?110:55); const b=Math.random()*6.283; (rm.deb ||= []).push({ x:p.x+Math.cos(b)*.45, y:p.y+Math.sin(b)*.45, z:p.z+.5, vx:Math.cos(b)*.9, vy:Math.sin(b)*.9, vz:.5, g:2.4, s:.016+Math.random()*.02, rgb:Math.random()<.2 ? a.c : [.93,.94,.98], k:1, t, L:1500+Math.random()*900 }); } }
+      const a=rm.asc[rm.asc.length-1]; if (rm.look0!=null && a){ if (wx||wy||rm.jz>0) rm.look0=null; else if (t-a.t<AS_UP+AS_STAR-250){ const p=ldAscAt(a,Math.min(t,a.t+AS_UP)), dx=p.x-me.x/LT, dy=p.y-me.y/LT, up=lclamp(Math.atan2(p.z+.6-(rm.eye||0),Math.hypot(dx,dy)||.1)-.04, Math.min(rm.look0,.75), .75); rm.pitch+=(up-rm.pitch)*ease(3.4); rm.ang+=ldTurn(rm.ang,Math.atan2(dy,dx))*ease(2.6); } }
+    } else if (rm.look0!=null){ const q=rm.look0-rm.pitch; if (wx||wy||Math.abs(q)<.008) rm.look0=null; else { rm.pitch+=q*ease(3.6); busy=true; } }
     if (rm.rip?.length){ rm.rip=rm.rip.filter(p=>t-p.t<p.L); busy=true; }
     if (rm.shk){ if (t-rm.shk.t>rm.shk.L) rm.shk=null; busy=true; } if (rm.rush){ if (t-rm.rush>280) rm.rush=0; busy=true; }
     for (const [k,q] of [['punch',9],['roll',8]]) if (rm[k]){ rm[k]*=1-ease(q); if (Math.abs(rm[k])<.004) rm[k]=0; busy=true; }
@@ -12328,6 +12358,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; const L=lines(n), y0=Math.max((rm.hudY||18)+50,q[1]-L.length*15.5-6-(n.t.project?20:0)); L.forEach((s,i)=>text(s,q[0],y0+i*15.5,n===rm.near?ink:soft,n.lab)); rmTag(g,n,q[0],y0+L.length*15.5+1,n.lab); }
       { const now1=performance.now(), M=LG.vp, P3=(x,y,z)=>{ const q=M[3]*x+M[7]*z+M[11]*y+M[15]; return q<.12 ? null : [((M[0]*x+M[4]*z+M[8]*y+M[12])/q+1)*W/2,(1-(M[1]*x+M[5]*z+M[9]*y+M[13])/q)*H/2]; };
         for (const p of rm.rip||[]){ const u=lclamp((now1-p.t)/p.L,0,1), r=p.r*(1-(1-u)*(1-u)); g.globalAlpha=(1-u)*.75; g.strokeStyle=ink; g.lineWidth=1+4*(1-u); g.beginPath(); let pen=false; for (let i=0;i<=40;i++){ const a=i*.15708, x=p.x+Math.cos(a)*r, y=p.y+Math.sin(a)*r, gz=ldZ(x*LT,y*LT)+.04, q=P3(x,y,Math.abs(gz-p.z)<.7 && rm.az-gz<.5 ? gz : p.z); if (!q){ pen=false; continue; } if (pen) g.lineTo(q[0],q[1]); else g.moveTo(q[0],q[1]); pen=true; } g.stroke(); }
+        for (const a of rm.asc||[]){ const u=(now1-a.t-AS_UP+160)/(AS_STAR+160); if (u<0 || u>1) continue; const p=ldAscAt(a,a.t+AS_UP), q=P3(p.x,p.y,p.z); if (!q) continue; const v=Math.sin(Math.PI*Math.pow(u,.6)), R=15*v; g.globalAlpha=Math.min(1,v*1.4); g.fillStyle=LG.light ? '#b98a2e' : '#fff6dd'; g.beginPath(); for (let i=0;i<8;i++){ const b=i*Math.PI/4+u*.5, r=i%2 ? R*.2 : R; g.lineTo(q[0]+Math.cos(b)*r,q[1]+Math.sin(b)*r); } g.closePath(); g.fill(); }
         const fall=rm.jz>0 && rm.jv<-15 ? Math.min(1,(-rm.jv-15)/14) : 0, v=Math.max(rm.rush ? 1-(now1-rm.rush)/280 : 0, fall); if (v>0 && !fxOff()){ const R1=Math.hypot(W,H)/2; g.strokeStyle=ink; g.lineCap='round'; for (let i=0;i<26;i++){ const a=i*.2417+((i*7919)%13)*.017, o=.56+((i*31)%17)/17*.24+(1-v)*.16, z=o+.1+((i*13)%7)/7*.16; g.globalAlpha=v*.34; g.lineWidth=1+((i*5)%3)*.6; g.beginPath(); g.moveTo(W/2+Math.cos(a)*R1*o,H/2+Math.sin(a)*R1*o); g.lineTo(W/2+Math.cos(a)*R1*z,H/2+Math.sin(a)*R1*z); g.stroke(); } } g.globalAlpha=1; }
       if (!rm.big) ldHud(g, text, ink, soft, acc, bg, FONT);
       if (document.pointerLockElement){ g.globalAlpha=.6; g.fillStyle=ink; g.beginPath(); g.arc(W/2,rm.cy,2,0,6.2832); g.fill(); }
@@ -12616,7 +12647,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // Now and then a browser reports one mouse move of hundreds of pixels that never happened, which
     // flung the view round: a move far out of line with the ones before it is left out, and so are the first after locking.
     let since=0, avg=0; const jolt=e=>{ const m=Math.hypot(e.movementX,e.movementY), bad=e.timeStamp-since<60 || m>400 || (m>90 && m>6*(avg+5)); avg=avg*.6+Math.min(m,150)*.4; return bad; };
-    let id=null, x=0, y=0, moved=0; const locked=()=>document.pointerLockElement===cv, look=(dx,dy,s)=>{ rm.ang+=dx*s; rm.pitch=lclamp(rm.pitch-dy*s,-.95,.75); rm.faceTo=null; rm.walked=true; rmKick(); };
+    let id=null, x=0, y=0, moved=0; const locked=()=>document.pointerLockElement===cv, look=(dx,dy,s)=>{ rm.look0=null; rm.ang+=dx*s; rm.pitch=lclamp(rm.pitch-dy*s,-.95,.75); rm.faceTo=null; rm.walked=true; rmKick(); };
     const on=(t,fn,o)=>cv.addEventListener(t, e=>{ if (rmMode!=='deep') return; e.stopImmediatePropagation(); fn(e); }, o);
     on('pointerdown', e=>{ if (e.pointerType==='mouse' && e.button!==0) return; if (locked()){ if (rm.near){ ldUnlock(); rmOpen(rm.near); } return; } if (id!=null) return; id=e.pointerId; x=e.clientX; y=e.clientY; moved=0; try{ cv.setPointerCapture(id); }catch(_){ } });
     on('pointermove', e=>{ if (locked()){ if (!jolt(e)) look(e.movementX,e.movementY,.0022); return; } if (e.pointerId!==id) return; const dx=e.clientX-x, dy=e.clientY-y; moved+=Math.abs(dx)+Math.abs(dy); x=e.clientX; y=e.clientY; if (moved>5) look(dx,dy,e.pointerType==='mouse'?.0034:.0062); });
