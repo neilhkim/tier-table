@@ -787,6 +787,11 @@
   .proj-topbar .proj-newbtn{ padding:2px 10px; font-size:12px; line-height:1.5; font-weight:800; border-radius:7px;
     background:var(--accent); color:var(--on-accent); border-color:var(--accent); opacity:1; }
   .proj-topbar .proj-newbtn:hover{ background:var(--accent); color:var(--on-accent); filter:brightness(1.1); }
+  .proj-imp{ flex-wrap:wrap; }
+  .proj-imp .proj-impbtn{ white-space:nowrap; }
+  .proj-imp .vf.pcols-seg{ flex:0 0 auto; flex-wrap:nowrap; }
+  .proj-topbar .proj-imp .proj-impbtn.on{ opacity:1; background:var(--v-proj); border-color:transparent; color:#1b1b1b; }
+  .proj-impsay{ white-space:nowrap; margin-left:3px; }
   .proj-topbar .proj-count{ background:var(--v-proj); color:#1b1b1b; padding:3px 7px; }
   /* Fold all: a solid chip in the view's colour, so it is easy to find in the row */
   .proj-topbar .proj-foldall{ background:var(--v-proj); color:var(--v-ink); border-color:var(--v-proj); font-weight:800; border-radius:6px; padding-left:10px; padding-right:10px; opacity:1; }
@@ -18790,6 +18795,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   let projOneOpen=false;
   try{ projOneOpen=localStorage.getItem('tier-table-proj-one-open')==='1'; }catch(_){ }
   const setProjOneOpen = v => { projOneOpen=!!v; try{ localStorage.setItem('tier-table-proj-one-open', v?'1':'0'); }catch(_){ } };
+  // Important only: the Projects view shows the projects down to a level of importance, 1 = Highest,
+  // 2 = and High, … 5 = every one that has an importance. Kept on this device.
+  let projImp={ on:false, n:2 };
+  try{ const v=JSON.parse(localStorage.getItem('tier-table-proj-imp')||'null'); if (v && v.n>=1 && v.n<=5) projImp={ on:!!v.on, n:Math.round(v.n) }; }catch(_){ }
+  const projImpNew=new WeakSet();   // just made here, so still shown: it has had no chance to get an importance
+  const setProjImp = v => { Object.assign(projImp, v); try{ localStorage.setItem('tier-table-proj-imp', JSON.stringify(projImp)); }catch(_){ } };
+  const projImpOk = p => !projImp.on || projPriorityRank(p)<projImp.n || (!p.priority && projImpNew.has(p));
   // Projects always opens with every card folded
   function foldAllProjects(){ projCollapsed={}; for (const p of projects) projCollapsed[p.name]=true; }
   function unfoldProj(name){
@@ -19652,6 +19664,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   }
   function showProjectInProjects(name){
     commitDetail();
+    { const p=findProject(name); if (p && !projImpOk(p)) setProjImp({ on:false }); }   // asked for by name: it must show
     setView('proj');
     const go=()=>{
       if (!flashProjPanel(name)) openProjectDetail(name);   // filtered or paused out of the columns: its ticket, then
@@ -19782,7 +19795,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // whatever title is typed and throws both halves away if the title is left blank.
   function addProject(){
     const p=newProject(uniqueProjectName('New project'));
-    projects.push(p);                     // joins at the right, least important until promoted
+    projImpNew.add(p); projects.push(p);  // joins at the right, least important until promoted
     const t=newTask('', null, { kind:'project', category:catFilter||null });
     p.ticketId=t.id;
     tasks.push(t);
@@ -19843,6 +19856,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (p.priority===next) return;
     p.priority = next;
     urgentPush=true; save(); render();   // to the cloud within seconds, like a new ticket
+    if (view==='proj' && !pcardOpen() && !projImpOk(p)) selToast('“'+p.name+'” is now below the importance shown');
   }
   // Colour is a project-wide fact, so every view that draws its tickets must redraw — not just
   // the Projects view, unlike category/progress which are drawn here and nowhere else.
@@ -21335,8 +21349,22 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     }
     sortDir.onclick=e=>{ e.stopPropagation(); projSort={ key:projSort.key, dir:projSort.dir==='asc'?'desc':'asc' }; persist(); renderProjects(); };
     sortBox.append('Sort', sortSel, sortDir);
-    const pcnt=document.createElement('span'); pcnt.className='nv-count proj-count'; pcnt.textContent=projects.length;
-    pcnt.title=projects.length+(projects.length===1?' project':' projects');
+    const pcnt=document.createElement('span'); pcnt.className='nv-count proj-count'; const nImp=projects.filter(projImpOk).length;
+    pcnt.textContent=projImp.on ? nImp+' / '+projects.length : projects.length;
+    pcnt.title=projImp.on ? nImp+' of '+projects.length+' projects are this important' : projects.length+(projects.length===1?' project':' projects');
+    // Important only, and down to which level
+    const impBox=document.createElement('div'); impBox.className='proj-rows proj-imp';
+    const impName=n=>n===1 ? PRIORITIES[0].label+' only' : PRIORITIES[0].label+' to '+PRIORITIES[n-1].label;
+    const impBtn=document.createElement('button'); impBtn.className='rl-btn proj-impbtn'+(projImp.on ? ' on' : ''); impBtn.textContent='★ Important only'; impBtn.setAttribute('aria-pressed', String(projImp.on));
+    impBtn.title=projImp.on ? 'On: only '+impName(projImp.n)+'. Click to show every project' : 'Show only the important projects ('+impName(projImp.n)+')';
+    impBtn.onclick=e=>{ e.stopPropagation(); setProjImp({ on:!projImp.on }); renderProjects(); };
+    impBox.append(impBtn);
+    if (projImp.on){
+      const seg=document.createElement('div'); seg.className='vf pcols-seg';
+      for (let n=1;n<=5;n++){ const b=document.createElement('button'), k=projects.filter(p=>projPriorityRank(p)<n).length; b.textContent=n; b.classList.toggle('on', projImp.n===n); b.title='Level '+n+': '+impName(n)+' ('+k+')'; b.setAttribute('aria-pressed', String(projImp.n===n));
+        b.onclick=e=>{ e.stopPropagation(); setProjImp({ n }); renderProjects(); }; seg.append(b); }
+      const say=document.createElement('span'); say.className='proj-impsay'; say.textContent=impName(projImp.n); impBox.append(seg, say);
+    }
     // completed projects, newest first: pick one to reopen it here (its tickets stay completed)
     const doneP=document.createElement('button'); doneP.className='rl-btn'; doneP.textContent='✓ Completed ('+completedProjects.length+')';
     doneP.title='Reopen a completed project'; doneP.disabled=!completedProjects.length;
@@ -21344,7 +21372,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       openCtxMenu(r.left, r.bottom+4, [...completedProjects].sort((a,b)=>(b.completedAt||0)-(a.completedAt||0)).map(p=>({
         label:'↺ '+p.name+' · '+dayStamp(p.completedAt), fn:()=>reopenProject(p.name) }))
         .concat([{ label:'Open the Completed projects list…', fn:()=>openDrawer('completed-projects') }])); };
-    top.append(h,pcnt,add,doneP,layBox);
+    top.append(h,pcnt,impBox,add,doneP,layBox);
     if (projLayout==='free') top.append(arrange);
     // every open project as plain text, to paste into an LLM chat
     const llm=document.createElement('button'); llm.className='rl-btn proj-llm'; llm.textContent='⧉ Copy for LLM';
@@ -21411,9 +21439,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     let shown = only ? projects.filter(p=>p.name===only)
       : projects.filter(p=>(!catFilter || p.category===catFilter)
       && (projFilterNow()==null || projFilter===p.name));   // filtered to one project: only its column
+    const any=shown.length; if (!only) shown=shown.filter(projImpOk);
     if (!shown.length){
       const e=document.createElement('div'); e.className='race-empty';
-      e.textContent='Every project is filtered out by the category filter — clear it in the toolbar.';
+      e.textContent=any ? 'No project here is this important ('+impName(projImp.n)+'). Pick a higher number, turn “Important only” off, or set a project’s importance in its card.' : 'Every project is filtered out by the category filter — clear it in the toolbar.';
       wrap.append(e);
       return;
     }
