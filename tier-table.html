@@ -13306,12 +13306,21 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     // toolbar's category bar, which shows the same pick while you are here, follows it.
     const catSel=document.createElement('select'); catSel.className='nv-sort nv-cat';
     catSel.title='Category — only the Reference Notes view is filtered by this';
-    const opt=(v,l)=>{ const o=document.createElement('option'); o.value=v; o.textContent=l; catSel.append(o); };
+    const opt=(v,l,to)=>{ const o=document.createElement('option'); o.value=v; o.textContent=l; (to||catSel).append(o); };
+    const perCat=new Map(); for (const t of tasks) if (isPerm(t)) perCat.set(t.category||'', (perCat.get(t.category||'')||0)+1);
+    const nOf=k=>' ('+(perCat.get(k)||0)+')', catName=k=>(catGlyph(k) ? catGlyph(k)+' ' : '')+catLabel(k);
     opt('', 'All categories');
     const refCats=[...catsFor(true)];
     if (notesCatAZ) refCats.sort((a,b)=>a.label.toLowerCase().localeCompare(b.label.toLowerCase()));
-    for (const c of refCats) opt(c.key, (c.glyph ? c.glyph+' ' : '')+c.label);
-    opt('__unfiled__', 'Unfiled (no category)');
+    for (const c of refCats) opt(c.key, catName(c.key)+nOf(c.key));
+    opt('__unfiled__', 'Unfiled (no category)'+nOf(''));
+    // notes filed under a task category (Work, Life) or a deleted one would otherwise be out of reach
+    const offered=new Set(refCats.map(c=>c.key)), others=[...allCats().map(c=>c.key), ...[...perCat.keys()].filter(k=>k && !catByKey(k)).sort()]
+      .filter(k=>!offered.has(k) && (perCat.has(k) || k===refCatFilter));
+    if (others.length){
+      const g=document.createElement('optgroup'); g.label='Not Reference categories'; catSel.append(g);
+      for (const k of others) opt(k, catName(k)+nOf(k)+(catByKey(k) ? '' : ' — deleted'), g);
+    }
     // ⇅ lists the categories A–Z until the page reloads
     const azBtn=document.createElement('button'); azBtn.className='nv-toggle'+(notesCatAZ?' on':''); azBtn.textContent='⇅ A–Z';
     azBtn.title=notesCatAZ ? 'Categories are A–Z — click for the original order' : 'List the categories A–Z';
