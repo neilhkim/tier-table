@@ -986,6 +986,7 @@
   /* .pn — the open-ticket count — is drawn as one of the .phi info icons (below) */
   .proj-head .pchip{ flex:0 0 auto; font:800 12.5px/1 ui-monospace,monospace; padding:4px 7px; border:1px solid var(--line); border-radius:6px; white-space:nowrap; max-width:110px; overflow:hidden; text-overflow:ellipsis; }
   .proj-head .pwarn{ flex:0 0 auto; font:700 12px/1 ui-monospace,monospace; color:var(--danger); cursor:pointer; padding:4px 6px; border-radius:4px; border:1px solid color-mix(in srgb, var(--danger) 45%, transparent); }
+  .proj-head .pinf{ flex:0 0 auto; font:700 15px/1 ui-sans-serif,system-ui,sans-serif; color:var(--muted); padding:2px 3px; }
   .proj-head .pwarn:hover{ background:color-mix(in srgb, var(--danger) 18%, transparent); }
   /* the header's info icons: timeline entries, project notes, completed tickets — each with
      its count, readable while the panel is folded, and a click into what it counts */
@@ -6903,7 +6904,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return displayKeyFor(t.tier)==='BL' ? 'backlog' : 'uncategorized';
   }
   // NOTE: 'Doing' replaces the old kanban 'doing' stage — it's now a flag, not a kanban stage.
-  const DAY = 86400000, WARN_DAYS = 2, LS_KEY = 'tier-table-v1';
+  const DAY = 86400000, WARN_DAYS = 2, PROJ_WARN_DAYS = 14, LS_KEY = 'tier-table-v1';
 
   // ── recurring rules ──
   // A rule is a standing order for a chore that comes back: "check the mailbox", "call Mum".
@@ -21769,9 +21770,11 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (folded && !(proj.dod||'').trim()) hflag('No DoD', 'No definition of done — click to write one', ()=>openProjDod(name), 'nodod');
       head.append(count);
       // REMNANT: a ↥ mark here said the project was promoted from a ticket; the header menu still offers turning it back
-      // an empty project is on its way out — show how long it has left
+      // an empty project is on its way out: said only in its last two weeks, as a ticket says it in its last
+      // two days. ∞: it is never forgotten
       const dl=projDaysLeft(proj);
-      if (isFinite(dl)){
+      if (projectTicketOf(proj)?.forgetExempt){ const inf=document.createElement('span'); inf.className='pinf'; inf.textContent='∞'; inf.title='Never forgotten, even with no tickets (right-click ▸ Never forget)'; head.append(inf); }
+      if (dl<=PROJ_WARN_DAYS){
         const warn=document.createElement('span'); warn.className='pwarn';
         warn.textContent = '⌛ forget '+(dl<=0 ? 'now' : (dl<1 ? '<1d' : Math.ceil(dl)+'d'));
         warn.title='Empty — forgotten in '+(dl<=0?'moments':dl<1?'under a day':Math.ceil(dl)+' days')+' (after '+forgetDaysProj+' day'+(forgetDaysProj===1?'':'s')+' with no tickets) — click to reset the clock to '+forgetDaysProj+' days';
