@@ -41211,7 +41211,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // letters into the field and the hint would never fire. Esc puts the caret back.
     const back=document.activeElement;
     if (kbTyping(back)) back.blur();
-    kbHints={ ts, typed:'', ctx:!!ctxOnly, views:!!btnOnly && !kbSheetOpen(), back: kbTyping(back) ? back : null };
+    kbHints={ ts, typed:'', ctx:!!ctxOnly, views:!!btnOnly && !kbSheetOpen(), back: kbTyping(back) ? back : null, again:fieldsOnly ? null : ()=>kbHintsOpen(false, ctxOnly, btnOnly) };
   }
   function kbHintsClose(){
     $('#kb-hints')?.remove(); kbHints=null;
@@ -41298,7 +41298,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     } finally { Element.prototype.setPointerCapture=spc; }
   }
   // labels are drawn where things were, so anything that moves them retires the hints
-  window.addEventListener('scroll', ()=>{ if (kbHints) kbHintsClose(); }, true);
+  // Scrolling by hand puts the labels away. When the page scrolls by itself (the Journal going to today just
+  // after it opens) they stay, drawn again where things are now.
+  let kbWheelAt=0, kbAgain=0;
+  for (const t of ['wheel','touchmove']) window.addEventListener(t, ()=>{ kbWheelAt=performance.now(); }, { capture:true, passive:true });
+  window.addEventListener('scroll', ()=>{ if (!kbHints) return;
+    if (!kbHints.again || kbHints.typed || performance.now()-kbWheelAt<400){ kbHintsClose(); return; }
+    if (!kbAgain) kbAgain=requestAnimationFrame(()=>{ kbAgain=0; if (!kbHints?.again || kbHints.typed) return; const b=kbHints.back; kbHints.again(); if (kbHints && b) kbHints.back=b; }); }, true);
   window.addEventListener('resize', ()=>{ if (kbHints) kbHintsClose(); });
   window.addEventListener('pointerdown', e=>{ kbAltAlone=false; if (kbHints && e.isTrusted) kbHintsClose(); }, true);
   window.addEventListener('blur', ()=>{ kbAltAlone=false; kbHintsPeek(false); });   // Alt+Tab away is not a tap; a held Space is let go
