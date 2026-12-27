@@ -19581,6 +19581,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     for (const t of tasks) if ((t.project||null)===oldName) t.project=name;
     for (const x of completed) if ((x.project||null)===oldName) x.project=name;   // its finished work follows the name
     if (projCollapsed[oldName]){ projCollapsed[name]=true; delete projCollapsed[oldName]; }
+    if (pcardEl && pcardEl._name===oldName) pcardEl._name=name;
+    if (projSideName===oldName){ projSideName=name; try{ localStorage.setItem('tier-table-proj-side-name', name); }catch(_){ } }
     if (projFilter===oldName) projFilter=name;   // a filter on the project follows its name
     ensureProjectTickets();   // the project's own ticket is titled with the name it just lost
     save(); render();   // tickets carry the name too, so the whole board must redraw
@@ -20368,6 +20370,11 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       row.append(top, track);
       row.onclick=()=>{ const ov=host.closest('.overlay'); if (ov) ov.hidden=true; projSideSet(name); flashProjPanel(name); };
       row.classList.toggle('on', name===projSideName);
+      row.addEventListener('contextmenu', e=>{   // the same menu as its card
+        e.preventDefault(); e.stopPropagation(); const h=[...document.querySelectorAll('#proj .proj-cols .proj-panel')].find(x=>x.dataset.project===name)?.querySelector('.proj-head');
+        if (h) h.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true, clientX:e.clientX, clientY:e.clientY }));
+        else openCtxMenu(e.clientX, e.clientY, [{ label:'Rename…', icon:'✎', key:'r', fn:()=>renameProject(name) }, { label:'⛶ Full view', fn:()=>openProjCardPop(name) }]);
+      });
       box.append(row);
     }
     // Put today two thirds along, or go back to where it was scrolled. It has a width only once it
@@ -21377,10 +21384,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       head.addEventListener('contextmenu', e=>{
         e.preventDefault(); e.stopPropagation();
         openCtxMenu(e.clientX, e.clientY, [
+          { label:'Rename…', icon:'✎', key:'r', fn:()=>renameProject(name) },
           { label:'⛶ Full view', fn:()=>openProjCardPop(name) },
           { label:'Open as ticket…', fn:()=>openProjectDetail(name) },
           { label:'⧉ Copy for LLM (plain text)', fn:()=>{ try{ navigator.clipboard.writeText(projLLMCopy([proj])); }catch(_){ } } },
-          { label:'Rename project…', fn:()=>renameProject(name) },
           { label:'Colour…', fn:()=>openProjectColorMenu(proj, e.clientX, e.clientY) },
           { label:projTrackLabel(name), icon:'⟿', submenu:true, fn:()=>openCtxMenu(null, null, projTrackItems(name)) },
           { label:'Move to front (most important)', fn:()=>moveProject(name, -projects.length) },
