@@ -3788,6 +3788,7 @@
   :root{ --hardwon:#e5a93a; }
   .item.hardwon, .tl-card.hardwon, .jr-item.hardwon{ border-color:color-mix(in srgb, var(--hardwon) 60%, transparent);
     background:color-mix(in srgb, var(--hardwon) 10%, var(--surface-2)); }
+  .nd-tag{ flex:0 0 auto; display:inline-block; padding:2px 6px; border:1px dashed var(--line); border-radius:5px; font:600 9.5px/1.2 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); } .tl-card .nd-tag{ margin:0 0 3px; }
   .hw-badge{ flex:0 0 auto; font:800 10px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; text-transform:uppercase;
     color:var(--hardwon); border:1px solid color-mix(in srgb, var(--hardwon) 55%, transparent); border-radius:999px; padding:4px 7px;
     background:color-mix(in srgb, var(--hardwon) 12%, transparent); white-space:nowrap; }
@@ -10453,6 +10454,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           const kids=descendantIds(t.id);
           withUndo('Complete “'+title+'”', ()=>{ complete(t); for (const id of [t.id, ...kids]) moveCompletedToDay(id, dk); });
         }) },
+      { label:'Done earlier, date unknown', icon:'<svg viewBox="0 0 16 16"><path d="M8 2.2a5.8 5.8 0 1 1-5.4 3.7M2.4 2.6v3.5h3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.5 6.6a1.6 1.6 0 1 1 2.2 1.5c-.5.2-.7.5-.7 1M8 10.9v.1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>', iconColor:'#79b874', key:'p', title:'Finished some time ago, on a day you do not remember. It counts as done, but on no day of the journal', fn:()=>complete(t, '', false, 'nodate') },
     ]);
   }
   function renderSL(){
@@ -16119,7 +16121,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const onDay=ms=>!!ms && dayKeyOf(ms)===key;
     // what was finished: the tickets and projects completed (these are the ones the pop-up stresses)
     for (const c of completed){
-      if (!onDay(c.completedAt)) continue;
+      if (!onDay(c.completedAt) || c.noDate) continue;
       evs.push({ at:c.completedAt, ic:c.notDone ? '✗' : '✓', text:first(c.text), rec:c, done:true, note:c.minor ? 'no big deal' : c.notDone ? 'failed / no-go' : 'done' });
     }
     for (const p of projectsCompletedOn(key)) evs.push({ at:p.completedAt, ic:'✓', text:'Project: '+p.name, done:true, note:'project done' });
@@ -18504,7 +18506,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const log=owner.log||[];
     if (log.some(l=>l.done!=null && String(l.done)===String(rec.id))) return false;
     owner.log=[...log, Object.assign({ id:'d'+rec.id+'-'+owner.id, at:rec.completedAt||now(),
-      text:'✓ '+String(rec.text||'').trim().split('\n')[0], done:rec.id }, extra||{})];
+      text:'✓ '+String(rec.text||'').trim().split('\n')[0]+(rec.noDate ? ' (done earlier, date unknown)' : ''), done:rec.id }, extra||{})];
     owner.lastTouched=now();
     return true;
   }
@@ -27183,7 +27185,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       pool:()=>[...tasks.filter(t=>hasTitle(t)), ...someday, ...completed],
       placeholder:'Search tickets, notes and completed tickets…',
       empty:'No matching tickets.',
-      sub:t=>completed.includes(t) ? 'Completed '+dayStamp(t.completedAt)
+      sub:t=>completed.includes(t) ? 'Completed '+doneWhen(t)
            : isPerm(t) ? 'Reference note' : isProject(t) ? 'Project' : isNote(t) ? 'Note'
            : (t.tier ? 'Tier '+t.tier : 'Backlog')+(t.category ? ' · '+t.category : ''),
     });
@@ -28766,7 +28768,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // Which completed tickets belong to a day. Completed records are snapshots, so this is the
   // only place their date is read from.
   // A "no big deal" completion (c.minor) stays out of the journal: it is not worth remembering.
-  const inJournal = c => !!c.completedAt && !c.minor;
+  // One done earlier on a day nobody remembers (c.noDate) belongs to no day either; its completedAt is
+  // only when it was ticked off. It counts in the totals.
+  const inJournal = c => !!c.completedAt && !c.minor && !c.noDate;
+  const doneWhen = c => c.noDate ? 'earlier, date unknown' : dayStamp(c.completedAt);
   // what counts as a task done: every completion but the "no big deal" ones — they are kept and
   // listed, but no tally (toolbar, calendars, project totals) includes them — the
   // streak is the exception: any completion keeps it going and counts in it
@@ -28830,21 +28835,22 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   const yesterdayLabel = () => 'Complete yesterday ('+shortDay(yesterdayKey())+')';
   function moveCompletedToDay(id, key){
     const rec=completed.find(x=>String(x.id)===String(id)); if(!rec) return false;
-    const from=dayKeyOf(rec.completedAt||now());
-    if (from===key) return false;
+    const from=dayKeyOf(rec.completedAt||now()), known=!rec.noDate;
+    if (from===key && known) return false;
+    delete rec.noDate;   // it has a date now
     const old=new Date(rec.completedAt||now());
     const [y,m,d]=key.split('-').map(Number);
     const next=new Date(y,(m||1)-1,d||1, old.getHours(), old.getMinutes(), old.getSeconds(), old.getMilliseconds());
     rec.completedAt=next.getTime();
     if (rec.minor && dropMinorLine(rec, from)) logMinorToJournal(rec, key);   // its line in the journal goes along
-    (rec.history ||= []).push({ type:'tag', t:now(), label:'Completion date moved '+from+' → '+key });
+    (rec.history ||= []).push({ type:'tag', t:now(), label:'Completion date '+(known ? 'moved '+from : 'set: unknown')+' → '+key });
     save();
     if (view==='journal') renderJournal(); else render();   // track and project timelines place it by this date too
     if (!drawer.hidden && drawerMode==='completed') renderList();
     // the open read-only panel shows the new date and the new history line
     if (!detail.hidden && editing===rec){
       const d=$('#detail-meta .meta-done');
-      if (d){ d.firstChild.nodeValue='Completed '+dayStamp(rec.completedAt);
+      if (d){ d.firstChild.nodeValue='Completed '+doneWhen(rec);
         d.querySelector('.meta-done-ago').textContent=agoWords(rec.completedAt)+' · '+shortWhen(rec.completedAt).slice(11); }
       renderHistory();
     }
@@ -28885,19 +28891,24 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   function completedEffortItems(rec){
     return EFFORT_DONE.map(([k,label,icon])=>({ label, icon, active:effortDone(rec)===k, fn:()=>setCompletedEffort(rec, k) }));
   }
+  function setNoDate(rec){
+    rec.noDate=rec.noDate ? undefined : true; (rec.history ||= []).push({ type:'tag', t:now(), label:rec.noDate ? 'Completion date: unknown' : 'Completion date: '+dayStamp(rec.completedAt) });
+    save(); if (view==='journal') renderJournal(); else render(); if (!drawer.hidden && drawerMode==='completed') renderList();
+  }
   function completedDateItems(rec, x, y){
     const day=dayKeyOf(rec.completedAt||now()), ms=dayKeyToMs(day), t=todayKey(), yd=dayKeyOf(dayKeyToMs(t)-DAY), go=k=>()=>moveCompletedToDay(rec.id, k);
     const before=dayKeyOf(ms-DAY), after=dayKeyOf(ms+DAY), short=k=>dayStamp(dayKeyToMs(k));
     return [
-      { label:'Today', icon:'●', active:day===t, fn:go(t) }, { label:'Yesterday', icon:'○', active:day===yd, fn:go(yd) },
+      { label:'Today', icon:'●', active:day===t && !rec.noDate, fn:go(t) }, { label:'Yesterday', icon:'○', active:day===yd && !rec.noDate, fn:go(yd) },
       { label:'One day earlier: '+short(before), icon:'‹', fn:go(before) },
       ...(day<t ? [{ label:'One day later: '+short(after), icon:'›', fn:go(after) }] : []),
-      { label:'Pick a date…', icon:'📅', fn:()=>openDatePop(rec, x, y) } ];
+      { label:'Pick a date…', icon:'📅', fn:()=>openDatePop(rec, x, y) },
+      { label:'Date unknown', icon:'?', active:!!rec.noDate, title:'Done earlier, on a day you do not remember: it is on no day of the journal', fn:()=>setNoDate(rec) } ];
   }
   function openCompletedMenu(rec, x, y, extra){
     openCtxMenu(x, y, [
       { label:'Open ticket', fn:()=>{ closeFind(); openDetail(rec, {readonly:true}); } },
-      { label:'Show in Journal', fn:()=>showInJournal(rec) },
+      ...(rec.noDate ? [] : [{ label:'Show in Journal', fn:()=>showInJournal(rec) }]),
       ...(extra||[]),
       ...completedRecItems(rec, x, y),
       { label:trackMenuLabel(rec), fn:()=>openTrackLinkMenu(rec) },
@@ -28910,7 +28921,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   function completedRecItems(rec, x, y){
     return [
       { label:'Effort: '+EFFORT_DONE.find(e=>e[0]===effortDone(rec))[1]+' ▸', icon:EFFORT_DONE.find(e=>e[0]===effortDone(rec))[2], submenu:true, title:'No big deal, normal or hard-won', fn:()=>openCtxMenu(null, null, completedEffortItems(rec)) },
-      { label:'Date: '+dayStamp(rec.completedAt||now())+' ▸', icon:'📅', submenu:true, title:'Change the day it was completed', fn:()=>openCtxMenu(null, null, completedDateItems(rec, x, y)) },
+      { label:'Date: '+(rec.noDate ? 'unknown' : dayStamp(rec.completedAt||now()))+' ▸', icon:'📅', submenu:true, title:'Change the day it was completed', fn:()=>openCtxMenu(null, null, completedDateItems(rec, x, y)) },
       { label: rec.doneStar ? 'Peel off the star sticker' : 'Star sticker — mark it a highlight', icon: rec.doneStar ? '☆' : '⭐', iconColor:'#dcbf51',
         fn:()=>{ toggleDoneStar(rec); render(); if (view==='journal') renderJournal(); if (view==='track') renderTrackView(); if (!drawer.hidden) renderList(); } },
       rec.notDone
@@ -30839,7 +30850,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // the run-on meta line with everything else
     if (t.completedAt){
       const done=document.createElement('span'); done.className='meta-done';
-      done.textContent='Completed '+dayStamp(t.completedAt);
+      done.textContent='Completed '+doneWhen(t);
       const ago=document.createElement('span'); ago.className='meta-done-ago';
       ago.textContent=agoWords(t.completedAt)+' · '+shortWhen(t.completedAt).slice(11);
       done.append(ago);
@@ -31185,7 +31196,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   function detailStateOf(t){
     if (!t) return null;
     if (detailIsNew) return { txt:'New', c:'var(--accent)', tip:'Not saved yet — Done keeps it, an empty title discards it' };
-    if (completed.includes(t)) return { txt: t.notDone ? 'Completed · ✗ failed / no-go' : t.minor ? 'Completed · no big deal' : 'Completed', c:'#79b874',
+    if (completed.includes(t)) return { txt: t.notDone ? 'Completed · ✗ failed / no-go' : t.minor ? 'Completed · no big deal' : t.noDate ? 'Completed · done earlier, date unknown' : 'Completed', c:'#79b874',
       tip:'Completed '+shortWhen(t.completedAt||now())+' — the completed record is read-only' };
     if (forgotten.includes(t)) return { txt:'Forgotten', c:'#e0a35f',
       tip:'Forgotten '+(t.forgottenAt ? shortWhen(t.forgottenAt) : '')+' — off the board; Revive puts it back' };
@@ -35047,7 +35058,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // minor==='notdone': closed as not achieved — rewarded as a full completion, marked ✗ in the journal and lists
     const notDone = minor==='notdone';
     if (t.text.trim()) completed.unshift(snapOf(t,{completedAt:now(), doneNote:done||null,
-      ...(notDone ? { notDone:true } : minor ? { minor:true, hardWon:undefined } : {})}));   // nothing hard about it, so no hard-won badge
+      ...(notDone ? { notDone:true } : minor==='nodate' ? { noDate:true } : minor ? { minor:true, hardWon:undefined } : {})}));   // nothing hard about it, so no hard-won badge
     if (t.text.trim()) logDoneAll(completed[0]);
     if (minor===true && t.text.trim()) logMinorToJournal(t);
     else detachChildrenOf(t.id);   // a completed mother stays linked, so her family still shows her
@@ -35056,7 +35067,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (editing && editing.id===t.id){ detail.hidden=true; editing=null; }
     if (t.text.trim() && !notDone) projBump(t);
     render();
-    if (t.text.trim() && !quiet && minor!==true) celebrate(t, at);
+    if (t.text.trim() && !quiet && minor!==true) celebrate(minor==='nodate' ? { ...t, noDate:true } : t, at);   // no pace for one of unknown date
     // say where else it was written, so the project timeline / track entry is not a surprise
     if (t.text.trim() && !quiet){ const ds=completionDests(t); if (ds.length) selToast('Recorded in '+destWords(ds)); }
   }
@@ -35108,7 +35119,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // tickets are left out: they are made to be done soon, so "quick" would mean nothing there.
   // E.g. created Mon 9:00, done Mon 15:00 → quick. Created in March, done in June → long.
   function paceOf(c){
-    if (!c || c.recurId || !c.createdAt) return null;
+    if (!c || c.recurId || !c.createdAt || c.noDate) return null;
     const days=((c.completedAt||now())-c.createdAt)/DAY;
     if (days<0) return null;   // dated before it was written down: no verdict
     if (days<1) return { kind:'quick', days, label:'⚡ Quick win' };
@@ -35415,6 +35426,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         for (const id of [t.id, ...kids]) moveCompletedToDay(id, dk);
       } },
       { label:'Complete on a date…', icon:'<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 6.6h12" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 1.6v2.6M10.8 1.6v2.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><rect x="4.4" y="8.6" width="2.2" height="2.2" rx=".4" fill="currentColor"/></svg>', iconColor:'#79b874', key:'d', fn:()=>completeOnDateAt(r.left+r.width/2, r.bottom) },
+      { label:'Done earlier, date unknown', icon:'<svg viewBox="0 0 16 16"><path d="M8 2.2a5.8 5.8 0 1 1-5.4 3.7M2.4 2.6v3.5h3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.5 6.6a1.6 1.6 0 1 1 2.2 1.5c-.5.2-.7.5-.7 1M8 10.9v.1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>', iconColor:'#79b874', key:'p', title:'Finished some time ago, on a day you do not remember. It counts as done, but on no day of the journal', fn:()=>completeFromDetail('', 'nodate') },
     ]);
   }
   $('#detail-complete-more').onclick=e=>{ e.stopPropagation(); openCompleteMenu(); };
@@ -35637,6 +35649,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // One column per day that has tickets; a "..." marks skipped empty days. Opens scrolled to the newest day.
   // The circle-line layout of a drawer list: one circle per day on a vertical line, that day's
   // tickets beside it. Newest day first, except the "about to forget" list, which runs soonest first.
+  function noDateTag(){ const e=document.createElement('span'); e.className='nd-tag'; e.textContent='Date unknown'; e.title='Done earlier, on a day not remembered; listed on the day it was ticked off'; return e; }
   function renderCircleTimeline(items, dateOf, onOpen, sub, onMenu){
     const wrap=document.createElement('div'); wrap.className='ptl drawer-ptl';
     const days=new Map();
@@ -35672,11 +35685,12 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         const st=sub&&sub(x);
         if (st){ const s2=document.createElement('span'); s2.className='ptl-sub'; s2.textContent=st.charAt(0).toUpperCase()+st.slice(1); line.append(s2); }
         if (isDone && x.hardWon){ const hw=document.createElement('span'); hw.className='hw-badge'; hw.textContent='💪'; hw.title='Hard-won'; line.append(hw); }
+        if (isDone && x.noDate) line.append(noDateTag());
         if (x.minor) it.classList.add('minor');
         if (x.notDone){ it.classList.add('notdone'); }
         it.append(line);
         if (x.notDone && (x.doneNote||'').trim()){ const m=document.createElement('div'); m.className='ptl-more'; appendLinkedText(m, x.doneNote.trim()); it.append(m); }
-        it.title=(x.text||'')+' — '+shortWhen(dateOf(x))+(x.notDone?' — failed / no-go':'')+(x.minor?' — no big deal':'');
+        it.title=(x.text||'')+' — '+shortWhen(dateOf(x))+(x.notDone?' — failed / no-go':'')+(x.minor?' — no big deal':'')+(x.noDate?' — done earlier, date unknown':'');
         it.onclick=()=>onOpen(x);
         if (onMenu) attachRowMenu(it, (cx,cy)=>onMenu(x,cx,cy));
         if (isDone) it.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openCompletedMenu(x, e.clientX, e.clientY); });
@@ -35708,6 +35722,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         const st=sub&&sub(x); if (st){ const s2=document.createElement('span'); s2.className='st'; s2.textContent=st.charAt(0).toUpperCase()+st.slice(1); c.prepend(s2); }
         if (x.minor){ c.classList.add('minor'); c.title+=' — no big deal'; }
         if (x.notDone){ c.classList.add('notdone'); c.title+=' — failed / no-go'; }
+        if (x.noDate && x.completedAt){ c.prepend(noDateTag()); c.title+=' — done earlier, date unknown'; }
         if (x.hardWon && x.completedAt){
           c.classList.add('hardwon');
           const hw=document.createElement('span'); hw.className='hw-badge'; hw.textContent='💪 Hard-won'; c.prepend(hw);
@@ -35762,7 +35777,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     } else if (tlHoverSaved){
       doneMonth=tlHoverSaved.month; tlHoverSaved=null;
     } else return;
-    renderDoneCal(host, completedFiltered().filter(counts));
+    renderDoneCal(host, completedFiltered().filter(c=>counts(c) && !c.noDate));
   }
   // Created: every ticket ever made (live, Someday, completed and forgotten) by creation date
   function createdItems(){
@@ -36474,8 +36489,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       calPanels.delete(doneCal);
       const filtered=completedFiltered();
       // the calendar and the graph count; no-big-deal completions are listed below but not counted
-      renderDoneCal(doneCal, filtered.filter(counts));
-      listEl.append(doneGraph(filtered.filter(counts)));
+      renderDoneCal(doneCal, filtered.filter(c=>counts(c) && !c.noDate));
+      listEl.append(doneGraph(filtered.filter(c=>counts(c) && !c.noDate)));
       const bar=document.createElement('div'); bar.className='scope-bar';
       const lbl=document.createElement('span');
       lbl.textContent = doneSel ? doneSel.label : doneFiltersActive() ? 'All matching the filters' : periodLabel('month', doneMonth);
@@ -36541,13 +36556,14 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         if (pace) bits.push(pace.kind==='quick' ? '⚡ quick win' : '🏔 after '+Math.floor(pace.days)+'d');
         if (x.hardWon) bits.push('💪 hard-won');
         if (x.minor) bits.push('no big deal');
+        if (x.noDate) bits.push('done earlier, date unknown');
         if (x.notDone) bits.push('✗ failed / no-go');
         t2.textContent=`${x.tier?'Tier '+x.tier:'Backlog'}${x.createdAt?' · created '+shortWhen(x.createdAt):''}${bits.length?' · '+bits.join(' · '):''}`;
         // the completion date gets its own line under the title
         const tdone=document.createElement('div'); tdone.className='t-done';
-        tdone.textContent=dayStamp(x.completedAt);
+        tdone.textContent=x.noDate ? 'Date unknown' : dayStamp(x.completedAt);
         const dago=document.createElement('span'); dago.className='t-done-ago';
-        dago.textContent=agoWords(x.completedAt)+' · '+shortWhen(x.completedAt).slice(11);
+        dago.textContent=(x.noDate ? 'ticked off ' : '')+agoWords(x.completedAt)+' · '+shortWhen(x.completedAt).slice(11);
         tdone.append(dago);
         tdone.append(t2); it.append(t1,tdone);
         if ((x.doneNote||'').trim()){
