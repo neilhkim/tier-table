@@ -4303,6 +4303,32 @@
   .fmt-s{ text-decoration:line-through; opacity:.75; }
   .fmt-c{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.92em;
           background:var(--surface-2); border:1px solid var(--line-2); border-radius:4px; padding:0 3px; }
+  /* ── blocks ── --md-c colours the numbers, bullets and headings; a coloured note lends its own */
+  .md{ --md-c:var(--accent); --md-i:1.5em; display:block; white-space:normal; }
+  .md-w2{ --md-i:2em; } .md-w3{ --md-i:2.6em; }
+  .note.ncolor .md{ --md-c:var(--nc); }
+  .md-p, .md-li, .md-c, .md-h{ white-space:pre-wrap; overflow-wrap:anywhere; }
+  .md-gap{ height:.6em; }
+  .md-li, .md-c{ padding-left:calc((var(--d, 0) + 1) * var(--md-i)); } .md-li{ margin:.14em 0; }
+  .md-mk{ display:inline-block; box-sizing:border-box; width:var(--md-i); margin-left:calc(-1 * var(--md-i)); color:var(--md-c); font-weight:800; white-space:pre; text-indent:0; }
+  .md-mk.num{ font-variant-numeric:tabular-nums; }
+  .md-box{ display:inline-grid; place-items:center; box-sizing:border-box; width:1.05em; height:1.05em; vertical-align:-.16em; border:1.5px solid var(--md-c); border-radius:3px; font-size:.95em; line-height:1; }
+  .md-box.on{ background:var(--md-c); color:var(--on-accent, #1b1b1f); font-size:.95em; } .md-done > span:last-child{ opacity:.6; text-decoration:line-through; }
+  .md-h{ font-weight:800; line-height:1.3; margin:.7em 0 .25em; color:color-mix(in srgb, var(--md-c) 78%, var(--ink)); } .md > .md-h:first-child{ margin-top:0; }
+  .md-h1{ font-size:1.4em; padding-bottom:.2em; border-bottom:1px solid color-mix(in srgb, var(--md-c) 35%, var(--line)); } .md-h2{ font-size:1.22em; } .md-h3{ font-size:1.1em; }
+  .md-q{ margin:.25em 0; padding:.1em 0 .1em .8em; border-left:3px solid color-mix(in srgb, var(--md-c) 65%, var(--line)); color:var(--ink-soft); }
+  .md-hr{ margin:.75em 0; border-top:1px solid var(--line); }
+  .md-code{ margin:.35em 0; padding:.55em .75em; border:1px solid var(--line-2); border-radius:7px; background:color-mix(in srgb, var(--ink) 6%, transparent); color:var(--ink); font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:.92em; white-space:pre; overflow-x:auto; text-align:left; scrollbar-width:thin; }
+  .md-t{ margin:.35em 0; overflow-x:auto; scrollbar-width:thin; } .md-t table{ border-collapse:collapse; font:inherit; color:inherit; }
+  .md-t :is(th,td){ border:1px solid var(--line); padding:.28em .6em; text-align:left; vertical-align:top; white-space:pre-wrap; } .md-t th{ font-weight:800; color:color-mix(in srgb, var(--md-c) 78%, var(--ink)); background:color-mix(in srgb, var(--md-c) 10%, transparent); }
+  :is(.md, .log-tx, .ptl-tx, .ptl-more, .pj-t1, #tf-text, .nv-scard-t) a{ color:var(--accent); text-decoration:underline; text-underline-offset:2px; }
+  /* one line: a title, a row of a timeline */
+  .md-one, .md-one :is(.md-p, .md-li, .md-h, .md-q){ display:inline; white-space:inherit; font-size:inherit; padding:0; margin:0; border:0; }
+  .md-one .md-mk{ width:auto; margin:0; } .md-one .md-q{ font-style:italic; }
+  /* the copy over a field keeps the field's own lines, so the text does not move when you click in */
+  .fmt-view .md :is(.md-li, .md-h, .md-q, .md-code, .md-t){ margin-top:0; margin-bottom:0; } .fmt-view .md-gap{ height:1lh; } .fmt-view .md-h{ line-height:inherit; padding-bottom:0; border-bottom:0; }
+  .fmt-view .md-h1{ font-size:1.18em; } .fmt-view .md-h2{ font-size:1.12em; } .fmt-view .md-h3{ font-size:1.06em; } .fmt-view .md-hr{ margin:calc(.5lh - .5px) 0; }
+  #tf-text:has(.md:not(.md-one)){ text-align:left; text-wrap:wrap; }
   /* Colours reuse the tier hues: both themes already tune them for contrast on this ground. */
   .fmt-red{ color:var(--tier-S); }
   .fmt-orange{ color:var(--tier-A); }
@@ -5440,6 +5466,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 .pf-col .proj-done-row .pd-t1{ white-space:pre-wrap; overflow-wrap:anywhere; }
 .pf-col .proj-pj .proj-done-row{ align-items:baseline; }
 .pf-col .proj-pj .pj-t1{ -webkit-line-clamp:none; }
+.pf-col .proj-pj .pn-shut .pj-t1 *{ white-space:pre; margin-top:0; }
 .pf-col .proj-pj .pn-shut .pj-t1{ display:block; white-space:pre; max-height:1.4em; overflow:hidden; text-overflow:ellipsis; }
 .pn-fold{ flex:0 0 auto; align-self:flex-start; border:0; background:transparent; color:var(--ink-soft); cursor:pointer; font-size:13px; line-height:1; padding:4px 6px; margin:-1px 0 -1px -4px; border-radius:5px; }
 .pf-col .proj-pj .proj-done-lbl .rl-btn{ flex:0 0 auto; }
@@ -7102,7 +7129,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function linkifyHashtags(el){
     const walker=document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
       // never inside an anchor: a URL fragment is not a tag
-      acceptNode: n => n.parentElement && n.parentElement.closest('a')
+      acceptNode: n => n.parentElement && n.parentElement.closest('a, .fmt-c, .md-code')
         ? NodeFilter.FILTER_REJECT
         : (n.nodeValue && n.nodeValue.includes('#') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
     });
@@ -7119,6 +7146,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const word=m[2];
         const tag=normTag(word);
         if (!tag) continue;
+        { const l0=raw.lastIndexOf('\n', at)+1; if ((raw.slice(l0, at).split('`').length&1)===0 && raw.slice(at).split('\n',1)[0].includes('`')) continue; }   // inside `code`
         if (at>last) frag.append(document.createTextNode(raw.slice(last, at)));
         const a=document.createElement('span');
         a.className='hashtag'; a.textContent='#'+word; a.dataset.tag=tag;
@@ -7161,7 +7189,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // so the builder need not care which was typed.
   const FMT_RE = new RegExp([
     /\\([*_~`()[\]\\])/,
-    /(?<!\\)\*\*(?!\s)((?:[^\n\\]|\\.)*?)(?<![\s\\])\*\*/,
+    /(?<!\\)\*\*(?!\s)((?:[^\n\\]|\\.)*?)(?<![\s\\])\*\*(?!\*)/,
     /(?<![A-Za-z0-9\\])\*(?!\s)((?:[^*\n\\]|\\.)*?)(?<![\s\\])\*(?![A-Za-z0-9])/,
     /(?<!\\)__(?!\s)((?:[^\n\\]|\\.)*?)(?<![\s\\])__/,
     /(?<!\\)_(?!\s)((?:[^_\n\\]|\\.)*?)(?<![\s\\])_(?![A-Za-z0-9_])/,
@@ -7186,7 +7214,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const walker=document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
       acceptNode: n => {
         const p=n.parentElement;
-        if (!p || p.closest('.fmt-c, .hashtag')) return NodeFilter.FILTER_REJECT;
+        if (!p || p.closest('.fmt-c, .md-code, .hashtag')) return NodeFilter.FILTER_REJECT;
         if (p.closest('a') && !p.closest('.fmt-label')) return NodeFilter.FILTER_REJECT;
         return n.nodeValue && FMT_CHARS.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       },
@@ -7215,7 +7243,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         // its two groups matched. Order: 2/3 bold, 4/5 italic, 6/7 strike, 8 code, 9+10 colour.
         const bold=m[2]??m[3], ital=m[4]??m[5], strike=m[6]??m[7], code=m[8], colour=m[10];
         // an empty body ('****') is not formatting — leave the characters as typed
-        const body = bold ?? ital ?? strike ?? code ?? colour;
+        const both = bold!=null && /^\*[^*\s](?:[^*]*[^*\s])?\*$/.test(bold);   // ***bold and italic***
+        const body = both ? bold.slice(1,-1) : bold ?? ital ?? strike ?? code ?? colour;
         if (body==null || body==='') continue;
         if (m.index>last) frag.append(document.createTextNode(raw.slice(last, m.index)));
         const span=document.createElement('span');
@@ -7223,7 +7252,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           const key=m[9].toLowerCase();
           span.className='fmt-'+(FMT_COLORS[key]===1 ? key : FMT_COLORS[key]);
         } else {
-          span.className = bold!=null?'fmt-b' : ital!=null?'fmt-i' : strike!=null?'fmt-s' : 'fmt-c';
+          span.className = both?'fmt-b fmt-i' : bold!=null?'fmt-b' : ital!=null?'fmt-i' : strike!=null?'fmt-s' : 'fmt-c';
         }
         // Code is literal; everything else may hold further markers (*bold* inside a colour)
         // and its own escapes, both of which the recursive pass resolves.
@@ -7259,7 +7288,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     return a;
   }
 
-  // appendLinkedText() clears whatever it is given, so a recursive call for one stretch of text
+  // inlineInto() clears whatever it is given, so a recursive call for one stretch of text
   // needs its own box to fill rather than the parent everything else has already been put in.
   function spanInto(el){
     const s=document.createElement('span');
@@ -7274,8 +7303,70 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // The label may hold its own marks; the address may not, so it is taken verbatim.
   const MD_LINK_RE = /(?<!\\)\[([^\]\n]+)\]\(\s*([^)\s]+)\s*\)/g;
 
+  // ── markdown blocks ── headings, lists (nested, numbered, to-do), quotes, code, tables and rules.
+  // Text without any of them is laid out exactly as typed. Everything else in a text stays as typed
+  // too: a line is a line, and what is stored never changes.
+  const MD_LI=/^([ \t]*)([-*+•‣▪◦–]|\d{1,3}[.)])[ \t]+(\S.*)$/;
+  const MD_HR=/^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/, MD_QUOTE=/^[ \t]*>(?=[> ]|$) ?/, MD_FENCE=/^[ \t]*(`{3,}|~{3,})[ \t]*[\w+#.-]*[ \t]*$/;
+  const MD_SEP=/^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$/;
+  const MD_HINT=/^ {0,3}#{1,6}[ \t]+\S|^[ \t]*(?:[-*+•‣▪◦–]|\d{1,3}[.)])[ \t]+\S|^[ \t]*>(?:[> ]|$)|^[ \t]*(?:```|~~~)|^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$|^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*\|/m;
   function appendLinkedText(el, text){
     const raw=String(text||'');
+    if (!MD_HINT.test(raw)) return inlineInto(el, raw);
+    el.textContent='';
+    // a single line (a title, a row of a timeline) stays in its line
+    const one=!raw.trim().includes('\n'), root=document.createElement('div'), ls=(one ? raw.trim() : raw).split('\n');
+    const dig=ls.reduce((m,l)=>Math.max(m, (/^[ \t]*(\d+)[.)][ \t]/.exec(l)||['',''])[1].length), 0);
+    root.className='md'+(one ? ' md-one' : '')+(dig>1 ? ' md-w'+dig : '');
+    el.append(root); return mdBlocks(root, ls);
+  }
+  function mdBlocks(root, ls){
+    let links=0, buf=[], st=[];   // st: the lists we are inside, outermost first
+    const add=cls=>{ const d=document.createElement('div'); d.className=cls; if (root.childNodes.length) root.append('\n'); root.append(d); return d; };
+    const flush=()=>{ if (buf.length){ const t=buf.join('\n'); buf=[]; links+=inlineInto(add('md-p'), t); } };
+    const cells=l=>l.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'').split(/(?<!\\)\|/).map(c=>c.trim().replace(/\\\|/g,'|'));
+    for (let i=0; i<ls.length; i++){
+      const L=ls[i].replace(/\r$/,''); let m;
+      if (!L.trim()){ flush(); add('md-gap'); continue; }
+      if ((m=MD_FENCE.exec(L))){
+        let j=i+1; while (j<ls.length && !(ls[j].trim().startsWith(m[1]) && !ls[j].trim().replaceAll(m[1][0],''))) j++;
+        if (j<ls.length){ flush(); st=[]; add('md-code').textContent=ls.slice(i+1,j).join('\n'); i=j; continue; }
+      }
+      if (MD_HR.test(L)){ flush(); st=[]; add('md-hr'); continue; }
+      if ((m=/^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(L))){ flush(); st=[]; links+=inlineInto(add('md-h md-h'+m[1].length), m[2]); continue; }
+      if (MD_QUOTE.test(L)){
+        flush(); st=[]; const q=[]; while (i<ls.length && MD_QUOTE.test(ls[i])) q.push(ls[i++].replace(MD_QUOTE,'')); i--;
+        links+=mdBlocks(add('md-q'), q); continue;
+      }
+      if (L.includes('|') && ls[i+1]?.includes('-') && MD_SEP.test(ls[i+1]) && cells(L).length===cells(ls[i+1]).length){
+        flush(); st=[]; const al=cells(ls[i+1]).map(c=>/^:.*:$/.test(c) ? 'center' : /:$/.test(c) ? 'right' : ''), t=document.createElement('table');
+        const row=(l,tag)=>{ const tr=document.createElement('tr'), cs=cells(l); al.forEach((a,k)=>{ const c=document.createElement(tag); if (a) c.style.textAlign=a; links+=inlineInto(c, cs[k]||''); if (k) tr.append('\t'); tr.append(c); }); if (t.rows.length) t.append('\n'); t.append(tr); };
+        row(L,'th'); i+=2; while (i<ls.length && ls[i].trim() && ls[i].includes('|')) row(ls[i++],'td'); i--;
+        add('md-t').append(t); continue;
+      }
+      if ((m=MD_LI.exec(L))){
+        flush(); const ind=m[1].replace(/\t/g,'    ').length;
+        while (st.length>1 && ind<st[st.length-1].ind) st.pop();
+        let top=st[st.length-1]; if (!top || ind>top.ind+1) st.push(top={ ind }); else if (ind<top.ind) top.ind=ind;
+        const li=add('md-li'), mk=document.createElement('span'), tx=document.createElement('span'), d=st.length-1; let body=m[3], x;
+        li.style.setProperty('--d', d); mk.className='md-mk';
+        if (/\d/.test(m[2])){   // 1. 1. 1. counts up, as markdown does; any other number is kept as typed
+          const n=parseInt(m[2],10); top.num = top.typed===n ? top.num+1 : n; top.typed=n; mk.classList.add('num'); mk.textContent=top.num+m[2].slice(-1)+' ';
+        } else {
+          top.typed=null;
+          if ((x=/^\[([ xX])\](?:[ \t]+(.*))?$/.exec(body))){ const b=document.createElement('span'), on=x[1]!==' '; b.className='md-box'+(on ? ' on' : ''); b.textContent=on ? '✓' : ''; mk.append(b, ' '); body=x[2]||''; if (on) li.classList.add('md-done'); }
+          else mk.textContent=(m[2]==='+' ? '+' : ['•','◦','▪'][d%3])+' ';
+        }
+        links+=inlineInto(tx, body); li.append(mk, tx); continue;
+      }
+      if (st.length && /^[ \t]/.test(L)){ const c=add('md-c'); c.style.setProperty('--d', st.length-1); links+=inlineInto(c, L.trim()); continue; }   // more of the item above
+      st=[]; buf.push(L);
+    }
+    flush(); return links;
+  }
+
+  function inlineInto(el, text){
+    const raw=String(text||'').replace(/<(https?:\/\/[^\s<>]+)>/gi,'$1');
     el.textContent='';
     if (!raw) return 0;
     let links=0, last=0, m;
@@ -7286,7 +7377,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const hits=[...raw.matchAll(MD_LINK_RE)];
       if (hits.length){
         for (const h of hits){
-          if (h.index>last) appendLinkedText(spanInto(el), raw.slice(last,h.index));
+          if (h.index>last) inlineInto(spanInto(el), raw.slice(last,h.index));
           const a=safeAnchor(h[2], h[1]);
           if (a){
             // The label is prose and may carry its own emphasis. formatInline() refuses text
@@ -7308,7 +7399,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
           }
           last=h.index+h[0].length;
         }
-        if (last<raw.length) appendLinkedText(spanInto(el), raw.slice(last));
+        if (last<raw.length) inlineInto(spanInto(el), raw.slice(last));
         return links;
       }
     }
@@ -13585,7 +13676,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       const l=document.createElement('div'); l.className='nv-scol-l'; c.append(l);
       for (const [k,ic] of [['made','＋'],['edited','✎']]) for (const t of d[k]){
         const e=document.createElement('div'); e.className='nv-item nv-scard'; e.dataset.id=t.id; e.tabIndex=0; e.setAttribute('role','button'); e.style.borderLeftColor=noteColorCss(t.noteColor) || (t.category ? catColor(t.category) : 'var(--perm)');
-        const x=document.createElement('div'); x.className='nv-scard-t'; x.textContent=(+t.highlight ? '★ ' : '')+(String(t.text||'').trim() || '(untitled note)');
+        const x=document.createElement('div'); x.className='nv-scard-t'; appendLinkedText(x, String(t.text||'').trim() || '(untitled note)'); if (+t.highlight) x.prepend('★ ');
         const m=document.createElement('div'); m.className='nv-scard-m'; m.textContent=ic+' '+(k==='made' ? 'made' : 'edited')+(t.category ? ' · '+catLabel(t.category) : '')+' · '+agoText(t.lastRead);
         e.append(x, m); e.title=t.text||'';
         e.onclick=()=>{ if (notesMarkRead){ markPermRead(t); save(); renderNotesView(); } else openDetail(t); };
@@ -15920,7 +16011,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           const line=it.querySelector('.ptl-line'); if (!line) continue;
           const tx=line.querySelector('.ptl-tx'), sup=tx?.querySelector('.tk-super');
           const text = sup ? clean(sup.textContent)+' — '+clean(tx.querySelector('.tk-under')?.textContent)
-            : clean(tx?.textContent) || (tx?.querySelector('img.pic-title') ? '(picture)' : '');
+            : clean(tx?._raw ?? tx?.textContent) || (tx?.querySelector('img.pic-title') ? '(picture)' : '');
           const timeEl=line.querySelector('.ptl-time');
           const parts = k ? [clean(timeEl?.textContent).replace(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+/,''), line.querySelector('.tk-check') ? '○' : clean(line.querySelector('.ptl-ic')?.textContent), text]
                           : [dotTime, clean(line.querySelector('.ptl-ic')?.textContent), text, timeEl ? '— '+clean(timeEl.textContent) : ''];
@@ -16083,7 +16174,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       if (x.log) it._ff=()=>focusTimeLog(key, x.li, changed=>{ if (!changed) return; if (view==='journal') renderJournal(); openDayTimeline(key); });
       const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent=x.more ? '▸' : '';
       const ic=document.createElement('span'); ic.className='ptl-ic'; tlIcon(ic, x.ic);
-      const tx=document.createElement('span'); tx.className='ptl-tx'; tx.textContent=x.head || x.text;
+      const tx=document.createElement('span'); tx.className='ptl-tx'; tlInto(tx, x.head || x.text);
       const line=document.createElement('div'); line.className='ptl-line'+(x.more ? ' more' : '');
       line.append(fold, ic, tx);
       if (x.note){ const n=document.createElement('span'); n.className='ptl-time'; n.textContent=x.note; line.append(n); }
@@ -16096,7 +16187,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
           it.classList.toggle('open', open);
           fold.textContent=open ? '▾' : '▸';
           it.querySelector('.ptl-more')?.remove();
-          if (open && x.more){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=x.more; it.append(m); }
+          if (open && x.more){ const m=document.createElement('div'); m.className='ptl-more'; appendLinkedText(m, x.more); it.append(m); }
         };
         line.onclick=()=>{ set(!it.classList.contains('open')); syncAll(); };
         folds.push({ it, set });
@@ -21549,7 +21640,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         for (const n of ownNotes){
           const row=document.createElement('div'); row.className='proj-done-row pj-row';
           if (n.color) row.style.borderLeftColor=noteColorHex(n.color);
-          const t1=document.createElement('div'); t1.className='pd-t1 pj-t1'; t1.textContent=(n.text||'').trim() || '(image)';
+          const t1=document.createElement('div'); t1.className='pd-t1 pj-t1'; appendLinkedText(t1, (n.text||'').trim() || '(image)');
           row.append(t1);
           const lastEd=(n.history||[]).reduce((m,h)=>Math.max(m, h.t||0), 0) || n.at || 0;
           if (lastEd){ const when=document.createElement('div'); when.className='pd-when'; when.textContent=dayStamp(lastEd); row.append(when); }
@@ -21570,7 +21661,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         for (const n of pjList){
           const row=document.createElement('div'); row.className='proj-done-row pj-row';
           if (n.noteColor){ const c=NOTE_COLORS.find(x=>x.key===normNoteColor(n.noteColor)); if (c) row.style.borderLeftColor=c.hex; }
-          const t1=document.createElement('div'); t1.className='pd-t1 pj-t1'; t1.textContent=n.text||'(empty note)';
+          const t1=document.createElement('div'); t1.className='pd-t1 pj-t1'; appendLinkedText(t1, n.text||'(empty note)');
           const when=document.createElement('div'); when.className='pd-when'; when.textContent=dayStamp(n.createdAt||now());
           row.append(t1,when);
           row.title=(n.text||'')+'\n\nPJ note of “'+name+'” · click to open, right-click to convert or delete.';
@@ -21900,10 +21991,12 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   // An entry that has no menu of its own gets one, with Edit when it can be edited.
   const TL_ENTRY='.ptl-item, .proj-tlb-row, .tl-card';
   let tlCtx=null;   // the items (full screen, copy) for the right-click under way, until a menu takes them
+  // the text of a timeline row, rendered; the characters as typed stay with it for copying
+  function tlInto(tx, raw){ appendLinkedText(tx, raw); tx._raw=tx._head=String(raw||''); }
   function tlEntryText(it){
     if (it._text) return it._text; if (it._rec) return String(it._rec.text||''); if (it._all) return it._all;
-    const x=tlText(it)?.cloneNode(true); x?.querySelectorAll('.ctl-tk, .tl-ed').forEach(e=>e.remove());
-    const head=(x?.textContent||'').trim(), more=String(it._more||'').trim(); return more && more!==head ? head+'\n'+more : head;
+    const x0=tlText(it), x=x0?.cloneNode(true); x?.querySelectorAll('.ctl-tk, .tl-ed').forEach(e=>e.remove());
+    const head=(x0?._head ?? x?.textContent ?? '').trim(), more=String(it._more||'').trim(); return more && more!==head ? head+'\n'+more : head;
   }
   const tlCopyItem = it => ({ label:'⧉ Copy this entry', fn:()=>navigator.clipboard.writeText(tlEntryText(it).trim()).then(()=>selToast('Copied'), ()=>selToast('Could not copy')) });
   window.addEventListener('contextmenu', e=>{
@@ -22871,7 +22964,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=e.kind==='plan' && !(e.x.doOn && e.x.doAt) ? '' : hhmm(e.at);
         const tx=document.createElement('span'); tx.className='ptl-tx';
         const picOnly=e.kind==='line' && !e.head && picTitle(tx, e.x);
-        if (!picOnly) tx.textContent=e.head||linkTitle(e.x)||'(untitled)';
+        if (!picOnly) tlInto(tx, e.head||linkTitle(e.x)||'(untitled)');
         const line=document.createElement('div'); line.className='ptl-line'+(e.more?' more':''); line.append(fold,tm);
         if (e.kind==='done'){ const ic=document.createElement('span'); ic.className='ptl-ic'; ic.textContent='✓'; line.append(ic, doneStarBtn(e.x, rerender)); if (e.x.doneStar) it.classList.add('starred'); }
         if (e.kind==='plan'){
@@ -22885,7 +22978,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         it.append(line);
         if (e.more){
           line.onclick=ev2=>{ ev2.stopPropagation(); if (open) projTlOpen.delete(key); else projTlOpen.add(key); rerender(); };
-          if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=e.more; it.append(m); }
+          if (open){ const m=document.createElement('div'); m.className='ptl-more'; appendLinkedText(m, e.more); it.append(m); }
         }
         if (e.kind==='line' && !picOnly){ renderImageStrip(it, e.x, false, ()=>{}); renderLinkedImgs(it, e.x); }
         if (e.kind==='line') tlLogRow(it, projectTicketOf(findProject(name)), e.x, rerender, 'p');
@@ -23047,7 +23140,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         if (e.more){
           fold.style.cursor='pointer'; fold.title=open?'Fold':'Show the rest';
           fold.onclick=ev2=>{ ev2.stopPropagation(); if (open) projTlOpen.delete(key); else projTlOpen.add(key); rerender(); };
-          if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=e.more; it.append(m); }
+          if (open){ const m=document.createElement('div'); m.className='ptl-more'; appendLinkedText(m, e.more); it.append(m); }
         }
         if (e.jump){
           it.classList.add('tt-jump');
@@ -23177,7 +23270,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         const tx=document.createElement('span'); tx.className='ptl-tx';
         const tk=document.createElement('b'); tk.className='ctl-tk'; tk.textContent=e.name;
         const picOnly=e.kind==='line' && !e.head && picTitle(tx, e.x);
-        if (!picOnly) tx.textContent=e.head||(e.x && linkTitle(e.x))||'(empty)';
+        if (!picOnly){ const h=e.head||(e.x && linkTitle(e.x))||'(empty)'; tlInto(tx, h); tx._raw=e.name+h; }
         tx.prepend(tk);
         const line=document.createElement('div'); line.className='ptl-line'; line.append(fold, tm, ic, tx);
         it.append(line);
@@ -23190,7 +23283,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         if (e.more){
           fold.style.cursor='pointer'; fold.title=open?'Fold':'Show the rest';
           fold.onclick=ev2=>{ ev2.stopPropagation(); if (open) projTlOpen.delete(key); else projTlOpen.add(key); rerender(); };
-          if (open){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=e.more; it.append(m); }
+          if (open){ const m=document.createElement('div'); m.className='ptl-more'; appendLinkedText(m, e.more); it.append(m); }
         }
         if (e.kind==='line' && !picOnly){ renderImageStrip(it, e.x, false, ()=>{}); renderLinkedImgs(it, e.x); }
         if (e.kind==='line' && (e.t.log||[]).includes(e.x)) tlLogRow(it, e.t, e.x, rerender, 'c');   // not a plan: that is a ticket
@@ -30347,7 +30440,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     && (ta.matches(FMT_PREVIEW_SCOPE) || ta.closest(FMT_PREVIEW_SCOPE))
     // nothing to resolve: skip the whole overlay rather than cover the box for no reason.
     // A #tag counts: it is shown as a tag whenever the field is not being edited
-    && (FMT_CHARS.test(ta.value||'') || /(^|[^\w#])#[\w-]*[a-z_-]/i.test(ta.value||'') || /https?:\/\/|www\./i.test(ta.value||''));
+    && (FMT_CHARS.test(ta.value||'') || MD_HINT.test(ta.value||'') || /(^|[^\w#])#[\w-]*[a-z_-]/i.test(ta.value||'') || /https?:\/\/|www\./i.test(ta.value||''));
 
   function hideFmtPreview(ta){
     const host=ta && ta.closest('.ta-wrap');
@@ -30355,16 +30448,27 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     host.classList.remove('fmt-on');
     const v=host.querySelector(':scope > .fmt-view');
     if (v) v.remove();
+    fmtRoom(ta);
     fmtPreviewSideEffects(ta);
   }
 
   // Fields are filled by assigning .value, which fires no event — so a preview of the ticket
   // that was open would otherwise sit on top of the one just opened. Called when the panel
   // takes a new record, and cheap when there is nothing to clear.
+  // A list wraps earlier than the bare text does, so the shown copy can need a little more height than
+  // the field: it gets it while the copy is up, and gives it back when you go in to type.
+  function fmtRoom(ta, view){
+    if (!ta) return;
+    if (ta._fmtMin!=null){ ta.style.minHeight=ta._fmtMin; ta._fmtMin=null; }
+    if (!view || view.style.overflowY!=='hidden' || !view.querySelector('.md')) return;
+    const more=view.scrollHeight-view.clientHeight; if (more<2) return;
+    const cs=getComputedStyle(ta), box=cs.boxSizing==='border-box' ? 0 : ['paddingTop','paddingBottom','borderTopWidth','borderBottomWidth'].reduce((n,p)=>n+parseFloat(cs[p]), 0);
+    ta._fmtMin=ta.style.minHeight; ta.style.minHeight=Math.ceil(ta.offsetHeight-box+more)+'px';
+  }
   function clearFmtPreviews(root){
     for (const v of (root||document).querySelectorAll('.fmt-view')){
       const host=v.closest('.ta-wrap');
-      if (host) host.classList.remove('fmt-on');
+      if (host){ host.classList.remove('fmt-on'); fmtRoom(host.querySelector(':scope > textarea')); }
       v.remove();
     }
   }
@@ -30404,6 +30508,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     view.scrollTop=ta.scrollTop;
     host.append(view);
     host.classList.add('fmt-on');
+    fmtRoom(ta, view);
     fmtPreviewSideEffects(ta);
   }
 
@@ -30422,8 +30527,15 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     ['**bold**',            'or *bold* — either spelling'],
     ['__italic__',          'or _italic_'],
     ['~~strikethrough~~',   'or ~strikethrough~'],
+    ['# Heading',           '## and ### are smaller ones'],
+    ['- item',              'a bullet; two spaces in front puts it one level deeper'],
+    ['1. item',             'a numbered list'],
+    ['- [ ] to do',         'a box, and - [x] is a ticked one'],
+    ['> quote',             'a quotation'],
     ['`code`',              'monospaced, and marks inside it are left alone'],
     ['(red:coloured words)', 'red · orange · yellow · green · blue · purple · grey · accent'],
+    ['```',                 'on a line of its own above and below: a block of code'],
+    ['| a | b |',           'with |---|---| on the next line: a table'],
     ['https://example.com', 'a web address becomes a link on its own'],
     ['[these words](https://example.com)', 'a link on the words — the address stays out of sight'],
     ['#tag',                'a tag — click it to see everything tagged the same'],
@@ -33660,8 +33772,9 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       };
       const tx=document.createElement('div'); tx.className='log-tx'; tx.title='Click to edit';
       const picOnly=!(e.text||'').trim() && picTitle(tx, e);
-      if (!picOnly) tx.textContent=e.text || linkTitle(e);
-      tx.onclick=()=>{
+      if (!picOnly) appendLinkedText(tx, e.text || linkTitle(e));
+      tx.onclick=ev=>{
+        if (ev?.target.closest?.('a, .hashtag')) return;
         const ta=document.createElement('textarea'); ta.className='brain-input'; ta.value=e.text; tx.replaceWith(ta); ta.focus();
         // a picture pasted while editing joins this entry (the text is saved first, as on blur)
         bindImagePaste(ta, ()=>{ const v=ta.value.trim(); if (v) setLogText(e, v); return e; }, ()=>{ touch(t); save(); renderLog(); });
@@ -34497,7 +34610,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   // a detail button that the sheet shows right now (CSS hides some for projects, notes, read-only…)
   const tfShown=sel=>{ const b=$(sel); return !!b && !b.hidden && getComputedStyle(b).display!=='none'; };
   function syncTitleFocus(){
-    tfText.textContent=detailText.value.trim() || '(untitled)';
+    appendLinkedText(tfText, detailText.value.trim() || '(untitled)');
     const list=editing ? rowSiblings(editing) : [], i=list.findIndex(x=>x.id===editing?.id);
     $('#tf-prev').hidden=!tfShown('#detail-prev'); $('#tf-prev').disabled=i<=0;
     $('#tf-next').hidden=!tfShown('#detail-next'); $('#tf-next').disabled=i<0 || i>=list.length-1;
@@ -35527,7 +35640,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
         if (x.minor) it.classList.add('minor');
         if (x.notDone){ it.classList.add('notdone'); }
         it.append(line);
-        if (x.notDone && (x.doneNote||'').trim()){ const m=document.createElement('div'); m.className='ptl-more'; m.textContent=x.doneNote.trim(); it.append(m); }
+        if (x.notDone && (x.doneNote||'').trim()){ const m=document.createElement('div'); m.className='ptl-more'; appendLinkedText(m, x.doneNote.trim()); it.append(m); }
         it.title=(x.text||'')+' — '+shortWhen(dateOf(x))+(x.notDone?' — failed / no-go':'')+(x.minor?' — no big deal':'');
         it.onclick=()=>onOpen(x);
         if (onMenu) attachRowMenu(it, (cx,cy)=>onMenu(x,cx,cy));
