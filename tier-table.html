@@ -148,6 +148,9 @@
   #roam-view.in-land .rm-keys, #roam-view.in-sky .rm-keys{ padding:10px 12px; margin:-10px -12px; border-radius:12px; background:color-mix(in srgb, var(--bg) 72%, transparent); }
   #roam-view.big-map .rm-stick, #roam-view.big-map .rm-pad, #roam-view.big-map .rm-cap, #roam-view.big-map .rm-hint, #roam-view.big-map .rm-keys, #roam-view.big-map .rm-place, #roam-view.big-map .rm-sky{ visibility:hidden; }
   @media (pointer:coarse) and (max-width:619px){ #roam-view.in-sky .rm-seen{ margin-right:84px; } }   /* room for the map of Sky */
+  #roam-view .rm-mapb{ position:absolute; z-index:2; width:26px; height:26px; padding:0; display:grid; place-items:center; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink-soft); font:700 14px/1 ui-sans-serif,system-ui,sans-serif; cursor:pointer; }
+  #roam-view .rm-mapb:hover{ color:var(--ink); border-color:var(--v-roam); } #roam-view .rm-mapb[hidden]{ display:none; }
+  @media (pointer:coarse){ #roam-view .rm-mapb{ width:36px; height:36px; } }
   #roam-view .rm-place{ position:absolute; left:16px; right:16px; top:17%; text-align:center; pointer-events:none; opacity:0; transform:translateY(-6px); transition:opacity .5s, transform .5s; color:var(--ink); text-shadow:0 0 1px var(--bg), 0 1px 10px var(--bg), 0 0 22px var(--bg); }
   #roam-view .rm-place.on{ opacity:1; transform:none; } #roam-view:not(.in-land) .rm-place{ display:none; }
   #roam-view .rm-place b{ display:block; font:600 30px/1.15 ui-sans-serif,system-ui,sans-serif; letter-spacing:.04em; } #roam-view .rm-place span{ display:block; margin-top:5px; font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); }
@@ -11391,9 +11394,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function rmHints(){
     for (const [q,k,l] of [['.rm-open-b','↵','E'],['.rm-hide-b','Q','T']]){ const b=$('#roam-view '+q); if (!b) continue; const x=inLand() ? l : k; b.querySelector('kbd').textContent=x; b.title=b.title.replace(/\( .+ \)$/, '( '+(x==='↵' ? 'Enter' : x)+' )'); }
     const box=$('#roam-view .rm-keys'), el=(t,c,x)=>{ const e=document.createElement(t); if (c) e.className=c; if (x!=null) e.textContent=x; return e; }, deep=rmMode==='deep', L=inLand(), Y=inSky(); box.replaceChildren();
-    const rows=Y && sk.free ? [[['A','D'],'drift left · right (or ← →)'],[['W','S'],'nearer · farther'],[['↑','↓'],'up · down'],[['Shift'],'faster, while held'],[['Drag'],'move the sky'],[['Scroll'],'nearer · farther'],[['Click'],'fly to that card'],[['↵'],'open the one in the middle'],...(rmNotes ? [] : [[['C'],'complete it']]),[['X'],'delete it'],[['Z'],'undo'],[['M'],'large map'],[['V','Esc'],'back to my card']]
-      : Y ? [[['V'],'look around (or drag the sky)'],[['M'],'large map'],[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['V'],'mouse look on · off (a click turns it on, Esc off)'],[['Drag'],'look around without it']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
-      ...(L ? [[['N'],rmNotes ? 'show tickets' : 'show Reference notes']] : []),[['Shift'],'run'],...(L ? [[['Q'],'dash'],[['Space'],'jump · again in the air: over rocks, walls, roofs'],[['B'],'stuck? back to a safe spot nearby']] : []),[[L ? 'E' : '↵'],'open'],[['F'],'pick up · put down'],...(rmRN() ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[[L ? 'T' : 'Q'],'hide from here'],[['M'],(rmRN() ? 'notes' : 'tickets')+' wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),...(L ? [[['Click map'],'see it large']] : []),[['1','2','3','4'],'rooms · land · 3D · sky'],[[L ? '0' : 'E'],L ? 'leave (E comes back)' : 'leave · come back']];
+    const rows=Y && sk.free ? [[['A','D'],'drift left · right (or ← →)'],[['W','S'],'nearer · farther'],[['↑','↓'],'up · down'],[['Shift'],'faster, while held'],[['Drag'],'move the sky'],[['Scroll'],'nearer · farther'],[['Click'],'fly to that card, on the map too'],[['↵'],'open the one in the middle'],...(rmNotes ? [] : [[['C'],'complete it']]),[['X'],'delete it'],[['Z'],'undo'],[['M'],'large map'],[['V','Esc'],'back to my card']]
+      : Y ? [[['V'],'look around (or drag the sky)'],[['M'],'large map'],[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card, on the map too'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['V'],'mouse look on · off (a click turns it on, Esc off)'],[['Drag'],'look around without it']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
+      ...(L ? [[['N'],rmNotes ? 'show tickets' : 'show Reference notes']] : []),[['Shift'],'run'],...(L ? [[['Q'],'dash'],[['Space'],'jump · again in the air: over rocks, walls, roofs'],[['B'],'stuck? back to a safe spot nearby']] : []),[[L ? 'E' : '↵'],'open'],[['F'],'pick up · put down'],...(rmRN() ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[[L ? 'T' : 'Q'],'hide from here'],[['M'],(rmRN() ? 'notes' : 'tickets')+' wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),[['Click map'],'go there'],[['1','2','3','4'],'rooms · land · 3D · sky'],[[L ? '0' : 'E'],L ? 'leave (E comes back)' : 'leave · come back']];
     for (const [ks,l] of rows){ const row=el('div','rm-key'); for (const k of ks) row.append(el('kbd','',k)); row.append(el('span','',l)); box.append(row); }
     $('#roam-view .rm-hint').textContent = Y && rmNotes ? (rmTouch() ? 'Swipe up for the next note, sideways for another category. ' : 'W or ↑ flies to the next note, A and D to another category. ')+'The ones read longest ago come first; stopping at one for a moment counts as reading it.' : Y ? (rmTouch() ? 'Swipe up for the next card, sideways for another constellation. Two fingers, or Look around, to drift about freely.' : 'W or ↑ flies to the next card, S or ↓ back, A and D to another constellation. Hold to keep flying. Drag the sky to look around. Enter opens the card.') : rmTouch() ? (deep ? 'Walk and step aside with the dial, push it all the way to run. Drag the view to look around.' : L ? 'Walk with the dial, and see whom you come across.' : 'Walk with the dial, or tap a ticket to go to it.')
       : deep ? 'W A S D to walk and step aside, V or a click to look with the mouse and V or Esc to have it back, Shift to run, Q to dash, Space to jump, twice to get over rocks, walls and roofs. E opens the ticket beside you.' : L ? 'Walk with the arrow keys, WASD or HJKL, Shift to run, Q to dash, Space to jump, twice to get over rocks, walls and roofs. E opens the ticket beside you.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.';
@@ -11436,7 +11439,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const em=mk('div','rm-empty','No tickets to walk among with these filters.'); em.hidden=true;
       const pl=mk('div','rm-place'); pl.setAttribute('role','status'); pl.append(mk('b',''), mk('span',''));
       const sy=mk('div','rm-sky'), ar=(d,t)=>{ const b=mk('button',''); b.type='button'; b.append(...(d==='l' ? [t, mk('span','')] : [mk('span',''), t])); b.onclick=()=>{ b.blur(); skMove(d); }; return b; }, md2=mk('div',''); sy.hidden=true; md2.append(mk('b',''), mk('span',''), mk('i','')); sy.append(ar('l','‹'), md2, ar('r','›'));
-      root.append(gl, cv, pl, bar, sy, mk('div','rm-hint'), keys, cap, em, probe);
+      const mb=mk('button','rm-mapb'); mb.type='button'; mb.hidden=true; mb.onclick=()=>{ mb.blur(); if (inSky()) skMapBig(); else { rm.big=!rm.big; rmKick(); } };
+      root.append(gl, cv, pl, bar, sy, mk('div','rm-hint'), keys, cap, em, probe, mb);
       rmPads(root, mk); ldPointer(cv); skPointer(cv); rmPointer(cv); if (inLand() && !ldGLOk()) rmMode='rooms'; rmHints();
       new ResizeObserver(()=>{ rmSize(); rmKick(); }).observe(cv); new ResizeObserver(()=>{ rmSize(); rmKick(); }).observe(bar);
       new ResizeObserver(()=>rmTop()).observe($('#bar-wrap'));
@@ -11655,7 +11659,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const r of rm.rooms) if (r.on>.01) rmName(g, r, X(r.x)+22*k, Y(r.y)+18*k, Math.max(10.5, 13*Math.min(1.15,k)), r.w*k-32*k-30, rmCol(r.color), FONT);
     for (const r of rm.rings) if (r.on>.01){ const [x,y]=rmRing(r); rmName(g, r, x-40, y-6, 12, 400, soft, FONT, true); }
     // the map: where the rooms are, and you among them
-    g.globalAlpha=1; const m=rmMap(); if (m.off) return; g.globalAlpha=.9; g.fillStyle=rmCol('var(--surface)'); g.beginPath(); g.roundRect(m.x,m.y,m.w,m.h,10); g.fill(); g.globalAlpha=1; g.strokeStyle=rmCol('var(--line)'); g.lineWidth=1; g.stroke();
+    g.globalAlpha=1; const m=rmMap(); rmMapBtn({ off:true }); if (m.off) return; g.globalAlpha=.9; g.fillStyle=rmCol('var(--surface)'); g.beginPath(); g.roundRect(m.x,m.y,m.w,m.h,10); g.fill(); g.globalAlpha=1; g.strokeStyle=rmCol('var(--line)'); g.lineWidth=1; g.stroke();
     const mx=x=>m.ox+(x-rm.box.x0)*m.s, my=y=>m.oy+(y-rm.box.y0)*m.s;
     for (const r of rm.rooms){ g.globalAlpha=.2+.25*r.on; g.fillStyle=rmCol(r.color); g.beginPath(); g.roundRect(mx(r.x),my(r.y),r.w*m.s,r.h*m.s,2); g.fill(); }
     for (const r of rm.rings){ g.globalAlpha=.3; g.strokeStyle=soft; g.beginPath(); g.arc(mx(0),my(0),r.r*m.s,0,6.2832); g.stroke(); }
@@ -11680,6 +11684,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       if ((d<18 || title) && d<bd){ bd=d; best=n; }
     }
     return best;
+  }
+  // ── pressing a map ── A press on the map takes you to that place, in every way of exploring. The small
+  // button at its corner makes it large and small. On a phone, where the small map is too small to aim at,
+  // a press makes it large first.
+  const rmMapTiny = () => rm.W<620 && rmTouch();
+  function rmMapBtn(m){
+    const b=$('#roam-view .rm-mapb'); if (!b) return; const big=!!rm.big, off=m.off || (!big && rmMapTiny()); b.hidden=!!off; if (off) return;
+    const z=rmTouch()?36:26, x=big ? Math.min(rm.W-z-4, m.x+m.w-z-6) : rmTouch() ? m.x-z-6 : m.x+m.w-z, y=big ? m.y+6 : rmTouch() ? m.y : m.y-z-5, sig=x+'|'+y+'|'+big;
+    if (b._sig===sig) return; b._sig=sig; b.style.left=x+'px'; b.style.top=y+'px'; b.textContent=big ? '✕' : '⤢'; b.title=big ? 'Small map  ( Esc )' : 'Large map'+(inSky() ? '  ( M )' : ''); b.setAttribute('aria-label', big ? 'Small map' : 'Large map');
   }
   const rmZoomTo = z => { rmZoom=Math.max(inLand()?.4:.22, Math.min(1.8, z)); rmKick(); clearTimeout(rm.zt); rm.zt=setTimeout(rmSave, 400); };
   // Touch screens: a dial for the left thumb, the actions for the right one. Both work at once, so
@@ -11716,6 +11729,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     root.append(st, pad, leap, mk('div','rm-free','V or Esc to use the pointer'));
   }
   function rmPointer(cv){
+    // a tap on a map changes what is under the finger: without this its click would land on the button that just came there
+    cv.parentNode.addEventListener('pointerdown', ()=>{ rm.mapTap=false; }, true);
+    cv.addEventListener('touchend', e=>{ if (rm.mapTap){ rm.mapTap=false; if (e.cancelable) e.preventDefault(); } }, { passive:false });
     const at=new Map(); let pinch=null;
     const pt=e=>{ const r=cv.getBoundingClientRect(); return { x:e.clientX-r.left, y:e.clientY-r.top }; };
     cv.addEventListener('pointerdown', e=>{
@@ -11723,7 +11739,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const p=pt(e); at.set(e.pointerId, p); try{ cv.setPointerCapture(e.pointerId); }catch(_){ }
       if (at.size===2){ const [a,b]=[...at.values()]; pinch={ d:Math.hypot(a.x-b.x,a.y-b.y)||1, z:rmZoom }; rm.hold=rm.target=null; return; }
       if (at.size>2) return;
-      if (inLand()){ const m=ldMapAt(); if (rm.big || (!m.off && p.x>=m.x && p.x<=m.x+m.w && p.y>=m.y && p.y<=m.y+m.h)){ rm.big=!rm.big; rmKick(); return; } }
+      if (inLand() && ldMapPress(p.x, p.y)) return;
       const m=inLand() ? { off:true } : rmMap();
       if (!m.off && p.x>=m.x && p.x<=m.x+m.w && p.y>=m.y && p.y<=m.y+m.h){ rm.target={ x:(p.x-m.ox)/m.s+rm.box.x0, y:(p.y-m.oy)/m.s+rm.box.y0, far:true }; rmKick(); return; }
       const n=rmHit(p.x,p.y);
@@ -12104,6 +12120,26 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     rm.path=rm.target=rm.hold=rm.snap=rm.dash=rm.sd=rm.faceTo=null; rm.jz=rm.jv=rm.jump=0; rm.trail.length=0;
     Object.assign(me, { x:p[0], y:p[1], vx:0, vy:0 }); rm.az=null; if (p[2]!=null) rm.ang=p[2]; rm.pitch=0; rm.eye=ldZ(me.x,me.y)+1.2; rm.cam.x=me.x; rm.cam.y=me.y-ldZ(me.x,me.y)*LT*LOB;
     if (!rmStill()){ rm.puffs.push({ x:me.x, y:me.y, t:performance.now(), c:'var(--ink)', ring:true }); } land.place=null; land.saved=0; rmKick();
+  }
+  // A press at X, Y on the island's map: to the ticket whose dot is there, else to that spot, or the closest
+  // one where you can stand. From above you fly over; in 3D you are simply put down there.
+  function ldMapGo(m, X, Y){
+    const p=6, s=(m.w-2*p)/land.N, x=lclamp((X-m.x-p)/s,1.5,land.N-1.5), y=lclamp((Y-m.y-p)/s,1.5,land.N-1.5), me=rm.me; let n=null, bd=m.big ? (rmTouch()?16:9) : 4;
+    for (const q of rm.nodes.values()) if (q!==rm.carry && land.met.has(String(q.t.id))){ const d=Math.hypot(q.x/LT-x,q.y/LT-y)*s; if (d<bd){ bd=d; n=q; } }
+    rm.big=false; rm.path=rm.target=rm.hold=rm.snap=rm.dash=rm.sd=rm.faceTo=null; rm.jump=0; rm.walked=true;
+    if (n){ ldFly(n); return; }
+    let to=null; if (land.reach[(y|0)*land.N+(x|0)] && !ldBlocked(land,x,y,.3)) to=[x*LT,y*LT];
+    else { let d1=1e9; for (const k of land.tiles){ const a=k%land.N+.5, b=(k/land.N|0)+.5, d=Math.hypot(a-x,b-y); if (d<d1 && ldFree(a,b)){ d1=d; to=[a*LT,b*LT]; } } }
+    if (!to) return;
+    if (rmMode==='deep' || rmStill()){ rm.keys.clear(); Object.assign(me, { x:to[0], y:to[1], vx:0, vy:0 }); rm.jz=rm.jv=0; rm.trail.length=0; rm.eye=ldZ(me.x,me.y)+1.2; rm.cam.x=me.x; rm.cam.y=me.y-ldZ(me.x,me.y)*LT*LOB; land.place=null; land.saved=0; }
+    else rm.target={ x:to[0], y:to[1], far:true };
+    rmKick();
+  }
+  // a press on the canvas in Land or 3D; true when it was the map's
+  function ldMapPress(X, Y){
+    const m=ldMapAt(), on=!m.off && X>=m.x && X<=m.x+m.w && Y>=m.y && Y<=m.y+m.h; if (!rm.big && !on) return false; rm.mapTap=true;
+    if (!on) rm.big=false; else if (!rm.big && rmMapTiny()) rm.big=true; else ldMapGo(m, X, Y);
+    rmKick(); return true;
   }
   function ldSpawnMenu(x, y){
     openCtxMenu(x, y, [ { label:'A safe spot nearby', icon:'⌖', key:'b', fn:()=>ldRespawn('near') }, { label:'A random place', icon:'⤨', fn:()=>ldRespawn('random') }, { label:'Where the island began', icon:'⚑', fn:()=>ldRespawn('start') },
@@ -12554,7 +12590,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (document.pointerLockElement){ g.globalAlpha=.6; g.fillStyle=ink; g.beginPath(); g.arc(W/2,rm.cy,2,0,6.2832); g.fill(); }
     }
     // the map: only what you have uncovered
-    const m=ldMapAt(); $('#roam-view').classList.toggle('big-map', !!rm.big); if (!m.off){
+    const m=ldMapAt(); $('#roam-view').classList.toggle('big-map', !!rm.big); rmMapBtn(m); if (!m.off){
       g.globalAlpha=m.big?.97:.9; g.fillStyle=rmCol('var(--surface)'); g.beginPath(); g.roundRect(m.x,m.y,m.w,m.h,10); g.fill(); g.globalAlpha=1; g.strokeStyle=rmCol('var(--line)'); g.lineWidth=1; g.stroke();
       const p=6, s=(m.w-2*p)/land.N, X=x=>m.x+p+x/LT*s, Y=y=>m.y+p+y/LT*s; g.drawImage(land.mini,m.x+p,m.y+p,m.w-2*p,m.h-2*p);
       const r=m.big?3:1.3; for (const n of rm.nodes.values()) if (land.met.has(String(n.t.id))){ g.fillStyle=rmCol(rmHue(n.t)); g.beginPath(); g.arc(X(n.x),Y(n.y),r,0,6.2832); g.fill(); }
@@ -12793,8 +12829,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   const SK_OLDTX='color-mix(in srgb, var(--accent) 72%, var(--ink))';
   const skOld = t => { const d=(now()-(t.lastRead||t.createdAt||0))/DAY; return d>=90 ? 2 : d>=30 ? 1 : 0; };
   // ── the map of Sky ── a column for each constellation in the order A and D go, its cards from the bottom up
-  // in the order W goes. Notes unread for long are the large dots in the accent colour. Pressing a dot flies there;
-  // M, or a press beside the dots, makes the map large and small.
+  // in the order W goes. Notes unread for long are the large dots in the accent colour. A press flies to the card
+  // closest to it in that column; M, or the button at its corner, makes the map large and small.
   function skMapAt(){
     const N=sk.gs.length, W=rm.W, H=rm.H, touch=rmTouch(), slim=touch && W<620, big=!!rm.big; let most=1; for (const g of sk.gs) most=Math.max(most, g.ids.length);
     const g=$('#roam-view .rm-cv').getContext('2d'), m={ big, most, p:big?16:slim?5:9, top:0, low:0 }; if (!N || !W) return { off:true };
@@ -12811,12 +12847,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   const skInMap = (m, x, y) => !m.off && x>=m.x && x<=m.x+m.w && y>=m.y && y<=m.y+m.h;
   // the card whose dot is under a point of the map
   function skMapHit(m, x, y){
-    let b=null, bd=m.big ? (rmTouch()?20:14) : 7; const gi=Math.floor((x-m.x-m.p)/m.px); for (let k=Math.max(0,gi-1);k<=gi+1 && k<sk.gs.length;k++){ const ids=sk.gs[k].ids, i=Math.max(0, Math.min(ids.length-1, Math.round((m.y0-y)/m.py))), d=Math.hypot(m.X(k)-x, m.Y(i)-y); if (d<bd){ bd=d; b=rm.nodes.get(ids[i])||null; } }
-    return b;
+    if (m.off || y<m.y+m.top) return null;   // the key along the top
+    const gi=Math.max(0, Math.min(sk.gs.length-1, Math.floor((x-m.x-m.p)/m.px))), ids=sk.gs[gi].ids;
+    return rm.nodes.get(ids[Math.max(0, Math.min(ids.length-1, Math.round((m.y0-y)/m.py)))])||null;
   }
   function skMapBig(on=!rm.big){ rm.big=on && !!rm.nodes.size; sk.mh=null; rm.walked=true; rmBar(); rmKick(); }
   function skMapDraw(g, bg, sf, ln, ink, soft, amb){
-    const m=skMapAt(); if (m.off) return; const big=m.big, at=rm.nodes.get(sk.at), eye=sk.free ? rm.near : null, dot=(x,y,r)=>{ g.beginPath(); g.arc(x,y,r,0,6.2832); }; let n1=0, n2=0, n0=0;
+    const m=skMapAt(); rmMapBtn(m); if (m.off) return; const big=m.big, at=rm.nodes.get(sk.at), eye=sk.free ? rm.near : null, dot=(x,y,r)=>{ g.beginPath(); g.arc(x,y,r,0,6.2832); }; let n1=0, n2=0, n0=0;
     if (big){ g.globalAlpha=.55; g.fillStyle=bg; g.fillRect(0,0,rm.W,rm.H); }
     g.globalAlpha=big?.98:.92; g.fillStyle=sf; g.beginPath(); g.roundRect(m.x,m.y,m.w,m.h,big?14:8); g.fill(); g.globalAlpha=1; g.strokeStyle=ln; g.lineWidth=1; g.stroke();
     const here=(eye||at)?.gi;
@@ -12897,8 +12934,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const swipe=(dx,dy)=>skMove(Math.abs(dy)>=Math.abs(dx) ? (dy<0?'u':'d') : (dx<0?'r':'l'));   // up: on; sideways: the sky follows your finger
     const pair=()=>{ const [a,b]=[...two.values()]; return { x:(a.x+b.x)/2, y:(a.y+b.y)/2, d:Math.hypot(a.x-b.x,a.y-b.y)||1 }; };
     on('pointerdown', e=>{ if (e.pointerType==='mouse' && e.button!==0) return;
-      if (id==null && !two.size){ const q=at(e), m=skMapAt(); if (rm.big || skInMap(m,q.x,q.y)){   // the map
-        const n=skInMap(m,q.x,q.y) ? skMapHit(m,q.x,q.y) : null; if (n && (rm.big || !rmTouch() || rm.W>=620)){ skMapBig(false); skGo(n.gi,n.i); } else skMapBig(); return; } }
+      if (id==null && !two.size){ const q=at(e), m=skMapAt(); if (rm.big || skInMap(m,q.x,q.y)){ rm.mapTap=true;   // the map
+        if (!skInMap(m,q.x,q.y)) skMapBig(false); else if (!rm.big && rmMapTiny()) skMapBig(true); else { const n=skMapHit(m,q.x,q.y); if (n){ skMapBig(false); skGo(n.gi,n.i); } } return; } }
       if (e.pointerType!=='mouse') two.set(e.pointerId, at(e)); try{ cv.setPointerCapture(e.pointerId); }catch(_){ }
       if (two.size===2){ went=true; skGaze(true); return; }   // two fingers: look around, and spread them to come nearer
       if (id!=null) return; id=e.pointerId; p=at(e); went=false; far=vx=vy=0; pt=performance.now(); });
@@ -12933,7 +12970,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     on('pointerdown', e=>{ if (e.pointerType==='mouse' && e.button!==0) return; if (locked()){ if (rm.near){ ldUnlock(); rmOpen(rm.near); } return; } if (id!=null) return; id=e.pointerId; x=e.clientX; y=e.clientY; moved=0; try{ cv.setPointerCapture(id); }catch(_){ } });
     on('pointermove', e=>{ if (locked()){ if (!jolt(e)) look(e.movementX,e.movementY,.0022); return; } if (e.pointerId!==id) return; const dx=e.clientX-x, dy=e.clientY-y; moved+=Math.abs(dx)+Math.abs(dy); x=e.clientX; y=e.clientY; if (moved>5) look(dx,dy,e.pointerType==='mouse'?.0034:.0062); });
     const up=e=>{ if (e.pointerId!==id) return; id=null; if (moved>5 || e.type==='pointercancel') return;
-      const r=cv.getBoundingClientRect(), X=e.clientX-r.left, Y=e.clientY-r.top, m=ldMapAt(); if (rm.big || (!m.off && X>=m.x && X<=m.x+m.w && Y>=m.y && Y<=m.y+m.h)){ rm.big=!rm.big; rmKick(); return; }
+      const r=cv.getBoundingClientRect(), X=e.clientX-r.left, Y=e.clientY-r.top; if (ldMapPress(X, Y)) return;
       const n=rmHit(X,Y); if (n && n===rm.near) rmOpen(n); else if (n) ldGo(n.x,n.y,n); else if (e.pointerType==='mouse') ldLock(); };
     on('pointerup', up); on('pointercancel', up); on('wheel', e=>e.preventDefault(), { passive:false });
     document.addEventListener('pointerlockchange', ()=>{ since=performance.now(); avg=0; id=null; ldLookShow(); rmKick(); });
