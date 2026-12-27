@@ -5462,7 +5462,25 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 }
 .pf-h{ position:sticky; top:0; z-index:2; padding:9px 10px 7px; background:var(--surface); font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.05em; color:var(--ink-soft); }
 .pf-col .proj-pj .pd-lead{ flex:0 1 auto; letter-spacing:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.pf-h .pn-copy{ float:right; margin:-5px 0 -6px; padding:4px 9px; font-size:11px; letter-spacing:0; }
+.pf-h[data-big]{ display:flex; align-items:center; gap:6px; cursor:pointer; }
+.pf-h[data-big]:hover{ color:var(--ink); }
+.pf-h .pf-ht{ min-width:0; flex:1 1 auto; }
+.pf-h .pn-copy{ margin:-5px 0 -6px; padding:4px 9px; font-size:11px; letter-spacing:0; }
+.pf-big{ flex:0 0 auto; border:0; background:transparent; color:var(--muted); cursor:pointer; font:700 13px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:0; padding:5px 7px; margin:-6px -4px -6px 0; border-radius:6px; }
+.pf-big:hover, .pf-big:focus-visible{ color:var(--ink); background:var(--line); }
+@media (pointer:coarse){ .pf-big{ padding:9px 11px; margin:-10px -6px -10px 0; } }
+.proj-done-lbl .pd-last + .pf-big{ margin-left:4px; }
+/* one section over the whole full view: the others step aside, and the lines keep a readable length */
+.pf-cols[data-big]{ display:block; overflow:hidden; }
+.pf-cols[data-big] > .pf-col{ display:none; }
+.pf-cols[data-big] > .pf-col.on{ display:block; height:100%; box-sizing:border-box; overflow-y:auto; border:0; padding:0 max(0px, calc(50% - 460px)) 24px; }
+.pf-cols[data-big] .pf-h{ font-size:15px; padding:13px 10px 11px; }
+.pf-cols[data-big="done"] > .on > :not([data-sec="done"]), .pf-cols[data-big="tickets"] > .on > [data-sec="done"]{ display:none; }
+.pf-cols[data-big="done"] .proj-done{ border-bottom:0; }
+.pf-cols[data-big="done"] .proj-done-lbl{ position:sticky; top:0; z-index:2; margin:0 -9px; padding:12px 9px; background:var(--surface); font-size:13px; letter-spacing:.04em; }
+.pf-cols[data-big] .proj-done-row{ min-height:34px; }
+.pf-cols[data-big] .proj-done-row .pd-t1, .pf-cols[data-big] .proj-pj .proj-done-row .pj-t1{ font-size:15px; line-height:1.5; }
+.pf-cols[data-big] .pn-shut .pj-t1{ max-height:1.5em; }
 .pf-col .proj-body{ overflow:visible; }
 .pf-col .proj-body .card{ height:auto !important; min-height:calc(30px * var(--scale)); }
 .pf-col .proj-body .card .txt{ white-space:normal; overflow-wrap:anywhere; }
@@ -21877,7 +21895,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         const dLast=document.createElement('span'); dLast.className='pd-last';
         dLast.textContent='Latest '+dayStamp(doneList[0].completedAt);
         attachCalHover(dLast, doneList[0].completedAt, $('#proj-cal'), true);
-        dLbl.append(dLast);
+        dLbl.append(dLast); if (full) dLbl.append(projBigBtn('done'));
         dLbl.title='Tickets completed in this project — a permanent record, click to show/hide';
         dLbl.addEventListener('pointerdown', e=>e.stopPropagation());
         dLbl.onclick=e=>{ e.stopPropagation(); projDoneOpen[name]=!dOpen; renderProjects(); };
@@ -22075,7 +22093,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       }
       if (full){
         const col=(sec, title, ...els)=>{ const c=document.createElement('div'); c.className='pf-col'; c.dataset.sec=sec;
-          if (title){ const h=document.createElement('div'); h.className='pf-h'; h.textContent=title; const cp=els.map(x=>x && x._copy).find(Boolean); if (cp) h.append(cp); c.append(h); }
+          if (title){ const h=document.createElement('div'); h.className='pf-h'; h.append(Object.assign(document.createElement('span'), { className:'pf-ht', textContent:title })); const cp=els.map(x=>x && x._copy).find(Boolean); if (cp) h.append(cp); h.dataset.big=sec; h.append(projBigBtn(sec)); h.onclick=e=>{ if (!e.target.closest('button')) projBigSet(sec); }; c.append(h); }
           c.append(...els); return c; };
         const pf=document.createElement('div'); pf.className='pf-cols';
         doneWrap.dataset.sec='done';
@@ -22221,14 +22239,47 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       pcardEl.querySelector('[data-a="info"]').onclick=()=>openProjectDetail(pcardEl._name);
       pcardEl.querySelector('[data-a="view"]').onclick=()=>{ const n=pcardEl._name; closeProjCardPop(); showProjectInProjects(n); };
     }
-    pcardEl._name=name;
+    projBigEnd(); pcardEl._name=name;
     pcardEl.hidden=false;
     drawProjCardPop();
     if (sec) pcardEl.querySelector('[data-sec="'+sec+'"]')?.scrollIntoView({ block:'start' });
   }
   // A click on the title: the full view closes, and the project's card is left unfolded.
+  // One section of the full view over all of it: Tickets, Completed, Notes or Timeline. A click on its
+  // heading (for Completed, whose heading folds the list, on its ⛶) opens it; again, or Esc, goes back.
+  const PF_BIG={ tickets:'tickets', done:'completed tickets', notes:'notes', timeline:'timeline' };
+  function projBigBtn(sec){
+    const b=document.createElement('button'); b.type='button'; b.className='pf-big'; b.dataset.b=sec;
+    b.addEventListener('pointerdown', e=>e.stopPropagation()); b.onclick=e=>{ e.stopPropagation(); b.blur(); projBigSet(sec); };
+    return b;
+  }
+  const projBigFold = () => pcardEl._big==='done' ? projDoneOpen : pcardEl._big==='notes' ? projPjOpen : null;   // a folded list opens for it, and folds again after
+  function projBigEnd(){
+    if (!pcardEl?._big) return false;
+    const m=projBigFold(), was=pcardEl._bigWas; let redraw=false; if (m && was){ m[pcardEl._name]=false; redraw=true; }
+    pcardEl._big=pcardEl._bigWas=null; return redraw;
+  }
+  function projBigSet(sec){
+    const body=pcardEl.querySelector('.pcard-body'), els=()=>[...body.querySelectorAll('.pf-cols, .pf-col')];
+    if (pcardEl._big){
+      if (projBigEnd()) drawProjCardPop(); else projBigShow();
+      els().forEach((x,i)=>{ x.scrollTop=pcardEl._bigAt?.[i]||0; }); return;
+    }
+    pcardEl._bigAt=els().map(x=>x.scrollTop); pcardEl._big=sec;
+    const m=projBigFold(), shut=m && body.querySelector(sec==='done' ? '[data-sec="done"] > .proj-done-lbl.closed' : '[data-sec="notes"] > .proj-pj > .proj-done-lbl.closed');
+    if (shut){ pcardEl._bigWas=true; m[pcardEl._name]=true; drawProjCardPop(); } else projBigShow();
+    els().forEach(x=>{ x.scrollTop=0; });
+  }
+  function projBigShow(){
+    const pf=pcardEl.querySelector('.pf-cols'); if (!pf) return;
+    if (pcardEl._big==='done' && !pf.querySelector('[data-sec="done"] > .proj-done-lbl')) projBigEnd();   // nothing completed any more
+    const sec=pcardEl._big; if (sec) pf.dataset.big=sec; else delete pf.dataset.big;
+    for (const c of pf.children) c.classList.toggle('on', !!sec && c.dataset.sec===(sec==='done' ? 'tickets' : sec));
+    for (const b of pf.querySelectorAll('.pf-big')){ b.textContent=sec ? '✕' : '⛶'; b.title=sec ? 'Back to all sections  ( Esc )' : 'Show the '+PF_BIG[b.dataset.b]+' over the whole screen'; b.setAttribute('aria-label', b.title); }
+    for (const h of pf.querySelectorAll('.pf-h[data-big]')) h.title=sec ? 'Click to go back to all sections' : 'Click to show the '+PF_BIG[h.dataset.big]+' over the whole screen';
+  }
   function projFullToMedium(name){ closeProjCardPop(); unfoldProj(name); persist(); if (view==='proj') renderProjects(); }
-  function closeProjCardPop(){ if (pcardEl){ pcardEl.hidden=true; pcardEl._name=null; } }
+  function closeProjCardPop(){ if (pcardEl){ projBigEnd(); pcardEl.hidden=true; pcardEl._name=null; } }
   function drawProjCardPop(){
     if (!pcardOpen()) return;
     const name=pcardEl._name;
@@ -22237,7 +22288,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const body=pcardEl.querySelector('.pcard-body');
     // each column scrolls on its own (on a phone, the box around them): keep every place
     const sel='.pf-cols, .pf-col', keep = body._for===name ? [...body.querySelectorAll(sel)].map(x=>x.scrollTop) : [];
-    renderProjectsInto(body, name); body._for=name;
+    renderProjectsInto(body, name); body._for=name; projBigShow();
     [...body.querySelectorAll(sel)].forEach((x,i)=>{ if (keep[i]) x.scrollTop=keep[i]; });
   }
   // Esc closes the card when nothing sits over it
@@ -22245,7 +22296,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (e.key!=='Escape' || !pcardOpen() || topOverlay()!==pcardEl || !ctx.hidden || !ctxSub.hidden) return;
     const a=document.activeElement;
     if (a && pcardEl.contains(a) && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))){ a.blur(); e.preventDefault(); e.stopImmediatePropagation(); return; }
-    e.preventDefault(); e.stopImmediatePropagation(); closeProjCardPop();
+    e.preventDefault(); e.stopImmediatePropagation(); if (pcardEl._big) projBigSet(); else closeProjCardPop();
   }, true);
   // the projects to choose from, by rank; picking one opens its card
   function projCardMenu(x, y){
