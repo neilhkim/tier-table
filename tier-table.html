@@ -9632,7 +9632,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     go.onclick=()=>{
       const picked=rows.filter(r=>r.c.checked).map(r=>r.x), n=picked.length, out=[];
       for (const g of groups){
-        const txt=g.rows.filter(r=>r.c.checked).map(r=>g[2](r.x, picked));
+        const ticked=g.rows.filter(r=>r.c.checked); if (/^(Sampled|Finished|Fell)/.test(g[0])) ticked.reverse();   // these are listed newest first
+        const txt=ticked.map(r=>g[2](r.x, picked));
         if (txt.length) out.push((n>1 ? '=== '+g[0]+' ===\n\n' : '')+txt.join('\n\n---\n\n'));
       }
       navigator.clipboard.writeText(out.join('\n\n\n')).then(()=>{ close(); selToast('Copied '+n+' book'+(n===1?'':'s')); }, ()=>selToast('Could not copy'));
@@ -13914,7 +13915,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     for (const [k,l,t] of [['list','☰ List','One note per line'],['strip','⟷ Strip','Days left to right, with the notes made and edited on each — scroll sideways']]){
       const b=mkToggle(l, t, notesLayout===k, ()=>{ if (notesLayout===k) return; notesLayout=k; notesStripX=null; try{ localStorage.setItem('tier-table-notes-layout', k); }catch(_){ } renderNotesView(); });
       b.setAttribute('aria-pressed', String(notesLayout===k)); lay.append(b); }
-    tools.append(lay, tlBtn, markBtn, starBtn, sortSel, cpListBtn(()=>({ name:'Reference notes', items:cpRecs(cpShown(main, '.nv-item', findTask)) })), addBtn, skyBtn);
+    tools.append(lay, tlBtn, markBtn, starBtn, sortSel, cpListBtn(()=>({ name:'Reference notes', items:cpRecs(oldFirst(cpShown(main, '.nv-item', findTask), t=>t.createdAt)) })), addBtn, skyBtn);
     head.append(h,cnt);
     main.append(head);
     main.append(tools);
@@ -16315,12 +16316,20 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (arr.length && t-arr[arr.length-1] < 600000) arr[arr.length-1]=t; else arr.push(t);
   }, true);
   // ── copy a timeline to the clipboard as plain text ──
-  // It reads the timeline as it is drawn, so filters and the chosen order carry over. Folded
+  // It reads the timeline as it is drawn, so filters carry over; but the text always runs from the
+  // oldest to the newest, also when the screen shows the newest on top. Folded
   // text is copied too: an item keeps its hidden text in `_more`.
   // Example output:
   //   Wed, Dec 9, 2026
   //     9:30a ✓ Fix the login page
   //         the rest of its text
+  function tlOldFirst(days, itemsOf){
+    const min=el=>{ const m=/(\d{1,2}):(\d\d)\s*([ap])?/i.exec(el?.textContent||''); return m ? (m[3] ? +m[1]%12+(/p/i.test(m[3]) ? 12 : 0) : +m[1])*60+ +m[2] : null; };
+    const down=v=>{ v=v.filter(x=>x!=null); return v.length<2 || v[0]===v[v.length-1] ? null : v[0]>v[v.length-1]; };
+    const D=[...days], turn=down(D.map(d=>d.dataset.day || min(d.querySelector('.ptl-dot'))));
+    if (turn) D.reverse();
+    return D.map(d=>{ const its=[...itemsOf(d)], t=down(its.map(it=>min(it.querySelector('.ptl-time')))); return [d, (t ?? turn) ? its.reverse() : its]; });
+  }
   function timelineText(root, title){
     const out=title ? [title, ''] : [];
     // a ticket in it brings all that is on it, once; one with an entry of its own is not also
@@ -16332,9 +16341,9 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const tls=root.matches('.ptl, .tl') ? [root] : [...root.querySelectorAll('.ptl, .tl')].filter(x=>!x.parentElement.closest('.ptl, .tl'));
     for (const tl of tls){
       if (tl.classList.contains('tl')){   // the drawer strip: one column per day
-        for (const col of tl.querySelectorAll('.tl-day')){
+        for (const [col, cards] of tlOldFirst(tl.querySelectorAll('.tl-day'), d=>[...d.querySelectorAll('.tl-card')].reverse())){   // a day's stack has the latest on top
           out.push(dayLabel(col.dataset.day));
-          for (const c of col.querySelectorAll('.tl-card')){
+          for (const c of cards){
             const st=clean(c.querySelector('.st')?.textContent);
             out.push('  • '+clean(c.querySelector('.tx')?.textContent)+(st ? ' ('+st+')' : ''), ...deep(c._rec).map(x=>x && '      '+x));
           }
@@ -16342,13 +16351,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         }
         continue;
       }
-      for (const day of tl.querySelectorAll(':scope > .ptl-day')){
+      for (const [day, its] of tlOldFirst(tl.querySelectorAll(':scope > .ptl-day'), d=>d.querySelectorAll('.ptl-card > .ptl-item'))){
         const k=day.dataset.day;
         // a day's own timeline has no day rows: the circle holds the item's time instead
         const dot=day.querySelector('.ptl-dot');
         const dotTime = !k && dot?.querySelector('.m') ? clean(dot.querySelector('.d')?.textContent)+clean(dot.querySelector('.m')?.textContent) : '';
         if (k) out.push(dayLabel(k));
-        for (const it of day.querySelectorAll('.ptl-card > .ptl-item')){
+        for (const it of its){
           const line=it.querySelector('.ptl-line'); if (!line) continue;
           const tx=line.querySelector('.ptl-tx'), sup=tx?.querySelector('.tk-super');
           const text = sup ? clean(sup.textContent)+' — '+clean(tx.querySelector('.tk-under')?.textContent)
@@ -16387,7 +16396,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       b.addEventListener('pointerdown', e=>e.stopPropagation());
       b.onclick=e=>{ e.stopPropagation(); fn(b); }; w.append(b); };
     const text=()=>timelineText(getRoot(), getTitle && getTitle()) || '(empty)';
-    mk('⧉ Copy text', 'Copy this timeline to the clipboard as plain text, as it is shown now (filters and order included, folded text too)', b=>copyNoteText(b, text()));
+    mk('⧉ Copy text', 'Copy this timeline to the clipboard as plain text, with the filters shown now, oldest first, folded text too', b=>copyNoteText(b, text()));
     mk('⤓ .txt', 'Save the same text as a .txt file', ()=>downloadText(getTitle && getTitle(), text()));
     return w;
   }
@@ -22585,6 +22594,9 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // in full. Only a single text over LLM_MAX characters (about 20 pages) is cut, with a mark, e.g.
   //   ⟪+5000 more characters — ask me for the full brainstorm of "Move house"⟫
   const LLM_MAX=60000;
+  // Whatever is copied runs from the oldest to the newest, however the screen shows it. Lists here keep
+  // the newest on top, so one without a date falls among the oldest, and ties turn round too.
+  const oldFirst = (list, at=x=>x.at) => [...(list||[])].reverse().sort((a,b)=>(at(a)||0)-(at(b)||0));
   // a text as indented lines, with runs of blank lines made one
   function llmLines(text, what, pad='  '){
     const NL=String.fromCharCode(10), all=String(text||'').replace(/\r/g,'').trim();
@@ -22626,8 +22638,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const rest = body!=null ? body : all.slice(firstLine(all).length);
     if (rest.trim()) out.push(...llmLines(rest, 'text '+what, ''));
     if ((r.brain||'').trim()) out.push('Brainstorm:', ...llmLines(r.brain, 'brainstorm '+what));
-    for (const n of (r.notes||[])) if (noteFull(n)) out.push(...llmItem('- [note, '+dayStamp(n.at||r.createdAt||now())+'] ', noteFull(n), 'note '+what));
-    for (const l of (r.log||[])) if (l.done==null && String(l.text||'').trim()) out.push(...llmItem('- [log, '+dayStamp(l.at||now())+'] ', l.text, 'log line '+what));
+    for (const n of oldFirst(r.notes)) if (noteFull(n)) out.push(...llmItem('- [note, '+dayStamp(n.at||r.createdAt||now())+'] ', noteFull(n), 'note '+what));
+    for (const l of oldFirst(r.log)) if (l.done==null && String(l.text||'').trim()) out.push(...llmItem('- [log, '+dayStamp(l.at||now())+'] ', l.text, 'log line '+what));
     out=deepTake(out, seen);
     if (!noKids && deepLeft(seen)) out.push(...deepKids(r, seen));
     return out;
@@ -22635,7 +22647,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // what hangs under a ticket (daughters, notes, finished daughters) and is not in this copy yet
   function deepKids(r, seen){
     const out=[];
-    const kids=[...childrenOf(r.id), ...completed.filter(c=>c.parentId!=null && String(c.parentId)===String(r.id)), ...(r.log||[]).map(l=>l.done!=null && findDone(l.done))];
+    const kids=[...childrenOf(r.id), ...oldFirst(completed.filter(c=>c.parentId!=null && String(c.parentId)===String(r.id)), c=>c.completedAt), ...oldFirst(r.log).map(l=>l.done!=null && findDone(l.done))];
     for (const k of kids){
       if (!k || seen.has(String(k.id))) continue;
       out.push('- ['+recKind(k)+'] '+(firstLine(k.text)||'(untitled)'), ...deepText(k, seen).map(x=>x && '    '+x));
@@ -22698,8 +22710,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       out.push('- '+(t.text||'(untitled)')+'  ['+tags.join(', ')+']');
       const label='"'+(t.text||'untitled').slice(0,40)+'"';
       if ((t.brain||'').trim()) out.push('    Brainstorm:', ...llmLines(t.brain, 'brainstorm of ticket '+label, '      '));
-      for (const n of (t.notes||[])) if (noteFull(n)) out.push(...llmItem('    - [note, '+day(n.at)+'] ', noteFull(n), 'note on ticket '+label, '      '));
-      for (const l of (t.log||[])) if (l.done==null && String(l.text||'').trim()) out.push(...llmItem('    - [log, '+day(l.at)+'] ', l.text, 'log line on ticket '+label, '      '));
+      for (const n of oldFirst(t.notes)) if (noteFull(n)) out.push(...llmItem('    - [note, '+day(n.at)+'] ', noteFull(n), 'note on ticket '+label, '      '));
+      for (const l of oldFirst(t.log)) if (l.done==null && String(l.text||'').trim()) out.push(...llmItem('    - [log, '+day(l.at)+'] ', l.text, 'log line on ticket '+label, '      '));
       out.push(...deepKids(t, seen).map(x=>x && '    '+x));
     }
 
@@ -22709,8 +22721,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     for (const n of pjNotesOf(name)) notes.push({ text:n.text, at:n.createdAt, kind:'project note', rec:n });
     for (const n of hung) notes.push({ text:n.text, at:n.createdAt, kind:isPerm(n) ? 'reference note' : 'temp note', rec:n });
     if (notes.length){
-      out.push(''); out.push('Notes ('+notes.length+'):');
-      for (const n of notes){
+      out.push(''); out.push('Notes ('+notes.length+', oldest first):');
+      for (const n of oldFirst(notes)){
         out.push(...llmItem('- ['+n.kind+', '+day(n.at)+'] ', n.text, 'note of '+day(n.at)));
         if (n.rec) out.push(...deepText(n.rec, seen, { body:'' }).map(x=>x && '    '+x));
       }
@@ -22718,18 +22730,18 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
 
     // what got done, with what was written on it, and the project's own timeline lines
     if (doneList.length){
-      out.push(''); out.push('Completed tickets ('+doneList.length+', newest first):');
-      for (const x of doneList){
+      out.push(''); out.push('Completed tickets ('+doneList.length+', oldest first):');
+      for (const x of oldFirst(doneList, x=>x.completedAt)){
         const label='"'+(x.text||'untitled').slice(0,40)+'"';
         out.push('- '+day(x.completedAt)+'  '+(x.text||'(untitled)'));
         if ((x.brain||'').trim()) out.push('    Brainstorm:', ...llmLines(x.brain, 'brainstorm of '+label, '      '));
-        for (const n of (x.notes||[])) if (noteFull(n)) out.push(...llmItem('    - [note, '+day(n.at)+'] ', noteFull(n), 'note on '+label, '      '));
+        for (const n of oldFirst(x.notes)) if (noteFull(n)) out.push(...llmItem('    - [note, '+day(n.at)+'] ', noteFull(n), 'note on '+label, '      '));
         out.push(...deepKids(x, seen).map(z=>z && '    '+z));
       }
     }
-    const log=projTlLog(name).filter(l=>l.done==null && String(l.text||'').trim()).sort((a,b)=>(b.at||0)-(a.at||0));
+    const log=oldFirst(projTlLog(name).filter(l=>l.done==null && String(l.text||'').trim()));
     if (log.length){
-      out.push(''); out.push('Timeline lines ('+log.length+', newest first):');
+      out.push(''); out.push('Timeline lines ('+log.length+', oldest first):');
       for (const l of log) out.push(...llmItem('- '+day(l.at)+'  ', l.text, 'timeline line of '+day(l.at)));
     }
     return out.join(NL);
@@ -22742,14 +22754,14 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const seen=new Set(list.flatMap(p=>projectMembers(p.name).map(t=>String(t.id))));
     return lead+NL+NL+list.map(p=>projLLMText(p, seen)).join(NL+NL+'---'+NL+NL);
   }
-  // Only the notes of a project, for an LLM: those listed under Project notes, in that order, each in
-  // full with its subnotes. Nothing is cut, whatever its length.
+  // Only the notes of a project, for an LLM: those listed under Project notes, from the oldest to the newest,
+  // each in full with its subnotes. Nothing is cut, whatever its length.
   function projNotesLLM(name){
     const pt=projectTicketOf(findProject(name)), NL=String.fromCharCode(10), img=n=>(n.imgs||[]).length ? '(image)' : '';
-    const list=[...(pt ? (pt.notes||[]).filter(n=>!noteEmpty(n)) : []).map(n=>({ at:n.at, s:noteFull(n)||img(n) })),
-      ...pjNotesOf(name).map(n=>({ at:n.createdAt, s:[String(n.text||'').trim(), String(n.brain||'').trim(), ...(n.notes||[]).map(noteFull)].filter(Boolean).join(NL+NL) }))].map(x=>({ at:x.at, s:x.s||'(image)' }));
+    const list=oldFirst([...(pt ? (pt.notes||[]).filter(n=>!noteEmpty(n)) : []).map(n=>({ at:n.at, s:noteFull(n)||img(n) })),
+      ...pjNotesOf(name).map(n=>({ at:n.createdAt, s:[String(n.text||'').trim(), String(n.brain||'').trim(), ...(n.notes||[]).map(noteFull)].filter(Boolean).join(NL+NL) }))]).map(x=>({ at:x.at, s:x.s||'(image)' }));
     const one=list.length===1;
-    return { n:list.length, text:(one ? 'Below is the only note' : 'Below are all '+list.length+' notes')+' of my project "'+name+'", copied '+dayStamp(now())+'.'+NL+NL
+    return { n:list.length, text:(one ? 'Below is the only note' : 'Below are all '+list.length+' notes')+' of my project "'+name+'", copied '+dayStamp(now())+(one ? '' : ', oldest first')+'.'+NL+NL
       +list.map((x,i)=>'## Note '+(i+1)+(x.at ? ' ('+dayStamp(x.at)+')' : '')+NL+x.s).join(NL+NL) };
   }
   // One ticket as plain text for an LLM, like projLLMText: its fields, family, written text,
@@ -22779,16 +22791,16 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const kids=deepKids(t, seen);
     if (kids.length) out.push('', 'Daughters, and notes under it:', ...kids);
     if ((t.brain||'').trim()){ out.push(''); out.push('Brainstorm:'); out.push(...llmLines(t.brain, 'brainstorm of '+short)); }
-    const notes=(t.notes||[]).filter(noteFull);
+    const notes=oldFirst((t.notes||[]).filter(noteFull));
     if (notes.length){
       out.push(''); out.push('Notes ('+notes.length+'):');
       for (const n of notes) out.push(...llmItem('- ['+day(n.at)+'] ', noteFull(n), 'note of '+day(n.at)));
     }
-    // the ticket's own timeline lines and its history, newest first
+    // the ticket's own timeline lines and its history, oldest first
     const ev=[...(t.log||[]).filter(l=>String(l.text||'').trim()).map(l=>({ at:l.at, s:l.text })),
-      ...(t.history||[]).filter(h=>h.label).map(h=>({ at:h.t, s:h.label }))].sort((a,b)=>(b.at||0)-(a.at||0));
+      ...(t.history||[]).filter(h=>h.label).map(h=>({ at:h.t, s:h.label }))].sort((a,b)=>(a.at||0)-(b.at||0));
     if (ev.length){
-      out.push(''); out.push('History (newest first):');
+      out.push(''); out.push('History (oldest first):');
       for (const e of ev) out.push(...llmItem('- '+day(e.at)+'  ', e.s, 'history entry of '+day(e.at)));
     }
     return out.join(NL);
@@ -22819,11 +22831,11 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const at=p.completedAt||p.forgottenAt;
     return { pre:at ? dayStamp(at) : '', title:p.name+(at ? '' : ' — '+projProgress(p)+'%'+(p.due ? ' · due '+p.due : '')),
       full:seen=> at ? [...((p.dod||'').trim() ? ['Done when: '+p.dod.trim()] : []), ...((p.note||'').trim() ? [p.note.trim()] : []),
-          ...(p.ticket ? deepText(p.ticket, seen, { noKids:true }) : []), ...(p.pjNotes||[]).filter(n=>(n.text||'').trim()).map(n=>'- [note] '+n.text.trim())]
+          ...(p.ticket ? deepText(p.ticket, seen, { noKids:true }) : []), ...oldFirst((p.pjNotes||[]).filter(n=>(n.text||'').trim()), n=>n.createdAt).map(n=>'- [note] '+n.text.trim())]
         : projLLMText(p, seen).split('\n').slice(1) };
   }
   const cpRemind = m => ({ title:firstLine(m.text)||'(untitled)', full:()=>[...llmLines(String(m.text||'').trim().slice(firstLine(m.text).length), 'reminder', ''),
-    ...(m.notes||[]).filter(noteFull).flatMap(n=>llmItem('- [note] ', noteFull(n), 'note')), ...remLog(m).map(l=>'- ['+l.day+'] '+l.text.trim())] });
+    ...oldFirst((m.notes||[]).filter(noteFull)).flatMap(n=>llmItem('- [note] ', noteFull(n), 'note')), ...[...remLog(m)].sort((a,b)=>String(a.day).localeCompare(String(b.day))).map(l=>'- ['+l.day+'] '+l.text.trim())] });
   const cpRecur = q => cpRec(q, '', 'every '+(+q.every>1 ? q.every+' '+q.unit+'s' : q.unit)+(q.paused ? ' · paused' : ''));
   // "## Tier S (2)", then one line per item, or one block each with details
   function cpListText(name, items, full){
@@ -22857,9 +22869,9 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   const cpShown = (root, sel, find) => [...root.querySelectorAll(sel)].filter(el=>!el.hidden && el.offsetParent).map(el=>find(el.dataset.id)).filter(Boolean);
   // what a board row shows, as the row shows it
   const cpTierRow = key => ({ name:key==='BL' ? 'Backlog' : 'Tier '+key, items:cpRecs(tasks.filter(t=>boardKeyFor(t.tier)===key && passesFilter(t) && hasTitle(t)).sort((a,b)=>a.order-b.order)) });
-  const cpCompleted = () => ({ name:'Completed', items:cpRecs([...completed].filter(hasTitle).sort((a,b)=>(b.completedAt||0)-(a.completedAt||0)), x=>dayStamp(x.completedAt||0)) });
-  const cpForgotten = () => ({ name:'Forgotten', items:cpRecs([...forgotten].filter(hasTitle).sort((a,b)=>(b.forgottenAt||0)-(a.forgottenAt||0)), x=>x.forgottenAt ? dayStamp(x.forgottenAt) : '') });
-  const cpSomeday = () => ({ name:'Someday', items:cpRecs(someday.filter(hasTitle).reverse()) });
+  const cpCompleted = () => ({ name:'Completed', items:cpRecs(oldFirst(completed.filter(hasTitle), x=>x.completedAt), x=>dayStamp(x.completedAt||0)) });
+  const cpForgotten = () => ({ name:'Forgotten', items:cpRecs(oldFirst(forgotten.filter(hasTitle), x=>x.forgottenAt), x=>x.forgottenAt ? dayStamp(x.forgottenAt) : '') });
+  const cpSomeday = () => ({ name:'Someday', items:cpRecs(someday.filter(hasTitle)) });
   // Every list there is, whole: the toolbar's filters are left out of it.
   function cpAllLists(){
     const live=tasks.filter(t=>hasTitle(t) && !isNote(t) && !isProject(t)), byOrder=(a,b)=>a.order-b.order, flag=k=>live.filter(t=>(t.special||[]).includes(k));
@@ -22871,10 +22883,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         { name:'Upcoming', items:dated.map(x=>cpRec(x.t, x.d+' '+x.w)) }, { name:'About to forget', items:live.filter(t=>!t.forgetExempt && daysLeft(t)<=WARN_DAYS).sort((a,b)=>daysLeft(a)-daysLeft(b)).map(t=>cpRec(t, 'forgets '+dayStamp(now()+daysLeft(t)*DAY))) },
         L('Action defined', live.filter(t=>t.action==='defined')), L('Action undefined', live.filter(t=>t.action==='undefined'))]],
       ['Put away', [cpSomeday(), cpForgotten(), cpCompleted()]],
-      ['Every ticket ever made', [{ name:'Created', items:createdItems().filter(hasTitle).sort((a,b)=>b.createdAt-a.createdAt).map(x=>cpRec(x, dayStamp(x.createdAt), createdStatus(x))) }]],
-      ['Projects', [{ name:'Open projects', items:projects.map(cpProj) }, { name:'Completed projects', items:completedProjects.map(cpProj) }, { name:'Forgotten projects', items:forgottenProjects.map(cpProj) }]],
-      ['Notes and routines', [L('Reference notes', tasks.filter(t=>isPerm(t) && hasTitle(t))), L('Project notes', tasks.filter(t=>isPJ(t) && hasTitle(t))),
-        L('Temp notes', tasks.filter(t=>t.kind==='note' && hasTitle(t))), { name:'Reminders', items:liveReminders().map(cpRemind) }, { name:'Recurring', items:recurring.map(cpRecur) }]],
+      ['Every ticket ever made', [{ name:'Created', items:oldFirst(createdItems().filter(hasTitle), x=>x.createdAt).map(x=>cpRec(x, dayStamp(x.createdAt), createdStatus(x))) }]],
+      ['Projects', [{ name:'Open projects', items:projects.map(cpProj) }, { name:'Completed projects', items:oldFirst(completedProjects, p=>p.completedAt).map(cpProj) }, { name:'Forgotten projects', items:oldFirst(forgottenProjects, p=>p.forgottenAt).map(cpProj) }]],
+      ['Notes and routines', [L('Reference notes', oldFirst(tasks.filter(t=>isPerm(t) && hasTitle(t)), t=>t.createdAt)), L('Project notes', oldFirst(tasks.filter(t=>isPJ(t) && hasTitle(t)), t=>t.createdAt)),
+        L('Temp notes', oldFirst(tasks.filter(t=>t.kind==='note' && hasTitle(t)), t=>t.createdAt)), { name:'Reminders', items:liveReminders().map(cpRemind) }, { name:'Recurring', items:recurring.map(cpRecur) }]],
     ].map(([g, ls])=>[g, ls.filter(l=>l.items.length)]).filter(g=>g[1].length);
   }
   // Tick any lists and copy them as one text. It opens with every active ticket ticked.
@@ -36699,7 +36711,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         calPanelInit(doneCal, newestB||null, 'Created', { heat:heatFor(src, x=>x.createdAt, 'added') });
         src=withListGraph(src, x=>x.createdAt, 'Added to backlog');
       }
-      drawerShown=cpRecs(src, drawerMode==='backlog' ? x=>dayStamp(x.createdAt||0) : null);
+      drawerShown=drawerMode==='backlog' ? cpRecs(oldFirst(src, x=>x.createdAt), x=>dayStamp(x.createdAt||0)) : cpRecs(src);
       if (!src.length){ listEl.insertAdjacentHTML('beforeend','<div class="list-empty">'+(drawerMode==='tier'?'No tickets in this tier.':listSel?'Nothing added here.':'Backlog is empty.')+'</div>'); return; }
       if (drawerMode==='backlog' && drawerTimeline){ listEl.append(renderTimeline(src, x=>x.createdAt, x=>openDetailFromDrawer(x), x=>x.category||'')); return; }
       for (const x of src){
@@ -36843,7 +36855,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       const src=applyShuffle(completedInRange()
         .filter(x=>!q||fuzzyHas(x.text, q)||fuzzyHas(x.doneNote, q))
         .sort((a,b)=>(b.completedAt||0)-(a.completedAt||0)));
-      drawerShown=cpRecs(src, x=>dayStamp(x.completedAt||0));
+      drawerShown=cpRecs(oldFirst(src, x=>x.completedAt), x=>dayStamp(x.completedAt||0));
       // calendar (rail) and graph (top of the list) are both always on; they drive the list
       calPanels.delete(doneCal);
       const filtered=completedFiltered();
@@ -36955,7 +36967,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     }
     if (drawerMode==='completed-projects'){
       const src=completedProjects.filter(p=>!q||fuzzyHas(p.name, q)||fuzzyHas(p.note, q)||(p.pjNotes||[]).some(n=>fuzzyHas(n.text, q)));
-      drawerShown=src.map(cpProj);
+      drawerShown=oldFirst(src, p=>p.completedAt).map(cpProj);
       const newestCP=src.reduce((m,p)=>Math.max(m, p.completedAt||0), 0);
       // ticked records draw their runs; the calendar opens on the month the last-ticked one began
       const cpCal=()=>{
@@ -37021,7 +37033,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       return;
     }
     if (drawerMode==='forgotten-projects'){
-      const src=forgottenProjects.filter(p=>!q||fuzzyHas(p.name, q)||fuzzyHas(p.note, q)); drawerShown=src.map(cpProj);
+      const src=forgottenProjects.filter(p=>!q||fuzzyHas(p.name, q)||fuzzyHas(p.note, q)); drawerShown=oldFirst(src, p=>p.forgottenAt).map(cpProj);
       const newestFP=src.reduce((m,p)=>Math.max(m, p.forgottenAt||0), 0);
       calPanelInit(doneCal, newestFP||null, 'Forgotten');
       if (!src.length){ listEl.innerHTML='<div class="list-empty">No forgotten projects.</div>'; return; }
@@ -37053,7 +37065,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (drawerMode==='created'){
       let src=applyShuffle(createdItems().filter(x=>!q||fuzzyHas(x.text, q)).sort((a,b)=>b.createdAt-a.createdAt));
       calPanelInit(doneCal, src.length?src[0].createdAt:null, 'Created', { heat:heatFor(src, x=>x.createdAt, 'created') });
-      src=withListGraph(src, x=>x.createdAt, 'Created'); drawerShown=src.map(x=>cpRec(x, dayStamp(x.createdAt), createdStatus(x)));
+      src=withListGraph(src, x=>x.createdAt, 'Created'); drawerShown=oldFirst(src, x=>x.createdAt).map(x=>cpRec(x, dayStamp(x.createdAt), createdStatus(x)));
       const openIt=x=>{ const st=createdStatus(x); if (st==='live'||st==='someday') openDetailFromDrawer(x); else openDetailFromDrawer(x,{readonly:true}); };
       if (!src.length){ listEl.insertAdjacentHTML('beforeend','<div class="list-empty">No tickets match.</div>'); return; }
       if (drawerTimeline){ listEl.append(renderTimeline(src, x=>x.createdAt, openIt, createdStatus)); return; }
@@ -37092,7 +37104,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       heat: dk=>{ const n=perDay.get(dk)||0; return { lvl:heatLevel(n,maxDay), title:dayLabel(dk)+' — '+(n?n+' forgotten':'nothing forgotten') }; },
     } : null);
     if (drawerMode==='forgotten') src=withListGraph(src, x=>x.forgottenAt, 'Forgotten');
-    drawerShown=cpRecs(src, x=>x.forgottenAt ? dayStamp(x.forgottenAt) : '');
+    drawerShown=cpRecs(oldFirst(src, x=>x.forgottenAt), x=>x.forgottenAt ? dayStamp(x.forgottenAt) : '');
     if (!src.length){ listEl.insertAdjacentHTML('beforeend', `<div class="list-empty">Nothing ${drawerMode} ${listSel?'here':'yet'}.</div>`); return; }
     if (drawerTimeline && drawerMode==='forgotten'){
       listEl.append(renderTimeline(src, x=>x.forgottenAt, x=>openDetailFromDrawer(x,{readonly:true}), x=>x.tier?'Tier '+x.tier:'Backlog', forgottenMenu));
