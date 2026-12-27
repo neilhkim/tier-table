@@ -196,6 +196,7 @@
   #roam-view .rm-stick.on{ border-color:var(--v-roam); } #roam-view .rm-stick.on .rm-knob{ opacity:1; transition:opacity .16s; }
   #roam-view .rm-pad{ right:14px; grid-template-columns:repeat(3,56px); gap:9px 8px; transition:opacity .16s; }
   #roam-view .rm-pad.off{ opacity:.38; }
+  #roam-view .rm-leap{ display:none; position:absolute; right:14px; bottom:calc(232px + env(safe-area-inset-bottom, 0px)); gap:8px; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
   #roam-view .rm-pb{ width:56px; height:56px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--surface); color:var(--ink); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; cursor:pointer; touch-action:none; -webkit-tap-highlight-color:transparent; }
   #roam-view .rm-pb i{ font:600 17px/1 ui-sans-serif,system-ui,sans-serif; } #roam-view .rm-pb span{ font:600 9.5px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); white-space:nowrap; }
   #roam-view .rm-pb.on{ background:var(--surface-2); transform:scale(.94); }
@@ -204,7 +205,7 @@
   #roam-view .rm-cap.held{ border-color:var(--tier); }
   @media (max-width:620px){ #roam-view .rm-del{ display:none; } #roam-view .rm-cap{ flex-wrap:wrap; } #roam-view .rm-cap-tx{ flex:1 1 100%; } #roam-view .rm-cap button{ padding:7px 11px; } body.floatview #cat-undo{ bottom:140px; } #roam-view .rm-bar{ left:8px; right:48px; top:8px; gap:6px; } #roam-view .rm-lay button{ padding:8px 7px; font-size:11.5px; } #roam-view .rm-hint{ bottom:140px; } }
   @media (pointer:coarse){
-    #roam-view .rm-stick{ display:flex; } #roam-view .rm-pad{ display:grid; }
+    #roam-view .rm-stick{ display:flex; } #roam-view .rm-pad{ display:grid; } #roam-view.in-land .rm-leap{ display:flex; } #roam-view.in-land .rm-hint{ bottom:calc(302px + env(safe-area-inset-bottom, 0px)); } #roam-view.big-map .rm-leap{ visibility:hidden; }
     #roam-view .rm-cap button{ display:none; }
     #roam-view .rm-cap{ width:max-content; max-width:calc(100% - 24px); padding-top:8px; padding-bottom:8px; }
     #roam-view .rm-cap-t{ -webkit-line-clamp:1; }
@@ -11151,7 +11152,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function rmBar(){ const root=$('#roam-view'); root.classList.toggle('in-land', inLand()); root.classList.toggle('in-deep', rmMode==='deep'); root.classList.toggle('in-sky', inSky()); root.classList.toggle('sky-notes', inSky() && rmNotes); root.querySelectorAll('.rm-what button').forEach(b=>{ const on=(b.dataset.w==='n')===rmNotes; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); root.querySelectorAll('.rm-mode button').forEach(b=>{ const on=b.dataset.m===rmMode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     document.querySelectorAll('#roam-view .rm-sort [data-k]').forEach(b=>{ const on=b.dataset.k===rmLayout; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     const w=$('#roam-view .rm-wan'); w.classList.toggle('on', rmWander); w.setAttribute('aria-pressed', rmWander);
-    const tm=$('#roam-view .rm-time'); tm.hidden=!rmWander; tm.textContent=rm.paused ? 'Resume' : 'Pause'; tm.title=(rm.paused ? 'Let the tickets walk on' : 'Stop every ticket where it stands')+'  ( Space )'; tm.classList.toggle('on', !!rm.paused);
+    const tm=$('#roam-view .rm-time'); tm.hidden=!rmWander; tm.textContent=rm.paused ? 'Resume' : 'Pause'; tm.title=(rm.paused ? 'Let the tickets walk on' : 'Stop every ticket where it stands')+(inLand() ? '  ( P )' : '  ( Space )'); tm.classList.toggle('on', !!rm.paused);
     const hid=$('#roam-view .rm-hid'), gone=rm.gone.size ? roamPool().filter(t=>rm.gone.has(t.id)).length : 0; hid.hidden=!gone; hid.textContent=gone+' hidden · Show';
     const i=RM_GAPS.indexOf(rmGap), [a,z]=document.querySelectorAll('#roam-view .rm-gap button'); a.disabled=i===0; z.disabled=i===RM_GAPS.length-1; }
   // Hide the ticket beside you from Explore only: the ticket itself is not touched, and is on every
@@ -11238,11 +11239,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // the keys and the hint for the way you are exploring
   function rmHints(){
     const box=$('#roam-view .rm-keys'), el=(t,c,x)=>{ const e=document.createElement(t); if (c) e.className=c; if (x!=null) e.textContent=x; return e; }, deep=rmMode==='deep', L=inLand(), Y=inSky(); box.replaceChildren();
-    const rows=Y ? [[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside'],[['←','→'],'turn (or H L, or drag)'],[['Click'],'look with the mouse, Esc to stop']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
-      [['Shift'],'run'],[['↵'],'open'],[['F'],'pick up · put down'],[['C'],'complete'],[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['M'],'tickets wander'],[['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),...(L ? [[['Click map'],'see it large']] : []),[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']];
+    const rows=Y ? [[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['Mouse'],'look around · Esc lets it go, a click takes it back']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
+      [['Shift'],'run'],...(L ? [[['W','W'],'dash: tap any direction twice'],[['Space'],'jump']] : []),[['↵'],'open'],[['F'],'pick up · put down'],[['C'],'complete'],[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['M'],'tickets wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),...(L ? [[['Click map'],'see it large']] : []),[['1','2','3','4'],'rooms · land · 3D · sky'],[['E'],'leave · come back']];
     for (const [ks,l] of rows){ const row=el('div','rm-key'); for (const k of ks) row.append(el('kbd','',k)); row.append(el('span','',l)); box.append(row); }
-    $('#roam-view .rm-hint').textContent = Y && rmNotes ? (rmTouch() ? 'Swipe up for the next note, sideways for another category. ' : 'W or ↑ flies to the next note, A and D to another category. ')+'The ones read longest ago come first; stopping at one for a moment counts as reading it.' : Y ? (rmTouch() ? 'Swipe up for the next card, sideways for another constellation. Or use the dial, or tap a card.' : 'W or ↑ flies to the next card, S or ↓ back, A and D to another constellation. Hold to keep flying. Enter opens the card.') : rmTouch() ? (deep ? 'Push the dial up to walk and sideways to turn. Drag the view to look around.' : L ? 'Walk with the dial, and see whom you come across.' : 'Walk with the dial, or tap a ticket to go to it.')
-      : deep ? 'W A S D to walk, arrows or a drag to look around, Shift to run. Enter opens the ticket beside you.' : L ? 'Walk with the arrow keys, WASD or HJKL, and see whom you come across. Enter opens the ticket beside you.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.';
+    $('#roam-view .rm-hint').textContent = Y && rmNotes ? (rmTouch() ? 'Swipe up for the next note, sideways for another category. ' : 'W or ↑ flies to the next note, A and D to another category. ')+'The ones read longest ago come first; stopping at one for a moment counts as reading it.' : Y ? (rmTouch() ? 'Swipe up for the next card, sideways for another constellation. Or use the dial, or tap a card.' : 'W or ↑ flies to the next card, S or ↓ back, A and D to another constellation. Hold to keep flying. Enter opens the card.') : rmTouch() ? (deep ? 'Walk and step aside with the dial, push it all the way to run. Drag the view to look around.' : L ? 'Walk with the dial, and see whom you come across.' : 'Walk with the dial, or tap a ticket to go to it.')
+      : deep ? 'W A S D to walk and step aside, the mouse to look around, Shift to run, Space to jump, two quick taps to dash. Enter opens the ticket beside you.' : L ? 'Walk with the arrow keys, WASD or HJKL, Shift to run, Space to jump, two quick taps to dash. Enter opens the ticket beside you.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.';
   }
   function renderRoam(){
     showViewContainer('roam');
@@ -11548,8 +11549,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       b.addEventListener('touchend', e=>e.preventDefault(), { passive:false });   // no click after it, which would land on whatever just opened
       b.onclick=go; pad.append(b);
     }
-    for (const el of [st, pad]) el.addEventListener('contextmenu', e=>e.preventDefault());
-    root.append(st, pad);
+    const leap=mk('div','rm-leap');
+    for (const [ic,l,fn] of [['»','Dash',()=>ldDash()],['⤒','Jump',ldJump]]){ const b=mk('button','rm-pb'); b.type='button'; b.setAttribute('aria-label', l); b.append(mk('i','',ic), mk('span','',l));
+      b.addEventListener('pointerdown', e=>{ e.preventDefault(); b.classList.add('on'); fn(); }); for (const t of ['pointerup','pointercancel','pointerleave']) b.addEventListener(t, ()=>b.classList.remove('on')); b.addEventListener('touchend', e=>e.preventDefault(), { passive:false }); leap.append(b); }
+    for (const el of [st, pad, leap]) el.addEventListener('contextmenu', e=>e.preventDefault());
+    root.append(st, pad, leap);
   }
   function rmPointer(cv){
     const at=new Map(); let pinch=null;
@@ -11593,21 +11597,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Arrows, WASD and HJKL (by key position, so any keyboard language) walk; Enter opens. A key after g,
   // a hint letter or a mark is not taken, and nothing is while a sheet is open or a field has the caret.
   const RM_KEYS={ ArrowUp:'u', KeyW:'u', ArrowDown:'d', KeyS:'d', ArrowLeft:'l', KeyA:'l', ArrowRight:'r', KeyD:'r', KeyK:'u', KeyJ:'d', KeyH:'l', KeyL:'r' };
-  const RM_TURN={ ArrowLeft:'tl', KeyH:'tl', ArrowRight:'tr', KeyL:'tr' };   // in 3D these turn you
   window.addEventListener('keydown', e=>{
     if (view!=='roam' || !rm.built) return;
     if (e.key==='Shift') rm.fast=true;
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    const Y=inSky(), d=(rmMode==='deep' && RM_TURN[e.code]) || RM_KEYS[e.code] || (Y && e.code==='Space' ? (e.shiftKey?'d':'u') : null), act=e.shiftKey || (Y && /^Key[MF]$/.test(e.code)) ? null : { Digit1:'rooms', Digit2:'land', Digit3:'deep', Digit4:'sky', KeyC:'done', KeyX:'del', Delete:'del', KeyZ:'undo', KeyM:'wander', KeyF:'carry', KeyQ:'hide', ...(Y && { KeyN:'what' }), Space:'time', Escape:rm.carry ? 'cancel' : rm.big ? 'map' : null }[e.code]; if (!d && !act && e.key!=='Enter') return;
+    const Y=inSky(), G=inLand(), d=RM_KEYS[e.code] || (Y && e.code==='Space' ? (e.shiftKey?'d':'u') : null), act=G && e.code==='Space' ? 'jump' : e.shiftKey || (Y && /^Key[MF]$/.test(e.code)) ? null : { Digit1:'rooms', Digit2:'land', Digit3:'deep', Digit4:'sky', KeyC:'done', KeyX:'del', Delete:'del', KeyZ:'undo', KeyM:'wander', KeyF:'carry', KeyQ:'hide', ...(Y && { KeyN:'what' }), KeyP:'time', Space:'time', Escape:rm.carry ? 'cancel' : rm.big ? 'map' : null }[e.code]; if (!d && !act && e.key!=='Enter') return;
     const el=document.activeElement;
     if (kbTyping(el) || kbSheetOpen() || kbHints || kbSemi || kbMarkPend || $('#gm-ov') || (kbG && Date.now()-kbG<KB_G_MS)) return;
     if (d && e.code==='Space' && el?.closest('button, a, [role="button"]')) return;
-    if (d){ e.preventDefault(); e.stopImmediatePropagation(); rm.keys.add(d); rm.fast=e.shiftKey; if (Y && !e.repeat){ skMove(d); sk.hold={ d, t:performance.now()+260 }; } rmKick(); return; }
-    if (act==='time' && el?.closest('button, a, [role="button"]')) return;   // Space presses a focused button
-    if (act){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) /^(rooms|land|deep|sky)$/.test(act) ? rmSetMode(act) : act==='what' ? skWhat(!rmNotes) : act==='map' ? (rm.big=false, rmKick()) : act==='carry' ? rmCarry() : act==='hide' ? rmHide() : act==='time' ? rmTime() : act==='cancel' ? rmPut(true) : act==='wander' ? rmSetWander(!rmWander) : act==='undo' ? rmUndo() : rmAct(act); return; }
+    if (d){ e.preventDefault(); e.stopImmediatePropagation(); rm.keys.add(d); rm.fast=e.shiftKey; if (G && !e.repeat) ldTap(d); if (Y && !e.repeat){ skMove(d); sk.hold={ d, t:performance.now()+260 }; } rmKick(); return; }
+    if ((act==='jump' || (act==='time' && e.code==='Space')) && el?.closest('button, a, [role="button"]')) return;   // Space presses a focused button
+    if (act){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) /^(rooms|land|deep|sky)$/.test(act) ? rmSetMode(act) : act==='what' ? skWhat(!rmNotes) : act==='map' ? (rm.big=false, rmKick()) : act==='carry' ? rmCarry() : act==='hide' ? rmHide() : act==='jump' ? ldJump() : act==='time' ? rmTime() : act==='cancel' ? rmPut(true) : act==='wander' ? rmSetWander(!rmWander) : act==='undo' ? rmUndo() : rmAct(act); return; }
     if (rm.near && !e.repeat && !el?.closest('button, a, [role="button"]')){ e.preventDefault(); e.stopImmediatePropagation(); rmOpen(rm.near); }
   }, true);
-  window.addEventListener('keyup', e=>{ if (e.key==='Shift') rm.fast=false; const d=RM_KEYS[e.code]; if (d) rm.keys.delete(d); if (RM_TURN[e.code]) rm.keys.delete(RM_TURN[e.code]); if (e.code==='Space'){ rm.keys.delete('u'); rm.keys.delete('d'); } }, true);
+  window.addEventListener('keyup', e=>{ if (e.key==='Shift') rm.fast=false; const d=RM_KEYS[e.code]; if (d) rm.keys.delete(d); if (e.code==='Space'){ rm.keys.delete('u'); rm.keys.delete('d'); } }, true);
   window.addEventListener('blur', ()=>{ rm.keys.clear(); rm.fast=false; });
   window.addEventListener('pagehide', ()=>{ if (rm.inLand) ldSave(); });
 
@@ -11842,10 +11845,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if ((m==='land' || m==='deep') && !ldGLOk()){ selToast('This browser cannot draw the land (it has no WebGL)'); return; }
     if (inLand()) ldSave();
     const kind=x=>x==='deep' ? 'land' : x; if (kind(m)!==kind(rmMode)){ rm.nodes.clear(); rm.near=rm.hover=rm.carry=null; rm.trail.length=0; rm.puffs.length=0; rm.tw=0; rm.inLand=sk.on=false; $('#roam-view .rm-cv').style.cursor=''; }
-    rmMode=m; rmSave(); rm.target=rm.path=rm.hold=null; rm.keys.clear(); rm.big=false; ldUnlock(); rm.walked=false; $('#roam-view .rm-hint').classList.remove('off');
-    rmBar(); rmHints(); rmArrange(); rmKick();
+    rmMode=m; rmSave(); rm.target=rm.path=rm.hold=null; rm.keys.clear(); rm.big=false; ldUnlock(); rm.relock=false; rm.walked=false; rm.snap=rm.dash=rm.sd=null; rm.jz=rm.jv=rm.jump=0; $('#roam-view .rm-hint').classList.remove('off');
+    rmBar(); rmHints(); rmArrange(); rmKick(); if (m==='deep') ldLock();
   }
-  const ldUnlock = () => { if (document.pointerLockElement) document.exitPointerLock(); };
+  const ldUnlock = () => { if (document.pointerLockElement){ rm.relock=true; document.exitPointerLock(); } };
   function ldNew(){
     ldSave(); let was=null; try{ was=localStorage.getItem(LD_KEY); localStorage.removeItem(LD_KEY); }catch(_){ }
     land=null; rm.inLand=false; rmArrange(); ldSave(); rmKick();
@@ -11878,7 +11881,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const bg=num(bgs), light=bg[0]+bg[1]+bg[2]>1.5, mix=(h,k)=>{ const c=hex(h); return bg.map((v,i)=>v+(c[i]-v)*k); }, g=light?.5:.36, o=light?.86:.62;
     LG.light=light;
     LG.pal=[bg, mix('#3f6d9c',g*1.05), mix('#5f93bd',g), mix('#d9c08a',g*1.05), mix('#86ad74',g*.92), mix('#9fb873',g*.92), mix('#c0b77c',g*.92), mix('#a49cab',g*1.05), mix('#dcd8e6',g*1.25), mix('#5d8f69',g), mix('#d8b888',g*1.25), light?[.2,.22,.3]:[1,1,1],
-      light?mix('#cfe0ea',.85):mix('#5d6f96',.36), light?mix('#8fb6d2',.8):mix('#2b3350',.5), mix('#5f9a72',o), mix('#93b56a',o), mix('#8a6a4e',o), mix('#e3d6bf',o), mix('#cf7f68',o), mix('#7f92bd',o), mix('#d3ac62',o), mix('#a7a3b3',o), mix('#e8904a',.95), light?mix('#5c6478',.75):mix('#14161d',.8)];
+      light?mix('#d6e6ef',.88):mix('#6d7fb2',.42), light?mix('#5b9fd8',.9):mix('#10183c',.82), mix('#5f9a72',o), mix('#93b56a',o), mix('#8a6a4e',o), mix('#e3d6bf',o), mix('#cf7f68',o), mix('#7f92bd',o), mix('#d3ac62',o), mix('#a7a3b3',o), mix('#e8904a',.95), light?mix('#5c6478',.75):mix('#14161d',.8)];
+    LG.sk=light ? [mix('#a5cdea',.92), mix('#ffe0b4',.9)] : [mix('#33447f',.62), mix('#c08a86',.72)];   // the sky half way up, and low by the sun or moon
     LG.lit=light?[.95,.68,.25]:[.96,.76,.42];
     if (land) ldMini(0,0,land.N-1,land.N-1);
   }
@@ -11900,7 +11904,23 @@ precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3
   const LS_VS=`#version 300 es
 precision highp float; out vec2 v; void main(){ v=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); gl_Position=vec4(v,.9999,1.); }`;
   const LS_FS=`#version 300 es
-precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 o; void main(){ o=vec4(mix(uA,uB,smoothstep(.02,.75,v.y*uK.x+uK.y)),1.); }`;
+precision highp float; in vec2 v; uniform vec3 uA,uB,uM,uG,uBg,uF,uR,uU; uniform vec4 uP; uniform float uT,uL; out vec4 o;
+float h1(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
+float n2(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1(vec3(i,7.)),h1(vec3(i+vec2(1.,0.),7.)),f.x),mix(h1(vec3(i+vec2(0.,1.),7.)),h1(vec3(i+1.,7.)),f.x),f.y); }
+float fb(vec2 p){ float s=0.,a=.5; for(int i=0;i<5;i++){ s+=a*n2(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=.5; } return s; }
+void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.y,0.); vec3 S=normalize(vec3(-.55,.27,.35)); float a=acos(clamp(dot(d,S),-1.,1.)), up=smoothstep(.0,.07,y);
+ vec3 c=mix(uA,uM,smoothstep(0.,.3,y)); c=mix(c,uB,smoothstep(.18,.85,y));
+ float az=max(0.,dot(normalize(d.xz+1e-5),normalize(S.xz))); c=mix(c,uG,az*az*az*exp(-y*5.)*up*.6);
+ vec2 p=d.xz/(d.y+.14)*1.05+uT*vec2(.014,.006); float k=fb(p), k2=fb(p+normalize(S.xz)*.16), cl=smoothstep(.5,.78,k)*smoothstep(.03,.22,y), sh=clamp(.55+(k-k2)*3.2,0.,1.);
+ if(uL<.5){
+  float w=dot(d,normalize(vec3(.42,.5,-.76))), mw=exp(-w*w*11.)*(.35+.9*fb(d.xz*3.+d.y*2.)); c+=vec3(.30,.33,.56)*mw*.34*smoothstep(.08,.5,y);
+  for(int j=0;j<2;j++){ float R=j==0?64.:120.; vec3 q=d*R,i=floor(q); float r=h1(i+float(j)*31.), th=j==0?.93:.9; if(r>th){ vec3 s=normalize(i+.25+.5*vec3(h1(i+1.3),h1(i+2.7),h1(i+4.1))); float b=(r-th)/(1.-th), l=length(d-s)*R, z=j==0?.09+.10*b*b:.13; c+=mix(vec3(1.,.86,.72),vec3(.78,.87,1.),h1(i+9.))*smoothstep(z,z*.25,l)*(j==0?.45+.55*b:.32)*(.8+.2*sin(uT*(1.5+3.*b)+r*400.))*smoothstep(.03,.25,y)*(1.-cl*.85); } }
+  c+=vec3(.55,.6,.8)*exp(-a*7.)*.16; float m=smoothstep(.058,.0555,a); vec2 u=vec2(dot(d,normalize(cross(S,vec3(0.,1.,0.)))),d.y-S.y)*46.; c=mix(c,vec3(.95,.93,.86)*(.80+.2*smoothstep(.3,.62,fb(u+3.))),m);
+  c=mix(c,mix(uB*1.15,mix(uA,uG,.25)*1.35,sh),cl*.62);
+ } else {
+  c+=vec3(1.,.9,.7)*exp(-a*6.)*.22; c=mix(c,vec3(1.,.97,.88),smoothstep(.062,.055,a)); c=mix(c,mix(vec3(.74,.81,.89),vec3(1.),sh),cl*.88);
+ }
+ c+=(h1(vec3(gl_FragCoord.xy,1.))-.5)/200.; o=vec4(mix(uBg,c,uP.w),1.); }`;
   function ldGLOk(){
     if (LG.ok!=null) return LG.ok;
     const cv=$('#roam-view .rm-gl'); let gl=null; try{ gl=cv.getContext('webgl2',{ antialias:true, alpha:false, powerPreference:'low-power' }); }catch(_){ }
@@ -11959,11 +11979,11 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
   function ldCam(){
     const { W, H, me, cam }=rm, k=ldK(), s=1-2*rm.cy/H;
     if (rm.tilt<=0){ const X=2*k*LT/W, Y=2*k*LT/H; LG.vp=new Float32Array([X,0,0,0, 0,Y*LOB,-1/60,0, 0,-Y,0,0, -cam.x/LT*X, cam.y/LT*Y+s, 0, 1]); LG.eye=[cam.x/LT,200,cam.y/LT]; return { fog:0, mask:1, r:0 }; }
-    const e=rm.tilt*rm.tilt*(3-2*rm.tilt), mx=(a,b)=>a+(b-a)*e, fov=1.08, near=.06, far=140, f=1/Math.tan(fov/2), pt=-Math.atan(1/LOB), D=H/(k*LT)/2*f, z=ldZ(me.x,me.y);
+    const e=rm.tilt*rm.tilt*(3-2*rm.tilt), mx=(a,b)=>a+(b-a)*e, fov=1.08+(rm.kick||0)*.17, near=.06, far=140, f=1/Math.tan(fov/2), pt=-Math.atan(1/LOB), D=H/(k*LT)/2*f, z=ldZ(me.x,me.y);
     const c0=[me.x/LT, z+Math.sin(-pt)*D, me.y/LT+Math.cos(pt)*D], c1=[me.x/LT, rm.eye+(rm.bob||0), me.y/LT]; let da=((rm.ang+Math.PI/2+Math.PI)%6.28319+6.28319)%6.28319-Math.PI;
     const E=c0.map((v,i)=>mx(v,c1[i])), a=-Math.PI/2+da*e, p=mx(pt,rm.pitch), cp=Math.cos(p), F=[cp*Math.cos(a),Math.sin(p),cp*Math.sin(a)], R=[-Math.sin(a),0,Math.cos(a)], U=[R[1]*F[2]-R[2]*F[1],R[2]*F[0]-R[0]*F[2],R[0]*F[1]-R[1]*F[0]], dot=(u,v)=>u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
     const P=new Float32Array([f*H/W,0,0,0, 0,f,0,0, 0,-s,(far+near)/(near-far),-1, 0,0,2*far*near/(near-far),0]), V=new Float32Array([R[0],U[0],-F[0],0, R[1],U[1],-F[1],0, R[2],U[2],-F[2],0, -dot(R,E),-dot(U,E),dot(F,E),1]);
-    LG.vp=ldMul(P,V); LG.eye=E; LG.sky=[1/f, Math.tan(p)*1+(-s)/f]; return { fog:1/mx(420,31), mask:1-e, r:50, a, e };
+    LG.vp=ldMul(P,V); LG.eye=E; LG.sky={ F, R, U, p:[W/H/f, 1/f, s, e] }; return { fog:1/mx(420,31), mask:1-e, r:50, a, e };
   }
   function ldGL(){
     const gl=LG.gl; if (!gl || !land) return; const cv=gl.canvas, q=Math.min(rm.d, rm.tilt>0?1.5:2), w=Math.round(rm.W*q), h=Math.round(rm.H*q), N=land.N; if (cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; }
@@ -11976,7 +11996,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     if (LG.up){ const [x0,y0,x1,y1]=LG.up, W=x1-x0+1, b=new Uint8Array(W*(y1-y0+1)); for (let y=y0;y<=y1;y++) b.set(land.mask.subarray(y*N+x0,y*N+x1+1),(y-y0)*W); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1); gl.texSubImage2D(gl.TEXTURE_2D,0,x0,y0,W,y1-y0+1,gl.RED,gl.UNSIGNED_BYTE,b); LG.up=null; }
     ldPalette(); const K=ldCam(), P=LG.pal, flat=P.flat(), bg=P[0], deep=rm.tilt>0;
     gl.viewport(0,0,w,h); gl.clearColor(bg[0],bg[1],bg[2],1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND);
-    if (deep){ gl.useProgram(LG.ps.p); gl.bindVertexArray(LG.vaoS); const e=K.e, m=(a,b)=>a.map((v,i)=>v+(b[i]-v)*e); gl.uniform3fv(LG.ps.u.uA,m(bg,P[12])); gl.uniform3fv(LG.ps.u.uB,m(bg,P[13])); gl.uniform2fv(LG.ps.u.uK,LG.sky); gl.depthMask(false); gl.drawArrays(gl.TRIANGLES,0,3); gl.depthMask(true); }
+    if (deep){ gl.useProgram(LG.ps.p); gl.bindVertexArray(LG.vaoS); const u=LG.ps.u, q=LG.sky; for (const [n,c] of [['uA',P[12]],['uB',P[13]],['uM',LG.sk[0]],['uG',LG.sk[1]],['uBg',bg],['uF',q.F],['uR',q.R],['uU',q.U]]) gl.uniform3fv(u[n],c); gl.uniform4fv(u.uP,q.p); gl.uniform1f(u.uT,rm.skyT||0); gl.uniform1f(u.uL,LG.light?1:0); gl.depthMask(false); gl.drawArrays(gl.TRIANGLES,0,3); gl.depthMask(true); }
     // the pieces of ground in sight; new ones are made a few at a time
     const list=[], t0=performance.now(); LG.more=false;
     let x0,x1,y0,y1; if (deep){ const x=LG.eye[0], y=LG.eye[2]; x0=x-K.r; x1=x+K.r; y0=y-K.r; y1=y+K.r; } else { const u=rm.W/2/(ldK()*LT), v=1/(ldK()*LT); x0=rm.cam.x/LT-u-1; x1=rm.cam.x/LT+u+1; y0=rm.cam.y/LT-rm.cy*v-1; y1=rm.cam.y/LT+(rm.H-rm.cy)*v+6; }
@@ -12035,42 +12055,64 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
     land.at[String(n.t.id)]=[Math.round(x),Math.round(y)]; n.tx=Math.round(x); n.ty=Math.round(y); n.back=true; ldSave(); rmKick();
   }
   const ldTurn=(a,b)=>((b-a+Math.PI)%6.28319+6.28319)%6.28319-Math.PI;
+  // Moving is crisp: full speed at once, a dead stop, and a tap is one whole step — Land keeps you on
+  // a fine grid. Two quick taps of a direction dash; Space jumps, on foot or on the run.
+  const LD_STEP=20;   // px of one step, half a tile
+  const ldDir = d => { const f=d==='u'?1:d==='d'?-1:0, s=d==='r'?1:d==='l'?-1:0; if (rmMode!=='deep') return [s,-f]; const c=Math.cos(rm.ang), q=Math.sin(rm.ang); return [c*f-q*s, q*f+c*s]; };
+  function ldTap(d){
+    const t=performance.now(); if (rm.tapD===d && t-rm.tapT<240){ rm.tapD=null; ldDash(ldDir(d)); } else { rm.tapD=d; rm.tapT=t; }
+    rm.tap=d; ldRelock();   // a tap shorter than a frame still counts
+  }
+  function ldDash(v){
+    const t=performance.now(); if (t<(rm.dashNext||0)) return;
+    if (!v){ const J=rm.stick, m=J ? Math.hypot(J.x,J.y) : 0, a=rm.ang; v = m>.1 ? (rmMode==='deep' ? [(Math.cos(a)*-J.y-Math.sin(a)*J.x)/m, (Math.sin(a)*-J.y+Math.cos(a)*J.x)/m] : [J.x/m,J.y/m]) : [Math.cos(a),Math.sin(a)]; }
+    rm.dash={ x:v[0], y:v[1], end:t+150 }; rm.dashNext=t+360; rm.path=rm.target=rm.snap=null; rmKick();
+  }
+  function ldJump(){ rm.jump=performance.now(); rmKick(); }
+  // the mouse stays with the view when a sheet closes, until you let it go with Esc
+  function ldLock(){ if (rmMode!=='deep' || rmTouch() || document.pointerLockElement) return; try{ $('#roam-view .rm-cv').requestPointerLock()?.catch?.(()=>{}); }catch(_){ } }
+  function ldRelock(){ if (!rm.relock) return; rm.relock=false; ldLock(); }
   function landStep(dt, t){
     const { me, cam }=rm, still=rmStill(), ease=k=>still ? 1 : 1-Math.exp(-dt*k), deep=rmMode==='deep'; let busy=LG.more;
     const tw=deep?1:0; if (rm.tilt!==tw){ rm.tilt=still ? tw : lclamp(rm.tilt+(deep?1:-1)*dt/1.1,0,1); busy=true; }
     if (rmWander && !rm.paused){ rmStroll(dt, t); busy=true; }
-    if (!detail.hidden){ rm.keys.clear(); rm.stick=null; ldUnlock(); }
-    const K=rm.keys, on=k=>K.has(k)?1:0, J=rm.stick, jm=J ? Math.hypot(J.x,J.y) : 0; let wx=0, wy=0, stop=false, turn=0;
-    if (deep){
-      let f=on('u')-on('d'), s=on('r')-on('l'), v=rm.fast?330:195; turn=on('tr')-on('tl');
-      if (jm>.1){ f=-J.y*Math.min(1.35,.3+jm); turn=J.x*Math.abs(J.x)*.95; }
-      const l=Math.max(1,Math.hypot(f,s)), c=Math.cos(rm.ang), q=Math.sin(rm.ang); wx=(c*f-q*s)/l*v; wy=(q*f+c*s)/l*v;
-      if (f||s||turn) rm.path=rm.target=null;
-    } else if (jm>.1){ const s=430*Math.pow(jm,1.3); wx=J.x/jm*s; wy=J.y/jm*s; rm.path=rm.target=null; }
-    else { const dx=on('r')-on('l'), dy=on('d')-on('u'); if (dx||dy){ const s=(rm.fast?500:285)/Math.hypot(dx,dy); wx=dx*s; wy=dy*s; rm.path=rm.target=null; } }
-    rm.tv=(rm.tv||0)+(turn*2.5-(rm.tv||0))*ease(14); if (Math.abs(rm.tv)>.01){ rm.ang+=rm.tv*dt; busy=true; } else { rm.tv=0; if (turn) busy=true; }
+    if (!detail.hidden){ rm.keys.clear(); rm.stick=rm.tap=null; ldUnlock(); }
+    const K=rm.keys, tap=rm.tap, on=k=>K.has(k)||tap===k?1:0, run=rm.fast; rm.tap=null; let keyed=false; const J=rm.stick, jm=J ? Math.hypot(J.x,J.y) : 0, V=deep ? (run||jm>.94 ? 440 : 240) : (run||jm>.94 ? 590 : 330); let wx=0, wy=0, stop=false;
+    { let f=on('u')-on('d'), q=on('r')-on('l'), v=V; if (jm>.1){ f=-J.y; q=J.x; v*=Math.min(1,.3+jm*.75); } else keyed=!!(f||q);
+      if (f||q){ const l=Math.hypot(f,q), c=Math.cos(rm.ang), z=Math.sin(rm.ang); if (deep){ wx=(c*f-z*q)/l*v; wy=(z*f+c*q)/l*v; } else { wx=q/l*v; wy=-f/l*v; } rm.path=rm.target=null; } }
+    if (rm.dash){ if (t>rm.dash.end) rm.dash=null; else { wx=rm.dash.x*1250; wy=rm.dash.y*1250; keyed=false; } }
+    // letting go finishes the step under way: to the next line of the grid from above, to a whole step in 3D
+    if (keyed){ const w=[wx/V,wy/V]; if (!rm.sd || Math.hypot(w[0]-rm.sd[0],w[1]-rm.sd[1])>.3) rm.sl=0; rm.sd=w; rm.snap=null; }
+    else if (rm.sd){ const [a,b]=rm.sd, S=LD_STEP, to=(p,w)=>Math.abs(w)<.01 ? p : (w>0 ? Math.ceil(p/S-.02) : Math.floor(p/S+.02))*S, rest=S-(rm.sl||0)%S; rm.sd=null; if (!wx && !wy && !rm.path && !rm.target) rm.snap=deep ? { x:me.x+a*rest, y:me.y+b*rest, end:t+120, v:V } : { x:to(me.x,a), y:to(me.y,b), end:t+120, v:V }; }
+    if (rm.snap){ const q=rm.snap, a=q.x-me.x, b=q.y-me.y, d=Math.hypot(a,b); if (wx||wy||rm.path||rm.target||t>q.end||d<.05){ rm.snap=null; if (d<.05){ me.x=q.x; me.y=q.y; } } else { const v=Math.min(q.v, d/Math.max(dt,.001)); wx=a/d*v; wy=b/d*v; } }
     if (!deep && rm.hold && rm.hold.live){ const [x,y]=ldUnder(rm.hold.x,rm.hold.y); rm.target={ x, y }; rm.path=null; }
     if (rm.path && rm.pathTo && Math.hypot(rm.pathTo.x-me.x,rm.pathTo.y-me.y)<44 && ldHouse(me.x,me.y)===ldHouse(rm.pathTo.x,rm.pathTo.y)){ rm.path=null; stop=true; rm.faceTo=rm.pathTo; }
     const go=rm.path ? rm.path[0] : rm.target ? [rm.target.x,rm.target.y] : null;
     if (go && !wx && !wy){
-      const ax=go[0]-me.x, ay=go[1]-me.y, d=Math.hypot(ax,ay), far=rm.target && rm.target.far, last=!rm.path || rm.path.length===1;
-      if (d<(last?4:12)){ if (rm.path){ rm.path.shift(); if (!rm.path.length) rm.path=null; } else if (!rm.hold) rm.target=null; stop=!rm.path; busy=true; }
-      else { const s=far ? Math.min(5200,140+d*4.5) : Math.min(deep?230:360, last?70+d*5:360); wx=ax/d*s; wy=ay/d*s; }
-      if (deep && (wx||wy)){ rm.ang+=ldTurn(rm.ang,Math.atan2(wy,wx))*ease(6); }
-    } else if (deep && rm.faceTo && !turn && !wx && !wy){ const q=ldTurn(rm.ang,Math.atan2(rm.faceTo.y-me.y,rm.faceTo.x-me.x)); rm.ang+=q*ease(7); if (Math.abs(q)<.03) rm.faceTo=null; busy=true; }
+      const ax=go[0]-me.x, ay=go[1]-me.y, d=Math.hypot(ax,ay), far=rm.target && rm.target.far, last=!rm.path || rm.path.length===1, V=far ? Math.min(5200,140+d*4.5) : Math.min(deep?320:460, last ? d/Math.max(dt,.001) : 1e9);
+      if (d<(last?1:12)){ if (rm.path){ rm.path.shift(); if (!rm.path.length) rm.path=null; } else if (!rm.hold) rm.target=null; stop=!rm.path; busy=true; }
+      else { wx=ax/d*V; wy=ay/d*V; }
+      if (deep && (wx||wy)){ rm.ang+=ldTurn(rm.ang,Math.atan2(wy,wx))*ease(15); }
+    } else if (deep && rm.faceTo && !wx && !wy){ const q=ldTurn(rm.ang,Math.atan2(rm.faceTo.y-me.y,rm.faceTo.x-me.x)); rm.ang+=q*ease(18); if (Math.abs(q)<.03) rm.faceTo=null; busy=true; }
     if (wx||wy) rm.faceTo=null;
-    const k=ease(stop?30:12); me.vx+=(wx-me.vx)*k; me.vy+=(wy-me.vy)*k; const sp=Math.hypot(me.vx,me.vy), ox=me.x, oy=me.y;
+    { const k=rm.target && rm.target.far && !stop ? ease(12) : 1; me.vx+=(wx-me.vx)*k; me.vy+=(wy-me.vy)*k; } const sp=Math.hypot(me.vx,me.vy), ox=me.x, oy=me.y;
     if (sp>2){
       if (rm.target && rm.target.far){ me.x+=me.vx*dt; me.y+=me.vy*dt; } else ldMove(me.vx*dt, me.vy*dt);
       busy=true; const went=Math.hypot(me.x-ox,me.y-oy); if (went<sp*dt*.2){ me.vx*=.5; me.vy*=.5; rm.stall=(rm.stall||0)+dt; if (rm.stall>.35 && !rm.hold){ rm.target=rm.path=null; rm.stall=0; } } else rm.stall=0;
       if (sp>30){ rm.walked=true; if (!deep){ rm.ang=Math.atan2(me.vy,me.vx); } }
-      rm.steps=(rm.steps||0)+went; if (!still && !deep) rm.trail.push([me.x,me.y,t]);
+      rm.steps=(rm.steps||0)+went; rm.sl=(rm.sl||0)+went; if (!still && !deep) rm.trail.push([me.x,me.y,t]);
     } else { me.vx=me.vy=0; if (go||wx||wy) busy=true; }
-    { const f=rm.face, q=ease(14), fx=Math.cos(rm.ang), fy=Math.sin(rm.ang); f.x+=(fx-f.x)*q; f.y+=(fy-f.y)*q; }
-    while (rm.trail.length && t-rm.trail[0][2]>420) rm.trail.shift(); if (rm.trail.length) busy=true;
+    { const f=rm.face, q=deep?1:ease(45), fx=Math.cos(rm.ang), fy=Math.sin(rm.ang); f.x+=(fx-f.x)*q; f.y+=(fy-f.y)*q; }
+    while (rm.trail.length && t-rm.trail[0][2]>(rm.dash||t<(rm.dashNext||0)?240:run?150:80)) rm.trail.shift(); if (rm.trail.length) busy=true;
     if (rm.puffs.length){ rm.puffs=rm.puffs.filter(p=>t-p.t<420); rm.now=t; busy=true; }
-    const gz=ldZ(me.x,me.y), c=deep ? 1 : ease(rm.target&&rm.target.far?14:7), py=me.y-gz*LT*LOB; cam.x+=(me.x-cam.x)*c; cam.y+=(py-cam.y)*c; if (Math.hypot(me.x-cam.x,py-cam.y)>.3) busy=true; else { cam.x=me.x; cam.y=py; }
-    { const e=gz+1.2-(rm.eye??gz+1.2); if (Math.abs(e)>.004){ rm.eye+=e*ease(11); busy=true; } else rm.eye=gz+1.2; rm.bob=still ? 0 : Math.sin(rm.steps/17)*.035*Math.min(1,sp/150); }
+    // the jump: up fast, down faster
+    if (rm.jump && !rm.jz && t-rm.jump<160){ rm.jump=0; rm.jz=.001; rm.jv=8.2; }
+    if (rm.jz){ rm.jv-=(rm.jv>0?30:44)*dt; rm.jz+=rm.jv*dt; busy=true; if (rm.jz<=0){ rm.jz=rm.jv=0; rm.thud=t; if (!still && !deep){ rm.puffs.push({ x:me.x, y:me.y, t, c:'var(--ink-soft)' }); rm.now=t; } } }
+    const thud=still || !rm.thud ? 1 : (t-rm.thud)/130; if (thud<1) busy=true; else rm.thud=0;
+    { const v=still || !deep ? 0 : rm.dash ? 1 : run && sp>250 ? .5 : 0, q=v-(rm.kick||0); if (Math.abs(q)>.01){ rm.kick=(rm.kick||0)+q*ease(18); busy=true; } else rm.kick=v; }   // the view widens as you speed up
+    if (deep && busy) rm.skyT=(rm.skyT||0)+dt;
+    const gz=ldZ(me.x,me.y), c=deep ? 1 : ease(rm.target&&rm.target.far?14:32), py=me.y-gz*LT*LOB; cam.x+=(me.x-cam.x)*c; cam.y+=(py-cam.y)*c; if (Math.hypot(me.x-cam.x,py-cam.y)>.3) busy=true; else { cam.x=me.x; cam.y=py; }
+    { const e=gz+1.2-(rm.eye??gz+1.2); if (Math.abs(e)>.004){ rm.eye+=e*ease(26); busy=true; } else rm.eye=gz+1.2; rm.bob=(rm.jz||0)+(still ? 0 : (rm.jz ? 0 : Math.abs(Math.sin(rm.steps/24))*.055*Math.min(1,sp/200))-(thud<1 ? Math.sin(thud*Math.PI)*.17 : 0)); }
     if (rm.carry){ const n=rm.carry, l=Math.hypot(rm.face.x,rm.face.y)||1, r=deep?46:29, x=me.x+rm.face.x/l*r, y=me.y+rm.face.y/l*r, q=deep?1:ease(20); if (Math.hypot(x-n.x,y-n.y)>.4){ n.x+=(x-n.x)*q; n.y+=(y-n.y)*q; busy=true; } }
     for (const n of rm.nodes.values()) if (n.back && n!==rm.carry){ const q=ease(9); n.x+=(n.tx-n.x)*q; n.y+=(n.ty-n.y)*q; busy=true; if (Math.hypot(n.tx-n.x,n.ty-n.y)<.5){ n.x=n.tx; n.y=n.ty; n.back=false; } }
     if (!(rm.target && rm.target.far) || Math.hypot(rm.target.x-me.x,rm.target.y-me.y)<200) ldReveal();
@@ -12130,7 +12172,7 @@ precision highp float; in vec2 v; uniform vec3 uA,uB; uniform vec2 uK; out vec4 
       };
       for (const n of rm.nodes.values()) if (n!==rm.carry) dot(n);
       for (const p of rm.puffs){ const q=P(p.x,p.y), v=lclamp((rm.now-p.t)/420,0,1), e=1-(1-v)*(1-v), c=rmCol(p.c); g.globalAlpha=1-v; if (p.ring){ g.strokeStyle=c; g.lineWidth=2; g.beginPath(); g.arc(q[0],q[1],(10+26*e)*zr,0,6.2832); g.stroke(); } else { g.fillStyle=c; for (let i=0;i<8;i++){ const a=i*.7854+.3, d=(6+26*e)*zr, z=(4.5-3*v)*zr; g.fillRect(q[0]+Math.cos(a)*d-z/2,q[1]+Math.sin(a)*d-z/2,z,z); } } }
-      { const q=P(me.x,me.y), u=lclamp((Math.abs(me.vx)-Math.abs(me.vy))/4200,-.2,.2), w=20*(1+u), h=20*(1-u); g.globalAlpha=1; g.beginPath(); g.roundRect(q[0]-w/2,q[1]-h/2,w,h,4.5); g.fillStyle=ink; g.fill(); g.lineWidth=3; g.strokeStyle=bg; g.stroke(); }
+      { const q=P(me.x,me.y), th=rm.thud ? Math.sin(lclamp((performance.now()-rm.thud)/130,0,1)*Math.PI) : 0, u=lclamp((Math.abs(me.vx)-Math.abs(me.vy))/3600,-.26,.26)+th*.24, w=20*(1+u), h=20*(1-u); if (rm.jz){ g.globalAlpha=.28; g.fillStyle=ink; g.beginPath(); g.ellipse(q[0],q[1]+8,9,4,0,0,6.2832); g.fill(); q[1]-=rm.jz*26*Math.max(.7,k); } q[1]+=th*3; g.globalAlpha=1; g.beginPath(); g.roundRect(q[0]-w/2,q[1]-h/2,w,h,4.5); g.fillStyle=ink; g.fill(); g.lineWidth=3; g.strokeStyle=bg; g.stroke(); }
       if (rm.carry) dot(rm.carry);
     } else if (rm.tilt>=1){
       for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>b.d-a.d)){
