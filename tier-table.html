@@ -11197,7 +11197,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let rmLayout='tier', rmSeed=1, rmZoom=1, rmGap=1.75, rmWander=false, rmMode='land';   // 'rooms' sorts the tickets; 'land' and 'deep' (3D) hide them in a country to explore; 'sky' flies from card to card
   let rmSky0=null;   // the card you were in front of in the sky
   let rmNotes=false;   // Sky, Land and 3D show Reference notes instead of tickets
-  let rmDay=null, rmFlow=true, rmWx='clear', rmWxAuto=true;   // 3D: the time of its day (0 to 1, 0 is midnight), whether it passes, the weather, whether that changes by itself
+  let rmDay=null, rmWx='clear', rmWxAuto=true;   // 3D: the time of its day (0 to 1, 0 is midnight), the weather, and whether both are new at each visit
   let rmSound=true;   // the whoosh of a dash to the next ticket and the thud of a blow, in 3D
   const rmRN = () => rmNotes && rmMode!=='rooms';   // Rooms sorts by tier and project, so it keeps to tickets
   // the colour of a dot, a figure or a card's edge: the tier, or for a note its own colour or its category's
@@ -11207,9 +11207,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (Number.isFinite(o.seed)) rmSeed=o.seed;
     if (RM_GAPS.includes(o.gap)) rmGap=o.gap;
     rmWander=o.wander===true; if (['rooms','land','deep','sky'].includes(o.mode)) rmMode=o.mode; rmSky0=o.sky??null; rmNotes=o.notes===true; rmSound=o.snd!==false;
-    if (o.day>=0 && o.day<1) rmDay=o.day; rmFlow=o.flow!==false; rmWxAuto=o.wxa!==false; if (/^(clear|cloudy|rain|storm|snow|fog)$/.test(o.wx)) rmWx=o.wx;
+    if (o.day>=0 && o.day<1) rmDay=o.day; rmWxAuto=o.wxa!==false; if (/^(clear|cloudy|rain|storm|snow|fog)$/.test(o.wx)) rmWx=o.wx;
     if (o.zoom>=.2 && o.zoom<=1.8) rmZoom=o.zoom; }catch(_){ }
-  const rmSave=()=>{ try{ localStorage.setItem(RM_KEY, JSON.stringify({ layout:rmLayout, seed:rmSeed, zoom:+rmZoom.toFixed(3), gap:rmGap, wander:rmWander, mode:rmMode, sky:rm.skAt, notes:rmNotes, snd:rmSound, day:rmDay==null ? undefined : +rmDay.toFixed(4), flow:rmFlow, wx:rmWx, wxa:rmWxAuto })); }catch(_){ } };
+  const rmSave=()=>{ try{ localStorage.setItem(RM_KEY, JSON.stringify({ layout:rmLayout, seed:rmSeed, zoom:+rmZoom.toFixed(3), gap:rmGap, wander:rmWander, mode:rmMode, sky:rm.skAt, notes:rmNotes, snd:rmSound, day:rmDay==null ? undefined : +rmDay.toFixed(4), wx:rmWx, wxa:rmWxAuto })); }catch(_){ } };
   const rm={ skAt:rmSky0, built:false, nodes:new Map(), rooms:[], rings:[], box:{x0:0,y0:0,x1:0,y1:0}, me:{x:0,y:0,vx:0,vy:0}, cam:{x:0,y:0},
     keys:new Set(), fast:false, target:null, hold:null, near:null, hover:null, seen:new Set(), trail:[], tw:0, anchor:null, raf:0, last:0, W:0, H:0, walked:false, carry:null, face:{x:1,y:0}, undo:null, paused:0, gone:new Map(), puffs:[], stick:null, inLand:false, ang:-Math.PI/2, pitch:0, tilt:0, path:null, big:false };
   const roamPool = () => rmRN() ? permNotes().filter(hasTitle) : tasks.filter(t=>passesFilter(t) && hasTitle(t) && !isNote(t) && !isProject(t));
@@ -11559,7 +11559,6 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const dt=Math.min(.05, Math.max(0,(t-rm.last)/1000)); rm.last=t;
     const busy=rmStep(dt, t); rmDraw();
     if (busy && !rm.raf) rm.raf=requestAnimationFrame(rmFrame);   // a step may have asked for the next frame itself; two of them would draw everything twice from then on
-    else if (!busy) ldIdle();
   }
   function rmStep(dt, t){
     if (inLand()) return landStep(dt, t); if (inSky()) return skyStep(dt, t);
@@ -12202,7 +12201,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function rmSetMode(m){
     if (m===rmMode) return;
     if ((m==='land' || m==='deep') && !ldGLOk()){ selToast('This browser cannot draw the land (it has no WebGL)'); return; }
-    if (inLand()) ldSave();
+    if (inLand()) ldSave(); if (m==='deep') rm.wxIn=false;
     const kind=x=>x==='deep' ? 'land' : x; if (kind(m)!==kind(rmMode)){ rm.nodes.clear(); rm.near=rm.hover=rm.carry=null; rm.trail.length=0; rm.puffs.length=0; rm.tw=0; rm.inLand=sk.on=false; $('#roam-view .rm-cv').style.cursor=''; }
     rmMode=m; rmSave(); rm.target=rm.path=rm.hold=null; rm.keys.clear(); rm.big=false; ldUnlock(); rm.relock=false; rm.look0=null; rm.asc=rm.deb=rm.rip=rm.wind=rm.hop=rm.atk=rm.bang=rm.chips=null; rm.walked=false; rm.snap=rm.dash=rm.sd=null; rm.jz=rm.jv=rm.jump=0; $('#roam-view .rm-hint').classList.remove('off');
     rmBar(); rmHints(); rmArrange(); rmKick(); 
@@ -12336,39 +12335,35 @@ void main(){ int i=gl_VertexID/6, k=gl_VertexID%6; vec2 c=vec2(k==1||k==2||k==4?
   const LW_FS=`#version 300 es
 precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 uKf; out vec4 o; void main(){ float a=uKf.x>.5 ? 1.-smoothstep(.25,.5,length(q-.5)) : (1.-abs(2.*q.x-1.))*(1.-q.y); o=vec4(uC.rgb,uC.a*al*a); }`;
   // ── time and weather, in 3D ──
-  // A day takes about a quarter of an hour, the night a little less than its half. The weather goes from one kind
-  // to the next every minute or three; everything it changes glides there.
+  // Neither changes while you are there: at rest nothing is drawn, which spares the battery. Each visit has its own.
   const WX={ clear:['Clear','☀',{}], cloudy:['Cloudy','☁',{ c:.62, o:.34 }], rain:['Rain','☂',{ c:1, o:.8, r:.7 }], storm:['Thunderstorm','ϟ',{ c:1, o:1, r:1, st:1 }], snow:['Snow','❄',{ c:1, o:.62, s:1 }], fog:['Fog','≋',{ c:.4, o:.45, f:1 }] };
-  const WX_NEXT={ clear:['cloudy','cloudy','fog'], cloudy:['clear','clear','rain','rain','storm'], rain:['clear','cloudy','storm'], storm:['rain','cloudy'], snow:['cloudy','clear'], fog:['clear','cloudy'] };
-  const WX_DAY=14*60;   // seconds
   const ldSun=d=>{ const a=(d-.25)*6.28319, v=[Math.cos(a),.9*Math.sin(a),.42], l=Math.hypot(...v); return v.map(x=>x/l); };   // up in the east at six, highest in the south, down in the west
   const ldClock=()=>{ const m=Math.floor(rmDay*144)*10%1440, h=Math.floor(m/60); return (h%12||12)+':'+String(m%60).padStart(2,'0')+(h<12 ? ' AM' : ' PM'); };
   function ldWxStep(still){
-    const now1=performance.now(), dt=lclamp((now1-(rm.wxT??now1))/1000,0,2); rm.wxT=now1; if (!still) rm.skyT=(rm.skyT||0)+Math.min(dt,.2);
-    if (rmDay==null){ ldPalette(); rmDay=LG.pal===LG.day.pal ? .36 : .73; }   // the first time: morning in the light theme, sunset in the dark one
-    const W=rm.wx ||= { c:0, o:0, r:0, s:0, f:0, st:0, ...WX[rmWx][2], sn:rmWx==='snow'?.8:0, wet:0, off:[0,0,0], until:now1+7e4+Math.random()*8e4, saved:now1 };
-    if (W.to!=null){ const gap=((W.to-rmDay)%1+1)%1, by=Math.max(.05,gap*2.2)*dt; if (still || by>=gap || gap>.997){ rmDay=W.to; W.to=null; } else rmDay=(rmDay+by)%1; }
-    else if (rmFlow && !rm.paused) rmDay=(rmDay+dt/WX_DAY*(rmDay<.23||rmDay>.79 ? 1.4 : .85))%1;
-    if (rmWxAuto && !rm.paused && now1>W.until){ const L=WX_NEXT[rmWx]; let k=L[Math.floor(Math.random()*L.length)]; const m=new Date().getMonth(); if ((k==='rain'||k==='storm') && rmWx!=='rain' && Math.random()<(m<2||m>10 ? .65 : .08)) k='snow'; rmWx=k; W.until=now1+(k==='clear' ? 9e4 : 6e4)+Math.random()*9e4; W.quick=0; }
+    const now1=performance.now(), dt=lclamp((now1-(rm.wxT??now1))/1000,0,.1); rm.wxT=now1; if (!still) rm.skyT=(rm.skyT||0)+dt;
+    if (!rm.wxIn){ rm.wxIn=true; if (rmWxAuto || rmDay==null) ldWxNew(); }
+    const W=rm.wx ||= { c:0, o:0, r:0, s:0, f:0, st:0, ...WX[rmWx][2], sn:rmWx==='snow'?.45+Math.random()*.5:0, wet:rmWx==='rain'||rmWx==='storm'||rmWx==='clear'&&Math.random()<.2?1:0, off:[0,0,0] };
+    if (W.to!=null){ const gap=((W.to-rmDay)%1+1)%1, by=Math.max(.05,gap*2.2)*dt; if (still || by>=gap || gap>.997){ rmDay=W.to; W.to=null; rmSave(); } else rmDay=(rmDay+by)%1; }
     const to=WX[rmWx][2], q=still ? 1 : 1-Math.exp(-dt/(W.quick ? 1.1 : 6)); for (const k of ['c','o','r','s','f','st']) W[k]+=((to[k]||0)-W[k])*q;
     W.sn=lclamp(W.sn+(W.s>.4 ? dt/45 : -dt/70*(1+W.r*3)),0,1); W.wet=lclamp(W.wet+(W.r>.25 ? dt/12 : -dt/45),0,1);
     if (!still){ const v=ldWind0(W); for (let i=0;i<3;i++) W.off[i]=(W.off[i]+v[i]*dt)%[20,13,20][i]; }
     if (W.st>.6 && !still){ W.next ||= now1+2500+Math.random()*6000; if (now1>W.next){ W.fl=now1; W.next=now1+6000+Math.random()*12000; ldSnd('thunder',0,.5+Math.random()*1.7); } } else W.next=0;
     ldRainSnd(W, now1);
-    const tx=WX[rmWx][1]+'\uFE0E '+ldClock(); if (W.tx!==tx){ W.tx=tx; const b=$('#roam-view .rm-wx'); b.textContent=tx; b.title=WX[rmWx][0]+(rmWxAuto ? '; it changes by itself' : '; it stays so')+'. Choose the weather and the time of day'; b.setAttribute('aria-label',b.title); }
-    if (now1-W.saved>2e4){ W.saved=now1; rmSave(); }
+    const tx=WX[rmWx][1]+'\uFE0E '+ldClock(); if (W.tx!==tx){ W.tx=tx; const b=$('#roam-view .rm-wx'); b.textContent=tx; b.title=WX[rmWx][0]+', '+ldClock()+(rmWxAuto ? '; another time and weather at each visit' : '; it stays so')+'. Choose the weather and the time of day'; b.setAttribute('aria-label',b.title); }
+    if (W.quick && ['c','o','r','s','f','st'].every(k=>Math.abs((to[k]||0)-W[k])<.01)) W.quick=0;
+    return W.to!=null || !!W.quick || now1-(W.fl||-1e9)<450;   // something of it is still under way
   }
   const ldWind0=W=>W.s>W.r ? [.55,-1.25,.3] : [1.1+2.6*W.st,-11.5-1.5*W.st,.5+W.st];   // how it falls
-  // at rest nothing used to be drawn; now the clouds and the rain go on, at as few pictures as they need
-  function ldIdle(){
-    if (rmMode!=='deep' || rm.idle || !rm.wx) return; const W=rm.wx, still=fxOff();
-    rm.idle=setTimeout(()=>{ rm.idle=0; rmKick(); }, !detail.hidden || still ? 1500 : W.to!=null || W.quick && Math.abs((WX[rmWx][2].o||0)-W.o)>.02 ? 16 : W.r>.03 || W.s>.03 ? 30 : 90);
+  // another time of day, by day more often than by night, and another weather
+  function ldWxNew(){
+    const was=rmDay; for (let i=0;i<9;i++){ rmDay=Math.random()<.3 ? (.8+Math.random()*.42)%1 : .22+Math.random()*.58; if (was==null || Math.abs(rmDay-was)>.09) break; }
+    const m=new Date().getMonth(), L=[['clear',42],['cloudy',22],['rain',12],['storm',6],['fog',8],['snow',m<2||m>10 ? 18 : 2]]; let r=Math.random()*L.reduce((a,x)=>a+x[1],0); rmWx=L.find(x=>(r-=x[1])<=0)?.[0]||'clear';
+    rm.wx=null; rm.skyT=Math.random()*400; rmSave();
   }
   function ldWxMenu(x, y){
-    const wx=k=>{ rmWxAuto=false; rmWx=k; if (rm.wx) rm.wx.quick=1; rmSave(); rmKick(); }, at=d=>{ if (rm.wx) rm.wx.to=d; else rmDay=d; rmSave(); rmKick(); };
-    openCtxMenu(x, y, [ { label:'Weather changes by itself', icon:'⟳', active:rmWxAuto, fn:()=>{ rmWxAuto=!rmWxAuto; if (rm.wx) rm.wx.until=performance.now()+4e4; rmSave(); rmKick(); } },
-      ...Object.keys(WX).map(k=>({ label:WX[k][0], icon:WX[k][1]+'\uFE0E', active:!rmWxAuto && rmWx===k, fn:()=>wx(k) })),
-      { label:'Time passes', icon:'◷', active:rmFlow, fn:()=>{ rmFlow=!rmFlow; rmSave(); rmKick(); } },
+    const wx=k=>{ rmWxAuto=false; rmWx=k; if (rm.wx) rm.wx.quick=1; rmSave(); rmKick(); }, at=d=>{ rmWxAuto=false; if (rm.wx) rm.wx.to=d; else rmDay=d; rmSave(); rmKick(); };
+    openCtxMenu(x, y, [ { label:'Another time and weather at each visit', icon:'⟳', active:rmWxAuto, fn:()=>{ rmWxAuto=!rmWxAuto; if (rm.wx) rm.wx.tx=''; rmSave(); rmKick(); } },
+      ...Object.keys(WX).map(k=>({ label:WX[k][0], icon:WX[k][1]+'\uFE0E', active:rmWx===k, fn:()=>wx(k) })),
       { label:'Go to sunrise', icon:'↑', fn:()=>at(.265) }, { label:'Go to noon', icon:'○', fn:()=>at(.5) }, { label:'Go to sunset', icon:'↓', fn:()=>at(.735) }, { label:'Go to night', icon:'☾', fn:()=>at(.93) } ]);
   }
   // the hush of rain. It is only ever asked for a second ahead, so it stops by itself when 3D is left.
@@ -12713,7 +12708,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     for (const [k,q] of [['punch',9],['roll',8]]) if (rm[k]){ rm[k]*=1-ease(q); if (Math.abs(rm[k])<.004) rm[k]=0; busy=true; }
     const thud=still || !rm.thud ? 1 : (t-rm.thud)/(110+(rm.thV||10)*7); if (thud<1) busy=true; else rm.thud=0;
     { const v=still || !deep ? 0 : rm.hop ? .3+2.5*(1-rm.hop.u) : rm.dash ? (!rm.wind?.length || rm.dash.stuck ? .6 : rm.dash.on ? 1.6 : 2.1) : run && sp>250 ? .5 : 0, q=v-(rm.kick||0); if (Math.abs(q)>.01){ rm.kick=(rm.kick||0)+q*ease(18); busy=true; } else rm.kick=v; }   // the view widens as you speed up
-    if (deep) ldWxStep(still);
+    if (deep && ldWxStep(still)) busy=true;
     const gz=ldZ(me.x,me.y), c=deep ? 1 : ease(rm.target&&rm.target.far?14:32), py=me.y-gz*LT*LOB; cam.x+=(me.x-cam.x)*c; cam.y+=(py-cam.y)*c; if (Math.hypot(me.x-cam.x,py-cam.y)>.3) busy=true; else { cam.x=me.x; cam.y=py; }
     { const e=rm.eo||0; if (Math.abs(e)>.004){ rm.eo=lclamp(e*(1-ease(26)),-1.2,.6); busy=true; } else rm.eo=0; rm.eye=rm.az+1.2+rm.eo+(rm.fl||0); if (rm.jz>0) busy=true;
       rm.bob=(still ? 0 : (rm.jz || rm.wet ? 0 : Math.abs(Math.sin(rm.steps/24))*(rm.dash ? .012 : .055)*Math.min(1,sp/200))-(thud<1 ? Math.sin(thud*Math.PI)*Math.min(.52,.04+(rm.thV||10)*.017) : 0)); }
@@ -26737,6 +26732,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     // looking at, and carrying it into another one would be pointing at nothing you asked for
     if (v!==view) clearFoundMarker();
     if (v==='journal' && prev!=='journal'){ journalFocusTodayOnOpen=true; resetJournalWindow(); }
+    if (v==='roam' && prev!=='roam') rm.wxIn=false;   // another time of day in 3D
     if (v==='roam' && prev!=='roam' && rmNotes) skNotesStart();
     if (v==='roam' && prev!=='roam') roamBack = prev==='journal' && journalOnly ? 'jlist' : prev;   // where e goes back to
     if (v==='proj' && prev!=='proj') foldAllProjects();
