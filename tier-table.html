@@ -4162,6 +4162,23 @@
   #padd-list .padd-item .t2{ flex:0 0 auto; font:700 8.5px/1 ui-monospace,monospace; color:var(--muted); }
   #padd-list .padd-item.inproj{ opacity:.5; }
   #padd .padd-empty{ font-size:12px; color:var(--muted); font-style:italic; padding:6px 2px; }
+  /* what a hover says: every title in the app is shown in this card instead of the browser's own yellow box */
+  #tip{ position:fixed; left:0; top:0; z-index:2147483001; pointer-events:none; box-sizing:border-box; width:max-content; max-width:min(360px, calc(100vw - 16px)); max-height:min(420px, 70vh); overflow:hidden;
+    padding:9px 12px; background:var(--surface); color:var(--ink); border:1px solid color-mix(in srgb, var(--accent) 38%, var(--line)); border-radius:10px; box-shadow:0 10px 28px rgba(0,0,0,.32);
+    font:500 13px/1.45 ui-sans-serif,system-ui,sans-serif; letter-spacing:normal; text-transform:none; text-align:left; overflow-wrap:anywhere; word-break:keep-all; animation:tip-in .12s ease-out; }
+  #tip[hidden]{ display:none; }
+  @keyframes tip-in{ from{ opacity:0; transform:translateY(3px); } }
+  @media (prefers-reduced-motion:reduce){ #tip{ animation:none; } }
+  #tip .tip-h{ font-weight:700; font-size:13.5px; line-height:1.35; } #tip .tip-h.long{ font-weight:500; font-size:13px; line-height:1.45; }
+  #tip .tip-l{ white-space:pre-wrap; } #tip .tip-h + .tip-l{ margin-top:4px; } #tip .tip-gap{ height:7px; }
+  #tip .tip-l.sub{ color:var(--ink-soft); } #tip .tip-k{ color:var(--ink-soft); font-weight:600; }
+  #tip .tip-f{ margin:8px -12px -9px; padding:6px 12px 7px; border-top:1px solid var(--line); background:color-mix(in srgb, var(--accent) 9%, transparent); color:var(--ink-soft); font-size:12px; font-weight:600; line-height:1.4; }
+  #tip .tip-dot{ display:inline-block; width:9px; height:9px; margin-right:7px; border-radius:50%; }
+  /* a line that starts with ➜ : the next action, the largest thing in the card */
+  #tip .tip-n{ margin:7px 0 2px; padding:7px 10px 8px; border-left:3px solid var(--tn, #79b874); border-radius:6px; background:color-mix(in srgb, var(--tn, #79b874) 15%, transparent); font-weight:700; font-size:14.5px; line-height:1.35; }
+  #tip .tip-n.none{ --tn:var(--danger); } #tip .tip-n::before{ content:'NEXT ACTION'; display:block; margin-bottom:2px; color:color-mix(in srgb, var(--tn, #79b874) 65%, var(--ink)); font-weight:800; font-size:10px; letter-spacing:.06em; }
+  #tip.cut{ -webkit-mask-image:linear-gradient(#000 calc(100% - 44px), transparent); mask-image:linear-gradient(#000 calc(100% - 44px), transparent); }
+  #tip kbd{ display:inline-block; min-width:10px; margin:0 2px; padding:0 5px; border:1px solid var(--line); border-radius:4px; background:var(--surface-2); color:var(--ink); font:700 11px/16px ui-sans-serif,system-ui,sans-serif; text-align:center; }
   /* right-click menu: compact rows of [coloured glyph] [label] [key], so a row is found by its
      shape and colour before it is read */
   #ctx, #ctx-sub{ position:fixed; z-index:310;   /* above the bottom bar (300) */
@@ -21417,7 +21434,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // pointer arrives, so it is always the next action of now.
   function projBarTip(b, name, rest){
     const set=()=>{ const p=findProject(name), n=p && projectNextAction(p), pl=n && planDayOf(n);
-      b.title=name+'\n➜ '+(n ? 'Next: '+(firstLine(String(n.text||'').trim()).slice(0,200)||'(untitled)')+(pl ? ' (planned '+pl+')' : '') : 'No next action')+'\n\n'+rest; };
+      b._tipC=projectColorCss(p?.color)||'var(--accent)'; b.title=name+'\n➜ '+(n ? (firstLine(String(n.text||'').trim()).slice(0,200)||'(untitled)')+(pl ? '\nPlanned: '+dueWords(pl) : '') : 'No next action')+'\n\n'+rest; };
     set(); b.addEventListener('pointerenter', set); b.addEventListener('focus', set);
   }
   const idleDays = at => Math.max(0, Math.round((dayKeyToMs(todayKey())-dayKeyToMs(dayKeyOf(at)))/DAY));   // whole days from then to today
@@ -21441,7 +21458,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const b=document.createElement('button'), plot=el('pidle-plot'), bar=el('pidle-bar'), on=()=>say(o);
       b.type='button'; b.className='pidle-row'+(o.a ? '' : ' never'); b.dataset.project=o.p.name; b.setAttribute('aria-label', o.p.name+', '+agoOf(o)); b.style.setProperty('--c', projectColorCss(o.p.color)||'var(--accent)');
       bar.style.height=100*o.d/max+'%'; plot.append(bar); b.append(plot, el('pidle-ab', pidleAb(o.p.name))); b.addEventListener('pointerenter', on); b.addEventListener('focus', on);
-      projBarTip(b, o.p.name, (o.a ? 'Last: '+dayStamp(o.at)+(o.a.what ? '\n'+o.a.what.slice(0,200) : '') : 'Nothing done or logged yet. Made '+dayStamp(o.at))+'\n\nClick to open its card');
+      projBarTip(b, o.p.name, (o.a ? 'Last action: '+dayStamp(o.at)+(o.a.what ? ' · '+o.a.what.slice(0,120) : '') : 'Last action: none yet\nMade: '+dayStamp(o.at))+'\n\nClick to open its card');
       b.onclick=()=>openProjCardPop(o.p.name); cols.append(b);
     }
     cols.scrollLeft=sx;
@@ -21498,7 +21515,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const name=o.p.name, row=document.createElement('button'); row.type='button';
       row.className='pch-row'+(o.late?' late':''); row.dataset.project=name;
       row.style.setProperty('--c', projectColorCss(o.p.color)||'var(--accent)');
-      let tip=o.pc+'% done'+((o.p.dod||'').trim() ? '' : '\nNo definition of done yet, so its bar is open at the top')+'\nMade '+dayStamp(o.a)+(o.due ? '\nDue '+o.due+' ('+dueWords(o.due)+')' : '\nNo due date')+'@@'+'\n\nClick to go to its card';
+      let tip='Progress: '+o.pc+'%'+((o.p.dod||'').trim() ? '' : ' (no definition of done yet)')+'\nDue: '+(o.due ? dueWords(o.due)+' · '+o.due : 'no date')+'@@'+'\nMade: '+dayStamp(o.a)+'\n\nClick to go to its card';
       const el=(cls, txt)=>{ const x=document.createElement('span'); x.className=cls; if (txt!=null) x.textContent=txt; return x; };
       const top=el('pch-top'); top.append(el('pch-nm', name));
       const act=last.get(name), from=act ? act.at : o.a, gone=idleDays(from), goneTx=gone===0 ? 'today' : gone===1 ? '1 day' : gone+' days';
@@ -21507,10 +21524,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       top.append(el('pch-pc', o.pc+'%'));
       const open=!(o.p.dod||'').trim();   // no definition of done: the bar has no line at its top, as nothing says how high 100% is
       const track=el('pch-track'), bar=el('pch-bar'+(open ? ' nodod' : '')), pt=projectTicketOf(o.p), steps=pt ? progSteps([...progPoints(pt).pts.slice(0,-1), [t, o.pc]], false) : [];
-      if (steps.length) tip=tip.replace('\n\nClick', '\n\n'+(steps.length>12 ? '…\n' : '')+steps.slice(-12).map(progStepWords).join('\n')+'\n\nClick');
+      { const L=steps.filter(s=>!s.unsure).slice(-4); if (L.length) tip=tip.replace('\n\nClick', ()=>'\n\n'+L.map(progStepWords).join('\n')+'\n\nClick'); }   // the latest four changes
       bar.style.left='min('+pct(o.a)+'%, calc(100% - 5px))'; bar.style.width=(pct(o.b)-pct(o.a))+'%'; pgFill(bar, projectColorCss(o.p.color)||'var(--accent)', steps, o.a, o.b, t, where==='pop'); track.append(bar);
       if (o.d){ const mk=el('pch-due'); mk.style.left=pct(o.d)+'%'; track.append(mk); }
-      projBarTip(row, name, tip.replace('@@', ()=>act ? '\nLast action '+dayStamp(act.at)+' ('+(gone ? goneTx+' ago' : 'today')+')'+(act.what ? ': '+act.what.slice(0,120) : '') : '\nNothing done or logged yet'));
+      projBarTip(row, name, tip.replace('@@', ()=>act ? '\nLast action: '+(gone ? goneTx+' ago' : 'today')+(act.what ? ' · '+act.what.slice(0,120) : '') : '\nLast action: none yet'));
       if (pchIdle){ const g=el('pch-gap'+(act ? '' : ' never')), x=Math.max(A, Math.min(from, t)); g.style.left=pct(x)+'%'; g.style.width=(pct(t)-pct(x))+'%'; track.append(g); }
       row.append(top, track);
       row.onclick=()=>{ const ov=host.closest('.overlay'); if (ov) ov.hidden=true; projSideSet(name); flashProjPanel(name); };
@@ -26902,6 +26919,63 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   let drag=null, press=null, tState=null, vscroll=null, wresize=null;
   function beginVScroll(clientY, tier){ vscroll={ y:clientY, top:boardEl.scrollTop, tier:tier||null, moved:false }; }
 
+  // ── hover info ── Every title in the app is shown in #tip, in the app's own look. While the mouse is on an element its
+  // title attribute is empty, so the browser shows nothing; reading or setting el.title still works, and it is put back after.
+  {
+    const own=Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'title'), box=document.createElement('div'); box.id='tip'; box.hidden=true; box.setAttribute('aria-hidden','true'); document.body.append(box);
+    let el=null, text='', svgT=null, timer=0, watch=0, spent=false, hidAt=0, mx=0, my=0;
+    Object.defineProperty(HTMLElement.prototype, 'title', { configurable:true, enumerable:true,
+      get(){ return this===el ? text : own.get.call(this); },
+      set(v){ if (this!==el){ own.set.call(this, v); return; } text=String(v); if (!box.hidden) show(); else if (!spent) plan(); } });
+    const svgTitle = n => n instanceof SVGElement ? [...n.children].find(c=>c.localName==='title') : null;
+    // the nearest element with a title; an empty one says: nothing here
+    const find = n => { for (; n && n.nodeType===1; n=n.parentElement){ if (n===el) return n; const t=svgTitle(n); if (t) return t.textContent.trim() ? n : null; if (n.hasAttribute('title')) return n.getAttribute('title').trim() ? n : null; } return null; };
+    const hide = () => { clearTimeout(timer); clearInterval(watch); if (!box.hidden){ box.hidden=true; hidAt=performance.now(); } };
+    const plan = () => { clearTimeout(timer); timer=setTimeout(show, performance.now()-hidAt<350 ? 90 : 450); };
+    const leave = () => { hide(); if (!el) return; const e=el; el=null; if (svgT) svgT.textContent=text; else own.set.call(e, text); svgT=null; };
+    const enter = n => { leave(); if (!n) return; svgT=svgTitle(n); text=svgT ? svgT.textContent : n.getAttribute('title'); if (svgT) svgT.textContent=''; else n.setAttribute('title',''); el=n; spent=false; plan(); };
+    const KEY='(?:(?:Ctrl|Shift|Alt|Cmd|⌘)\\s?\\+\\s?)*(?:Esc|Enter|Space|Tab|Delete|Backspace|F\\d{1,2}|(?<=\\+\\s?)\\S|(?<=[( ])[A-Za-z0-9?/\\\\`\\[\\]↑↓←→](?= ))', KEYS=new RegExp('\\(\\s*'+KEY+'(?:(?:\\s*(?:or|,|/)\\s*| )'+KEY+')*\\s*\\)','g');
+    // "( V or Esc )" as keys, the rest as it is
+    const words = (p, s) => { let at=0; for (const m of s.matchAll(KEYS)){ p.append(s.slice(at, m.index)); m[0].slice(1,-1).trim().split(/\s*(\bor\b|,)\s*|(?<=^\S) (?=\S$)/).filter(Boolean).forEach(k=>{ if (/^(or|,)$/.test(k)) p.append(k==='or' ? ' or ' : ' '); else { const b=document.createElement('kbd'); b.textContent=k; p.append(b); } }); at=m.index+m[0].length; } p.append(s.slice(at)); return p; };
+    const DO=/^(?:or |also: ?)?(?:click|double-click|right-click|drag|hold|long[- ]press|press|scroll|shift\b|open this)/i, cap=s=>s.replace(/^\p{Ll}/u, c=>c.toUpperCase());
+    // First line = heading, "Label: value" = a quiet label, and what the mouse can do goes to the foot.
+    // e.g. "No next action — click to set one" → "No next action" over "Click to set one"
+    function fill(){
+      const div=(c,s)=>{ const d=document.createElement('div'); d.className=c; words(d, s); box.append(d); return d; }; box.replaceChildren();
+      let L=text.replace(/\r/g,'').trim().split('\n').map(l=>l.trimEnd()), foot=[];
+      const last=L.length-1, one=!last, tail=L[last];
+      if (one || !L[last-1]){   // the last paragraph, or the only line
+        const P=tail.split(one ? / (?:—|·) / : ' · '), n=P.findIndex(p=>DO.test(p)); if (n>=0 && (n || !one)){ foot=P.slice(n); const keep=tail.slice(0, tail.indexOf(P[n])).replace(/ [—·] $/,'').trim(); L=keep ? [...L.slice(0,last), keep] : L.slice(0,last); }
+      }
+      while (L.length && !L[L.length-1]) L.pop();
+      if (L.length===1){ const i=L[0].indexOf(' — '); if (i>0 && i<=48) L=[L[0].slice(0,i), '\u0001'+cap(L[0].slice(i+3))]; }
+      const dot=el._tipC; const head=L.length>1 || foot.length; L.forEach((l,i)=>{
+        if (!i){ div(head ? 'tip-h'+(l.length>110 ? ' long' : '') : 'tip-l', l); return; } if (!l){ div('tip-gap', ''); return; }
+        if (l.startsWith('➜ ')){ const x=l.slice(2).replace(/^Next: /,''), no=/^No next action/.test(x); div('tip-n'+(no ? ' none' : ''), no ? 'None chosen yet' : x); return; }
+        const sub=l[0]==='\u0001', m=!sub && l.match(/^(\p{Lu}[^:.,“"]{0,24}): (.+)$/u), d=div('tip-l'+(sub ? ' sub' : ''), sub ? l.slice(1) : m ? '' : l);
+        if (m){ const k=document.createElement('span'); k.className='tip-k'; k.textContent=m[1]+'  '; d.append(k); words(d, m[2]); } });
+      if (dot && box.firstChild){ const d=document.createElement('span'); d.className='tip-dot'; d.style.background=dot; box.firstChild.prepend(d); }
+      if (foot.length) div('tip-f', cap(foot.join(' · ')));
+    }
+    // it would only repeat what is already there to read
+    const same = () => { const t=(el.textContent||'').trim(); return !!t && t===text.trim() && ![el, ...el.querySelectorAll('*')].some(n=>n.scrollWidth>n.clientWidth+1 && n.clientWidth || n.scrollHeight>n.clientHeight+2 && n.clientHeight); };
+    function show(){
+      hide(); if (!el || !el.isConnected || !text.trim() || same()) return;
+      fill(); box.classList.remove('cut'); box.hidden=false; box.classList.toggle('cut', box.scrollHeight>box.clientHeight+2);
+      // under the element, or over it; beside the mouse when the element is large; beside the row in a menu
+      const r=el.getBoundingClientRect(), w=box.offsetWidth, h=box.offsetHeight, W=innerWidth, H=innerHeight, menu=el.closest('#ctx, #ctx-sub'), small=r.height<70 && r.width<360;
+      let x=small ? r.left+r.width/2-w/2 : mx+12, y=small ? r.bottom+7 : my+20, up=small ? r.top-7-h : my-12-h;
+      if (menu){ const q=menu.getBoundingClientRect(); x=q.right+8+w<W ? q.right+8 : q.left-8-w; y=r.top-4; } else if (y+h>H-8 && up>=8) y=up;
+      box.style.left=Math.round(Math.max(8, Math.min(x, W-w-8)))+'px'; box.style.top=Math.round(Math.max(8, Math.min(y, H-h-8)))+'px';
+      watch=setInterval(()=>{ if (!el || !el.isConnected || !el.matches(':hover')) leave(); }, 250);
+    }
+    const stop = () => { hide(); spent=true; };   // not again until the mouse comes back
+    window.addEventListener('pointerover', e=>{ if (e.pointerType!=='mouse') return; mx=e.clientX; my=e.clientY; const n=find(e.target); if (n!==el){ enter(n); if (e.buttons) stop(); } }, true);
+    window.addEventListener('pointermove', e=>{ mx=e.clientX; my=e.clientY; }, { capture:true, passive:true });
+    document.addEventListener('pointerout', e=>{ if (!e.relatedTarget) leave(); }, true);
+    for (const k of ['pointerdown','keydown','wheel','dragstart']) window.addEventListener(k, stop, { capture:true, passive:true });
+    window.addEventListener('scroll', ()=>{ if (!box.hidden) stop(); }, { capture:true, passive:true }); window.addEventListener('blur', leave);
+  }
   // ── context menu (tickets & notes): highlight toggle, actions, delete ──
   const ctx=$('#ctx');
   const ctxSub=document.createElement('div');
