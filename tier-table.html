@@ -999,7 +999,9 @@
   .proj-head:active{ cursor:grabbing; }
   .proj-head .prank{ flex:0 0 auto; font:800 10px/1 ui-monospace,monospace; color:var(--on-accent);
     background:var(--accent); border-radius:5px; padding:3px 5px; opacity:.85; }
-  .proj-head{ min-height:40px; }
+  .proj-head{ min-height:40px; zoom:var(--ph-z,1); }   /* Card header − + on the Projects bar */
+  .ph-big .proj-head{ flex-wrap:wrap; row-gap:4px; } .ph-big .proj-head .pname{ min-width:min(110px, 40%); } .ph-big .proj-head > *{ max-width:100%; box-sizing:border-box; } .ph-big .proj-head > :is(.pdue, .pwarn, .pflag){ overflow:hidden; text-overflow:ellipsis; }   /* made bigger, what does not fit goes on to a second line */
+  .proj-rows .ph-pct{ min-width:44px; font-variant-numeric:tabular-nums; }
   .proj-head .pname{ flex:0 1 auto; min-width:0; font-weight:700; font-size:15px; line-height:1.2; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     padding:6px 8px; margin:-2px 0; border-radius:7px; }
   .proj-head .pname:hover{ background:var(--line); text-decoration:underline; text-underline-offset:3px; }
@@ -19334,6 +19336,15 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   }
   let projTl = {};              // name → true while that project's panel shows its timeline
   let projSort = { key:'manual', dir:'desc' };   // display order of the Projects view; 'manual' is the rank
+  // The size of the project cards' headers, text and icons alike, in %. Kept on this device.
+  let projHeadPct=100;
+  try{ const v=+localStorage.getItem('tier-table-proj-head'); if (v>=70 && v<=200) projHeadPct=v; }catch(_){ }
+  function projHeadSize(v){
+    if (v!=null){ projHeadPct=Math.max(70, Math.min(200, v)); try{ localStorage.setItem('tier-table-proj-head', projHeadPct); }catch(_){ } }
+    const R=document.documentElement; R.style.setProperty('--ph-z', projHeadPct/100); R.classList.toggle('ph-big', projHeadPct>100);
+    for (const b of document.querySelectorAll('.proj-topbar .ph-pct')) b.textContent=projHeadPct+'%';
+    for (const b of document.querySelectorAll('.proj-topbar .ph-step')) b.disabled=+b.dataset.d<0 ? projHeadPct<=70 : projHeadPct>=200;
+  }
   let projCols = 3;             // the Projects view's Columns setting: panels laid out in 1–4 columns; 0 = Auto (as many as fit)
   // Auto: as many columns as panels of the shared size (or ~300px) fit across the strip
   const projAutoCols = width => Math.max(1, Math.floor(((width||900)+8) / (((projPanelSize && projPanelSize.w) || 300)+8)));
@@ -21928,6 +21939,14 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       projPeekLines = bare ? 2 : 0;
       persist(); renderProjects(); };
     rowsBox.append('Columns', rowsSeg);
+    // the size of the cards' headers: − and + a step each, the number between them back to 100%
+    const hdBox=document.createElement('div'); hdBox.className='proj-rows'; hdBox.title='Size of the text and icons in the header of every project card';
+    const hdSeg=document.createElement('div'); hdSeg.className='vf pcols-seg'; hdSeg.setAttribute('role','group'); hdSeg.setAttribute('aria-label','Size of the project card headers');
+    for (const [l,d,tip] of [['−',-10,'Smaller card headers'],['',0,'Back to 100%'],['+',10,'Bigger card headers']]){
+      const b=document.createElement('button'); b.type='button'; b.textContent=l; b.title=tip; b.setAttribute('aria-label', tip); b.className=d ? 'ph-step' : 'ph-pct'; b.dataset.d=d;
+      b.onclick=e=>{ e.stopPropagation(); projHeadSize(d ? projHeadPct+d : 100); }; hdSeg.append(b);
+    }
+    hdBox.append('Card header', hdSeg);
     // Layout: the ranked grid, or free — columns you stack the panels in yourself
     const layBox=document.createElement('div'); layBox.className='proj-rows';
     layBox.title='Grid: panels in rank order, Columns to a row. Free: drag a panel by its header into any column; it joins that column\'s stack. Hold it at the right edge to reach more columns.';
@@ -21991,8 +22010,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // the same with every active ticket, or only the short facts
     const llm2=document.createElement('button'); llm2.className='rl-btn proj-llm'; llm2.textContent='⧉ With tickets…';
     llm2.title='Copy every active project and ticket together for an LLM chat, in full or short'; llm2.onclick=e=>{ e.stopPropagation(); openLLMCopy(llm2); };
-    top.append(rowsBox,sortBox,foldAll,oneBtn,hdrOnly,llm,...(ideas ? [] : [llm2]));
-    if (!only) wrap.append(top);
+    top.append(rowsBox,hdBox,sortBox,foldAll,oneBtn,hdrOnly,llm,...(ideas ? [] : [llm2]));
+    if (!only){ wrap.append(top); projHeadSize(); }
 
     if (!projects.length){
       const e=document.createElement('div'); e.className='race-empty';
