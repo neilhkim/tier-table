@@ -4162,6 +4162,18 @@
   #ctx > *, #ctx-sub > *{ flex:0 0 auto; }
   /* a finger still needs a row it can hit */
   @media (pointer:coarse){ #ctx button, #ctx-sub button{ padding:7px 8px 7px 6px; } }
+  /* the search at its top; a short menu shows it only once something is typed */
+  .ctx-q{ position:sticky; top:-4px; z-index:1; box-sizing:border-box; width:100%; min-width:0; margin:0 0 3px; padding:5px 7px; border:1px solid var(--line); border-radius:6px; outline:0;
+    background:var(--surface-2); color:var(--ink); font:600 12px/1.2 ui-sans-serif,system-ui,sans-serif; }
+  .ctx-q:focus{ border-color:var(--line-2); } .ctx-q:not(:placeholder-shown){ border-color:var(--accent); }
+  .ctx-q::placeholder{ color:var(--muted); font-weight:500; opacity:1; }
+  .ctx-q.few:placeholder-shown{ height:0; margin:0; padding:0; border-width:0; opacity:0; pointer-events:none; }
+  @media (pointer:coarse){ .ctx-q{ font-size:16px; padding:7px 8px; } }
+  #ctx button[hidden], #ctx-sub button[hidden]{ display:none; }
+  #ctx button.lit, #ctx-sub button.lit{ color:var(--ink); background:color-mix(in srgb, var(--accent) 20%, transparent); border-color:color-mix(in srgb, var(--accent) 60%, transparent); }
+  #ctx > button, #ctx-sub > button{ scroll-margin-top:34px; }
+  .ctx-lab b{ color:var(--accent); font-weight:800; }
+  .ctx-none{ padding:6px 8px; color:var(--muted); font:500 12px/1.2 ui-sans-serif,system-ui,sans-serif; }
   #ctx-sub{ z-index:311; }
   /* the @ date list: under the caret, above sheets and full-screen editors */
   #atpick{ position:fixed; z-index:2147483002; display:flex; flex-direction:column; padding:4px; min-width:220px; max-width:min(360px, calc(100vw - 12px));
@@ -26700,26 +26712,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   ctxSub.id='ctx-sub';
   ctxSub.hidden=true;
   document.body.append(ctxSub);
-  let ctxMainKeys=null;  // {lowercased key: { fn, submenu }} for the top-level menu
-  let ctxSubKeys=null;   // same shape, but for the right-side submenu
+  let ctxBack=null;         // what had the focus when the menu opened
   let ctxNextPos=null;      // where the next submenu should open
   const isSubmenuItem = it => !!it.submenu || (typeof it.label==='string' && it.label.includes('▸'));
   function setCtxNextPosFromEl(el){
     if (!el) return;
     const r=el.getBoundingClientRect();
     ctxNextPos={ x:r.right+6, y:r.top-4 };
-  }
-  function setCtxNextPosFromKey(k, menuEl){
-    const key=k||'';
-    if (!key) return;
-    const btns=(menuEl||ctx).querySelectorAll('button');
-    for (const b of btns){
-      const kb=b.querySelector('.ctx-key');
-      if (!kb) continue;
-      if (kb.textContent!==key) continue;
-      setCtxNextPosFromEl(b);
-      return;
-    }
   }
   // Every menu row wears a small coloured glyph so the eye can find a row by shape and colour
   // before reading it. Picked from the label, so every menu in the app gets them without each
@@ -26812,17 +26811,55 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const hit=CTX_ICONS.find(([re])=>re.test(label));
     return hit ? { glyph:hit[1], color:hit[2], label } : { glyph:'', color:null, label };
   }
-  // Every row of every right-click menu gets a key at the moment the menu opens, counting from
-  // the top: 1-9, 0, then a-z, then A-Z. The key belongs to the position, so a row that is
-  // hidden, added or moved takes the keys below it along. Rows past the 62nd get none.
-  const CTX_KEY_SEQ='1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  // Typing while a right-click menu is open searches it: only the rows with every word typed stay,
+  // the best match first and lit. 1-9 and 0 run the first ten rows in view, ↑ ↓ move the light and
+  // Enter runs the lit row. e.g. "wor" leaves "Work status ▸", and Enter opens it.
+  const CTX_KEY_SEQ='1234567890';
+  // Hangul as the keys that type it (2-set): '재난' → 'wosks'. So half a syllable finds the whole one
+  // ('재나' → 재난), and a word typed in the wrong keyboard language is found too (샤ㄷㄱ → tier).
+  const HK_L='r,R,s,e,E,f,a,q,Q,t,T,d,w,W,c,z,x,v,g'.split(','), HK_V='k,o,i,O,j,p,u,P,h,hk,ho,hl,y,n,nj,np,nl,b,m,ml,l'.split(','),
+    HK_T=',r,R,rt,s,sw,sg,e,f,fr,fa,fq,ft,fx,fv,fg,a,q,qt,t,T,d,w,c,z,x,v,g'.split(','), HK_J=['r,R,rt,s,sw,sg,e,E,f,fr,fa,fq,ft,fx,fv,fg,a,q,Q,qt,t,T,d,w,W,c,z,x,v,g'.split(','), HK_V].flat();
+  const hanKeys = s => String(s||'').normalize('NFC').replace(/[\u3131-\u3163\uAC00-\uD7A3]/g, c=>{ const n=c.charCodeAt(0), i=n-0xAC00; return i<0 ? HK_J[n-0x3131] : HK_L[i/588|0]+HK_V[(i%588)/28|0]+HK_T[i%28]; }).toLowerCase();
+  const ctxPlain = s => String(s||'').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // every word in the text: 0 at its start, 1 at the start of a word, 2 inside one (by the first word typed); -1 = not there
+  function ctxHit(words, x){ if (!words.every(w=>x.includes(w))) return -1; return x.startsWith(words[0]) ? 0 : (' '+x).includes(' '+words[0]) ? 1 : 2; }
+  function ctxFind(rows, val){
+    const p=ctxPlain(val), words=(p || val.trim().toLowerCase()).split(/\s+/), keys=words.map(hanKeys), ko=RT_HANGUL.test(val);
+    const pick=f=>rows.map(r=>({ r, s:f(r) })).filter(o=>o.s!=null && o.s>=0).sort((a,b)=>a.s-b.s).map(o=>o.r);   // a stable sort: ties stay in the menu's order
+    const a=pick(r=>{ const s=ctxHit(words, p ? r.plain : r.text.toLowerCase()); return s<0 && ko && RT_HANGUL.test(r.text) ? ctxHit(keys, hanKeys(r.plain)) : s; });
+    if (a.length) return a;
+    const b=pick(r=>ctxHit(keys, hanKeys(r.plain)));
+    return b.length ? b : pick(r=>fuzzyMatch(r.text, val)?.cost);   // a slip of the finger
+  }
+  function ctxFilter(panel){
+    const st=panel._st; if (!st) return;
+    const val=st.input.value, on=!!val.trim();
+    if (on && !panel.style.minWidth) panel.style.minWidth=panel.offsetWidth+'px';   // the menu keeps its width while it gets shorter
+    if (!on) panel.style.minWidth='';
+    st.shown=on ? ctxFind(st.rows, val) : st.rows;
+    for (const r of st.rows) r.b.hidden=true;
+    const words=ctxPlain(val).split(' ').filter(Boolean).sort((a,b)=>b.length-a.length).map(w=>w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    st.shown.forEach((r,i)=>{
+      r.b.hidden=false; r.kb.textContent=CTX_KEY_SEQ[i]||''; r.kb.hidden=!CTX_KEY_SEQ[i];
+      if (on && words.length) r.lab.replaceChildren(...r.text.split(new RegExp('('+words.join('|')+')', 'i')).map((x,j)=>{ if (!(j%2)) return x; const b=document.createElement('b'); b.textContent=x; return b; }));
+      else r.lab.textContent=r.text;
+      panel.insertBefore(r.b, st.none);
+    });
+    st.none.hidden=!on || !!st.shown.length; if (st.sort) st.sort.hidden=on;
+    ctxLight(panel, on && st.shown.length ? 0 : -1); if (on) panel.scrollTop=0;
+  }
+  function ctxLight(panel, i){
+    const st=panel._st; st.at=i;
+    for (const r of st.rows) r.b.classList.toggle('lit', r===st.shown[i]); st.shown[i]?.b.scrollIntoView({ block:'nearest' });
+  }
   // a menu's label without its leading symbols and emoji, for the A–Z sort: '💪 Hard' → 'hard'
   const ctxSortKey = it => String(it.label||'').replace(/^[^\p{L}\p{N}]+/u,'').toLowerCase();
   // orig: set while the menu is shown A–Z, so the button can put it back
   function openCtxPanel(panel, x, y, items, orig){
-    panel.innerHTML='';
-    const keys={};
-    items.forEach((it,i)=>{ it.key=CTX_KEY_SEQ[i]; });
+    panel.innerHTML=''; panel.style.minWidth='';
+    const st=panel._st={ rows:[], shown:[], at:-1 }, q=st.input=document.createElement('input');
+    q.type='text'; q.className='ctx-q'+(items.length>5 ? '' : ' few'); q.placeholder='Type to search'; q.autocomplete='off'; q.spellcheck=false; q.setAttribute('aria-label', 'Search this menu');
+    q.oninput=()=>ctxFilter(panel); panel.append(q);
     for (const it of items){
       const b=document.createElement('button'); if(it.active)b.classList.add('active'); if(it.danger)b.classList.add('danger');
       if (it.cls) b.classList.add(...it.cls.split(' '));
@@ -26835,11 +26872,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         if (got.color){ ic.style.color=got.color; b.style.setProperty('--ic', got.color); b.classList.add('ctx-tinted'); }
       }
       const lab=document.createElement('span'); lab.className='ctx-lab'; lab.textContent=text;
-      b.append(ic, lab);
-      if (it.key){
-        keys[it.key]={ fn:it.fn, submenu:isSubmenuItem(it) };
-        const kb=document.createElement('span'); kb.className='ctx-key'; kb.textContent=it.key; b.append(kb);
-      }
+      const kb=document.createElement('span'); kb.className='ctx-key'; b.append(ic, lab, kb);
+      st.rows.push({ b, lab, kb, text:String(text??''), plain:ctxPlain(text), sub:isSubmenuItem(it) });
       b.onclick=()=>{
         const sub=isSubmenuItem(it);
         if (sub){
@@ -26853,15 +26887,16 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       };
       panel.append(b);
     }
+    const none=st.none=document.createElement('div'); none.className='ctx-none'; none.textContent='No match'; panel.append(none);
     // A–Z for this menu only, while it stays open
     if (items.length>2){
-      const sb=document.createElement('button'); sb.className='ctx-sort';
+      const sb=st.sort=document.createElement('button'); sb.className='ctx-sort';
       sb.innerHTML='<span class="ctx-ic">⇅</span><span class="ctx-lab">'+(orig?'Original order':'Sort A–Z')+'</span>';
       sb.onclick=e=>{ e.stopPropagation();
-        const k=openCtxPanel(panel, x, y, orig || [...items].sort((a,b)=>ctxSortKey(a).localeCompare(ctxSortKey(b))), orig?null:items);
-        if (panel===ctx) ctxMainKeys=k; else ctxSubKeys=k; };
+        openCtxPanel(panel, x, y, orig || [...items].sort((a,b)=>ctxSortKey(a).localeCompare(ctxSortKey(b))), orig?null:items); };
       panel.append(sb);
     }
+    ctxFilter(panel);
     panel.hidden=false;
     panel.style.left='0px'; panel.style.top='0px';
     const r=panel.getBoundingClientRect();
@@ -26869,22 +26904,59 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (y==null) y=innerHeight/2;
     panel.style.left=Math.max(6,Math.min(x, innerWidth-r.width-8))+'px';
     panel.style.top=Math.max(6,Math.min(y, innerHeight-r.height-8))+'px';
-    return keys;
+    // The search takes the caret, so that Korean can be typed too; not from a text box, which keeps
+    // its caret (the keys come here all the same), nor after a tap, which would open the phone's keyboard.
+    const a=document.activeElement, own=ctx.contains(a) || ctxSub.contains(a);
+    if (!own && panel===ctx) ctxBack=a && a!==document.body ? a : null;
+    if (own || !(kbTyping(a) || lastActPt?.touch || matchMedia('(pointer:coarse)').matches)) q.focus({ preventScroll:true });
   }
   function openCtxMenu(x,y,items){
     const openingSub = (x==null || y==null) && !!ctxNextPos;
     if (openingSub){
       x=ctxNextPos.x; y=ctxNextPos.y; ctxNextPos=null;
-      ctxSubKeys=openCtxPanel(ctxSub, x, y, items);
+      openCtxPanel(ctxSub, x, y, items);
       return;
     }
     ctxNextPos=null;
     if (tlCtx){ items=[...(items.some(i=>i.label==='Copy text') ? tlCtx.slice(0, 1) : tlCtx), ...items]; tlCtx=null; }
     closeCtxSub();
-    ctxMainKeys=openCtxPanel(ctx, x, y, items);
+    openCtxPanel(ctx, x, y, items);
   }
-  function closeCtxSub(keepNextPos){ ctxSub.hidden=true; ctxSub.innerHTML=''; ctxSubKeys=null; if (!keepNextPos) ctxNextPos=null; }
-  function closeCtx(){ ctx.hidden=true; ctx.innerHTML=''; ctxMainKeys=null; closeCtxSub(); }
+  function closeCtxSub(keepNextPos){
+    const had=ctxSub.contains(document.activeElement);
+    ctxSub.hidden=true; ctxSub.innerHTML=''; ctxSub._st=null; if (!keepNextPos) ctxNextPos=null;
+    if (had && !ctx.hidden) ctx._st?.input.focus({ preventScroll:true });
+  }
+  function closeCtx(){
+    closeCtxSub();
+    const had=ctx.contains(document.activeElement), back=ctxBack; ctxBack=null;
+    ctx.hidden=true; ctx.innerHTML=''; ctx._st=null;
+    if (had && back?.isConnected) back.focus({ preventScroll:true });
+  }
+  // A key while a menu is open (the submenu, when there is one). The menu owns the keyboard: no key
+  // may reach the page under it, but Ctrl, Alt and ⌘ combinations are left alone.
+  function ctxKey(e){
+    const P=ctxSub.hidden || !ctxSub._st ? ctx : ctxSub, st=P._st;
+    if (!st || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.stopImmediatePropagation();
+    const q=st.input, a=document.activeElement, there=()=>document.activeElement===q, run=r=>{ if (r?.b.isConnected) r.b.click(); };
+    const set=v=>{ q.value=v; ctxFilter(P); }, move=d=>{ const n=st.shown.length; if (n) ctxLight(P, st.at<0 ? (d>0 ? 0 : n-1) : (st.at+d+n)%n); };
+    const away=!there() && kbTyping(a) && !ctx.contains(a) && !ctxSub.contains(a);   // the caret stays in a text box under the menu
+    if (!there() && !away && (e.key.length===1 || e.key==='Process' || e.key==='Backspace')) q.focus({ preventScroll:true });
+    if (e.isComposing || e.keyCode===229){   // the Korean keyboard is at work; a digit still runs its row
+      const m=/^(?:Digit|Numpad)(\d)$/.exec(e.code||''), r=m && !e.shiftKey && !/[\s\d]$/.test(q.value) ? st.shown[CTX_KEY_SEQ.indexOf(m[1])] : null;
+      if (r) setTimeout(()=>run(r), 0);
+      return;
+    }
+    const no=()=>e.preventDefault(), n=e.key.length===1 ? CTX_KEY_SEQ.indexOf(e.key) : -1;
+    if (e.key==='Escape'){ no(); if (q.value) set(''); else closeCtx(); }
+    else if (e.key==='Enter'){ no(); if (!e.repeat) run(st.shown[st.at] || st.rows.find(r=>r.b===a)); }
+    else if (e.key==='ArrowDown' || e.key==='ArrowUp' || e.key==='Tab'){ no(); move(e.key==='ArrowUp' || e.shiftKey ? -1 : 1); }
+    else if (e.key==='ArrowRight' && st.shown[st.at]?.sub && (away || q.selectionStart===q.value.length)){ no(); run(st.shown[st.at]); }
+    else if (e.key==='ArrowLeft' && P===ctxSub && !q.value){ no(); closeCtxSub(true); }
+    else if (n>=0 && !/[\s\d]$/.test(q.value)){ no(); if (!e.repeat) run(st.shown[n]); }   // after a space a digit is text: " 12" finds 12/24
+    else if (away){ no(); if (e.key==='Backspace') set(q.value.slice(0,-1)); else if (e.key.length===1) set(q.value+e.key); }
+  }
 
   // ── Y/N confirm popup ──
   // Deliberately not native confirm(): that dialog only answers to Enter/Esc, and the
@@ -26894,7 +26966,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // Where the user last acted (a click, a right-click, or the field a key was typed in): the Y/N,
   // notice and text popups open next to it instead of in the middle of the page.
   let lastActPt=null;
-  for (const ev of ['pointerdown','contextmenu']) window.addEventListener(ev, e=>{ if (e.isTrusted) lastActPt={ x:e.clientX, y:e.clientY }; }, true);
+  for (const ev of ['pointerdown','contextmenu']) window.addEventListener(ev, e=>{ if (e.isTrusted) lastActPt={ x:e.clientX, y:e.clientY, touch:e.pointerType==='touch' }; }, true);
   window.addEventListener('keydown', e=>{
     if (!e.isTrusted || ['Shift','Control','Alt','Meta','CapsLock'].includes(e.key)) return;
     const a=document.activeElement;
@@ -27036,26 +27108,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       else { e.stopPropagation(); }   // swallow everything else while the popup owns the keyboard
       return;
     }
-    // context menu open: run the item whose `key` matches
-    if (ctxMainKeys && !ctx.hidden){
-      const k=e.key;
-      const activeKeys = (!ctxSub.hidden && ctxSubKeys) ? ctxSubKeys : ctxMainKeys;
-      const activeMenu = (!ctxSub.hidden && ctxSubKeys) ? ctxSub : ctx;
-      const hit=activeKeys[k];
-      if (hit){
-        if (hit.submenu){
-          setCtxNextPosFromKey(k, activeMenu);
-          if (activeMenu===ctxSub) closeCtxSub(true);
-          else closeCtxSub(true);
-          e.preventDefault(); e.stopPropagation();
-          hit.fn();
-          return;
-        }
-        e.preventDefault(); e.stopPropagation(); closeCtx(); hit.fn();
-      }
-      // the menu owns the keyboard: a key it has no item for must not reach the page under it
-      if (!hit && !e.ctrlKey && !e.metaKey && !e.altKey && e.key!=='Escape') e.stopImmediatePropagation();
-    }
+    if (!ctx.hidden) ctxKey(e);
   }, true);
 
   // Deletion is permanent and immediate — there is no Deleted list to fall back on.
@@ -41554,8 +41607,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       [['g'],'Hints on everything with a right-click menu — handy for these'],
     ]],
     ['Menus & popups',[
-      [['letter'],'Right-click menu: run the item with that key'],
-      [['1','–','9'],'Right-click menu: numbered items'],
+      [['Type'],'Right-click menu: search it — only the rows that match stay, the best one lit'],
+      [['Enter'],'Right-click menu: run the lit row (↑ ↓ move the light)'],
+      [['1','–','0'],'Right-click menu: run the row with that number, also while searching. After a space, digits are searched for'],
+      [['Esc'],'Right-click menu: clear the search, then close'],
       [['Y','N'],'Confirm popup: yes / no'],
     ]],
     ['Image viewer',[
