@@ -5404,6 +5404,8 @@
   .pgg-track{ position:relative; height:32px; }
   .pgg-bar{ position:absolute; top:0; bottom:0; min-width:8px; border-radius:4px; background:var(--surface); }
   .pgg-bar::after, .pch-bar::after{ content:''; position:absolute; inset:0; border:2px solid color-mix(in srgb, var(--c) 84%, var(--ink)); border-radius:4px; pointer-events:none; }
+  /* no definition of done: open at the top, the ceiling is not set */
+  .pch-bar.nodod{ border-radius:0 0 4px 4px; background:linear-gradient(to top, var(--surface), transparent); } .pch-bar.nodod::after{ border-top:0; border-radius:0 0 4px 4px; } .pch-bar.nodod .pb-segs{ border-radius:0 0 3px 3px; }
   .pb-segs{ position:absolute; inset:2px 0; overflow:hidden; border-radius:3px; }
   .pb-seg{ position:absolute; top:0; bottom:0; overflow:hidden; container-type:size; }
   .pb-seg i{ position:absolute; left:0; right:0; bottom:0; min-height:1.5px; background:var(--c); }
@@ -21098,7 +21100,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // the two charts of the projects shown; they scroll together
     const tl=document.createElement('div'); tl.className='proj-side-tl';
     const chH=document.createElement('h4'); chH.textContent=projIdeas ? 'All ideas' : 'All projects';
-    chH.title='Each bar runs from the day the project was made to today, or on to its due date. It is filled up to how far along it was: empty at 0%, full at 100%. Each step is a change. After today it stays as it is now.';
+    chH.title='Each bar runs from the day the project was made to today, or on to its due date. It is filled up to how far along it was: empty at 0%, full at 100%. Each step is a change. After today it stays as it is now. A bar without a line at its top belongs to a project with no definition of done.';
     const chart=document.createElement('div'); chart.className='proj-ch';
     const acts=projChartActs(chart, 'side');
     sideFold(chH, 'chart', [chart, acts]);
@@ -21164,7 +21166,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   let pchIdle=true;   // the line under each bar, from its last action to today (kept per device)
   try{ pchIdle=localStorage.getItem('tier-table-pch-idle')!=='0'; }catch(_){ }
   // what the chart is drawn from: when it changes, the charts on screen are drawn again (projIdleSoon)
-  const pchSig = () => { const m=projLastActs(); return JSON.stringify([todayKey(), pchIdle, projShownNow().map(p=>[p.name, p.color, p.due, projProgress(p), m.get(p.name)])]); };
+  const pchSig = () => { const m=projLastActs(); return JSON.stringify([todayKey(), pchIdle, projShownNow().map(p=>[p.name, p.color, p.due, projProgress(p), m.get(p.name), !!(p.dod||'').trim()])]); };
   function pchRefresh(){
     const sig=pchSig(), pop=document.getElementById('proj-chart');
     for (const [host, where] of [[document.querySelector('#proj .proj-side .proj-ch'), 'side'], [pop && !pop.hidden ? pop.querySelector('.proj-ch') : null, 'pop']]) if (host && host._sig!==sig) drawProjChart(host, where);
@@ -21282,14 +21284,15 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       const name=o.p.name, row=document.createElement('button'); row.type='button';
       row.className='pch-row'+(o.late?' late':''); row.dataset.project=name;
       row.style.setProperty('--c', projectColorCss(o.p.color)||'var(--accent)');
-      let tip=o.pc+'% done\nMade '+dayStamp(o.a)+(o.due ? '\nDue '+o.due+' ('+dueWords(o.due)+')' : '\nNo due date')+'@@'+'\n\nClick to go to its card';
+      let tip=o.pc+'% done'+((o.p.dod||'').trim() ? '' : '\nNo definition of done yet, so its bar is open at the top')+'\nMade '+dayStamp(o.a)+(o.due ? '\nDue '+o.due+' ('+dueWords(o.due)+')' : '\nNo due date')+'@@'+'\n\nClick to go to its card';
       const el=(cls, txt)=>{ const x=document.createElement('span'); x.className=cls; if (txt!=null) x.textContent=txt; return x; };
       const top=el('pch-top'); top.append(el('pch-nm', name));
       const act=last.get(name), from=act ? act.at : o.a, gone=idleDays(from), goneTx=gone===0 ? 'today' : gone===1 ? '1 day' : gone+' days';
       if (pchIdle){ const g=el('pch-ago'+(act ? '' : ' never'), act ? (gone ? goneTx+' ago' : 'today') : 'nothing yet'); top.append(g); }
       if (o.late) top.append(el('pch-late', dueLabel(o.due)));
       top.append(el('pch-pc', o.pc+'%'));
-      const track=el('pch-track'), bar=el('pch-bar'), pt=projectTicketOf(o.p), steps=pt ? progSteps([...progPoints(pt).pts.slice(0,-1), [t, o.pc]], false) : [];
+      const open=!(o.p.dod||'').trim();   // no definition of done: the bar has no line at its top, as nothing says how high 100% is
+      const track=el('pch-track'), bar=el('pch-bar'+(open ? ' nodod' : '')), pt=projectTicketOf(o.p), steps=pt ? progSteps([...progPoints(pt).pts.slice(0,-1), [t, o.pc]], false) : [];
       if (steps.length) tip=tip.replace('\n\nClick', '\n\n'+(steps.length>12 ? '…\n' : '')+steps.slice(-12).map(progStepWords).join('\n')+'\n\nClick');
       bar.style.left='min('+pct(o.a)+'%, calc(100% - 5px))'; bar.style.width=(pct(o.b)-pct(o.a))+'%'; pgFill(bar, projectColorCss(o.p.color)||'var(--accent)', steps, o.a, o.b, t, where==='pop'); track.append(bar);
       if (o.d){ const mk=el('pch-due'); mk.style.left=pct(o.d)+'%'; track.append(mk); }
@@ -22459,7 +22462,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         dta.className='proj-note-input proj-dod-input'; dta.rows=2; dta.dataset.dodFor=name;
         dta.placeholder='This project is done when…';
         dta.value=proj.dod||'';
-        dta.oninput=()=>{ proj.dod=dta.value; persist(); };
+        dta.oninput=()=>{ proj.dod=dta.value; persist(); projIdleSoon(); };   // its bar in All projects closes or opens at the top
         dta.onblur=()=>{ save(); };
         dta.addEventListener('pointerdown', e=>e.stopPropagation());
         dodWrap.append(dta);
