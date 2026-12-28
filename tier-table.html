@@ -770,9 +770,7 @@
   .pidle-row.never .pidle-bar{ background:none; border:1.5px dashed var(--c); border-bottom:0; }
   .pidle-ab{ text-align:center; overflow:hidden; white-space:nowrap; }
   @media (hover:none) and (pointer:coarse){ .pidle-row{ min-width:28px; max-width:44px; font-size:12px; line-height:22px; } .pidle-cap{ font-size:14px; } .pidle-n{ font-size:13px; } }
-  .proj-side-one{ flex:0 0 auto; display:flex; flex-direction:column; gap:8px; }
   .proj-side-tl{ flex:1 1 auto; min-height:120px; overflow-y:auto; scrollbar-width:thin; display:flex; flex-direction:column; gap:8px; }
-  .proj-side-h{ text-transform:none !important; letter-spacing:0 !important; font-size:14px !important; color:var(--ink) !important; margin-top:14px !important; }
   .proj-side-none{ color:var(--ink-soft); font-size:12px; }
   .proj-cols .proj-panel.side-on{ border-top-color:var(--accent); border-right-color:var(--accent); border-bottom-color:var(--accent); }
   .side-fold-h{ cursor:pointer; user-select:none; }
@@ -5551,6 +5549,9 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 .proj-tlb-row .d{ flex:0 0 auto; font:700 10px/1 ui-monospace,monospace; color:var(--muted); }
 .proj-tlb-row .t{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .proj-tlb .proj-sec-lbl{ margin-bottom:4px; }
+.proj-tlb-more{ text-align:left; border:0; background:none; color:var(--ink-soft); cursor:pointer; padding:4px; border-radius:5px; font:700 12px/1.35 ui-sans-serif,system-ui,sans-serif; }
+.proj-tlb-more:hover, .proj-tlb-more:focus-visible{ color:var(--accent); background:var(--surface-2); }
+@media (hover:none) and (pointer:coarse){ .proj-tlb-more{ padding:9px 6px; font-size:14px; } }
 .proj-panel .proj-dod-peek:not(.empty){ white-space:pre-wrap; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:5; -webkit-box-orient:vertical; }
 .proj-panel .proj-note-input{ field-sizing:content; max-height:260px; }
 .proj-nextbar.none.pick{ cursor:pointer; }
@@ -5612,8 +5613,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 .pf-col .proj-note-input{ min-height:120px; max-height:none; font-size:13.5px; line-height:1.45; }
 .pf-col .proj-dod-input{ min-height:70px; }
 #ptl-pop .sheet, #ttl-pop .sheet, #ctl-pop .sheet, #rm-tl-pop .sheet{ width:min(760px, calc(100% - 16px)); max-height:calc(100vh - 40px); display:flex; flex-direction:column; }
-  #ctl-pop .ctl-tk, .proj-side-tl .ctl-tk{ font-weight:800; margin-right:6px; color:var(--ink); }
-  #ctl-pop .ctl-tk::after, .proj-side-tl .ctl-tk::after{ content:' ·'; color:var(--muted); font-weight:600; }
+  #ctl-pop .ctl-tk{ font-weight:800; margin-right:6px; color:var(--ink); }
+  #ctl-pop .ctl-tk::after{ content:' ·'; color:var(--muted); font-weight:600; }
 #ptl-pop .ptl-pop-body, #ttl-pop .ptl-pop-body, #ctl-pop .ptl-pop-body, #rm-tl-pop .ptl-pop-body{ overflow:auto; min-height:0; flex:1 1 auto; padding:4px 2px 10px; }
 /* track: a roomier timeline — entries fold to a readable top row */
 .tk-preview{ margin:4px 0 2px 20px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.55; color:var(--ink-soft);
@@ -20830,23 +20831,22 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
 
   let projQuery='';
   // Right rail: on top, search across every live ticket and drag one straight into a panel
-  // (or drag a project's ticket out onto it); below, a chart of every project shown
-  // (drawProjChart) and the timeline of the one you are looking at (drawProjSide); then the
-  // Short List.
+  // (or drag a project's ticket out onto it); below, how long each project
+  // shown has been left (drawProjIdle) and a chart of them all (drawProjChart); then the Short List.
   // the side column can be folded all the way in (kept per device)
   let projSideShut=false;
   try{ projSideShut=localStorage.getItem('tier-table-proj-side-shut')==='1'; }catch(_){ }
   // Projects side column: each part folds on a click of its heading (▾ open, ▸ folded).
   // The folded ones are kept per device, e.g. {"tickets","chart"}. All but the chart of all projects start folded.
-  // Folds saved under the older keys, from when the timeline (folds2) or Longest without action (folds3)
-  // started open, are kept, and those parts are folded once.
-  let projSideFolds=new Set(['tickets','shortlist','timeline','idle']);
+  // Folds saved under the older keys, from when Longest without action did not start folded, are kept,
+  // and that part is folded once.
+  let projSideFolds=new Set(['tickets','shortlist','idle']);
   try{
     const kept=k=>{ const v=JSON.parse(localStorage.getItem('tier-table-proj-side-'+k)); return Array.isArray(v) ? v : null; };
     const v=kept('folds4'), v3=kept('folds3'), v2=kept('folds2');
     if (v) projSideFolds=new Set(v);
     else if (v3) projSideFolds=new Set([...v3, 'idle']);
-    else if (v2) projSideFolds=new Set([...v2, 'timeline', 'idle']);
+    else if (v2) projSideFolds=new Set([...v2, 'idle']);
   }catch(_){ }
   // head: the heading to click; parts: what folds under it
   function sideFold(head, key, parts){
@@ -20884,21 +20884,19 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       t.project=null; t.projectOrder=null;
       touch(t); render();
     });
-    // the chart of every project shown, then the timeline of the one you are looking at: the
-    // panel you last clicked or tapped. They scroll together.
+    // the two charts of the projects shown; they scroll together
     const tl=document.createElement('div'); tl.className='proj-side-tl';
     const chH=document.createElement('h4'); chH.textContent=projIdeas ? 'All ideas' : 'All projects';
     chH.title='Each bar runs from the day the project was made to today, or on to its due date. It is filled up to how far along it was: empty at 0%, full at 100%. Each step is a change. After today it stays as it is now.';
     const chart=document.createElement('div'); chart.className='proj-ch';
     const acts=projChartActs(chart, 'side');
     sideFold(chH, 'chart', [chart, acts]);
-    projSideBody=document.createElement('div'); projSideBody.className='proj-side-one';
     const idH=document.createElement('h4'), idle=document.createElement('div'); idle.className='pidle'; idH.textContent='Longest without action';
     idH.title='Days since something was last done or logged in each project: a ticket completed, or a line written in the log of the project or of one of its tickets. Dashed: nothing yet, counted from the day it was made. Click a project to open its card.';
     sideFold(idH, 'idle', [idle]);
-    tl.append(idH, idle, chH, chart, acts, projSideBody);
+    tl.append(idH, idle, chH, chart, acts);
     // the panels are built after this column; both need them
-    queueMicrotask(()=>{ if (idle.isConnected) drawProjIdle(idle); if (chart.isConnected) drawProjChart(chart, 'side'); drawProjSide(); });
+    queueMicrotask(()=>{ if (idle.isConnected) drawProjIdle(idle); if (chart.isConnected) drawProjChart(chart, 'side'); projSideMark(); });
     if (projSideW) side.style.setProperty('--side-w', projSideW+'px');
     const grip=document.createElement('div'); grip.className='proj-side-grip';
     grip.title='Drag to change the width — double-click to reset (touch: press and hold, then drag)';
@@ -20933,14 +20931,14 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     renderProjResults(results);   // fill now — it need not be in the document yet
     return side;
   }
-  // which project the side column follows (kept per device)
-  let projSideName=null, projSideBody=null;
+  // the project whose row stands out in the side column's chart (kept per device)
+  let projSideName=null;
   try{ projSideName=localStorage.getItem('tier-table-proj-side-name')||null; }catch(_){ }
   function projSideSet(name){
-    if (name===projSideName && projSideBody?.isConnected) return;
+    if (name===projSideName) return;
     projSideName=name;
     try{ localStorage.setItem('tier-table-proj-side-name', name); }catch(_){ }
-    drawProjSide();
+    projSideMark();
   }
   // the projects whose panels are drawn, in the panels' order: what the filters and the sort left
   const projShownNow = () => [...document.querySelectorAll('#proj-cols .proj-panel')].map(el=>findProject(el.dataset.project)).filter(Boolean);
@@ -21105,34 +21103,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       return true; };
     if (!place()){ const ro=new ResizeObserver(()=>{ if (!box.isConnected || place()) ro.disconnect(); }); ro.observe(host); }
   }
-  function drawProjSide(){
-    const box=projSideBody; if (!box || !box.isConnected) return;
+  // the project you clicked or tapped last: its card has a coloured edge, and its row in the chart stands out
+  function projSideMark(){
+    if (!document.querySelector('#proj .proj-side')) return;   // folded away: nothing to match
     const panels=[...document.querySelectorAll('#proj .proj-cols .proj-panel')];
     if (!panels.some(el=>el.dataset.project===projSideName)) projSideName=panels[0]?.dataset.project || null;
     for (const el of panels) el.classList.toggle('side-on', el.dataset.project===projSideName);
     for (const el of document.querySelectorAll('#proj .pch-row')) el.classList.toggle('on', el.dataset.project===projSideName);
-    const scr=box.parentNode, keep=scr.scrollTop;
-    box.innerHTML='';
-    const h=document.createElement('h4'); h.className='proj-side-h';
-    if (!projSideName) return;
-    h.textContent='⏱ Timeline · '+projSideName; h.title='The timeline of this project. Click or tap another project to see its timeline here.';
-    // in the project's colour, as its panel is (the CSS rule sets the plain colour with !important)
-    const pcol=projectColorCss(findProject(projSideName)?.color);
-    if (pcol) h.style.setProperty('color', pcol, 'important');
-    const name=projSideName, pt=projectTicketOf(findProject(name));
-    const list=[...tasks.filter(x=>x.project===name), ...projectCompleted(name)].filter(x=>!isProject(x));
-    // the lines typed into the project's own timeline; a click opens the project
-    const extra=pt ? projTlLog(name).filter(l=>l.done==null).map(l=>{
-      const all=String(l.text||'').trim(), nl=all.indexOf(String.fromCharCode(10));
-      return { t:pt, name, at:l.at, kind:'line', ic:DSEC_ICONS.log, x:l, key:'pl'+l.id, head:nl<0?all:all.slice(0,nl), more:nl<0?'':all.slice(nl+1).trim() };
-    }) : [];
-    for (const t of projPlans(name)) extra.push({ t, name, at:trackPlanAtMs(t), kind:'line', ic:'📅', x:t, key:'pn'+t.id, head:firstLine(t.text)||'(untitled)', more:'' });
-    const tlBody=buildTicketsTimeline(list, { rerender:drawProjSide, close:()=>{}, title:name, extra,
-      head:projTlTop(name, drawProjSide, [], true),
-      empty:'Nothing yet — lines you add here, and this project’s tickets made, completed, logged or noted, appear here by day.' });
-    sideFold(h, 'timeline', [tlBody]);
-    box.append(h, tlBody);
-    scr.scrollTop=keep;
   }
   function renderProjResults(box){
     box = box || $('#proj-results'); if(!box) return;
@@ -21669,7 +21646,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     else if (projSideShut){
       // the side column folded all the way in: only a thin strip to bring it back
       const tab=document.createElement('button'); tab.type='button'; tab.className='proj-side-tab'; tab.textContent='«';
-      tab.title='Show the side column (existing tickets, a chart of all the projects shown, the timeline of the project you clicked last, Short List)';
+      tab.title='Show the side column (existing tickets, charts of all the projects shown, Short List)';
       tab.onclick=()=>{ projSideShut=false; try{ localStorage.setItem('tier-table-proj-side-shut','0'); }catch(_){ } renderProjects(); };
       root.append(wrap, tab);
     } else root.append(wrap, buildProjSide());
@@ -22649,15 +22626,15 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (drop) reorderProjectBefore(moving, drop.before);
     });
   }
-  // The next plans and the last few timeline lines, for the medium view. A click opens the whole timeline.
+  // The last three timeline entries, for the medium view, and how many more there are. A click opens the whole timeline.
   function projTlBrief(name){
     const box=document.createElement('div'); box.className='proj-tlb';
     const h=document.createElement('div'); h.className='proj-sec-lbl'; h.textContent='Timeline'; box.append(h);
     const ls=projTlLog(name).map(l=>{ const rec=l.done!=null ? findDone(l.done) : null; return { l, rec, at:(rec && rec.completedAt)||l.at||0, t:rec ? '✓ '+(rec.text||'(untitled)') : String(l.text||'').trim() }; })
       .sort((a,b)=>b.at-a.at);
-    // the two nearest plans first, late ones included
-    const plans=projPlans(name).sort((a,b)=>trackPlanAtMs(a)-trackPlanAtMs(b)).slice(0,2).map(t=>({ rec:t, at:trackPlanAtMs(t), t:(t.doOn ? '📅 ' : 'Due: ')+(t.text||'(untitled)') }));
-    for (const l of [...plans, ...ls.slice(0,4)]){
+    // what is still to come (plans, lines under a later day) is only counted
+    const end=dayKeyToMs(todayKey())+DAY/2, past=ls.filter(l=>l.at<end), ahead=ls.length-past.length+projPlans(name).length, rest=past.length-3;
+    for (const l of past.slice(0,3)){
       const row=document.createElement('div'); row.className='proj-tlb-row';
       const d=document.createElement('span'); d.className='d'; d.textContent=dayStamp(l.at).slice(5);
       const t=document.createElement('span'); t.className='t'; t.textContent=l.t.split('\n')[0]||'(image)'; if (l.t.includes('\n')) row._all=l.t;
@@ -22667,7 +22644,12 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       row.onclick=e=>{ e.stopPropagation(); openProjTimelinePop(name); };
       box.append(row);
     }
-    if (!ls.length && !plans.length){ const e=document.createElement('div'); e.className='pj-empty'; e.textContent='Nothing yet'; box.append(e); }
+    if (!past.length){ const e=document.createElement('div'); e.className='pj-empty'; e.textContent='Nothing yet'; box.append(e); }
+    if (rest>0 || ahead){
+      const m=document.createElement('button'); m.type='button'; m.className='proj-tlb-more'; m.textContent=[rest>0 ? '+'+rest+' more' : '', ahead ? '📅 '+ahead+' planned' : ''].filter(Boolean).join(' · ')+' ▸';
+      m.title='Open the whole timeline'; m.addEventListener('pointerdown', e=>e.stopPropagation()); m.onclick=e=>{ e.stopPropagation(); openProjTimelinePop(name); };
+      box.append(m);
+    }
     return tlCut(box);
   }
   // Reference and temp notes of a project: filed in it, or hung under its ticket or one of its tickets.
@@ -22993,7 +22975,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     btn.title += n ? ' · '+n+' entr'+(n===1?'y':'ies') : ' · nothing yet';
   };
   // The box on top: a dated line (past or future) or a plan for the timeline, and Fold all / Unfold all.
-  function projTlTop(name, rerender, keys, noCopy){
+  function projTlTop(name, rerender, keys){
     const top=document.createElement('div'); top.className='pj-tl-top';
     const row=document.createElement('div'); row.className='tk-add';
     const date=document.createElement('input'); date.type='date'; date.className='tk-date';
@@ -23047,7 +23029,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       fb.onclick=()=>{ for (const k of keys){ if (anyOpen) projTlOpen.delete(k); else projTlOpen.add(k); } rerender(); };
       acts.append(fb);
     }
-    if (!noCopy){
+    {
       const ob=document.createElement('button'); ob.className='rl-btn pj-tl-fold'; ob.textContent=(ticketTlNewFirst ? 'Newest first' : 'Oldest first')+' ⇅';
       ob.title='Order of the timeline — click to switch';
       ob.onclick=()=>{ ticketTlNewFirst=!ticketTlNewFirst; try{ localStorage.setItem('tier-table-ttl-new-first', ticketTlNewFirst?'1':'0'); }catch(_){ } rerender(); };
@@ -24155,9 +24137,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   function buildTicketsTimeline(list, o){
     const { refs, rerender, close }=o;
     const wrap=document.createElement('div'); wrap.className='ptl pj-tl';
-    if (o.head) wrap.append(o.head);
     const ev=[]; let seq=0;
-    for (const e of (o.extra||[])) ev.push(Object.assign({ more:'', seq:seq++, live:true }, e));
     for (const t of list){
       const live=!completed.includes(t), name=String(t.text||'').split('\n')[0]||'(untitled)';
       const add = e => ev.push(Object.assign({ more:'', seq:seq++, t, live, name }, e));
