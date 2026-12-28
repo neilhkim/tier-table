@@ -751,15 +751,18 @@
   @media (max-width:720px){ #proj-chart .pg-body{ width:100%; } .st-top .nv-head{ flex-wrap:wrap; padding-right:34px; } .st-top .nv-head h4{ white-space:nowrap; } }
   #proj-chart .pch-acts{ margin-bottom:8px; }
   #proj-chart .pch-row{ font-size:14px; } #proj-chart .pch-track{ height:32px; }
-  /* how long each project has gone without anything done or logged: the longest first */
-  .pidle{ flex:0 0 auto; display:flex; flex-direction:column; gap:2px; }
-  .pidle-row{ display:block; width:100%; box-sizing:border-box; margin:0; padding:5px 4px 6px; border:0; border-radius:6px; background:none; color:var(--ink); text-align:left; cursor:pointer; font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; }
-  .pidle-row:hover, .pidle-row:focus-visible{ background:color-mix(in srgb, var(--ink) 8%, transparent); }
-  .pidle-top{ display:flex; align-items:baseline; gap:8px; } .pidle-nm{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pidle-n{ flex:0 0 auto; color:var(--ink-soft); font-size:11px; }
-  .pidle-bar{ display:block; box-sizing:border-box; height:10px; min-width:3px; margin-top:4px; border-radius:0 4px 4px 0; background:var(--c); }
-  .pidle-row.never .pidle-bar{ background:none; border:1.5px dashed var(--c); }
-  .pidle-more{ align-self:flex-start; margin-top:4px; }
-  @media (hover:none) and (pointer:coarse){ .pidle-row{ padding:9px 4px 10px; font-size:14px; } .pidle-n{ font-size:13px; } }
+  /* how long each project has gone without anything done or logged: a column each, the longest first */
+  .pidle{ flex:0 0 auto; display:flex; flex-direction:column; gap:6px; }
+  .pidle-cap{ display:flex; gap:8px; align-items:baseline; padding:0 2px; font:600 12px/1.4 ui-sans-serif,system-ui,sans-serif; color:var(--ink); }
+  .pidle-nm{ flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pidle-n{ flex:0 0 auto; color:var(--ink-soft); font-size:11px; }
+  .pidle-cols{ display:flex; gap:2px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin; }
+  .pidle-row{ flex:1 1 0; min-width:17px; max-width:34px; display:flex; flex-direction:column; margin:0; padding:0; border:0; border-radius:4px; background:none; color:var(--ink-soft); cursor:pointer; font:600 10px/16px ui-sans-serif,system-ui,sans-serif; }
+  .pidle-row:hover, .pidle-row:focus-visible{ background:color-mix(in srgb, var(--ink) 10%, transparent); color:var(--ink); }
+  .pidle-plot{ display:flex; align-items:flex-end; height:120px; padding:4px 2px 0; border-bottom:1px solid var(--line); }
+  .pidle-bar{ flex:1 1 auto; box-sizing:border-box; min-height:3px; border-radius:4px 4px 0 0; background:var(--c); }
+  .pidle-row.never .pidle-bar{ background:none; border:1.5px dashed var(--c); border-bottom:0; }
+  .pidle-ab{ text-align:center; overflow:hidden; white-space:nowrap; }
+  @media (hover:none) and (pointer:coarse){ .pidle-row{ min-width:28px; max-width:44px; font-size:12px; line-height:22px; } .pidle-cap{ font-size:14px; } .pidle-n{ font-size:13px; } }
   .proj-side-one{ flex:0 0 auto; display:flex; flex-direction:column; gap:8px; }
   .proj-side-tl{ flex:1 1 auto; min-height:120px; overflow-y:auto; scrollbar-width:thin; display:flex; flex-direction:column; gap:8px; }
   .proj-side-h{ text-transform:none !important; letter-spacing:0 !important; font-size:14px !important; color:var(--ink) !important; margin-top:14px !important; }
@@ -20973,22 +20976,26 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       b.title=name+'\n➜ '+(n ? 'Next: '+(firstLine(String(n.text||'').trim()).slice(0,200)||'(untitled)')+(pl ? ' (planned '+pl+')' : '') : 'No next action')+'\n\n'+rest; };
     set(); b.addEventListener('pointerenter', set); b.addEventListener('focus', set);
   }
-  const PIDLE_TOP=8; let projIdleAll=false;   // the longest eight, or every project shown
+  // the first two letters or digits of a name, for under its column; a name without any: its first sign
+  const pidleAb = name => (name.match(/[\p{L}\p{N}]/gu)||[...name.trim()].slice(0,1)).slice(0,2).join('');
   function drawProjIdle(box){
     const acts=projLastActs(), today=dayKeyToMs(todayKey()), days=at=>Math.max(0, Math.round((today-dayKeyToMs(dayKeyOf(at)))/DAY));
     const rows=projShownNow().map(p=>{ const a=acts.get(p.name), at=a ? a.at : projCreatedAt(p)||now(); return { p, a, at, d:days(at) }; }).sort((x,y)=>y.d-x.d || x.at-y.at);
-    const sig=JSON.stringify([projIdleAll, rows.map(o=>[o.p.name, o.p.color, o.d, o.at, o.a?.what])]); if (box._sig===sig) return; box._sig=sig; box.replaceChildren();
+    const sig=JSON.stringify([rows.map(o=>[o.p.name, o.p.color, o.d, o.at, o.a?.what])]); if (box._sig===sig) return; box._sig=sig; const sx=box.querySelector('.pidle-cols')?.scrollLeft||0; box.replaceChildren();
     if (!rows.length){ const e=document.createElement('div'); e.className='proj-side-none'; e.textContent='No project to show.'; box.append(e); return; }
     const max=Math.max(1, rows[0].d), el=(cls, txt)=>{ const x=document.createElement('span'); x.className=cls; if (txt!=null) x.textContent=txt; return x; };
-    for (const o of projIdleAll ? rows : rows.slice(0, PIDLE_TOP)){
-      const b=document.createElement('button'), top=el('pidle-top'), bar=el('pidle-bar'), ago=o.d===0 ? 'today' : o.d===1 ? '1 day' : o.d+' days';
-      b.type='button'; b.className='pidle-row'+(o.a ? '' : ' never'); b.dataset.project=o.p.name; b.style.setProperty('--c', projectColorCss(o.p.color)||'var(--accent)');
-      top.append(el('pidle-nm', o.p.name), el('pidle-n', o.a ? ago : 'nothing yet · made '+(o.d ? ago+' ago' : ago))); bar.style.width=100*o.d/max+'%'; b.append(top, bar);
+    // The columns carry two letters; the line above names the one under the pointer, or else the longest.
+    const cap=el('pidle-cap'), cols=el('pidle-cols'), agoOf=o=>{ const g=o.d===0 ? 'today' : o.d===1 ? '1 day' : o.d+' days'; return o.a ? g : 'nothing yet · made '+(o.d ? g+' ago' : g); };
+    const say=(o, lead)=>cap.replaceChildren(...(lead ? [el('pidle-n', 'Longest:')] : []), el('pidle-nm', o.p.name), el('pidle-n', agoOf(o)));
+    say(rows[0], true); box.append(cap, cols); cols.onpointerleave=()=>say(rows[0], true);
+    for (const o of rows){
+      const b=document.createElement('button'), plot=el('pidle-plot'), bar=el('pidle-bar'), on=()=>say(o);
+      b.type='button'; b.className='pidle-row'+(o.a ? '' : ' never'); b.dataset.project=o.p.name; b.setAttribute('aria-label', o.p.name+', '+agoOf(o)); b.style.setProperty('--c', projectColorCss(o.p.color)||'var(--accent)');
+      bar.style.height=100*o.d/max+'%'; plot.append(bar); b.append(plot, el('pidle-ab', pidleAb(o.p.name))); b.addEventListener('pointerenter', on); b.addEventListener('focus', on);
       projBarTip(b, o.p.name, (o.a ? 'Last: '+dayStamp(o.at)+(o.a.what ? '\n'+o.a.what.slice(0,200) : '') : 'Nothing done or logged yet. Made '+dayStamp(o.at))+'\n\nClick to open its card');
-      b.onclick=()=>openProjCardPop(o.p.name); box.append(b);
+      b.onclick=()=>openProjCardPop(o.p.name); cols.append(b);
     }
-    if (rows.length>PIDLE_TOP){ const m=document.createElement('button'); m.type='button'; m.className='rl-btn pidle-more'; m.textContent=projIdleAll ? 'Show the longest '+PIDLE_TOP : 'Show all '+rows.length;
-      m.onclick=()=>{ projIdleAll=!projIdleAll; drawProjIdle(box); }; box.append(m); }
+    cols.scrollLeft=sx;
   }
   // after every change, each minute and on coming back to the page
   var projIdleT=0;   // var: save() can run before this line does
