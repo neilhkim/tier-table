@@ -20827,15 +20827,16 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   let projSideShut=false;
   try{ projSideShut=localStorage.getItem('tier-table-proj-side-shut')==='1'; }catch(_){ }
   // Projects side column: each part folds on a click of its heading (▾ open, ▸ folded).
-  // The folded ones are kept per device, e.g. {"tickets","chart"}. All but the chart start folded.
-  // Folds saved under the older key, from when the timeline started open, are kept, and the
-  // timeline is folded once.
-  let projSideFolds=new Set(['tickets','shortlist','timeline']);
+  // The folded ones are kept per device, e.g. {"tickets","chart"}. All but the chart of all projects start folded.
+  // Folds saved under the older keys, from when the timeline (folds2) or Longest without action (folds3)
+  // started open, are kept, and those parts are folded once.
+  let projSideFolds=new Set(['tickets','shortlist','timeline','idle']);
   try{
     const kept=k=>{ const v=JSON.parse(localStorage.getItem('tier-table-proj-side-'+k)); return Array.isArray(v) ? v : null; };
-    const v=kept('folds3'), v2=kept('folds2');
+    const v=kept('folds4'), v3=kept('folds3'), v2=kept('folds2');
     if (v) projSideFolds=new Set(v);
-    else if (v2) projSideFolds=new Set([...v2, 'timeline']);
+    else if (v3) projSideFolds=new Set([...v3, 'idle']);
+    else if (v2) projSideFolds=new Set([...v2, 'timeline', 'idle']);
   }catch(_){ }
   // head: the heading to click; parts: what folds under it
   function sideFold(head, key, parts){
@@ -20845,7 +20846,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     head.addEventListener('click', e=>{
       if (e.target.closest('button,input,a')) return;
       if (projSideFolds.has(key)) projSideFolds.delete(key); else projSideFolds.add(key);
-      try{ localStorage.setItem('tier-table-proj-side-folds3', JSON.stringify([...projSideFolds])); }catch(_){ }
+      try{ localStorage.setItem('tier-table-proj-side-folds4', JSON.stringify([...projSideFolds])); }catch(_){ }
       sync();
     });
     sync();
