@@ -746,6 +746,13 @@
   .pch-due{ position:absolute; z-index:2; top:-3px; bottom:-3px; width:4px; margin-left:-3px; border-radius:1px; background:var(--ink); }
   .pch-row.late .pch-due{ background:var(--danger); }
   .pch-acts{ display:flex; flex-wrap:wrap; gap:6px; }
+  /* under a bar: a line from the last thing done or logged (the dot) to today; dashed from the day it was made when there is nothing yet */
+  .pch-in.idle .pch-row{ padding-bottom:14px; }
+  .pch-gap{ position:absolute; top:calc(100% + 6px); height:0; box-sizing:border-box; border-top:2px solid var(--ink); }
+  .pch-gap::before{ content:''; position:absolute; left:-4px; top:-5px; width:8px; height:8px; border-radius:50%; background:var(--ink); }
+  .pch-gap.never{ border-top-style:dashed; border-color:var(--ink-soft); } .pch-gap.never::before{ box-sizing:border-box; background:var(--bg); border:2px solid var(--ink-soft); }
+  .pch-ago{ flex:0 0 auto; color:var(--ink); font-size:11px; font-weight:700; } .pch-ago.never{ color:var(--ink-soft); font-weight:600; }
+  .pch-idleb.on{ opacity:1; border-color:var(--accent); color:var(--accent); }
   .proj-ch, .proj-side, .proj-side *, .bk-cplist{ scrollbar-color:color-mix(in srgb, var(--muted) 60%, transparent) transparent; }   /* no white bar */
   #proj-chart .sheet{ width:min(1400px, calc(100vw - 32px)); max-width:none; }
   @media (max-width:720px){ #proj-chart .pg-body{ width:100%; } .st-top .nv-head{ flex-wrap:wrap; padding-right:34px; } .st-top .nv-head h4{ white-space:nowrap; } }
@@ -20945,6 +20952,14 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // The zoom is px per day, 0 = all of it in the width there is; kept per device.
   const PCH_ZOOM=[0,4,8,12,18,26,40], pchZoom={ side:8, pop:18 }, pchAt={};   // pchAt: the time in the middle, to come back to
   for (const k in pchZoom) try{ const v=localStorage.getItem('tier-table-pch-zoom-'+k); if (v!=null && PCH_ZOOM.includes(+v)) pchZoom[k]=+v; }catch(_){ }
+  let pchIdle=true;   // the line under each bar, from its last action to today (kept per device)
+  try{ pchIdle=localStorage.getItem('tier-table-pch-idle')!=='0'; }catch(_){ }
+  // what the chart is drawn from: when it changes, the charts on screen are drawn again (projIdleSoon)
+  const pchSig = () => { const m=projLastActs(); return JSON.stringify([todayKey(), pchIdle, projShownNow().map(p=>[p.name, p.color, p.due, projProgress(p), m.get(p.name)])]); };
+  function pchRefresh(){
+    const sig=pchSig(), pop=document.getElementById('proj-chart');
+    for (const [host, where] of [[document.querySelector('#proj .proj-side .proj-ch'), 'side'], [pop && !pop.hidden ? pop.querySelector('.proj-ch') : null, 'pop']]) if (host && host._sig!==sig) drawProjChart(host, where);
+  }
   function projChartActs(box, where){
     const acts=document.createElement('div'); acts.className='pch-acts';
     const mk=(txt, title, fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='rl-btn'; b.textContent=txt; b.title=title; b.onclick=fn; acts.append(b); return b; };
@@ -20954,6 +20969,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       drawProjChart(box, where); sync(); };
     const out=mk('−', 'Zoom out, until everything fits the width', ()=>zoom(-1)), inn=mk('+', 'Zoom in: wider days; scroll sideways', ()=>zoom(1));
     mk('Today', 'Scroll to today', ()=>{ pchAt[where]=null; drawProjChart(box, where); });
+    const ib=mk('⏱ Since last action', 'Under each bar, a line from the last thing done or logged (the dot) to today: how long the project has been left. Dashed: nothing yet, from the day it was made. Click to show or hide it', ()=>{
+      pchIdle=!pchIdle; try{ localStorage.setItem('tier-table-pch-idle', pchIdle?'1':'0'); }catch(_){ }
+      for (const b of document.querySelectorAll('.pch-idleb')) b.classList.toggle('on', pchIdle); pchRefresh(); });
+    ib.classList.add('pch-idleb'); ib.classList.toggle('on', pchIdle);
     if (where==='side') mk('⛶ Wide', 'Open this chart in a wide pop-up', openProjChartPop);
     mk('▤ Compare', 'How the progress of these projects moved over time; tick which to show', ()=>openProgressCompare(projShownNow().map(p=>({ proj:p, p:projProgress(p) })), true));
     sync(); return acts;
@@ -20976,11 +20995,12 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       b.title=name+'\n➜ '+(n ? 'Next: '+(firstLine(String(n.text||'').trim()).slice(0,200)||'(untitled)')+(pl ? ' (planned '+pl+')' : '') : 'No next action')+'\n\n'+rest; };
     set(); b.addEventListener('pointerenter', set); b.addEventListener('focus', set);
   }
+  const idleDays = at => Math.max(0, Math.round((dayKeyToMs(todayKey())-dayKeyToMs(dayKeyOf(at)))/DAY));   // whole days from then to today
   // the first two letters or digits of a name, for under its column; a name without any: its first sign
   const pidleAb = name => (name.match(/[\p{L}\p{N}]/gu)||[...name.trim()].slice(0,1)).slice(0,2).join('');
   function drawProjIdle(box){
-    const acts=projLastActs(), today=dayKeyToMs(todayKey()), days=at=>Math.max(0, Math.round((today-dayKeyToMs(dayKeyOf(at)))/DAY));
-    const rows=projShownNow().map(p=>{ const a=acts.get(p.name), at=a ? a.at : projCreatedAt(p)||now(); return { p, a, at, d:days(at) }; }).sort((x,y)=>y.d-x.d || x.at-y.at);
+    const acts=projLastActs();
+    const rows=projShownNow().map(p=>{ const a=acts.get(p.name), at=a ? a.at : projCreatedAt(p)||now(); return { p, a, at, d:idleDays(at) }; }).sort((x,y)=>y.d-x.d || x.at-y.at);
     const sig=JSON.stringify([rows.map(o=>[o.p.name, o.p.color, o.d, o.at, o.a?.what])]); if (box._sig===sig) return; box._sig=sig; const sx=box.querySelector('.pidle-cols')?.scrollLeft||0; box.replaceChildren();
     if (!rows.length){ const e=document.createElement('div'); e.className='proj-side-none'; e.textContent='No project to show.'; box.append(e); return; }
     const max=Math.max(1, rows[0].d), el=(cls, txt)=>{ const x=document.createElement('span'); x.className=cls; if (txt!=null) x.textContent=txt; return x; };
@@ -21005,7 +21025,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   var projIdleT=0;   // var: save() can run before this line does
   function projIdleSoon(){
     if (view!=='proj' || projIdleT) return;
-    projIdleT=setTimeout(()=>{ projIdleT=0; const box=document.querySelector('#proj .pidle'); if (view==='proj' && box) drawProjIdle(box); }, 250);
+    projIdleT=setTimeout(()=>{ projIdleT=0; const box=document.querySelector('#proj .pidle'); if (view!=='proj') return; if (box) drawProjIdle(box); pchRefresh(); }, 250);
   }
   setInterval(projIdleSoon, 60000);
   document.addEventListener('visibilitychange', ()=>{ if (!document.hidden) projIdleSoon(); });
@@ -21016,8 +21036,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     pchAt.pop=null; ov.hidden=false; ov.focus(); drawProjChart(box, 'pop');
   }
   function drawProjChart(host, where){
-    const box=document.createElement('div'); box.className='pch-in'; host.onscroll=null; host.replaceChildren(box);
-    const list=projShownNow(), t=now();
+    const box=document.createElement('div'); box.className='pch-in'+(pchIdle ? ' idle' : ''); host.onscroll=null; host.replaceChildren(box); host._sig=pchSig();
+    const list=projShownNow(), t=now(), last=projLastActs();
     if (!list.length){ const e=document.createElement('div'); e.className='proj-side-none'; e.textContent='No project to show.'; box.append(e); return; }
     const rows=list.map(p=>{
       const due=normYmd(p.due), a=projCreatedAt(p)||t, d=due ? dayKeyToMs(due)+DAY/2 : null;   // from noon to the end of the due day
@@ -21053,16 +21073,19 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       const name=o.p.name, row=document.createElement('button'); row.type='button';
       row.className='pch-row'+(o.late?' late':''); row.dataset.project=name;
       row.style.setProperty('--c', projectColorCss(o.p.color)||'var(--accent)');
-      let tip=o.pc+'% done\nMade '+dayStamp(o.a)+(o.due ? '\nDue '+o.due+' ('+dueWords(o.due)+')' : '\nNo due date')+'\n\nClick to go to its card';
+      let tip=o.pc+'% done\nMade '+dayStamp(o.a)+(o.due ? '\nDue '+o.due+' ('+dueWords(o.due)+')' : '\nNo due date')+'@@'+'\n\nClick to go to its card';
       const el=(cls, txt)=>{ const x=document.createElement('span'); x.className=cls; if (txt!=null) x.textContent=txt; return x; };
       const top=el('pch-top'); top.append(el('pch-nm', name));
+      const act=last.get(name), from=act ? act.at : o.a, gone=idleDays(from), goneTx=gone===0 ? 'today' : gone===1 ? '1 day' : gone+' days';
+      if (pchIdle){ const g=el('pch-ago'+(act ? '' : ' never'), act ? (gone ? goneTx+' ago' : 'today') : 'nothing yet'); top.append(g); }
       if (o.late) top.append(el('pch-late', dueLabel(o.due)));
       top.append(el('pch-pc', o.pc+'%'));
       const track=el('pch-track'), bar=el('pch-bar'), pt=projectTicketOf(o.p), steps=pt ? progSteps([...progPoints(pt).pts.slice(0,-1), [t, o.pc]], false) : [];
       if (steps.length) tip=tip.replace('\n\nClick', '\n\n'+(steps.length>12 ? '…\n' : '')+steps.slice(-12).map(progStepWords).join('\n')+'\n\nClick');
       bar.style.left='min('+pct(o.a)+'%, calc(100% - 5px))'; bar.style.width=(pct(o.b)-pct(o.a))+'%'; pgFill(bar, projectColorCss(o.p.color)||'var(--accent)', steps, o.a, o.b, t, where==='pop'); track.append(bar);
       if (o.d){ const mk=el('pch-due'); mk.style.left=pct(o.d)+'%'; track.append(mk); }
-      projBarTip(row, name, tip);
+      projBarTip(row, name, tip.replace('@@', ()=>act ? '\nLast action '+dayStamp(act.at)+' ('+(gone ? goneTx+' ago' : 'today')+')'+(act.what ? ': '+act.what.slice(0,120) : '') : '\nNothing done or logged yet'));
+      if (pchIdle){ const g=el('pch-gap'+(act ? '' : ' never')), x=Math.max(A, Math.min(from, t)); g.style.left=pct(x)+'%'; g.style.width=(pct(t)-pct(x))+'%'; track.append(g); }
       row.append(top, track);
       row.onclick=()=>{ const ov=host.closest('.overlay'); if (ov) ov.hidden=true; projSideSet(name); flashProjPanel(name); };
       row.classList.toggle('on', name===projSideName);
