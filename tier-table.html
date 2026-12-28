@@ -11448,7 +11448,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       ...(L ? [[['N'],rmNotes ? 'show tickets' : 'show Reference notes']] : []),[['Shift'],'run'],...(L ? [[['Q'],'dash, on and on while held'],[['Space'],'jump · again in the air: over rocks, walls, roofs'],[['B'],'stuck? back to a safe spot nearby']] : []),[[L ? 'E' : '↵'],'open'],[['F'],'pick up · put down'],...(rmRN() ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[[L ? 'T' : 'Q'],'hide from here'],[['M'],(rmRN() ? 'notes' : 'tickets')+' wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),[['Click map'],'go there'],deep ? [['4'],'sky (rooms and land: the buttons above)'] : [['1','2','3','4'],'rooms · land · 3D · sky'],[[L ? '0' : 'E'],L ? 'leave (E comes back)' : 'leave · come back']];
     for (const [ks,l] of rows){ const row=el('div','rm-key'); for (const k of ks) row.append(el('kbd','',k)); row.append(el('span','',l)); box.append(row); }
     $('#roam-view .rm-hint').textContent = Y && rmNotes ? (rmTouch() ? 'Swipe up for the next note, sideways for another category. ' : 'W or ↑ flies to the next note, A and D to another category. ')+'The ones read longest ago come first; stopping at one for a moment counts as reading it.' : Y ? (rmTouch() ? 'Swipe up for the next card, sideways for another constellation. Two fingers, or Look around, to drift about freely.' : 'W or ↑ flies to the next card, S or ↓ back, A and D to another constellation. Hold to keep flying. Drag the sky to look around. Enter opens the card.') : rmTouch() ? (deep ? 'Walk and step aside with the dial, push it all the way to run. Drag the view to look around.' : L ? 'Walk with the dial, and see whom you come across.' : 'Walk with the dial, or tap a ticket to go to it.')
-      : deep ? 'W A S D to walk and step aside, 1 and 2 (or [ and ]) to turn, V or a click to look with the mouse and V or Esc to have it back, Shift to run, Q to dash (hold it to keep going), Space to jump, twice to get over rocks, walls and roofs. Tab dashes to the next ticket. R hits the ticket beside you, E opens it.' : L ? 'Walk with the arrow keys, WASD or HJKL, Shift to run, Q to dash (hold it to keep going), Space to jump, twice to get over rocks, walls and roofs. E opens the ticket beside you.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.';
+      : deep ? 'W A S D to walk and step aside, 1 and 2 (or [ and ]) to turn, V or a click to look with the mouse and V or Esc to have it back, Shift to run, Q to dash (hold it to keep going), Space to jump, twice to get over rocks, walls and roofs. On water you float. Tab dashes to the next ticket. R hits the ticket beside you, E opens it.' : L ? 'Walk with the arrow keys, WASD or HJKL, Shift to run, Q to dash (hold it to keep going), Space to jump, twice to get over rocks, walls and roofs. On water you float. E opens the ticket beside you.' : 'Arrow keys, WASD or HJKL to walk, Shift to run, or hold the mouse. Enter opens the ticket beside you, C completes it, X deletes it.';
     if (L && rmNotes){ const h=$('#roam-view .rm-hint'); h.textContent=h.textContent.replace('the next ticket','the next note').replace('the ticket beside you','the note beside you')+' Stopping beside a note for a moment counts as reading it.'; }
   }
   function renderRoam(){
@@ -11873,9 +11873,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   const ldZ=(x,y)=>ldAt(land, land.Z, x/LT, y/LT);   // from Explore's own px
   const LPT=[[0,0],[1,0],[-1,0],[0,1],[0,-1]];
-  function ldBlocked(w, x, y, r){
+  // Water stops whatever has to stand on the ground; not you, who swim.
+  function ldBlocked(w, x, y, r, swim){
     if (x<1 || y<1 || x>w.N-1 || y>w.N-1) return true;
-    for (const [a,b] of LPT){ const h=ldAt(w,w.H,x+a*r*.8,y+b*r*.8); if (h<LW+.012 || h>LR-.004) return true; }
+    for (const [a,b] of LPT){ const h=ldAt(w,w.H,x+a*r*.8,y+b*r*.8); if ((h<LW+.012 && !swim) || h>LR-.004) return true; }
     const l=w.bk[(y|0)*w.N+(x|0)];
     if (l) for (const q of l){
       const dx=q.length===3 ? x-q[0] : x-lclamp(x,q[0],q[2]), dy=q.length===3 ? y-q[1] : y-lclamp(y,q[1],q[3]), s=q.length===3 ? q[2]+r : r;
@@ -11887,19 +11888,19 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function ldRoofZ(q, x, y){ const e=q[7]<0?0:.32, a=q[0]-e, b=q[2]+e, c=q[1]-e, d=q[3]+e, u=q[2]-q[0]>=q[3]-q[1] ? Math.abs(y-(c+d)/2)/((d-c)/2) : Math.abs(x-(a+b)/2)/((b-a)/2); return q[4]+q[5]*Math.max(0,1-u); }
   const ldTopOf=(q,x,y)=>q.roof ? ldRoofZ(q.roof,x,y) : q.h??99;
   const ldOver=(q,x,y,r)=>{ const dx=q.length===3 ? x-q[0] : x-lclamp(x,q[0],q[2]), dy=q.length===3 ? y-q[1] : y-lclamp(y,q[1],q[3]), s=q.length===3 ? q[2]+r : r; return dx*dx+dy*dy<s*s; };
-  const ldWet=(x,y)=>{ const w=land; if (x<1 || y<1 || x>w.N-1 || y>w.N-1) return true; for (const [a,b] of LPT) if (ldAt(w,w.H,x+a*.19,y+b*.19)<LW+.012) return true; return false; };
+  const ldOut=(x,y)=>x<1 || y<1 || x>land.N-1 || y>land.N-1, ldWet=(x,y)=>ldAt(land,land.H,x,y)<LW;   // the end of the world; water
   // what your feet would come to rest on, coming from height A
   function ldFloor(x, y, A){ const w=land, k=(y|0)*w.N+(x|0), i=w.hid[k], l=w.bk[k]; let z=ldAt(w,w.Z,x,y);
     if (i>=0){ const v=ldRoofZ(w.houses[i].roof,x,y); if (v<=A+.3 && v>z) z=v; }
     if (l) for (const q of l) if (ldOver(q,x,y,.24)){ const v=ldTopOf(q,x,y); if (v<=A+.3 && v>z) z=v; }
     return z; }
   // the top of everything there, for going over it: 99 when there is no over
-  function ldTop(x, y){ if (ldWet(x,y)) return 99; const w=land, k=(y|0)*w.N+(x|0), i=w.hid[k], l=w.bk[k]; let z=ldAt(w,w.Z,x,y);
+  function ldTop(x, y){ if (ldOut(x,y)) return 99; const w=land, k=(y|0)*w.N+(x|0), i=w.hid[k], l=w.bk[k]; let z=ldAt(w,w.Z,x,y);
     if (i>=0) z=Math.max(z, ldRoofZ(w.houses[i].roof,x,y)); if (l) for (const q of l) if (ldOver(q,x,y,.24)) z=Math.max(z, ldTopOf(q,x,y)); return z; }
   // the underside of the roof over you, when you are in a house
   const ldCeil=(x,y,A)=>{ const i=land.hid[(y|0)*land.N+(x|0)]; if (i>=0){ const v=ldRoofZ(land.houses[i].roof,x,y); if (A<v-.3) return v; } return 99; };
   // is there room for you, with your feet at height A
-  function ldFits(x, y, A){ if (ldWet(x,y)) return false; const w=land, k=(y|0)*w.N+(x|0), i=w.hid[k], l=w.bk[k]; if (ldAt(w,w.Z,x,y)>A+.3) return false;
+  function ldFits(x, y, A){ if (ldOut(x,y)) return false; const w=land, k=(y|0)*w.N+(x|0), i=w.hid[k], l=w.bk[k]; if (ldAt(w,w.Z,x,y)>A+.3) return false;
     if (i>=0){ const v=ldRoofZ(w.houses[i].roof,x,y); if (v>A+.3 && v<A+1.3) return false; }   // under it or on it, not in it
     if (l) for (const q of l) if (ldOver(q,x,y,.24) && ldTopOf(q,x,y)>A+.3) return false;
     return true; }
@@ -11907,11 +11908,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // obstacle. A top just out of reach is caught and climbed, once a jump. On foot up there you cannot go
   // up what is too steep, and stepping off an edge is a fall.
   function ldClimb(dx, dy, t){
-    const me=rm.me, air=rm.jz>0, L=Math.hypot(dx,dy), n=Math.ceil(L/6)||1, s=L/n/LT, free=!ldFits(me.x/LT,me.y/LT,rm.az), wet=free && ldWet(me.x/LT,me.y/LT), H=(x,y)=>ldAt(land,land.H,x,y);   // caught in something: let go, but never into the water
+    const me=rm.me, air=rm.jz>0, L=Math.hypot(dx,dy), n=Math.ceil(L/6)||1, s=L/n/LT, free=!ldFits(me.x/LT,me.y/LT,rm.az);   // caught in something: let go
     for (let i=0;i<n;i++){ let went=false;
       for (const a of [0,.4,-.4,.8,-.8,1.2,-1.2,1.45,-1.45]){
         const c=Math.cos(a)/n, q=Math.sin(a), X=me.x+(dx*Math.cos(a)-dy*q)*c, Y=me.y+(dx*q+dy*Math.cos(a))*c, x=X/LT, y=Y/LT;
-        if (free ? !ldWet(x,y) || (wet && H(x,y)>H(me.x/LT,me.y/LT)) : ldFits(x,y,rm.az) && (air || ldFloor(x,y,rm.az)-rm.az<=s*1.5+.02)){
+        if (free ? !ldOut(x,y) : ldFits(x,y,rm.az) && (air || ldFloor(x,y,rm.az)-rm.az<=s*1.5+.02)){
           me.x=X; me.y=Y; went=true; if (!air){ const f=ldFloor(x,y,rm.az); if (rm.az-f>.28) return true; ldStand(f); } break; }
         if (!a && air && !free && !rm.vt && rm.jv<3 && ldCeil(me.x/LT,me.y/LT,rm.az)>90){
           const h=ldTop(x,y); if (h-rm.az<=1.05){ const T=Math.max(h, Math.min(ldTop(x+dx/L*.5,y+dy/L*.5), rm.az+1.05)); rm.vt=true; rm.jv=Math.max(rm.jv, Math.sqrt(60*(T-rm.az+.2))); ldFeel('vault'); return true; } }
@@ -11923,8 +11924,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // ── what a jump and a landing feel like ── bits of the ground fly up, a ring runs out, the view dips,
   // shakes and widens; a phone buzzes. The harder the landing, the more of it. Not with Muted.
   function ldBits(n, v, ahead){
-    const x=rm.me.x/LT, y=rm.me.y/LT, w=land, k=(y|0)*w.N+(x|0), h=ldAt(w,w.H,x,y), on=rm.az>ldZ(rm.me.x,rm.me.y)+.15, c=on ? (w.hid[k]>=0 ? 18 : 21) : w.hid[k]>=0 ? 17 : ldAt(w,w.D,x,y)<.75 ? 10 : h>LR ? 7 : 4, L=rm.deb ||= [], t=performance.now();
-    for (let i=0;i<n;i++){ const a=rm.ang+(Math.random()-.5)*(ahead?1.5:4), d=.75+Math.random()*(ahead?.5:1.1), u=v*(.35+Math.random()*.8); L.push({ x:x+Math.cos(a)*d, y:y+Math.sin(a)*d, z:rm.az+.06, vx:Math.cos(a)*u, vy:Math.sin(a)*u, vz:v*(.7+Math.random()*.95), s:.014+Math.random()*.034, c, k:.8+Math.random()*.5, t, L:480+Math.random()*420 }); }
+    const x=rm.me.x/LT, y=rm.me.y/LT, w=land, k=(y|0)*w.N+(x|0), h=ldAt(w,w.H,x,y), on=rm.az>ldZ(rm.me.x,rm.me.y)+.15, wet=!on && h<LW, c=wet ? 2 : on ? (w.hid[k]>=0 ? 18 : 21) : w.hid[k]>=0 ? 17 : ldAt(w,w.D,x,y)<.75 ? 10 : h>LR ? 7 : 4, L=rm.deb ||= [], t=performance.now();
+    for (let i=0;i<n;i++){ const a=rm.ang+(Math.random()-.5)*(ahead?1.5:4), d=.75+Math.random()*(ahead?.5:1.1), u=v*(.35+Math.random()*.8); L.push({ x:x+Math.cos(a)*d, y:y+Math.sin(a)*d, z:rm.az+.06, vx:Math.cos(a)*u, vy:Math.sin(a)*u, vz:v*(.7+Math.random()*.95), s:.014+Math.random()*.034, c, ...(wet && { w:true, ...(i%3 && { rgb:LG.light ? [.93,.97,1] : [.62,.74,.92] }) }), k:.8+Math.random()*.5, t, L:(wet?800:480)+Math.random()*420 }); }
     if (L.length>140) L.splice(0, L.length-140);
   }
   // the wind of a dash: streaks round you that run together far ahead and stream past, with a slight twist,
@@ -11954,6 +11955,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     else if (what==='dash'){ buzz(14); ldWind(rm.dash.x,rm.dash.y); if (deep){ const side=rm.dash.y*Math.cos(rm.ang)-rm.dash.x*Math.sin(rm.ang); rm.punch=-.75; rm.roll=side*.06; if (!rm.jz) ldBits(9,2.1); } }
     else if (what==='dart'){ buzz(12); ldWind(v.x,v.y); rm.roll=(rm.lean=-(rm.lean||1))*(v.last ? .05 : .085); if (rm.az<ldZ(rm.me.x,rm.me.y)+.4) ldBits(12,2.6); }
     else if (what==='skid'){ buzz(24); rm.punch=-.7; shake(.013,190); ldBits(20,2.5,true); ring(1.5,330); }
+    else if (what==='splash'){ buzz(Math.round(6+v*1.4)); if (deep){ rm.punch=-Math.min(.6,v*.028); for (let i=0;i<(v>7?3:1);i++) (rm.rip ||= []).push({ x:rm.me.x/LT, y:rm.me.y/LT, z:.04, r:(1+v*.09)*(1+i*.5), t:t+i*130, L:620+i*170+v*12, w:1.4 }); ldBits(Math.round(Math.min(48,3+v*2.4)), 1.5+v*.13); } else { rm.puffs.push({ x:rm.me.x, y:rm.me.y, t, c:'var(--accent)', ring:true }); rm.now=t; } }
     else if (what==='bonk'){ buzz(20); if (deep){ rm.punch=-.4; shake(.016,200); } }
     else if (what==='land'){ if (v<4) return; buzz(Math.round(Math.min(70,v*2.4))); if (deep){ rm.punch=-Math.min(.9,v*.034); ldBits(Math.round(Math.min(40,v*1.4)), 1.5+v*.14); ring(.5+v*.1, 260+v*9); if (v>10.5) shake(Math.min(.04,(v-8)*.0021), 170+v*9); } }
   }
@@ -12163,7 +12165,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   const ldUnlock = () => { if (document.pointerLockElement){ rm.relock=true; document.exitPointerLock(); } };
   // a kept place, or the nearest one where you can stand
-  function ldStandAt(m){ const w=land, x=m[0]/LT, y=m[1]/LT; if (!ldBlocked(w,x,y,.18)) return m; if (x>1 && y>1 && x<w.N-1 && y<w.N-1 && ldAt(w,w.H,x,y)>LR-.004) return m;
+  function ldStandAt(m){ const w=land, x=m[0]/LT, y=m[1]/LT; if (!ldBlocked(w,x,y,.18,true)) return m; if (x>1 && y>1 && x<w.N-1 && y<w.N-1 && ldAt(w,w.H,x,y)>LR-.004) return m;
     let b=null, bd=1e9; for (const k of w.tiles){ const X=k%w.N+.5, Y=(k/w.N|0)+.5, d=Math.hypot(X-x,Y-y); if (d<bd){ bd=d; b=[X*LT,Y*LT,m[2]]; } } return b||w.start; }
   // Back on open ground: 'near' the closest free spot, 'random' anywhere, 'start' where the island began, 'home' the place you set.
   function ldFree(x, y){ if (ldBlocked(land,x,y,.5) || land.hid[(y|0)*land.N+(x|0)]>=0 || !land.reach[(y|0)*land.N+(x|0)]) return false; for (const n of rm.nodes.values()) if (Math.hypot(n.x/LT-x,n.y/LT-y)<.9) return false; return true; }
@@ -12245,11 +12247,12 @@ precision highp float; uniform vec3 C[24]; uniform vec3 uEye; uniform float uFog
 vec3 lit(vec3 c){ float d=max(0.,dot(normalize(vN),normalize(vec3(-.55,.75,.35)))); return c*(.74+.36*d); }
 vec3 fin(vec3 c){ float m=texture(uT,vP.xz/uN).r; c=mix(c,mix(C[0],c,m),uMask); float d=length(vP-uEye)*uFog; return mix(c,C[12],1.-exp(-d*d)); }
 `;
-  const LD_FS=LD_COM+`float st(float e,float v,float w){ return smoothstep(e-w,e+w,v); }
+  const LD_FS=LD_COM+`uniform float uTm; float st(float e,float v,float w){ return smoothstep(e-w,e+w,v); }
 void main(){ float h=vH.x, w=fwidth(h)*.7+1e-5; vec3 c=mix(C[1],C[2],st(.27,h,w)); c=mix(c,C[3],st(.36,h,w)); c=mix(c,C[4],st(.388,h,w)); c=mix(c,C[5],st(.5,h,w)); c=mix(c,C[6],st(.6,h,w)); c=mix(c,C[7],st(.695,h,w)); c=mix(c,C[8],st(.84,h,w));
  float fw=fwidth(vH.z)*.7+1e-5, dry=st(.388,h,w)*(1.-st(.695,h,w)); c=mix(c,C[9],st(.52,vH.z,fw)*dry*.75);
  float dw=fwidth(vH.y)*.7+1e-5; c=mix(c,C[10],(1.-st(.58,vH.y,dw))*st(.36,h,w));
- float q=h/.034, fq=fwidth(q), l=abs(fract(q-.5)-.5)/max(fq,1e-4); l=(1.-smoothstep(.4,1.4,l))*(1.-smoothstep(.12,.45,fq)); c=mix(c,C[11],l*(h<.36?.16:.1)); o=vec4(fin(lit(c)),1.); }`;
+ float q=h/.034, fq=fwidth(q), l=abs(fract(q-.5)-.5)/max(fq,1e-4); l=(1.-smoothstep(.4,1.4,l))*(1.-smoothstep(.12,.45,fq)); c=mix(c,C[11],l*(h<.36?.16:.1));
+ vec2 p=vP.xz; float z=fwidth(p.x)+fwidth(p.y), s=sin(p.x*1.9+1.4*sin(p.y*1.3+uTm*.8)+uTm*.9)*sin(p.y*2.7+1.2*sin(p.x*1.1-uTm*.6)-uTm*.5); c=mix(c,C[12],smoothstep(.7,.9,s)*(1.-smoothstep(.1,.6,z))*(1.-st(.35,h,w))*min(uTm,.35)); o=vec4(fin(lit(c)),1.); }`;
   const LO_VS=`#version 300 es
 precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aI; uniform mat4 uM; uniform mat3 uR; uniform vec3 uO,uS; uniform vec2 uW; out vec3 vP,vN,vH; void main(){ vP=aP*uS; vP.xz+=uW*vP.y*vP.y; vP=uR*vP+uO; vN=uR*aN; vH=vec3(aI,0.); gl_Position=uM*vec4(vP,1.); }`;
   const LO_FS=LD_COM+`uniform vec4 uC; uniform float uH,uHA,uNear,uPass; void main(){ float na=1.; if(uPass>.5){ na=1.-uNear*(1.-smoothstep(1.7,2.7,length(vP-uEye))); if(uPass<1.5?na<.998:na>=.998) discard; } vec3 c=uC.a>0.?uC.rgb:C[int(vH.x+.5)]; o=vec4(fin(uC.a>1.5?c:lit(c)), vH.y>-.5&&abs(vH.y-uH)<.5?uHA:1.); o.a*=uPass>1.5?na:1.; }`;
@@ -12342,7 +12345,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (rm.tilt<=0){ const X=2*k*LT/W, Y=2*k*LT/H; LG.vp=new Float32Array([X,0,0,0, 0,Y*LOB,-1/60,0, 0,-Y,0,0, -cam.x/LT*X, cam.y/LT*Y+s, 0, 1]); LG.eye=[cam.x/LT,200,cam.y/LT]; return { fog:0, mask:1, r:0 }; }
     const e=rm.tilt*rm.tilt*(3-2*rm.tilt), mx=(a,b)=>a+(b-a)*e, fov=1.08+(rm.kick||0)*.17+(rm.punch||0)*.13, near=.06, far=140, f=1/Math.tan(fov/2), pt=-Math.atan(1/LOB), D=H/(k*LT)/2*f, z=ldZ(me.x,me.y);
     const c0=[me.x/LT, z+Math.sin(-pt)*D, me.y/LT+Math.cos(pt)*D], c1=[me.x/LT, rm.eye+(rm.bob||0), me.y/LT]; let da=((rm.ang+Math.PI/2+Math.PI)%6.28319+6.28319)%6.28319-Math.PI;
-    const E=c0.map((v,i)=>mx(v,c1[i])), S=rm.shk, su=S ? lclamp((performance.now()-S.t)/S.L,0,1) : 1, sa=S ? S.a*(1-su)*(1-su)*e : 0, a=-Math.PI/2+da*e+sa*Math.sin(su*31+1), p=mx(pt,rm.pitch)+sa*1.5*Math.sin(su*43), cp=Math.cos(p), F=[cp*Math.cos(a),Math.sin(p),cp*Math.sin(a)], R0=[-Math.sin(a),0,Math.cos(a)], U0=[R0[1]*F[2]-R0[2]*F[1],R0[2]*F[0]-R0[0]*F[2],R0[0]*F[1]-R0[1]*F[0]], ro=(rm.roll||0)*e, rc=Math.cos(ro), rs=Math.sin(ro), R=R0.map((v,i)=>v*rc+U0[i]*rs), U=U0.map((v,i)=>v*rc-R0[i]*rs), dot=(u,v)=>u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
+    const E=c0.map((v,i)=>mx(v,c1[i])), S=rm.shk, su=S ? lclamp((performance.now()-S.t)/S.L,0,1) : 1, sa=S ? S.a*(1-su)*(1-su)*e : 0, a=-Math.PI/2+da*e+sa*Math.sin(su*31+1), p=mx(pt,rm.pitch)+sa*1.5*Math.sin(su*43), cp=Math.cos(p), F=[cp*Math.cos(a),Math.sin(p),cp*Math.sin(a)], R0=[-Math.sin(a),0,Math.cos(a)], U0=[R0[1]*F[2]-R0[2]*F[1],R0[2]*F[0]-R0[0]*F[2],R0[0]*F[1]-R0[1]*F[0]], ro=((rm.roll||0)+(rm.sway||0))*e, rc=Math.cos(ro), rs=Math.sin(ro), R=R0.map((v,i)=>v*rc+U0[i]*rs), U=U0.map((v,i)=>v*rc-R0[i]*rs), dot=(u,v)=>u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
     const P=new Float32Array([f*H/W,0,0,0, 0,f,0,0, 0,-s,(far+near)/(near-far),-1, 0,0,2*far*near/(near-far),0]), V=new Float32Array([R[0],U[0],-F[0],0, R[1],U[1],-F[1],0, R[2],U[2],-F[2],0, -dot(R,E),-dot(U,E),dot(F,E),1]);
     LG.vp=ldMul(P,V); LG.eye=E; LG.sky={ F, R, U, p:[W/H/f, 1/f, s, e] }; return { fog:1/mx(420,31), mask:1-e, r:50, a, e };
   }
@@ -12406,7 +12409,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     list.sort((a,b)=>a[0]-b[0]); const draw=[]; for (const [,cx,cy] of list){ let c=LG.ch.get(cx+','+cy); if (!c){ if (performance.now()-t0>(rm.dash ? 4 : 14)){ LG.more=true; continue; } c=ldChunk(cx,cy); } c.cx=cx; c.cy=cy; draw.push(c); }
     const near=rm.tilt>=1 ? ldBlind(draw) : 0;
     const use=p=>{ gl.useProgram(p.p); gl.uniformMatrix4fv(p.u.uM,false,LG.vp); gl.uniform3fv(p.u.C,flat); gl.uniform3fv(p.u.uEye,LG.eye); gl.uniform1f(p.u.uFog,K.fog); gl.uniform1f(p.u.uMask,K.mask); gl.uniform1f(p.u.uN,N); gl.uniform1i(p.u.uT,0); };
-    use(LG.pt); for (const c of draw){ gl.bindVertexArray(c.t.v); gl.drawElements(gl.TRIANGLES,LG.nix,gl.UNSIGNED_SHORT,0); }
+    use(LG.pt); gl.uniform1f(LG.pt.u.uTm, deep ? (rm.skyT||0)+1 : 0); for (const c of draw){ gl.bindVertexArray(c.t.v); gl.drawElements(gl.TRIANGLES,LG.nix,gl.UNSIGNED_SHORT,0); }
     use(LG.po); const u=LG.po.u, at=(x,y,z,a,b,c)=>{ gl.uniform3f(u.uO,x,y,z); gl.uniform3f(u.uS,a,b,c); }, mesh=m=>{ gl.bindVertexArray(m.v); gl.drawArrays(gl.TRIANGLES,0,m.n); };
     gl.uniformMatrix3fv(u.uR,false,LD_FLAT); at(0,0,0,1,1,1); gl.uniform4f(u.uC,0,0,0,0); gl.uniform1f(u.uH,-9); gl.uniform1f(u.uHA,1); gl.uniform1f(u.uNear,near); gl.uniform1f(u.uPass,near ? 1 : 0); for (const c of draw) if (c.o) mesh(c.o);
     // a window is lit while somebody you have not met is in
@@ -12450,18 +12453,22 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // ── walking ──
   // One step with the ground in the way: when straight on is blocked, slide along what blocks it.
   function ldMove(dx, dy){
-    const me=rm.me, n=Math.ceil(Math.hypot(dx,dy)/6)||1; let free=ldBlocked(land,me.x/LT,me.y/LT,.24);   // already inside something: just let go
-    for (let i=0;i<n;i++){ let went=false; for (const a of [0,.4,-.4,.8,-.8,1.2,-1.2,1.45,-1.45]){ const c=Math.cos(a)/n, s=Math.sin(a), x=me.x+(dx*Math.cos(a)-dy*s)*c, y=me.y+(dx*s+dy*Math.cos(a))*c; if (free || !ldBlocked(land,x/LT,y/LT,.24)){ me.x=x; me.y=y; went=true; break; } } if (!went) return false; }
+    const me=rm.me, n=Math.ceil(Math.hypot(dx,dy)/6)||1; let free=ldBlocked(land,me.x/LT,me.y/LT,.24,true);   // already inside something: just let go
+    for (let i=0;i<n;i++){ let went=false; for (const a of [0,.4,-.4,.8,-.8,1.2,-1.2,1.45,-1.45]){ const c=Math.cos(a)/n, s=Math.sin(a), x=me.x+(dx*Math.cos(a)-dy*s)*c, y=me.y+(dx*s+dy*Math.cos(a))*c; if (free ? !ldOut(x/LT,y/LT) : !ldBlocked(land,x/LT,y/LT,.24,true)){ me.x=x; me.y=y; went=true; break; } } if (!went) return false; }
     return true;
   }
   // the way to a place, round whatever is between; [] when there is none
+  // the ground to stand on that is closest to a spot, as a tile
+  const ldShore=(x,y)=>{ let b=-1, bd=1e9; for (const k of land.tiles){ const d=Math.hypot(k%land.N+.5-x,(k/land.N|0)+.5-y); if (d<bd){ bd=d; b=k; } } return b; };
   function ldPath(x, y){
-    const w=land, N=w.N, s=Math.floor(rm.me.y/LT)*N+Math.floor(rm.me.x/LT), gx=Math.floor(x/LT), gy=Math.floor(y/LT); if (gx<1||gy<1||gx>=N-1||gy>=N-1) return [];
-    const prev=new Int32Array(N*N).fill(-1), q=[s], g=gy*N+gx, near=w.reach[g]?0:1.5; prev[s]=s; let end=-1;
+    const w=land, N=w.N, mx=rm.me.x/LT, my=rm.me.y/LT, sea=ldWet(x/LT,y/LT), s0=Math.floor(my)*N+Math.floor(mx); let gx=Math.floor(x/LT), gy=Math.floor(y/LT), s=s0; if (gx<1||gy<1||gx>=N-1||gy>=N-1) return [];
+    if (ldWet(mx,my)){ if (sea) return [[x,y]]; if (!w.reach[s]) s=ldShore(mx,my); }   // you swim straight to the closest shore, and out from it
+    if (sea){ const k=ldShore(x/LT,y/LT); gx=k%N; gy=k/N|0; }
+    const prev=new Int32Array(N*N).fill(-1), q=[s], g=gy*N+gx, near=w.reach[g]?0:1.5; let end=-1; prev[s]=s;
     for (let i=0;i<q.length;i++){ const k=q[i], a=k%N, b=k/N|0; if (k===g || (near && Math.hypot(a-gx,b-gy)<=near)){ end=k; break; } for (const d of [1,-1,N,-N]){ const m=k+d; if (prev[m]<0 && w.reach[m] && !ldBlocked(w,(a+m%N+1)/2,(b+(m/N|0)+1)/2,.28)){ prev[m]=k; q.push(m); } } }
-    if (end<0) return []; const pts=[]; for (let k=end; k!==s; k=prev[k]) pts.push([k%N+.5,(k/N|0)+.5]); pts.reverse();
+    if (end<0) return []; const pts=[]; for (let k=end; k!==s; k=prev[k]) pts.push([k%N+.5,(k/N|0)+.5]); if (s!==s0) pts.push([s%N+.5,(s/N|0)+.5]); pts.reverse();
     const out=[]; let c=[rm.me.x/LT,rm.me.y/LT], i=0; while (i<pts.length){ let j=i; for (let t=Math.min(pts.length-1,i+30); t>i; t--) if (ldClear(c[0],c[1],pts[t][0],pts[t][1])){ j=t; break; } c=pts[j]; out.push([c[0]*LT,c[1]*LT]); i=j+1; }
-    if (!near && ldClear(c[0],c[1],x/LT,y/LT)) out.push([x,y]);
+    if (sea || (!near && ldClear(c[0],c[1],x/LT,y/LT))) out.push([x,y]);
     return out;
   }
   const ldGo=(x,y,n)=>{ rm.target=null; rm.path=ldPath(x,y); rm.pathTo=n||null; if (!rm.path.length){ rm.path=null; if (rmMode==='land') rm.target={ x, y }; } rm.stall=0; rmKick(); };
@@ -12473,6 +12480,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   function ldPut(n, cancel){
     if (cancel){ n.back=true; rmKick(); return; }
     let x=n.x, y=n.y; if (ldBlocked(land,x/LT,y/LT,.2) || ldHouse(x,y)!==ldHouse(rm.me.x,rm.me.y)){ x=rm.me.x; y=rm.me.y; }
+    if (ldAt(land,land.H,x/LT,y/LT)<LW+.012){ let bd=1e9, X=x, Y=y; for (const k of land.tiles){ const a=(k%land.N+.5)*LT, b=((k/land.N|0)+.5)*LT, d=Math.hypot(a-X,b-Y); if (d<bd && ldFree(a/LT,b/LT)){ bd=d; x=a; y=b; } } selToast('No ground here: it went to the nearest shore'); }
     land.at[String(n.t.id)]=[Math.round(x),Math.round(y)]; n.tx=Math.round(x); n.ty=Math.round(y); n.back=true; ldSave(); rmKick();
   }
   const ldTurn=(a,b)=>((b-a+Math.PI)%6.28319+6.28319)%6.28319-Math.PI;
@@ -12496,7 +12504,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   function ldRelock(){ if (!rm.relock) return; rm.relock=false; ldLock(); }
   function landStep(dt, t){
     const { me, cam }=rm, still=rmStill(), ease=k=>still ? 1 : 1-Math.exp(-dt*k), deep=rmMode==='deep'; let busy=LG.more;
-    if (rm.az==null || rm.lx!==me.x || rm.ly!==me.y){ rm.az=ldZ(me.x,me.y); rm.jz=rm.jv=rm.jn=rm.eo=0; rm.hi=ldBlocked(land,me.x/LT,me.y/LT,.24); }   // put down somewhere else
+    if (rm.az==null || rm.lx!==me.x || rm.ly!==me.y){ rm.az=ldZ(me.x,me.y); rm.jz=rm.jv=rm.jn=rm.eo=0; rm.hi=ldBlocked(land,me.x/LT,me.y/LT,.24,true); }   // put down somewhere else
     const tw=deep?1:0; if (rm.tilt!==tw){ rm.tilt=still ? tw : lclamp(rm.tilt+(deep?1:-1)*dt/1.1,0,1); busy=true; }
     if (rmWander && !rm.paused){ rmStroll(dt, t); busy=true; }
     if (!detail.hidden){ rm.keys.clear(); rm.stick=rm.tap=null; ldUnlock(); }
@@ -12514,7 +12522,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // letting go finishes the step under way: to the next line of the grid from above, to a whole step in 3D
     if (keyed){ const w=[wx/V,wy/V]; if (!rm.sd || Math.hypot(w[0]-rm.sd[0],w[1]-rm.sd[1])>.3) rm.sl=0; rm.sd=w; rm.snap=null; }
     else if (rm.sd){ const [a,b]=rm.sd, S=LD_STEP, to=(p,w)=>Math.abs(w)<.01 ? p : (w>0 ? Math.ceil(p/S-.02) : Math.floor(p/S+.02))*S, rest=S-(rm.sl||0)%S; rm.sd=null; if (!wx && !wy && !rm.path && !rm.target) rm.snap=deep ? { x:me.x+a*rest, y:me.y+b*rest, end:t+120, v:V } : { x:to(me.x,a), y:to(me.y,b), end:t+120, v:V }; }
-    if (rm.snap){ const q=rm.snap, a=q.x-me.x, b=q.y-me.y, d=Math.hypot(a,b); if (wx||wy||rm.path||rm.target||t>q.end||d<.05){ rm.snap=null; if (d<.05 && !ldBlocked(land,q.x/LT,q.y/LT,.24)){ me.x=rm.lx=q.x; me.y=rm.ly=q.y; } } else { const v=Math.min(q.v, d/Math.max(dt,.001)); wx=a/d*v; wy=b/d*v; } }
+    if (rm.snap){ const q=rm.snap, a=q.x-me.x, b=q.y-me.y, d=Math.hypot(a,b); if (wx||wy||rm.path||rm.target||t>q.end||d<.05){ rm.snap=null; if (d<.05 && !ldBlocked(land,q.x/LT,q.y/LT,.24,true)){ me.x=rm.lx=q.x; me.y=rm.ly=q.y; } } else { const v=Math.min(q.v, d/Math.max(dt,.001)); wx=a/d*v; wy=b/d*v; } }
     if (!deep && rm.hold && rm.hold.live){ const [x,y]=ldUnder(rm.hold.x,rm.hold.y); rm.target={ x, y }; rm.path=null; }
     if (rm.path && rm.pathTo && Math.hypot(rm.pathTo.x-me.x,rm.pathTo.y-me.y)<44 && ldHouse(me.x,me.y)===ldHouse(rm.pathTo.x,rm.pathTo.y)){ rm.path=null; stop=true; rm.faceTo=rm.pathTo; }
     const go=rm.path ? rm.path[0] : rm.target ? [rm.target.x,rm.target.y] : null;
@@ -12530,8 +12538,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       const q=Math.atan2(ldZ(n.x,n.y)+.62-(rm.eye||0), d/LT)-rm.pitch; if (a<160 && Math.abs(q)>.26) rm.pitch=lclamp(rm.pitch+(q-Math.sign(q)*.26)*ease(24),-.95,.75); }
     { const k=rm.target && rm.target.far && !stop ? ease(12) : 1; me.vx+=(wx-me.vx)*k; me.vy+=(wy-me.vy)*k; } const sp=Math.hypot(me.vx,me.vy), ox=me.x, oy=me.y;
     if (sp>2){
-      if (rm.target && rm.target.far){ me.x+=me.vx*dt; me.y+=me.vy*dt; } else if (rm.jz>0 || rm.hi || ldBlocked(land,me.x/LT,me.y/LT,.24)) ldClimb(me.vx*dt, me.vy*dt, t); else ldMove(me.vx*dt, me.vy*dt);
-      if (deep && !(rm.target && rm.target.far)) for (const n of rm.nodes.values()){ if (n===rm.carry || rm.az>ldZ(n.x,n.y)+.9) continue; const a=me.x-n.x, b=me.y-n.y, d=Math.hypot(a,b), R=25; if (d<R && d>.01){ const c=(me.x-ox)*b-(me.y-oy)*a, p=Math.min(R-d, Math.max(3,sp*dt*1.05)), q=(c<0?-1:1)*Math.min(p,8), x=me.x+a/d*p+b/d*q, y=me.y+b/d*p-a/d*q; if (rm.jz>0 || rm.hi ? ldFits(x/LT,y/LT,rm.az) : !ldBlocked(land,x/LT,y/LT,.24)){ me.x=x; me.y=y; } } }   // figures are solid: you slide round them
+      if (rm.target && rm.target.far){ me.x+=me.vx*dt; me.y+=me.vy*dt; } else if (rm.jz>0 || rm.hi || ldBlocked(land,me.x/LT,me.y/LT,.24,true)) ldClimb(me.vx*dt, me.vy*dt, t); else ldMove(me.vx*dt, me.vy*dt);
+      if (deep && !(rm.target && rm.target.far)) for (const n of rm.nodes.values()){ if (n===rm.carry || rm.az>ldZ(n.x,n.y)+.9) continue; const a=me.x-n.x, b=me.y-n.y, d=Math.hypot(a,b), R=25; if (d<R && d>.01){ const c=(me.x-ox)*b-(me.y-oy)*a, p=Math.min(R-d, Math.max(3,sp*dt*1.05)), q=(c<0?-1:1)*Math.min(p,8), x=me.x+a/d*p+b/d*q, y=me.y+b/d*p-a/d*q; if (rm.jz>0 || rm.hi ? ldFits(x/LT,y/LT,rm.az) : !ldBlocked(land,x/LT,y/LT,.24,true)){ me.x=x; me.y=y; } } }   // figures are solid: you slide round them
       busy=true; const went=Math.hypot(me.x-ox,me.y-oy); if (went<sp*dt*.2){ me.vx*=.5; me.vy*=.5; rm.stall=(rm.stall||0)+dt; if (rm.stall>.35 && !rm.hold){ rm.target=rm.path=null; rm.stall=0; } } else rm.stall=0;
       if (sp>30){ rm.walked=true; if (!deep){ rm.ang=Math.atan2(me.vy,me.vx); } }
       rm.steps=(rm.steps||0)+went; rm.sl=(rm.sl||0)+went; if (!still && !deep) rm.trail.push([me.x,me.y,t]);
@@ -12551,11 +12559,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
         rm.jv=Math.max(-36, rm.jv-(rm.jv>0?30:44)*dt); let a=rm.az+rm.jv*dt; const top=ldCeil(x,y,rm.az); busy=true;
         if (a+1.32>top){ a=Math.max(f,top-1.32); if (rm.jv>0){ rm.jv=-.5; ldFeel('bonk'); } }
         if (a>f){ rm.az=a; rm.jz=a-f; }
-        else { rm.az=a; ldStand(f); if (rm.jv>0) rm.jz=.001; else { const v=-rm.jv; rm.jz=rm.jv=rm.jn=0; rm.vt=false; rm.thud=t; rm.thV=v; if (!still && !deep){ rm.puffs.push({ x:me.x, y:me.y, t, c:'var(--ink-soft)' }); rm.now=t; } ldFeel('land',v); } }
+        else { rm.az=a; ldStand(f); if (rm.jv>0) rm.jz=.001; else if (f<.05 && ldWet(x,y)){ const v=-rm.jv; rm.jz=rm.jv=rm.jn=0; rm.vt=false; ldSplash(v); }
+          else { const v=-rm.jv; rm.jz=rm.jv=rm.jn=0; rm.vt=false; rm.thud=t; rm.thV=v; if (!still && !deep){ rm.puffs.push({ x:me.x, y:me.y, t, c:'var(--ink-soft)' }); rm.now=t; } ldFeel('land',v); } }
       } else if (rm.hi && rm.az-f>.28){ rm.jz=rm.az-f; rm.jv=0; rm.jn=0; rm.vt=false; rm.coy=t; busy=true; }   // off the edge
       else ldStand(f);
-      rm.hi=rm.jz>0 || rm.az>ldZ(me.x,me.y)+.15 || ldBlocked(land,x,y,.24); rm.lx=me.x; rm.ly=me.y; }
-    if (rm.deb?.length){ rm.deb=rm.deb.filter(p=>t-p.t<p.L); for (const p of rm.deb){ p.vz-=(p.g||18)*dt; if (p.g){ const k=1-Math.min(1,dt*2.2); p.vx*=k; p.vy*=k; p.vz=Math.max(p.vz,-.75); p.x+=Math.sin(t/260+p.s*900)*dt*.35; } p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt; const g=ldZ(p.x*LT,p.y*LT); if (p.z<g && p.vz<0 && rm.az<g+.5){ p.z=g; p.vz*=-.3; p.vx*=.5; p.vy*=.5; } } busy=true; }
+      rm.hi=rm.jz>0 || rm.az>ldZ(me.x,me.y)+.15 || ldBlocked(land,x,y,.24,true); rm.lx=me.x; rm.ly=me.y; }
+    if (ldFloat(dt, t, sp)) busy=true;
+    if (rm.deb?.length){ rm.deb=rm.deb.filter(p=>t-p.t<p.L); for (const p of rm.deb){ if (p.w && p.vz<0 && p.z<.02){ p.L=0; continue; } p.vz-=(p.g||18)*dt; if (p.g){ const k=1-Math.min(1,dt*2.2); p.vx*=k; p.vy*=k; p.vz=Math.max(p.vz,-.75); p.x+=Math.sin(t/260+p.s*900)*dt*.35; } p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt; const g=ldZ(p.x*LT,p.y*LT); if (p.z<g && p.vz<0 && rm.az<g+.5){ p.z=g; p.vz*=-.3; p.vx*=.5; p.vy*=.5; } } busy=true; }
     if (rm.asc?.length){ rm.asc=rm.asc.filter(a=>t-a.t<AS_UP+AS_STAR); busy=true;
       for (const a of rm.asc){ const p=ldAscAt(a,t); if (!a.go && p.u>.3){ a.go=true; rm.punch=Math.max(rm.punch||0,.35); (rm.rip ||= []).push({ x:a.x, y:a.y, z:a.z+.04, r:1.5, t:performance.now(), L:460 }); }
         if (p.u>.35 && p.u<3.6 && t>a.f){ a.f=t+(p.u<1.4?110:55); const b=Math.random()*6.283; (rm.deb ||= []).push({ x:p.x+Math.cos(b)*.45, y:p.y+Math.sin(b)*.45, z:p.z+.5, vx:Math.cos(b)*.9, vy:Math.sin(b)*.9, vz:.5, g:2.4, s:.016+Math.random()*.02, rgb:Math.random()<.2 ? a.c : [.93,.94,.98], k:1, t, L:1500+Math.random()*900 }); } }
@@ -12574,8 +12584,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     { const v=still || !deep ? 0 : rm.hop ? .3+2.5*(1-rm.hop.u) : rm.dash ? (!rm.wind?.length || rm.dash.stuck ? .6 : rm.dash.on ? 1.6 : 2.1) : run && sp>250 ? .5 : 0, q=v-(rm.kick||0); if (Math.abs(q)>.01){ rm.kick=(rm.kick||0)+q*ease(18); busy=true; } else rm.kick=v; }   // the view widens as you speed up
     if (deep && busy) rm.skyT=(rm.skyT||0)+dt;
     const gz=ldZ(me.x,me.y), c=deep ? 1 : ease(rm.target&&rm.target.far?14:32), py=me.y-gz*LT*LOB; cam.x+=(me.x-cam.x)*c; cam.y+=(py-cam.y)*c; if (Math.hypot(me.x-cam.x,py-cam.y)>.3) busy=true; else { cam.x=me.x; cam.y=py; }
-    { const e=rm.eo||0; if (Math.abs(e)>.004){ rm.eo=lclamp(e*(1-ease(26)),-1.2,.6); busy=true; } else rm.eo=0; rm.eye=rm.az+1.2+rm.eo; if (rm.jz>0) busy=true;
-      rm.bob=(still ? 0 : (rm.jz ? 0 : Math.abs(Math.sin(rm.steps/24))*(rm.dash ? .012 : .055)*Math.min(1,sp/200))-(thud<1 ? Math.sin(thud*Math.PI)*Math.min(.52,.04+(rm.thV||10)*.017) : 0)); }
+    { const e=rm.eo||0; if (Math.abs(e)>.004){ rm.eo=lclamp(e*(1-ease(26)),-1.2,.6); busy=true; } else rm.eo=0; rm.eye=rm.az+1.2+rm.eo+(rm.fl||0); if (rm.jz>0) busy=true;
+      rm.bob=(still ? 0 : (rm.jz || rm.wet ? 0 : Math.abs(Math.sin(rm.steps/24))*(rm.dash ? .012 : .055)*Math.min(1,sp/200))-(thud<1 ? Math.sin(thud*Math.PI)*Math.min(.52,.04+(rm.thV||10)*.017) : 0)); }
     if (rm.carry){ const n=rm.carry, l=Math.hypot(rm.face.x,rm.face.y)||1, r=deep?46:29, x=me.x+rm.face.x/l*r, y=me.y+rm.face.y/l*r, q=deep?1:ease(20); if (Math.hypot(x-n.x,y-n.y)>.4){ n.x+=(x-n.x)*q; n.y+=(y-n.y)*q; busy=true; } }
     for (const n of rm.nodes.values()) if (n.back && n!==rm.carry){ const q=ease(9); n.x+=(n.tx-n.x)*q; n.y+=(n.ty-n.y)*q; busy=true; if (Math.hypot(n.tx-n.x,n.ty-n.y)<.5){ n.x=n.tx; n.y=n.ty; n.back=false; } }
     if (!rm.hop && (!(rm.target && rm.target.far) || Math.hypot(rm.target.x-me.x,rm.target.y-me.y)<200)) ldReveal();
@@ -12610,6 +12620,20 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (t-(land.saved||0)>(busy?4000:600) && (land.saved===0 || land.sx!==me.x || land.sy!==me.y || land.sa!==rm.ang)){ land.sx=me.x; land.sy=me.y; land.sa=rm.ang; ldSave(); }
     else if (!busy && (land.sx!==me.x || land.sy!==me.y || land.sa!==rm.ang || land.saved===0)){ clearTimeout(rm.st); rm.st=setTimeout(()=>{ if (land && inLand()){ land.sx=rm.me.x; land.sy=rm.me.y; land.sa=rm.ang; ldSave(); } }, 700); }
     return busy;
+  }
+  // ── on the water ── You float in it up to the chest and rise and sink with it; a fall takes you under for a
+  // moment and it lifts you out again. The faster you go, the higher you ride: a dash skims over it.
+  function ldSplash(v, skim){ const t=performance.now(); rm.wet=true; if (v<4 && t-(rm.spl||0)<600) return; rm.spl=rm.wk=t; if (!fxOff() && !skim) rm.flv=-Math.min(6.4,.5+v*.2); ldFeel('splash',v); if (rmMode==='deep') ldSnd('splash',v); }
+  function ldFloat(dt, t, sp){
+    const x=rm.me.x/LT, y=rm.me.y/LT, on=!rm.jz && !rm.hop && !(rm.target && rm.target.far) && rm.az<.05 && ldWet(x,y), calm=fxOff(); if (on && !rm.wet) ldSplash(Math.min(5,sp/150), sp>600); rm.wet=on;
+    const d=on ? lclamp((LW-ldAt(land,land.H,x,y))/.025+.3,0,1) : 0, L=rm.lap=(rm.lap||0)+(on?dt:0), to=-d*.42*(1-.85*lclamp((sp-260)/500,0,1))+(calm ? 0 : d*(.05*Math.sin(L*1.9)+.022*Math.sin(L*3.1+1)));
+    if (rmStill()){ rm.fl=to; rm.flv=rm.sway=0; return false; }
+    rm.flv=(rm.flv||0)+((to-(rm.fl||0))*42-(rm.flv||0)*(on ? 4.4 : 15))*dt; rm.fl=Math.max(-.93,(rm.fl||0)+rm.flv*dt); if (rm.fl<=-.93 && rm.flv<0) rm.flv=0;
+    rm.sway=(rm.sway||0)+((on && !calm ? .015*Math.sin(L*1.25)*d : 0)-(rm.sway||0))*(1-Math.exp(-dt*4));
+    if (on && !calm){ const fast=sp>60; if (rm.dash && t-(rm.spray||0)>45){ rm.spray=t; if (rmMode==='deep') ldBits(3,2.7); }   // rings: a wake as you go, and now and then one when you do not
+      if (t-(rm.wk||0)>(fast ? Math.max(110,60000/sp) : 1500)){ rm.wk=t; if (rmMode==='deep') (rm.rip ||= []).push({ x, y, z:.04, r:fast ? .95 : 1.5, t, L:fast ? 700 : 1900, w:fast ? 1 : .6 }); else { rm.puffs.push({ x:rm.me.x, y:rm.me.y, t, c:'var(--ink-soft)', ring:true }); rm.now=t; } } }
+    if (!on && Math.abs(rm.fl)<.004 && Math.abs(rm.flv)<.03 && Math.abs(rm.sway)<.0006){ rm.fl=rm.flv=rm.sway=0; return false; }
+    return !calm || Math.abs(to-rm.fl)>.004 || Math.abs(rm.flv)>.03;
   }
   // ── to the next ticket (3D) ── Tab dashes to the closest ticket you have not been to yet, and Shift+Tab goes
   // back the way you came. Once you have been to all of them it starts over.
@@ -12781,6 +12805,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (what==='swing') k===2 ? air('bandpass',900,4200,1500,.7,.07,.2,1.6) : air('bandpass',420,1500,500,.6,.06,.15,1.1);
       else if (what==='dart') air('bandpass',480*(1+k*.22),2900*(1+k*.14),520,.6,.045,.26,1.3);
       else if (what==='skid'){ air('lowpass',2400,1200,220,.5,.01,.24); tone('sine',120,48,.5,.16); }
+      else if (what==='splash'){ const v=Math.min(1,.12+k*.035); air('lowpass',700,2400,260,.9*v,.02,.16+k*.012); air('bandpass',2600,1700,900,.5*v,.05,.22+k*.018,.8); if (k>6) tone('sine',150,52,.55*v,.2); }
       else if (what==='pop') tone('sine',430+k*90,1000+k*180,.4,.085);
       else if (what==='hit'){ tone('sine',k===2 ? 150 : 185-k*12,k===2 ? 34 : 44,1.15,k===2 ? .3 : .19); air('lowpass',5200,2600,260,.95,.002,k===2 ? .13 : .085); tone('triangle',900,190,.3,.035); if (k===2){ air('highpass',2600,5200,3600,.34,.004,.2); tone('triangle',1870,1790,.07,.4); tone('triangle',2790,2710,.045,.34); } }
     }catch(_){ }   // no sound here: the blow still lands
@@ -12840,14 +12865,14 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       };
       for (const n of rm.nodes.values()) if (n!==rm.carry) dot(n);
       for (const p of rm.puffs){ const q=P(p.x,p.y), v=lclamp((rm.now-p.t)/420,0,1), e=1-(1-v)*(1-v), c=rmCol(p.c); g.globalAlpha=1-v; if (p.ring){ g.strokeStyle=c; g.lineWidth=2; g.beginPath(); g.arc(q[0],q[1],(10+26*e)*zr,0,6.2832); g.stroke(); } else { g.fillStyle=c; for (let i=0;i<8;i++){ const a=i*.7854+.3, d=(6+26*e)*zr, z=(4.5-3*v)*zr; g.fillRect(q[0]+Math.cos(a)*d-z/2,q[1]+Math.sin(a)*d-z/2,z,z); } } }
-      { const q=P(me.x,me.y,Math.max(0,(rm.az??0)-(rm.jz||0)-ldZ(me.x,me.y))), th=rm.thud ? Math.sin(lclamp((performance.now()-rm.thud)/130,0,1)*Math.PI) : 0, u=lclamp((Math.abs(me.vx)-Math.abs(me.vy))/3600,-.26,.26)+th*.24, w=20*(1+u), h=20*(1-u); if (rm.jz){ g.globalAlpha=.28; g.fillStyle=ink; g.beginPath(); g.ellipse(q[0],q[1]+8,9,4,0,0,6.2832); g.fill(); q[1]-=rm.jz*26*Math.max(.7,k); } q[1]+=th*3; g.globalAlpha=1; g.beginPath(); g.roundRect(q[0]-w/2,q[1]-h/2,w,h,4.5); g.fillStyle=ink; g.fill(); g.lineWidth=3; g.strokeStyle=bg; g.stroke(); }
+      { const q=P(me.x,me.y,Math.max(0,(rm.az??0)-(rm.jz||0)-ldZ(me.x,me.y))), th=rm.thud ? Math.sin(lclamp((performance.now()-rm.thud)/130,0,1)*Math.PI) : 0, u=lclamp((Math.abs(me.vx)-Math.abs(me.vy))/3600,-.26,.26)+th*.24, w=20*(1+u), h=20*(1-u); if (rm.jz){ g.globalAlpha=.28; g.fillStyle=ink; g.beginPath(); g.ellipse(q[0],q[1]+8,9,4,0,0,6.2832); g.fill(); q[1]-=rm.jz*26*Math.max(.7,k); } else if (rm.wet && !fxOff()) q[1]+=Math.sin(rm.lap*1.9)*2.2; q[1]+=th*3; g.globalAlpha=1; g.beginPath(); g.roundRect(q[0]-w/2,q[1]-h/2,w,h,4.5); g.fillStyle=ink; g.fill(); g.lineWidth=3; g.strokeStyle=bg; g.stroke(); }
       if (rm.carry) dot(rm.carry);
       if (rm.wind?.length) ldWindDraw(g,P,ink);
     } else if (rm.tilt>=1){
       for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>b.d-a.d)){
         if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; const L=lines(n), y0=Math.max((rm.hudY||18)+50,q[1]-L.length*15.5-6-(n.t.project?20:0)); L.forEach((s,i)=>text(s,q[0],y0+i*15.5,n===rm.near?ink:soft,n.lab)); rmTag(g,n,q[0],y0+L.length*15.5+1,n.lab); }
       { const now1=performance.now(), M=LG.vp, P3=(x,y,z)=>{ const q=M[3]*x+M[7]*z+M[11]*y+M[15]; return q<.12 ? null : [((M[0]*x+M[4]*z+M[8]*y+M[12])/q+1)*W/2,(1-(M[1]*x+M[5]*z+M[9]*y+M[13])/q)*H/2]; };
-        for (const p of rm.rip||[]){ const u=lclamp((now1-p.t)/p.L,0,1), r=p.r*(1-(1-u)*(1-u)); g.globalAlpha=(1-u)*.75; g.strokeStyle=ink; g.lineWidth=1+4*(1-u); g.beginPath(); let pen=false; for (let i=0;i<=40;i++){ const a=i*.15708, x=p.x+Math.cos(a)*r, y=p.y+Math.sin(a)*r, gz=ldZ(x*LT,y*LT)+.04, q=P3(x,y,Math.abs(gz-p.z)<.7 && rm.az-gz<.5 ? gz : p.z); if (!q){ pen=false; continue; } if (pen) g.lineTo(q[0],q[1]); else g.moveTo(q[0],q[1]); pen=true; } g.stroke(); }
+        for (const p of rm.rip||[]){ const u=lclamp((now1-p.t)/p.L,0,1), r=p.r*(1-(1-u)*(1-u)); if (now1<p.t) continue; g.globalAlpha=(1-u)*(p.w ? .5*Math.min(1,p.w) : .75); g.strokeStyle=ink; g.lineWidth=p.w ? 1+p.w*(1-u) : 1+4*(1-u); g.beginPath(); let pen=false; for (let i=0;i<=40;i++){ const a=i*.15708, x=p.x+Math.cos(a)*r, y=p.y+Math.sin(a)*r, gz=ldZ(x*LT,y*LT)+.04, q=p.w && gz>.05 ? null : P3(x,y,Math.abs(gz-p.z)<.7 && rm.az-gz<.5 ? gz : p.z); if (!q){ pen=false; continue; } if (pen) g.lineTo(q[0],q[1]); else g.moveTo(q[0],q[1]); pen=true; } g.stroke(); }
         for (const a of rm.asc||[]){ const u=(now1-a.t-AS_UP+160)/(AS_STAR+160); if (u<0 || u>1) continue; const p=ldAscAt(a,a.t+AS_UP), q=P3(p.x,p.y,p.z); if (!q) continue; const v=Math.sin(Math.PI*Math.pow(u,.6)), R=15*v; g.globalAlpha=Math.min(1,v*1.4); g.fillStyle=LG.light ? '#b98a2e' : '#fff6dd'; g.beginPath(); for (let i=0;i<8;i++){ const b=i*Math.PI/4+u*.5, r=i%2 ? R*.2 : R; g.lineTo(q[0]+Math.cos(b)*r,q[1]+Math.sin(b)*r); } g.closePath(); g.fill(); }
         if (rm.wind?.length) ldWindDraw(g,P3,ink);
         if (!fxOff()){ if (rm.atk?.k===2) ldTrailDraw(g,P3,now1-rm.atk.t); if (rm.bang) ldBangDraw(g,P3,now1,ink); } if (rm.chips) ldChipsDraw(g,P3,now1,ink,soft);
