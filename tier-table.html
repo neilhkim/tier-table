@@ -11959,7 +11959,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     else if (what==='bonk'){ buzz(20); if (deep){ rm.punch=-.4; shake(.016,200); } }
     else if (what==='land'){ if (v<4) return; buzz(Math.round(Math.min(70,v*2.4))); if (deep){ rm.punch=-Math.min(.9,v*.034); ldBits(Math.round(Math.min(40,v*1.4)), 1.5+v*.14); ring(.5+v*.1, 260+v*9); if (v>10.5) shake(Math.min(.04,(v-8)*.0021), 170+v*9); } }
   }
-  function ldClear(ax, ay, bx, by, r){ const w=land, d=Math.hypot(bx-ax,by-ay), n=Math.ceil(d/.2)||1; for (let i=1;i<=n;i++) if (ldBlocked(w, ax+(bx-ax)*i/n, ay+(by-ay)*i/n, r||.26)) return false; return true; }
+  function ldClear(ax, ay, bx, by, r, swim){ const w=land, d=Math.hypot(bx-ax,by-ay), n=Math.ceil(d/.2)||1; for (let i=1;i<=n;i++) if (ldBlocked(w, ax+(bx-ax)*i/n, ay+(by-ay)*i/n, r||.26, swim)) return false; return true; }
 
   const LD_A='Alder,Ash,Birch,Bramble,Clover,Cold,Elder,Fallow,Fern,Flint,Fox,Green,Hazel,Heron,Hollow,Juniper,Lark,Linden,Low,Marsh,Mill,Moss,Nether,North,Otter,Quiet,Reed,Rook,Rowan,Salt,Sedge,Sparrow,Still,Thistle,Thorn,West,Willow,Winter,Wren'.split(',');
   const LD_B={ village:['ford','stead','ham','wick','bury','combe','field','gate','hurst','ley'], ruins:[' Keep',' Halls',' Walls',' Court'], stones:[' Stones',' Ring'], camp:[' Camp',' Rest'], tower:[' Tower',' Watch'] };
@@ -12458,20 +12458,19 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     return true;
   }
   // the way to a place, round whatever is between; [] when there is none
-  // the ground to stand on that is closest to a spot, as a tile
-  const ldShore=(x,y)=>{ let b=-1, bd=1e9; for (const k of land.tiles){ const d=Math.hypot(k%land.N+.5-x,(k/land.N|0)+.5-y); if (d<bd){ bd=d; b=k; } } return b; };
+  // Over land when there is a way over land; else, or from the water or to it, swimming where need be.
   function ldPath(x, y){
-    const w=land, N=w.N, mx=rm.me.x/LT, my=rm.me.y/LT, sea=ldWet(x/LT,y/LT), s0=Math.floor(my)*N+Math.floor(mx); let gx=Math.floor(x/LT), gy=Math.floor(y/LT), s=s0; if (gx<1||gy<1||gx>=N-1||gy>=N-1) return [];
-    if (ldWet(mx,my)){ if (sea) return [[x,y]]; if (!w.reach[s]) s=ldShore(mx,my); }   // you swim straight to the closest shore, and out from it
-    if (sea){ const k=ldShore(x/LT,y/LT); gx=k%N; gy=k/N|0; }
-    const prev=new Int32Array(N*N).fill(-1), q=[s], g=gy*N+gx, near=w.reach[g]?0:1.5; let end=-1; prev[s]=s;
-    for (let i=0;i<q.length;i++){ const k=q[i], a=k%N, b=k/N|0; if (k===g || (near && Math.hypot(a-gx,b-gy)<=near)){ end=k; break; } for (const d of [1,-1,N,-N]){ const m=k+d; if (prev[m]<0 && w.reach[m] && !ldBlocked(w,(a+m%N+1)/2,(b+(m/N|0)+1)/2,.28)){ prev[m]=k; q.push(m); } } }
-    if (end<0) return []; const pts=[]; for (let k=end; k!==s; k=prev[k]) pts.push([k%N+.5,(k/N|0)+.5]); if (s!==s0) pts.push([s%N+.5,(s/N|0)+.5]); pts.reverse();
-    const out=[]; let c=[rm.me.x/LT,rm.me.y/LT], i=0; while (i<pts.length){ let j=i; for (let t=Math.min(pts.length-1,i+30); t>i; t--) if (ldClear(c[0],c[1],pts[t][0],pts[t][1])){ j=t; break; } c=pts[j]; out.push([c[0]*LT,c[1]*LT]); i=j+1; }
-    if (sea || (!near && ldClear(c[0],c[1],x/LT,y/LT))) out.push([x,y]);
-    return out;
+    const w=land, N=w.N, s=Math.floor(rm.me.y/LT)*N+Math.floor(rm.me.x/LT), gx=Math.floor(x/LT), gy=Math.floor(y/LT), g=gy*N+gx; if (gx<1||gy<1||gx>=N-1||gy>=N-1) return [];
+    for (const swim of ldWet(x/LT,y/LT) || ldWet(rm.me.x/LT,rm.me.y/LT) ? [true] : [false,true]){
+      const on=k=>swim ? !ldBlocked(w,k%N+.5,(k/N|0)+.5,.28,true) : w.reach[k], prev=new Int32Array(N*N).fill(-1), q=[s], near=on(g)?0:1.5; prev[s]=s; let end=-1;
+      for (let i=0;i<q.length;i++){ const k=q[i], a=k%N, b=k/N|0; if (k===g || (near && Math.hypot(a-gx,b-gy)<=near)){ end=k; break; } for (const d of [1,-1,N,-N]){ const m=k+d; if (prev[m]<0 && on(m) && !ldBlocked(w,(a+m%N+1)/2,(b+(m/N|0)+1)/2,.28,swim)){ prev[m]=k; q.push(m); } } }
+      if (end<0) continue; const pts=[]; for (let k=end; k!==s; k=prev[k]) pts.push([k%N+.5,(k/N|0)+.5]); pts.reverse();
+      const out=[]; let c=[rm.me.x/LT,rm.me.y/LT], i=0; while (i<pts.length){ let j=i; for (let t=Math.min(pts.length-1,i+30); t>i; t--) if (ldClear(c[0],c[1],pts[t][0],pts[t][1],0,swim)){ j=t; break; } c=pts[j]; out.push([c[0]*LT,c[1]*LT]); i=j+1; }
+      if (!near && ldClear(c[0],c[1],x/LT,y/LT,0,swim)) out.push([x,y]);
+      return out; }
+    return [];
   }
-  const ldGo=(x,y,n)=>{ rm.target=null; rm.path=ldPath(x,y); rm.pathTo=n||null; if (!rm.path.length){ rm.path=null; if (rmMode==='land') rm.target={ x, y }; } rm.stall=0; rmKick(); };
+  const ldGo=(x,y,n)=>{ rm.target=null; rm.tries=0; rm.path=ldPath(x,y); rm.pathTo=n||null; if (!rm.path.length){ rm.path=null; if (rmMode==='land') rm.target={ x, y }; } rm.stall=0; rmKick(); };
   // a place to stand by a ticket, on the side a0 if there is room there, with nothing between the two of you if possible
   function ldBeside(n, a0=Math.PI, far=40){ const h=ldHouse(n.x,n.y); for (const r of far>40 ? [far,40] : [40]) for (const open of [true,false]) for (let i=0;i<16;i++){ const a=a0+(i%2?1:-1)*Math.ceil(i/2)*.4, x=n.x+Math.cos(a)*r, y=n.y+Math.sin(a)*r;
       if (ldHouse(x,y)===h && !ldBlocked(land,x/LT,y/LT,.26) && (!open || ldClear(x/LT,y/LT,n.x/LT,n.y/LT,.1))) return [x,y]; } return [n.x,n.y]; }
@@ -12540,7 +12539,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (sp>2){
       if (rm.target && rm.target.far){ me.x+=me.vx*dt; me.y+=me.vy*dt; } else if (rm.jz>0 || rm.hi || ldBlocked(land,me.x/LT,me.y/LT,.24,true)) ldClimb(me.vx*dt, me.vy*dt, t); else ldMove(me.vx*dt, me.vy*dt);
       if (deep && !(rm.target && rm.target.far)) for (const n of rm.nodes.values()){ if (n===rm.carry || rm.az>ldZ(n.x,n.y)+.9) continue; const a=me.x-n.x, b=me.y-n.y, d=Math.hypot(a,b), R=25; if (d<R && d>.01){ const c=(me.x-ox)*b-(me.y-oy)*a, p=Math.min(R-d, Math.max(3,sp*dt*1.05)), q=(c<0?-1:1)*Math.min(p,8), x=me.x+a/d*p+b/d*q, y=me.y+b/d*p-a/d*q; if (rm.jz>0 || rm.hi ? ldFits(x/LT,y/LT,rm.az) : !ldBlocked(land,x/LT,y/LT,.24,true)){ me.x=x; me.y=y; } } }   // figures are solid: you slide round them
-      busy=true; const went=Math.hypot(me.x-ox,me.y-oy); if (went<sp*dt*.2){ me.vx*=.5; me.vy*=.5; rm.stall=(rm.stall||0)+dt; if (rm.stall>.35 && !rm.hold){ rm.target=rm.path=null; rm.stall=0; } } else rm.stall=0;
+      busy=true; const went=Math.hypot(me.x-ox,me.y-oy); if (went<sp*dt*.2){ me.vx*=.5; me.vy*=.5; rm.stall=(rm.stall||0)+dt; if (rm.stall>.35 && !rm.hold){ const e=rm.path?.[rm.path.length-1], P=e && rm.tries++<3 ? ldPath(e[0],e[1]) : []; rm.path=P.length ? P : null; rm.target=null; rm.stall=0; } } else rm.stall=0;   // caught on a corner: the way from here
       if (sp>30){ rm.walked=true; if (!deep){ rm.ang=Math.atan2(me.vy,me.vx); } }
       rm.steps=(rm.steps||0)+went; rm.sl=(rm.sl||0)+went; if (!still && !deep) rm.trail.push([me.x,me.y,t]);
       if (rm.dash?.on){ const D=rm.dash; D.stuck=went<sp*dt*.3; if (!D.stuck && t>=D.w){ D.w=t+170; if (!fxOff()) ldWind(D.x, D.y, 50); } }   // the wind keeps coming
