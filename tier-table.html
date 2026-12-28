@@ -4621,6 +4621,24 @@
   .tk-subday::before{ background:color-mix(in srgb, var(--pcol) 60%, transparent); }
   .tk-subtag{ color:var(--scol); border-color:var(--scol); }
   .tk-pick{ display:none; }
+  @media (max-width:720px){
+    .tk-tl > .ptl-day{ flex-direction:column; align-items:stretch; gap:5px; }
+    .tk-tl > .ptl-day::before, .tk-tl > .ptl-day::after{ display:none; }
+    .tk-tl > .ptl-day > .ptl-dot{ align-self:flex-start; flex-direction:row; width:auto; height:auto; min-height:28px; padding:0 12px; gap:6px; border-width:2px; border-radius:999px; }
+    .tk-tl > .ptl-day > .ptl-dot .m, .tk-tl > .ptl-day > .ptl-dot .y{ font-size:11px; } .tk-tl > .ptl-day > .ptl-dot .d small{ font-size:11px; margin-left:3px; }
+    .tk-tl > .ptl-day > .ptl-card{ align-self:stretch; width:100%; }
+    .tk-tl .tk-item{ padding:6px 10px; } .tk-tl .tk-item .tk-preview{ margin-left:0; }
+    .tk-tl .tk-item .ptl-line{ flex-wrap:wrap; gap:4px 8px; } .tk-tl .tk-item .ptl-tx{ flex:1 1 60%; white-space:normal; }
+    .tk-tl .tk-item:not(.open) :is(.tk-corner, .tk-j){ display:none; }
+    .tk-top{ gap:8px; } .tk-top.shut .tk-head{ gap:6px; }
+    .tk-top.shut .tk-head > :not(.tk-topfold, .tk-pick, .tk-more){ display:none; }
+    .tk-top.shut .tk-head .tk-pick{ flex:1 1 0; min-width:0; margin:0; font-weight:800; }
+    .tk-top.shut .tk-subrow{ flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; } .tk-top.shut .tk-subrow > *{ flex:0 0 auto; }
+    .tk-top.shut :is(.tk-subrow.none, .tk-subadd, .tk-subcopy){ display:none; }
+    .tk-top .tk-ta{ font-size:16px; } .tk-brain-ta{ max-height:24vh; overflow:auto; }
+    .tk-box{ padding:8px 10px; }
+    #track-view{ width:calc(100% + 14px); max-width:none !important; margin-left:-7px; margin-right:-7px; }
+  }
   /* on a phone, room to scroll past the last entry, so the entry box can be brought up to mid-screen
      instead of being typed into at the very bottom edge */
   @media (max-width:720px), (hover:none) and (pointer:coarse){
@@ -5642,7 +5660,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   font:700 12px/1.2 ui-sans-serif,system-ui,sans-serif; color:var(--accent);
   border:1.5px solid color-mix(in srgb, var(--accent) 70%, transparent); background:color-mix(in srgb, var(--accent) 12%, transparent); }
 .tk-topfold:hover{ color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
-.tk-top.shut{ gap:0; padding-bottom:6px; }
+.tk-top.shut{ gap:6px; padding-bottom:6px; }
+.tk-top.shut .tk-addbox{ padding:0; border:0; background:none; }
+.tk-top.shut .tk-add > :is(.ta-wrap, .tk-ta){ order:-2; flex:1 1 60%; } .tk-top.shut .tk-add > .rl-btn.accent{ order:-1; }
+.tk-top.shut .tk-add:not(.more) > :not(.ta-wrap, .tk-ta, .rl-btn.accent){ display:none; }
+.tk-top.shut .tk-ta{ max-height:30vh; overflow:auto; }
 .tk-top.shut .tk-name{ font-size:17px; padding:2px 6px; }
 .tk-tl .ptl-card{ gap:8px; }
 .tk-tl .tk-item{ font-size:16px; line-height:1.5; padding:4px 12px; border-radius:10px; min-height:44px; box-sizing:border-box; display:flex; flex-direction:column; justify-content:center; }
@@ -26623,7 +26645,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (v==='roam' && prev!=='roam' && rmNotes) skNotesStart();
     if (v==='roam' && prev!=='roam') roamBack = prev==='journal' && journalOnly ? 'jlist' : prev;   // where e goes back to
     if (v==='proj' && prev!=='proj') foldAllProjects();
-    if (v==='track' && prev!=='track') trackTopShut=true;   // Track opens with everything above its timeline folded
+    if (v==='track' && prev!=='track'){ trackTopShut=true; trackAddMore=false; }   // Track opens with everything above its timeline folded
     if (prev==='roam' && v!=='roam' && rm.inLand){ ldUnlock(); ldSave(); }
     if (v==='sl' && prev!=='sl') slLevel=1;   // Short List always opens at its simplest
     if (v!==prev) boardEl.scrollTop=0;   // a view opens at its top, not at the last view's place
@@ -27819,6 +27841,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // the whole pinned top (counts, brainstorm, open, add) folded to its one head row, so the
   // timeline gets the screen. Folded each time the view is opened; Expand lasts until you leave it.
   let trackTopShut = true;
+  let trackAddMore = false;   // folded, the entry box shows its day, kind and subtrack once you have been in it
   // timeline entries unfolded past their top row — view state only
   const trackOpen = new Set();
   // rail width and name size, kept per device
@@ -28674,7 +28697,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     // the head, the brainstorm, what is open and the new-note box stay pinned above the
     // timeline, which scrolls under them (each box folds, to give the timeline the room)
     const top=document.createElement('div'); top.className='tk-top';
-    main.append(top); top.append(pick);
+    main.append(top); if (!trackTopShut) top.append(pick);
 
     // ── head: colour, name, counts ──
     const head=document.createElement('div'); head.className='tk-head';
@@ -28688,27 +28711,21 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const linkBtn=document.createElement('button'); linkBtn.className='rl-btn'; linkBtn.textContent='⟿ Link ticket…';
     linkBtn.title='Put an existing ticket, Reference note or completed ticket on this track (or right-click it anywhere → Track)';
     linkBtn.onclick=()=>openTrackPicker(tr);
-    const more=document.createElement('button'); more.className='rl-btn'; more.textContent='⋯'; more.title='Rename, recolour, reorder or delete this track';
+    const more=document.createElement('button'); more.className='rl-btn'; more.textContent='⋯'; more.classList.add('tk-more'); more.title='Rename, recolour, reorder or delete this track';
     more.onclick=e=>openTrackMenu(tr, e.clientX, e.clientY);
     const setTopShut=v=>{ trackTopShut=v; renderTrackView(); };
     const fold=document.createElement('button'); fold.className='tk-topfold'; fold.type='button';
     fold.textContent=trackTopShut?'▾ Expand':'▴ Collapse';
-    fold.title=trackTopShut?'Unfold the brainstorm and the new-note box':'Fold everything above the timeline away, to give it the screen';
+    fold.title=trackTopShut?'Unfold the brainstorm and what is open':'Fold the brainstorm and what is open away, to give the timeline the screen';
     fold.onclick=()=>setTopShut(!trackTopShut);
     const lines=document.createElement('select'); lines.className='rl-btn';
     lines.title='How many lines a folded entry shows below its title';
     for (const n of [0,1,2,3,4,6,8,12,20]){ const o=document.createElement('option'); o.value=n; o.textContent=n+(n===1?' line':' lines'); if (n===trackLines) o.selected=true; lines.append(o); }
     lines.onchange=()=>{ trackLines=+lines.value; try{ localStorage.setItem('tier-table-tk-lines', String(trackLines)); }catch(_){ } renderTrackView(); };
-    head.append(fold, sw, name);
+    head.append(fold, ...(trackTopShut ? [pick] : []), sw, name);
     if (trackTopShut){
-      // what is folded away, in a word, and the way straight back to adding a note
+      // what is folded away, in a word
       if ((tr.brain||'').trim()){ const bh=document.createElement('span'); bh.className='tk-badge'; bh.textContent='🧠'; bh.title='Brainstorm: '+tr.brain.trim().slice(0,300); head.append(bh); }
-      const addBtn=document.createElement('button'); addBtn.className='rl-btn accent'; const dr=(trackDraft[tr.id]||'').trim();   // a note begun and not added yet still shows
-      addBtn.textContent='+ Add'+(dr ? ' (draft)' : '');
-      addBtn.title=dr ? 'Go on with the note you began: '+dr.slice(0,120) : 'Add a note to the timeline';
-      addBtn.onclick=()=>{ trackAddShut=false; try{ localStorage.setItem('tier-table-tk-add-shut','0'); }catch(_){ }
-        setTopShut(false); requestAnimationFrame(()=>{ const f=$('#track-view textarea[data-fkey="tk:draft:'+tr.id+'"]'); if (f) f.focus(); }); };
-      head.append(addBtn);
     }
     head.append(lines, linkBtn, trackSizeBox(), trackOrderBtn(), tlCopyBtn(()=>main, ()=>trackCopyTitle(tr,
       [null, ...trackSubs(tr)].filter(s=>(trackSubShow[tr.id]||[]).includes(s ? String(s.id) : 'main')))), more);
@@ -28745,6 +28762,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
           c.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openSubMenu(tr, s, ev.clientX, ev.clientY); });
         }
       }
+      row.classList.toggle('none', !subs.length);
       const add=document.createElement('button'); add.type='button'; add.className='tk-subchip tk-subadd'; add.textContent='+ Subtrack';
       add.title='Add a subtrack: a named, coloured part of this track';
       add.onclick=()=>askNewSub(tr);
@@ -28755,7 +28773,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       top.append(row);
     }
     top.classList.toggle('shut', trackTopShut);
-    if (trackTopShut){ main.append(buildTrackTimeline(evs, { color:tr.color })); return; }
+    if (!trackTopShut){
     const nOpen=evs.filter(e=>e.kind==='tk' && e.state==='open').length;
     const nDone=evs.filter(e=>e.kind==='tk' && e.state==='done').length;
     const nNote=evs.filter(e=>e.kind==='note').length;
@@ -28764,9 +28782,11 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     st.textContent=[nNote+' note'+(nNote===1?'':'s'), nDone+' completed', nOpen+' open',
       last ? 'last entry '+agoWords(last) : 'nothing yet'].join(' · ');
     top.append(st);
+    }
 
-    // ── brainstorm: the overall picture ──
-    const bb=document.createElement('div'); bb.className='tk-box';
+    // ── brainstorm: the overall picture ── below the new-entry box, which matters more
+    if (!trackTopShut){
+    const bb=document.createElement('div'); bb.className='tk-box tk-brainbox';
     const shut=trackBrainShut.has(tr.id);
     const bl=document.createElement('button'); bl.className='tk-lbl';
     bl.textContent=(shut?'▸ ':'▾ ')+'Brainstorm'+(shut && (tr.brain||'').trim() ? ' — '+tr.brain.trim().split('\n')[0].slice(0,80) : '');
@@ -28774,7 +28794,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     bl.onclick=()=>{ if (shut) trackBrainShut.delete(tr.id); else trackBrainShut.add(tr.id); renderTrackView(); };
     bb.append(bl);
     if (!shut){
-      const ta=document.createElement('textarea'); ta.className='tk-ta'; ta.rows=1;
+      const ta=document.createElement('textarea'); ta.className='tk-ta tk-brain-ta'; ta.rows=1;
       ta.placeholder='The overall picture — where this stands, what to remember, what comes next…';
       ta.value=tr.brain||''; ta.dataset.fkey='tk:brain:'+tr.id;
       ta.oninput=()=>{ tr.brain=ta.value; tr.brainAt=now(); persist(); trackGrow(ta); };
@@ -28802,9 +28822,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       ob.append(ol, row);
       top.append(ob);
     }
+    }
 
     // ── a new dated note ──
-    const ab=document.createElement('div'); ab.className='tk-box';
+    const ab=document.createElement('div'); ab.className='tk-box tk-addbox'; const addShut=trackAddShut && !trackTopShut;
     const al=document.createElement('button'); al.className='tk-lbl';
     al.textContent=(trackAddShut?'▸ ':'▾ ')+'Add to the timeline'+(trackAddShut && (trackDraft[tr.id]||'').trim() ? ' — draft: '+trackDraft[tr.id].trim().split('\n')[0].slice(0,60) : '');
     al.title=trackAddShut?'Unfold the new-note box':'Fold the new-note box away';
@@ -28884,10 +28905,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (s){ trackSubPick[tr.id]=String(s.id); renderTrackView(); }
     };
     arow.append(kind, ...(plan ? pf.els : [date]), subPick, ta, go);
-    ab.append(al);
-    if (!trackAddShut){ ab.append(arow); renderImageStrip(ab, dImgs, true, redraw); }
-    top.append(ab);
-    if (!trackAddShut) trackQueueGrow(ta);
+    if (!trackTopShut) ab.append(al);
+    if (!addShut){ ab.append(arow); renderImageStrip(ab, dImgs, true, redraw); }
+    if (trackTopShut){   // folded: one line to write in; the rest of it comes when you do
+      ta.placeholder=plan ? 'New plan…' : 'New entry…'; const more=()=>arow.classList.toggle('more', trackAddMore || !!ta.value.trim() || plan); more();
+      ta.addEventListener('focus', ()=>{ trackAddMore=true; more(); }); top.append(ab);
+    } else { const b=top.querySelector('.tk-brainbox'); top.insertBefore(ab, b); }
+    if (!addShut) trackQueueGrow(ta);
 
     main.append(buildTrackTimeline(evs, { color:tr.color }));
   }
