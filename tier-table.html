@@ -210,7 +210,9 @@
   #roam-view:not(.in-sky) .rm-gaze{ display:none; } #roam-view .rm-gaze.on{ background:var(--v-roam); border-color:transparent; color:#16161a; }
   #roam-view:not(.in-deep) .rm-snd, #roam-view:not(.in-deep) .rm-dp{ display:none; } #roam-view .rm-bar > .rm-snd.on{ color:var(--v-roam); border-color:var(--v-roam); }
   #roam-view:not(.in-deep) .rm-look{ display:none; } @media (pointer:coarse){ #roam-view .rm-look{ display:none; } }
-  #roam-view .rm-free{ display:none; position:absolute; top:var(--hud, 60px); left:50%; transform:translateX(-50%); padding:6px 12px; border-radius:999px; background:color-mix(in srgb, var(--bg) 80%, transparent); color:var(--ink); font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; pointer-events:none; } #roam-view.looking .rm-free{ display:block; } #roam-view.in-deep .rm-place{ top:max(17%, calc(var(--hud, 0px) + 34px)); }
+  #roam-view .rm-free{ display:none; position:absolute; top:var(--hud, 60px); left:14px; color:var(--ink); font:600 11px/1.3 ui-sans-serif,system-ui,sans-serif; pointer-events:none; opacity:0; } #roam-view.looking .rm-free{ display:block; animation:rm-free 4s linear; } @keyframes rm-free{ 0%, 75%{ opacity:.55; } 100%{ opacity:0; } }   /* said quietly, in the corner, and gone after a moment */
+  #roam-view.in-deep:has(.rm-cap.on) .rm-place{ opacity:0; }   /* a ticket's name comes first */
+  #roam-view.in-deep .rm-place{ top:max(17%, calc(var(--hud, 0px) + 34px)); }
   #roam-view .rm-pad.off{ opacity:.38; }
   #roam-view .rm-leap{ display:none; position:absolute; right:14px; bottom:calc(232px + env(safe-area-inset-bottom, 0px)); gap:8px; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
   #roam-view .rm-pb{ width:56px; height:56px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--surface); color:var(--ink); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; cursor:pointer; touch-action:none; -webkit-tap-highlight-color:transparent; }
@@ -12855,7 +12857,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       add(n.x,n.y,met?34:15,met ? firstLine(n.t.text)||'(untitled)' : rmRN() ? 'A note you have not met' : 'A ticket you have not met',(X,Y)=>{ const c=rmCol(rmHue(n.t)); g.beginPath(); g.arc(X,Y,n===rm.near?5.2:3.8,0,6.2832); if (met){ g.fillStyle=c; g.fill(); g.strokeStyle=bg; g.lineWidth=1; g.stroke(); } else { g.strokeStyle=c; g.lineWidth=1.8; g.stroke(); } }, 0); }
     seen.sort((a,b)=>b[0]-a[0]); for (const [,q,f,draw] of seen){ g.globalAlpha=f; draw(cx+q,my); }
     g.globalAlpha=.9; g.fillStyle=acc; g.beginPath(); g.moveTo(cx-4,y+h+1); g.lineTo(cx+4,y+h+1); g.lineTo(cx,y+h-4); g.closePath(); g.fill();
-    if (best){ g.font='600 12.5px '+FONT; g.textBaseline='top'; const mt=Math.round(best[1]), tail='  '+mt+' m', room=Math.min(w,W-40)-g.measureText(tail).width; let s=best[0]; if (g.measureText(s).width>room){ while (s.length>1 && g.measureText(s+'…').width>room) s=s.slice(0,-1); s+='…'; } text(s+tail, cx, y+h+7, ink, 1); }
+    if (best && !(rm.near && rm.near!==rm.carry && best[0]===(firstLine(rm.near.t.text)||'(untitled)'))){ g.font='600 12.5px '+FONT; g.textBaseline='top'; const mt=Math.round(best[1]), tail='  '+mt+' m', room=Math.min(w,W-40)-g.measureText(tail).width; let s=best[0]; if (g.measureText(s).width>room){ while (s.length>1 && g.measureText(s+'…').width>room) s=s.slice(0,-1); s+='…'; } text(s+tail, cx, y+h+7, ink, 1); }
     rm.hud=best && best[0]; g.textBaseline='top'; g.globalAlpha=1;
   }
   function landDraw(){
@@ -12883,18 +12885,18 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (rm.carry) dot(rm.carry);
       if (rm.wind?.length) ldWindDraw(g,P,ink);
     } else if (rm.tilt>=1){
-      // large, the closest first; one that would lie over another is left out
-      const shown=[], big=W<620 ? 25 : 27, bh=big*1.22, bw=Math.min(340,W*.76);
-      for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>(b===rm.near)-(a===rm.near) || a.d-b.d)){
-        if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; g.font='700 '+big+'px '+FONT; if (n.bigOf!==n.s+bw){ n.bigOf=n.s+bw; n.big=rmLines(g,n,bw); n.bigW=Math.max(...n.big.map(s=>g.measureText(s).width),0); }
-        const L=n.big, tag=n.t.project ? 28 : 0, h=L.length*bh+tag, y0=Math.max((rm.hudY||18)+50,q[1]-h-6), x0=q[0]-n.bigW/2, x1=q[0]+n.bigW/2; if (shown.some(b=>x0<b[2] && x1>b[0] && y0<b[3] && y0+h>b[1])) continue; shown.push([x0,y0,x1,y0+h]);
-        L.forEach((s,i)=>text(s,q[0],y0+i*bh,n===rm.near?ink:soft,n.lab,6)); if (tag){ g.save(); g.translate(q[0],y0+L.length*bh+1); g.scale(1.4,1.4); rmTag(g,n,0,0,n.lab); g.restore(); } }
       { const now1=performance.now(), M=LG.vp, P3=(x,y,z)=>{ const q=M[3]*x+M[7]*z+M[11]*y+M[15]; return q<.12 ? null : [((M[0]*x+M[4]*z+M[8]*y+M[12])/q+1)*W/2,(1-(M[1]*x+M[5]*z+M[9]*y+M[13])/q)*H/2]; };
         for (const p of rm.rip||[]){ const u=lclamp((now1-p.t)/p.L,0,1), r=p.r*(1-(1-u)*(1-u)); if (now1<p.t) continue; g.globalAlpha=(1-u)*(p.w ? .5*Math.min(1,p.w) : .75); g.strokeStyle=ink; g.lineWidth=p.w ? 1+p.w*(1-u) : 1+4*(1-u); g.beginPath(); let pen=false; for (let i=0;i<=40;i++){ const a=i*.15708, x=p.x+Math.cos(a)*r, y=p.y+Math.sin(a)*r, gz=ldZ(x*LT,y*LT)+.04, q=p.w && gz>.05 ? null : P3(x,y,Math.abs(gz-p.z)<.7 && rm.az-gz<.5 ? gz : p.z); if (!q){ pen=false; continue; } if (pen) g.lineTo(q[0],q[1]); else g.moveTo(q[0],q[1]); pen=true; } g.stroke(); }
         for (const a of rm.asc||[]){ const u=(now1-a.t-AS_UP+160)/(AS_STAR+160); if (u<0 || u>1) continue; const p=ldAscAt(a,a.t+AS_UP), q=P3(p.x,p.y,p.z); if (!q) continue; const v=Math.sin(Math.PI*Math.pow(u,.6)), R=15*v; g.globalAlpha=Math.min(1,v*1.4); g.fillStyle=LG.light ? '#b98a2e' : '#fff6dd'; g.beginPath(); for (let i=0;i<8;i++){ const b=i*Math.PI/4+u*.5, r=i%2 ? R*.2 : R; g.lineTo(q[0]+Math.cos(b)*r,q[1]+Math.sin(b)*r); } g.closePath(); g.fill(); }
         if (rm.wind?.length) ldWindDraw(g,P3,ink);
         if (!fxOff()){ if (rm.atk?.k===2) ldTrailDraw(g,P3,now1-rm.atk.t); if (rm.bang) ldBangDraw(g,P3,now1,ink); } if (rm.chips) ldChipsDraw(g,P3,now1,ink,soft);
         const fall=rm.jz>0 && rm.jv<-15 ? Math.min(1,(-rm.jv-15)/14) : 0, v=Math.max(rm.rush ? 1-(now1-rm.rush)/280 : 0, fall); if (v>0 && !fxOff()){ const R1=Math.hypot(W,H)/2; g.strokeStyle=ink; g.lineCap='round'; for (let i=0;i<26;i++){ const a=i*.2417+((i*7919)%13)*.017, o=.56+((i*31)%17)/17*.24+(1-v)*.16, z=o+.1+((i*13)%7)/7*.16; g.globalAlpha=v*.34; g.lineWidth=1+((i*5)%3)*.6; g.beginPath(); g.moveTo(W/2+Math.cos(a)*R1*o,H/2+Math.sin(a)*R1*o); g.lineTo(W/2+Math.cos(a)*R1*z,H/2+Math.sin(a)*R1*z); g.stroke(); } } g.globalAlpha=1; }
+      // the names, over everything else: large, the one beside you largest of all and first; one that would lie over another is left out
+      g.textAlign='center'; g.textBaseline='top'; g.lineJoin='round'; const shown=[];
+      for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>(b===rm.near)-(a===rm.near) || a.d-b.d)){
+        if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; const mine=n===rm.near, big=mine ? (W<620 ? 28 : 34) : 25, bh=big*1.2, bw=Math.min(mine ? 460 : 320,W*.8); g.font=(mine?'800 ':'700 ')+big+'px '+FONT; if (n.bigOf!==n.s+big+'/'+bw){ n.bigOf=n.s+big+'/'+bw; n.big=rmLines(g,n,bw); n.bigW=Math.max(...n.big.map(s=>g.measureText(s).width),0); }
+        const L=n.big, tag=n.t.project ? 28 : 0, h=L.length*bh+tag, y0=Math.max((rm.hudY||18)+(mine?34:50),q[1]-h-6), x0=q[0]-n.bigW/2, x1=q[0]+n.bigW/2; if (shown.some(b=>x0<b[2] && x1>b[0] && y0<b[3] && y0+h>b[1])) continue; shown.push([x0,y0,x1,y0+h]);
+        L.forEach((s,i)=>text(s,q[0],y0+i*bh,mine?ink:soft,n.lab,mine?8:6)); if (tag){ g.save(); g.translate(q[0],y0+L.length*bh+1); g.scale(1.4,1.4); rmTag(g,n,0,0,n.lab); g.restore(); } }
       if (!rm.big) ldHud(g, text, ink, soft, acc, bg, FONT);
       if (document.pointerLockElement){ g.globalAlpha=.6; g.fillStyle=ink; g.beginPath(); g.arc(W/2,rm.cy,2,0,6.2832); g.fill(); }
     }
