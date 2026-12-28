@@ -20739,6 +20739,21 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     save(); render();
     if (!$('#projpop-pop').hidden) renderProjPop();
   }
+  // Something you did for the project that had no ticket: made and completed in one step, with the history of a
+  // next action. The ticket that is the next action now stays the next action.
+  async function logDoneAction(name){
+    const raw=await askText('What did you do for “'+name+'”?', 'It is recorded as a next action completed now. The current next action stays.', { ok:'✓ Completed' });
+    const text=(raw||'').trim(), p=findProject(name); if (!text || !p) return;
+    ensureProjectTickets();
+    const keep=projectNextAction(p)?.id ?? p.nextId;
+    withUndo('Complete '+undoName({ text }), ()=>{
+      const t=newTask(text, projTier(name), { project:name, category:p.category||null, projectOrder:projOrderForInsert(name, null, null) });
+      t.history.push({ type:'tag', t:now(), label:'Next action of project "'+name+'"' });
+      tasks.push(t); completeTicketNow(t); p.nextId=keep;
+    });
+    render();
+  }
+  const logDoneItem = name => ({ label:'Log a completed next action…', icon:'✓', iconColor:'#6cc36f', title:'For something you already did that had no ticket. The current next action stays', fn:()=>logDoneAction(name) });
   // One highlighted line: the project's next action (click opens it), or a warning that there is none.
   function projectNextBar(p){
     const n=projectNextAction(p), acts=projectMembers(p.name).filter(t=>!isNote(t)).length;
@@ -21265,7 +21280,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   }
   // x, y: where the menu is, to open it again there when its check mark is clicked
   function projBulkItems(name, x, y){
-    const p=findProject(name), pt=projectTicketOf(p), nx=projectNextAction(p), keep=bulkKeepNext && !!nx, bin=pt?.bin||[], out=[];
+    const p=findProject(name), pt=projectTicketOf(p), nx=projectNextAction(p), keep=bulkKeepNext && !!nx, bin=pt?.bin||[], out=[logDoneItem(name)];
     const nT=projTix(name).length-(keep ? 1 : 0), nN=projOwnNotes(name).length+pjNotesOf(name).length;
     const add=(n, w, from, to)=>{ if (!n) return; const all=w+' ('+n+'): ', go=what=>()=>projBulk(name, what, from, keep);
       out.push({ label:all+'copy to '+to, icon:'⧉', fn:go('copy') }, { label:all+'move to '+to, icon:'➜', fn:go('move') }, { label:all+'delete', icon:'✕', danger:true, fn:go('delete') }); };
@@ -21279,7 +21294,6 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     else if (bin.length) out.push({ label:'Revive… ('+bin.length+')', icon:'↺', iconColor:'#79b874', submenu:true, fn:()=>openCtxMenu(null, null, bin.map(one)) });
     if (bin.length) out.push({ label:'Clear the revive list', icon:'✕', fn:async ()=>{
       if (await askConfirm('Clear the revive list of “'+name+'”?\n\n'+bin.map(x=>binWhat(x)+', '+x.what+' '+agoWords(x.at)).join('\n')+'\n\nThey cannot be brought back after this.')){ pt.bin=[]; binDone(pt, 'Revive list cleared'); } } });
-    if (!out.length) out.push({ label:'Nothing here yet', icon:'·', fn:()=>{} });
     return out;
   }
   // Asks what to do with the project's task tickets and notes (a menu at the spot you clicked),
@@ -22980,6 +22994,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           { label:'Move to back (least important)', fn:()=>moveProject(name, projects.length) },
           { label:'Shuffle tickets', fn:()=>shuffleProject(name) },
           { label:'Add tickets…', fn:()=>openProjAdd(name, e.clientX, e.clientY) },
+          logDoneItem(name),
           { label:'All next actions / notes: copy, move, delete, revive', icon:'⇄', submenu:true, fn:()=>{ const { x, y }=ctxNextPos||{ x:e.clientX, y:e.clientY }; openCtxMenu(null, null, projBulkItems(name, x, y)); } },
           // the mirror of the ticket menu's "Turn into a project…"
           { label:'∞ Never forget', active:!!projectTicketOf(proj)?.forgetExempt, fn:()=>{ ensureProjectTickets(); const pt=projectTicketOf(proj); if (pt) setTicketField(pt, 'forgetExempt', !pt.forgetExempt, pt.forgetExempt ? 'May be forgotten' : 'Never forget'); } },
@@ -23420,6 +23435,9 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         const col=(sec, title, ...els)=>{ const c=document.createElement('div'); c.className='pf-col'; c.dataset.sec=sec;
           if (title){ const h=document.createElement('div'); h.className='pf-h'; h.append(Object.assign(document.createElement('span'), { className:'pf-ht', textContent:title })); const cp=els.map(x=>x && x._copy).find(Boolean); if (cp) h.append(cp); h.dataset.big=sec; h.append(projBigBtn(sec)); h.onclick=e=>{ if (!e.target.closest('button')) projBigSet(sec); }; c.append(h); }
           c.append(...els); return c; };
+        const ld=document.createElement('button'), li=logDoneItem(name); ld.className='rl-btn pn-copy'; ld.textContent='✓ Log done'; ld.title=li.label+'\n\n'+li.title;
+        ld.addEventListener('pointerdown', e=>e.stopPropagation());
+        ld.onclick=e=>{ e.stopPropagation(); li.fn(); }; body._copy=ld;   // beside the title of the Tickets column
         const pf=document.createElement('div'); pf.className='pf-cols';
         doneWrap.dataset.sec='done';
         pf.append(
