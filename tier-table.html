@@ -20789,8 +20789,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       if (e.key!=='Enter' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;   // isComposing: Enter that ends a Korean syllable
       e.preventDefault(); e.stopPropagation();
       const text=inp.value.trim(); if (!text || blockDuplicateTitle(text, null)) return;
-      const t=newTask(text, null, { project:name, category:p.category||null, projectOrder:projOrderForInsert(name, null, null) });
-      t.order=orderForInsert('BL', null);
+      const t=newTask(text, projTier(name), { project:name, category:p.category||null, projectOrder:projOrderForInsert(name, null, null) });
       const keep=projectNextAction(p);   // with one action so far, that one stays the next
       tasks.push(t); projNxDraft[name]=''; inp.value='';
       if (!e.shiftKey) setProjectNext(p, t);
@@ -21052,6 +21051,12 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     return '<svg class="pri-ico" viewBox="0 0 16 16" width="'+(size||14)+'" height="'+(size||14)+'" fill="none" stroke="'+d[0]+'" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px">'+d[1]+'</svg>';
   }
   const projPriorityRank = p => (PRIORITY[p&&p.priority]||{rank:5}).rank;
+  // A new ticket of a project starts in the tier of the project's importance: Highest = S, High = A, … Lowest = D.
+  // A tier the board does not show gives the nearest one that it does. No importance: null, the Backlog.
+  function projTier(name){
+    const p=name && findProject(name), k=p && PRIORITY[p.priority] ? displayKeyFor(TIER_UNIVERSE[projPriorityRank(p)]) : 'BL';
+    return k==='BL' ? null : k;
+  }
   // Priority shows in the Projects view and orders the Race, so both must redraw.
   function setProjectPriority(p, key){
     const next = (p.priority===key) ? null : (key||null);
@@ -21134,7 +21139,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // one project note as a task ticket: its first line, the rest as brainstorm; its subnotes become notes
   function ticketFromNote(n, p){
     const [title, brain]=noteTitleBody((n.text||'').trim());
-    return newTask(uniqueTitle(title||'(picture)'), null, { brain, project:p?.name||null, category:p?.category||null, projectOrder:p ? projOrderForInsert(p.name, null, null) : null,
+    return newTask(uniqueTitle(title||'(picture)'), projTier(p?.name), { brain, project:p?.name||null, category:p?.category||null, projectOrder:p ? projOrderForInsert(p.name, null, null) : null,
       highlight:n.hl ? 1 : 0, noteColor:n.color||null, imgs:picCopies([n]),
       notes:noteSubs(n).map(x=>({ id:noteSeq++, text:x.text||'', hl:0, color:x.color||null, expanded:false, history:[], at:x.at||now(), imgs:picCopies([x]) })) });
   }
@@ -21735,7 +21740,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   $('#padd-x').onclick=closeProjAdd;
   $('#padd-new').onclick=()=>{
     const name=paddProject; closeProjAdd();
-    if (name) createTicketAt('BL', null, { project:name });
+    if (name) createTicketAt(projTier(name), null, { project:name });
   };
   window.addEventListener('pointerdown', e=>{ if(!padd.hidden && !padd.contains(e.target)) closeProjAdd(); }, true);
 
@@ -23157,7 +23162,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       body.addEventListener('click', e=>{
         if (e.target.closest('.card')) return;
         if (e.defaultPrevented || justDragged()) return;
-        createTicketAt(null, null, { project:name, projectOrder:projOrderForInsert(name, dropBeforeIdIn(body, e.clientY, null), null) });
+        createTicketAt(projTier(name), null, { project:name, projectOrder:projOrderForInsert(name, dropBeforeIdIn(body, e.clientY, null), null) });
       });
 
       const actList = full ? list.filter(t=>!isNote(t)) : [];   // only the full view lists the tickets
@@ -23193,7 +23198,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       }
       if (actList.length){
         const h2=document.createElement('div'); h2.className='proj-addhint'; h2.textContent='+'; h2.title='Add a ticket to the end of this project';
-        h2.onclick=e=>{ e.stopPropagation(); createTicketAt(null, null, { project:name, projectOrder:projOrderForInsert(name, null, null) }); };
+        h2.onclick=e=>{ e.stopPropagation(); createTicketAt(projTier(name), null, { project:name, projectOrder:projOrderForInsert(name, null, null) }); };
         body.append(h2);
       }
 
@@ -24024,7 +24029,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     date.value=projTlDay||todayKey(); date.title='The day this line belongs to — past or future';
     date.onchange=()=>{ projTlDay = (date.value && date.value!==todayKey()) ? date.value : null; };
     const ta=document.createElement('textarea'); ta.className='tk-ta'; ta.rows=1;
-    const plan=projTlKind==='plan', pf=plan ? planFields() : null;
+    const plan=projTlKind==='plan', pf=plan ? planFields(name) : null;
     ta.placeholder=plan ? 'An appointment, an event, something to do…  (Ctrl+Enter adds it)' : 'Add a line to the timeline…  (Ctrl+Enter adds it)';
     const refocus=()=>requestAnimationFrame(()=>{ const f=[...document.querySelectorAll('textarea[data-fkey="ptl:draft:'+CSS.escape(name)+'"]')].find(x=>x.offsetWidth); if (f) f.focus({ preventScroll:true }); });
     const kind=document.createElement('div'); kind.className='dt-seg';
@@ -24044,7 +24049,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         for (const x of parts.length>1 ? parts : [text]){ const t=addPlanTicket(x, pl, { project:name, category:findProject(name)?.category||null, projectOrder:projOrderForInsert(name, null, null) });
           t.order=orderForInsert(displayKeyFor(t.tier), null); }
         splitSay(parts.length, 'plans');
-        delete projTlDraft[name];
+        delete projTlDraft[name]; delete planTierBy[name];
         urgentPush=true; save(); render(); rerender(); refocus();
         return;
       }
@@ -24624,8 +24629,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const title=str('title','text','name'), more=str('details','detail','description'), tierV=str('tier'), tier=tierV.toUpperCase();
       const some=/^someday/i.test(tierV) || !!yes('someday'), tr=TIER_UNIVERSE.includes(tier) ? tier : null;
       if (tierV && !tr && !some && tier!=='BACKLOG' && tier!=='BL') warn.push('no tier “'+tierV+'”, so Backlog');
-      sub.push(some ? 'Someday' : tr ? 'Tier '+tr : 'Backlog');
-      const x={ category:cat() }, pn=str('project');
+      const x={ category:cat() }, pn=str('project'), pt=!tierV && pn ? projTier(projHere(pn)?.name) : null;
+      sub.push(some ? 'Someday' : tr||pt ? 'Tier '+(tr||pt) : 'Backlog');
       x.doOn=day('doon','do'); x.due=day('due','deadline');
       const at=str('at','time','doat')||(/[t ](\d{2}:\d{2})/i.exec(String(f.doon??''))||[])[1]||'';
       const hm=/^(\d{1,2}):(\d{2})$/.exec(at); x.doAt=x.doOn && hm && +hm[1]<24 && +hm[2]<60 ? hm[1].padStart(2,'0')+':'+hm[2] : null;
@@ -24640,7 +24645,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const notes=texts('notes','note');
       if (notes.length) sub.push(notes.length+' note'+(notes.length>1 ? 's' : ''));
       return { title, x, tr, some, pn, make:(U, proj)=>{
-        const t=newTask(title+(more ? '\n'+more : ''), tr, { ...x, special:x.special.filter(s=>s!=='doing' || doingRoom(null, true)), notes:notes.map(note) });
+        const t=newTask(title+(more ? '\n'+more : ''), tr||(some ? null : pt), { ...x, special:x.special.filter(s=>s!=='doing' || doingRoom(null, true)), notes:notes.map(note) });
         if (t.progress){ t.progressAt=now(); progLog(t); }
         if (proj && !some){ t.project=proj.name; t.projectOrder=Math.max(0, ...projectMembers(proj.name).map(m=>m.projectOrder||0))+1000; }
         syncDoneAt(t); (some ? someday : tasks).push(t);
@@ -24702,7 +24707,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           touch(pt);
         }
         // the tickets go in as tickets of this project
-        for (const k of kids){ const t=k.r.go(U); if (t && !someday.includes(t)){ t.project=p.name; t.projectOrder=Math.max(0, ...projectMembers(p.name).filter(m=>m!==t).map(m=>m.projectOrder||0))+1000; } }
+        for (const k of kids){ const t=k.r.go(U); if (t && !someday.includes(t)){ t.project=p.name; t.projectOrder=Math.max(0, ...projectMembers(p.name).filter(m=>m!==t).map(m=>m.projectOrder||0))+1000;
+          if (!Object.keys(k.o).some(x=>/^tier$/i.test(x))){ t.tier=projTier(p.name); t.order=orderForInsert(displayKeyFor(t.tier), null); } } }
       });
     }
     if (kind==='journal'){
@@ -28757,14 +28763,17 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   let trackPlanTier='C';              // its tier ('BL' = Backlog): the one picked last, kept per device
   try{ const v=localStorage.getItem('tier-table-tk-plan-tier'); if (v==='BL' || TIER_UNIVERSE.includes(v)) trackPlanTier=v; }catch(_){ }
   // the tier of a new plan, a row of buttons; the pick is remembered
-  function planTierPick(){
+  // On a project with an importance (name) it starts at the project's tier, and a pick there holds for that project's next plan only.
+  const planTierBy={};
+  const planTierOf = name => projTier(name) ? planTierBy[name]||projTier(name) : trackPlanTier;
+  function planTierPick(name){
     // only the tiers that the board shows, or the new ticket could be hidden there
     if (trackPlanTier!=='BL') trackPlanTier=displayKeyFor(trackPlanTier);
     const tiers=document.createElement('div'); tiers.className='jr-progadd-tiers';
     for (const k of [...TIER_UNIVERSE.filter(k=>activeTiers.includes(k)), 'BL']){
-      const b=document.createElement('button'); b.type='button'; b.className='jr-progadd-tier'+(trackPlanTier===k?' on':''); b.textContent=k;
+      const b=document.createElement('button'); b.type='button'; b.className='jr-progadd-tier'+(planTierOf(name)===k?' on':''); b.textContent=k;
       b.style.setProperty('--t', tierVar(k)); b.title=k==='BL' ? 'Put its ticket in the Backlog' : 'Put its ticket in Tier '+k;
-      b.onclick=()=>{ trackPlanTier=k; try{ localStorage.setItem('tier-table-tk-plan-tier', k); }catch(_){ }
+      b.onclick=()=>{ if (projTier(name)) planTierBy[name]=k; else { trackPlanTier=k; try{ localStorage.setItem('tier-table-tk-plan-tier', k); }catch(_){ } }
         for (const x of tiers.children) x.classList.toggle('on', x===b); };
       tiers.append(b);
     }
@@ -28772,17 +28781,17 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   }
   // The fields of a new plan, the same on a track and on a project: Do on and its time, Due, tier.
   // read() gives { doOn, at, due, tier }, or null (and the caret goes to Do on) when no day is set.
-  function planFields(){
+  function planFields(name){
     const inp=(type, val, title, key, fn)=>{ const i=document.createElement('input'); i.type=type; i.className='tk-date'; i.value=val; i.title=title; i.dataset.fkey='plan:'+key; i.onchange=()=>fn(i.value); return i; };
     const box=(name, ...els)=>{ const d=document.createElement('div'); d.className='plan-f'; const l=document.createElement('span'); l.textContent=name; d.append(l, ...els); return d; };
     const on=inp('date', planDoOn==null ? ymdAdd(todayKey(), 1) : planDoOn, 'The day you plan to do it (clear it for none)', 'on', v=>{ planDoOn=normYmd(v)||''; });
     const at=inp('time', planAt, 'A time on that day (optional)', 'at', v=>{ planAt=v; });
     const due=inp('date', planDue, 'The day it has to be done by (optional)', 'due', v=>{ planDue=normYmd(v)||''; });
-    const tiers=planTierPick();
+    const tiers=planTierPick(name);
     return { els:[box('Do on', on, at), box('Due', due), tiers], read(){
       const doOn=normYmd(on.value), d=normYmd(due.value);
       if (!doOn && !d){ on.focus(); return null; }
-      return { doOn, at:doOn ? normHm(at.value) : null, due:d, tier:trackPlanTier };
+      return { doOn, at:doOn ? normHm(at.value) : null, due:d, tier:planTierOf(name) };
     } };
   }
   // The ticket of a plan. It is made "never forget", or one far ahead would be forgotten before
@@ -33480,7 +33489,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const on=(draftProject||null)===val;
       const b=document.createElement('button'); b.className=on?'on':''; b.textContent=label;
       if (on) b.style.background='var(--sp)';
-      b.onclick=()=>{ draftProject=val; renderProjectRow(); syncCompRec(); if (draftKind==='pjnote') applyKindVisibility(); };
+      b.onclick=()=>{
+        // a new ticket follows the project's importance, unless its tier was picked by hand
+        if (detailIsNew && draftKind==='task' && (draftTier||null)===projTier(draftProject)){ draftTier=projTier(val); renderTierBtns(); }
+        draftProject=val; renderProjectRow(); syncCompRec(); if (draftKind==='pjnote') applyKindVisibility(); };
       w.append(b);
     };
     if (draftKind!=='pjnote') mk(null,'None');   // a PJ note cannot exist outside a project
