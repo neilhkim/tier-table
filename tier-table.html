@@ -20965,6 +20965,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     for (const p of projects){ const pt=projectTicketOf(p); if (pt) logs(p.name, pt); }
     return m;
   }
+  // Hovering a project's bar in either chart: its next action first, then the rest. Written as the
+  // pointer arrives, so it is always the next action of now.
+  function projBarTip(b, name, rest){
+    const set=()=>{ const p=findProject(name), n=p && projectNextAction(p), pl=n && planDayOf(n);
+      b.title=name+'\n➜ '+(n ? 'Next: '+(firstLine(String(n.text||'').trim()).slice(0,200)||'(untitled)')+(pl ? ' (planned '+pl+')' : '') : 'No next action')+'\n\n'+rest; };
+    set(); b.addEventListener('pointerenter', set); b.addEventListener('focus', set);
+  }
   const PIDLE_TOP=8; let projIdleAll=false;   // the longest eight, or every project shown
   function drawProjIdle(box){
     const acts=projLastActs(), today=dayKeyToMs(todayKey()), days=at=>Math.max(0, Math.round((today-dayKeyToMs(dayKeyOf(at)))/DAY));
@@ -20976,7 +20983,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       const b=document.createElement('button'), top=el('pidle-top'), bar=el('pidle-bar'), ago=o.d===0 ? 'today' : o.d===1 ? '1 day' : o.d+' days';
       b.type='button'; b.className='pidle-row'+(o.a ? '' : ' never'); b.dataset.project=o.p.name; b.style.setProperty('--c', projectColorCss(o.p.color)||'var(--accent)');
       top.append(el('pidle-nm', o.p.name), el('pidle-n', o.a ? ago : 'nothing yet · made '+(o.d ? ago+' ago' : ago))); bar.style.width=100*o.d/max+'%'; b.append(top, bar);
-      b.title=o.p.name+'\n'+(o.a ? 'Last: '+dayStamp(o.at)+(o.a.what ? '\n'+o.a.what.slice(0,200) : '') : 'Nothing done or logged yet. Made '+dayStamp(o.at))+'\n\nClick to open its card';
+      projBarTip(b, o.p.name, (o.a ? 'Last: '+dayStamp(o.at)+(o.a.what ? '\n'+o.a.what.slice(0,200) : '') : 'Nothing done or logged yet. Made '+dayStamp(o.at))+'\n\nClick to open its card');
       b.onclick=()=>openProjCardPop(o.p.name); box.append(b);
     }
     if (rows.length>PIDLE_TOP){ const m=document.createElement('button'); m.type='button'; m.className='rl-btn pidle-more'; m.textContent=projIdleAll ? 'Show the longest '+PIDLE_TOP : 'Show all '+rows.length;
@@ -21034,15 +21041,16 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       const name=o.p.name, row=document.createElement('button'); row.type='button';
       row.className='pch-row'+(o.late?' late':''); row.dataset.project=name;
       row.style.setProperty('--c', projectColorCss(o.p.color)||'var(--accent)');
-      row.title=name+'\n'+o.pc+'% done\nMade '+dayStamp(o.a)+(o.due ? '\nDue '+o.due+' ('+dueWords(o.due)+')' : '\nNo due date')+'\n\nClick to go to its card';
+      let tip=o.pc+'% done\nMade '+dayStamp(o.a)+(o.due ? '\nDue '+o.due+' ('+dueWords(o.due)+')' : '\nNo due date')+'\n\nClick to go to its card';
       const el=(cls, txt)=>{ const x=document.createElement('span'); x.className=cls; if (txt!=null) x.textContent=txt; return x; };
       const top=el('pch-top'); top.append(el('pch-nm', name));
       if (o.late) top.append(el('pch-late', dueLabel(o.due)));
       top.append(el('pch-pc', o.pc+'%'));
       const track=el('pch-track'), bar=el('pch-bar'), pt=projectTicketOf(o.p), steps=pt ? progSteps([...progPoints(pt).pts.slice(0,-1), [t, o.pc]], false) : [];
-      if (steps.length) row.title=row.title.replace('\n\nClick', '\n\n'+(steps.length>12 ? '…\n' : '')+steps.slice(-12).map(progStepWords).join('\n')+'\n\nClick');
+      if (steps.length) tip=tip.replace('\n\nClick', '\n\n'+(steps.length>12 ? '…\n' : '')+steps.slice(-12).map(progStepWords).join('\n')+'\n\nClick');
       bar.style.left='min('+pct(o.a)+'%, calc(100% - 5px))'; bar.style.width=(pct(o.b)-pct(o.a))+'%'; pgFill(bar, projectColorCss(o.p.color)||'var(--accent)', steps, o.a, o.b, t, where==='pop'); track.append(bar);
       if (o.d){ const mk=el('pch-due'); mk.style.left=pct(o.d)+'%'; track.append(mk); }
+      projBarTip(row, name, tip);
       row.append(top, track);
       row.onclick=()=>{ const ov=host.closest('.overlay'); if (ov) ov.hidden=true; projSideSet(name); flashProjPanel(name); };
       row.classList.toggle('on', name===projSideName);
