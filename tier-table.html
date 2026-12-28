@@ -5672,6 +5672,35 @@
 /* the bottom bar (z 300) would cover the card's foot: it goes under while the card is open */
 body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 #pcard-pop h3{ gap:8px; margin:0 0 8px; }
+/* search in the full view of a project: the box in its header and the list of hits under it */
+.pf-find{ position:relative; z-index:5; flex:0 1 340px; min-width:120px; font:500 13px/1.4 ui-sans-serif,system-ui,sans-serif; letter-spacing:0; text-transform:none; color:var(--ink); }
+.pf-find input{ width:100%; box-sizing:border-box; height:30px; padding:0 58px 0 30px; border:1px solid var(--line); border-radius:15px; background:var(--surface-2); color:var(--ink); font:inherit; outline:none; }
+.pf-find::before{ content:'🔍'; position:absolute; left:10px; top:0; line-height:30px; font-size:12px; opacity:.7; pointer-events:none; }
+.pf-find input:focus{ border-color:var(--accent); }
+.pf-find .pf-n{ position:absolute; right:30px; top:0; line-height:30px; font-size:11px; color:var(--muted); pointer-events:none; }
+.pf-res{ position:absolute; right:0; top:calc(100% + 6px); width:min(600px, calc(100vw - 60px)); max-height:min(70dvh, 640px); overflow:auto; box-sizing:border-box; padding:6px; background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:0 18px 50px rgba(0,0,0,.4); scrollbar-width:thin; scrollbar-color:var(--muted) transparent; }
+.pf-kinds{ position:sticky; top:-6px; z-index:1; display:flex; flex-wrap:wrap; gap:5px; margin:-6px -6px 4px; padding:9px 8px 7px; background:var(--surface); }
+.pf-kinds button{ --kc:var(--ink-soft); padding:4px 10px; border:1px solid color-mix(in srgb, var(--kc) 45%, transparent); border-radius:12px; background:color-mix(in srgb, var(--kc) 12%, transparent); color:var(--ink); font:inherit; font-size:12px; font-weight:600; line-height:1.2; cursor:pointer; }
+.pf-kinds button.on{ background:color-mix(in srgb, var(--kc) 38%, transparent); border-color:var(--kc); }
+.pf-hit{ display:grid; grid-template-columns:78px minmax(0,1fr); gap:2px 9px; align-items:baseline; width:100%; padding:7px 8px; border:0; border-radius:8px; background:transparent; color:var(--ink); font:inherit; text-align:left; cursor:pointer; }
+.pf-hit.cur{ background:var(--surface-2); box-shadow:inset 3px 0 0 var(--kc); }
+.pf-k{ justify-self:start; padding:2px 7px; border-radius:9px; background:color-mix(in srgb, var(--kc) 24%, transparent); font-size:11px; font-weight:700; line-height:1.25; white-space:nowrap; }
+.pf-tx{ font-size:14px; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.pf-tx mark{ background:rgba(240,180,41,.45); color:inherit; border-radius:3px; }
+.pf-wh{ grid-column:2; font-size:12px; color:var(--ink-soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pf-near, .pf-none{ padding:8px 8px 4px; font-size:12px; color:var(--ink-soft); }
+.pf-near:not(:first-child){ margin-top:4px; border-top:1px solid var(--line-2); }
+.pf-none{ padding:14px 10px; font-size:13px; }
+::highlight(pf-find){ background-color:rgba(240,180,41,.45); }
+@media (max-width:760px){
+  #pcard-pop h3:has(.pf-find){ flex-wrap:wrap; } #pcard-pop .pcard-t{ flex-basis:0; }
+  .pf-find{ order:3; flex:1 0 100%; }
+  .pf-find input{ height:38px; border-radius:19px; font-size:16px; }
+  .pf-find::before, .pf-find .pf-n{ line-height:38px; }
+  .pf-res{ left:0; width:auto; }
+  .pf-kinds button{ padding:7px 11px; }
+  .pf-hit{ padding:10px 8px; }
+}
 /* a track's timeline in a pop-up */
 #tk-pop .sheet{ width:min(900px, calc(100% - 16px)); max-width:none; max-height:calc(100dvh - 40px); box-sizing:border-box; display:flex; flex-direction:column; }
 #tk-pop h3{ gap:8px; }
@@ -6076,7 +6105,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         <button id="ff-render" class="hdr-btn" type="button" title="Show this field rendered (tags, links, emphasis)  (Alt+R)" hidden>Render</button>
         <span id="ff-width"><button type="button" class="hdr-btn" title="Narrower (or drag the left or right edge)">→←</button><button type="button" class="hdr-btn" title="Wider (or drag the left or right edge)">←→</button></span>
         <span id="ff-size"><button type="button" class="hdr-btn" title="Smaller text (Ctrl −)">A−</button><button type="button" class="hdr-btn" title="The same size as the box it came from (Ctrl 0)">A</button><button type="button" class="hdr-btn" title="Bigger text (Ctrl +)">A+</button></span>
-        <button type="button" class="hdr-btn hdr-done" id="ff-done" title="Save and go back (Esc)">Done</button></span></h3>
+        <button type="button" class="hdr-btn hdr-done" id="ff-done" title="Save and close (Ctrl+Enter or Esc)">Done</button></span></h3>
       <textarea id="ff-edit" class="fx-off" data-user-sized="1" hidden></textarea>
       <div id="ff-read" tabindex="-1" hidden></div>
       <div class="ff-grip l" title="Drag to set the width, double-click for the usual one"></div><div class="ff-grip r" title="Drag to set the width, double-click for the usual one"></div>
@@ -16127,7 +16156,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     for (const s of JOURNAL_DONE_FIELDS) out.push(jrTextBlock(s.label, jrFieldText(k, s.key)));
     const doing=doingOn(k);
     if (doing.length) out.push("I've been doing:\n"+doing.map(x=>'- '+first(x.t.text)).join('\n'));
-    const tr=liveTracks().flatMap(t=>[...(t.notes||[]), ...trackProjLines(t)].filter(n=>!n.off && (n.day||dayKeyOf(n.at))===k && String(n.text||'').trim()).map(n=>'- '+(t.name||'(untitled)')+': '+String(n.text).trim()));
+    const tr=dayTrackNotes(k).map(x=>'- '+x.names+': '+String(x.n.text).trim());
     if (tr.length) out.push('Track notes:\n'+tr.join('\n'));
     for (const s of [...JOURNAL_LEFT_SECTIONS, ...JOURNAL_SECTIONS]) out.push(jrTextBlock(s.label, jrFieldText(k, s.key)));
     return out.filter(Boolean).join('\n\n');
@@ -17492,12 +17521,20 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     wrap.append(box);
     return wrap;
   }
+  // The written entries of all tracks on one day: [{ tr, n, names }]. A line of a project that is on several tracks comes once.
+  function dayTrackNotes(key){
+    const list=[], seen=new Map();
+    for (const tr of liveTracks()) for (const n of [...(tr.notes||[]), ...trackProjLines(tr)]){
+      if (n.off || (n.day||dayKeyOf(n.at))!==key || !String(n.text||'').trim()) continue;
+      const nm=tr.name||'(untitled)', k=n.proj && n.proj.pid+'|'+n.id, one=k && seen.get(k); if (one){ one.names+=', '+nm; continue; }
+      const x={ tr, n, names:nm }; list.push(x); if (k) seen.set(k, x);
+    }
+    return list;
+  }
   // Track notes: the track entries dated this day, as a short read-only list under I've been
   // doing. Click one to go to its track. Left out when there is none.
   function journalTrackList(key){
-    const list=[];
-    for (const tr of liveTracks()) for (const n of [...(tr.notes||[]), ...trackProjLines(tr)])
-      if (!n.off && (n.day||dayKeyOf(n.at))===key && String(n.text||'').trim()) list.push({ tr, n });
+    const list=dayTrackNotes(key);
     if (!list.length) return null;
     const wrap=document.createElement('div'); wrap.className='jr-sec jr-tracks';
     const lbl=document.createElement('div'); lbl.className='jr-lbl'; lbl.textContent='Track notes'; jrTint(lbl, 'tracks');
@@ -17506,11 +17543,11 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     lbl.append(cnt, hint); lbl.title=hint.textContent;
     wrap.append(lbl);
     const box=document.createElement('div'); box.className='jr-doing-list';
-    for (const { tr, n } of list){
+    for (const { tr, n, names } of list){
       const r=document.createElement('div'); r.className='jr-doing-r';
       if (tr.color) r.style.setProperty('--tier', tr.color);
       const tx=document.createElement('span'); tx.className='jr-doing-t'; tx.textContent=String(n.text).trim().split(String.fromCharCode(10))[0];
-      const w=document.createElement('span'); w.className='jr-doing-w jr-track-name'; w.textContent=tr.name||'(untitled)';
+      const w=document.createElement('span'); w.className='jr-doing-w jr-track-name'; w.textContent=names;
       r.append(w, tx); r.title=String(n.text).trim();
       r.onclick=e=>{ e.stopPropagation(); trackSel=tr.id; setView('track'); };
       box.append(r);
@@ -21056,10 +21093,46 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // one project note as a task ticket: its first line, the rest as brainstorm; its subnotes become notes
   function ticketFromNote(n, p){
     const [title, brain]=noteTitleBody((n.text||'').trim());
-    return newTask(uniqueTitle(title||'(picture)'), null, { brain, project:p.name, category:p.category||null, projectOrder:projOrderForInsert(p.name, null, null),
+    return newTask(uniqueTitle(title||'(picture)'), null, { brain, project:p?.name||null, category:p?.category||null, projectOrder:p ? projOrderForInsert(p.name, null, null) : null,
       highlight:n.hl ? 1 : 0, noteColor:n.color||null, imgs:picCopies([n]),
       notes:noteSubs(n).map(x=>({ id:noteSeq++, text:x.text||'', hl:0, color:x.color||null, expanded:false, history:[], at:x.at||now(), imgs:picCopies([x]) })) });
   }
+  // A note of a ticket, or its subnote s, as a task ticket. The note leaves its ticket; Undo puts it back.
+  // On a project's ticket it becomes a ticket of the project; on another ticket, a daughter of that ticket.
+  // next: it is also the next action of the project (and of its mother).
+  function noteToTask(task, n, s, next){
+    if (n.edit) closeOtherNoteEdits(task, null);
+    if (s ? !subFull(s) : noteEmpty(n)){ askNotice('This note is empty, so there is nothing to make a task of.'); return; }
+    const isP=isProject(task), p=isP ? projectOf(task) : findProject(task.project), mom=!isP && !isNote(task) && findTask(task.id)===task ? task : null;
+    const t=ticketFromNote(s ? { ...s, color:s.color||n.color } : n, p), own=()=>findTask(task.id)||task, was=p?.nextId, kid=mom?.nextChildId, keep=p && projectNextAction(p);
+    if (mom){ t.parentId=mom.id; t.tier=mom.tier; t.order=orderForInsert(displayKeyFor(t.tier), null); t.category ||= mom.category||null; }
+    t.history.push({ type:'tag', t:now(), label:'Made from a note of '+(isP ? 'project ' : '')+'"'+(firstLine(task.text)||'untitled').slice(0,60)+'"' });
+    const list=s ? n.subs : task.notes, at=list.indexOf(s||n);
+    if (s) n.subs=n.subs.filter(x=>x!==s); else task.notes=task.notes.filter(x=>x!==n);
+    tasks.push(t);
+    if (next){ if (p) p.nextId=t.id; if (mom) mom.nextChildId=t.id; t.history.push({ type:'tag', t:now(), label:'Next action of "'+(p ? p.name : firstLine(mom.text))+'"' }); }
+    else if (keep) p.nextId=keep.id;   // with one action so far, that one stays the next
+    const made=madeOf('t', [t]), title='“'+firstLine(t.text).slice(0,40)+'”';
+    const done=()=>{ touch(own()); save(); render(); if (editing && editing===own() && !detail.hidden){ renderNotes(); renderRelations(); renderHistory(); } };
+    (task.history ||= []).push({ type:'tag', t:now(), label:'A note became the task '+title }); done();
+    showCatUndo((next ? 'Now the next action: ' : 'Now a task: ')+title, ()=>{
+      const kept=unmake(own(), made), o=own();
+      if (s){ const m=(o.notes||[]).find(x=>String(x.id)===String(n.id)); if (m && !(m.subs||[]).some(x=>x.id===s.id)) (m.subs ||= []).splice(at, 0, s); }
+      else if (!(o.notes||[]).some(x=>String(x.id)===String(n.id))) (o.notes ||= []).splice(at, 0, n);
+      if (!kept){ if (p && String(p.nextId)===String(t.id)) p.nextId=was??null; if (mom && String(o.nextChildId)===String(t.id)) o.nextChildId=kid??null; }
+      done(); if (kept) selToast('The note is back. The task was edited since, so it is kept too');
+    });
+  }
+  const noteTaskItems = (task, n, s) => [
+    { label:'Convert to task', icon:'☑', iconColor:'#6cc36f', fn:()=>noteToTask(task, n, s) },
+    ...(isProject(task) || !isNote(task) || findProject(task.project) ? [{ label:'Convert to task and set as next action', icon:'➜', iconColor:'#6cc36f', fn:()=>noteToTask(task, n, s, true) }] : []) ];
+  // the same for a note that is a ticket of its own (Temp, Reference, old project note) in project name
+  const noteTicketNext = (t, name) => ()=>{
+    const p=findProject(name); if (!p) return;
+    if (t.project!==name){ t.project=name; t.history.push({ type:'tag', t:now(), label:'Moved to project "'+name+'"' }); }
+    if (typeof t.projectOrder!=='number') t.projectOrder=projOrderForInsert(name, null, t.id);
+    setTicketKind(t, 'task'); setProjectNext(p, t);
+  };
   // a short mark of what was written, to tell later whether it was edited
   const madeSig = o => { let h=7; for (const c of JSON.stringify([o.text, o.brain||'', (o.notes||o.subs||[]).map(x=>x.text), (o.log||[]).length, o.tier||null, o.doOn||null, o.due||null, o.progress||0])) h=(h*31+c.charCodeAt(0))|0; return h; };
   const madeOf = (k, arr) => arr.map(o=>({ k, id:o.id, sig:madeSig(o) }));
@@ -21938,7 +22011,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           if (name===n.project) return;
           n.history.push({type:'tag',t:now(),label:'Moved from project "'+n.project+'" to "'+name+'"'});
           n.project=name; n.projectOrder=pjNextOrder(name); touch(n); render(); }) },
-      { label:'Turn into a task (stays in this project)', key:'k', fn:after(()=>setTicketKind(n,'task')) },
+      { label:'Convert to task', icon:'☑', iconColor:'#6cc36f', key:'k', fn:after(()=>setTicketKind(n,'task')) },
+      { label:'Convert to task and set as next action', icon:'➜', iconColor:'#6cc36f', fn:noteTicketNext(n, n.project) },
       { label:'Turn into a Temp note (TN)', key:'t', fn:after(()=>{ const p=n.project; setTicketKind(n,'note'); n.project=null; n.projectOrder=null; n.history.push({type:'tag',t:now(),label:'Left project "'+p+'"'}); touch(n); render(); }) },
       { label:'Turn into a Reference note (RN)', key:'r', fn:after(()=>{ const p=n.project; setTicketKind(n,'perm'); n.project=null; n.projectOrder=null; n.history.push({type:'tag',t:now(),label:'Left project "'+p+'"'}); touch(n); render(); }) },
       { label:'Delete', danger:true, key:'d', fn:()=>deleteTicket(n) },
@@ -23057,7 +23131,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       }
       // (several actions and none named: the line under the header says so)
       for (const t of actList){
-        const card=cardEl(t); card.dataset.projCard='1';
+        const card=cardEl(t); card.dataset.projCard='1'; card._pf=t;
         if (t===nextT){
           card.classList.add('proj-next');
           card.title=(nActs===1 ? 'Next action — the only action ticket in this project' : 'Next action of this project')
@@ -23107,7 +23181,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         if (dOpen){
           const dl=document.createElement('div'); dl.className='proj-done-list';
           for (const x of doneList){
-            const row=document.createElement('div'); row.className='proj-done-row';
+            const row=document.createElement('div'); row.className='proj-done-row'; row._pf=x;
             row.style.borderLeftColor=tierVar(x.tier);
             const when=document.createElement('div'); when.className='pd-when';
             when.textContent=dayStamp(x.completedAt);
@@ -23195,7 +23269,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         }
         if (ownNotes.length>1) pjNotesDrag(pl, pticket);
         for (const n of ownNotes){
-          const row=document.createElement('div'); row.className='proj-done-row pj-row';
+          const row=document.createElement('div'); row.className='proj-done-row pj-row'; row._pf=n;
           if (n.color) row.style.borderLeftColor=noteColorHex(n.color);
           const t1=document.createElement('div'); t1.className='pd-t1 pj-t1'; appendLinkedText(t1, (n.text||'').trim() || '(image)');
           row.append(t1);
@@ -23205,7 +23279,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           row.addEventListener('pointerdown', e=>e.stopPropagation());
           row.onclick=e=>{ e.stopPropagation(); n.expanded=true; openDetail(pticket); focusDetailNote(n.id); };
           row.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); openCtxMenu(e.clientX, e.clientY, [
-            { label:'Open', fn:()=>row.onclick(e) }, { label:'Edit', fn:()=>editNoteOf(pticket, n) }, copyTextItem(()=>noteFull(n)),
+            { label:'Open', fn:()=>row.onclick(e) }, { label:'Edit', fn:()=>editNoteOf(pticket, n) }, copyTextItem(()=>noteFull(n)), ...noteTaskItems(pticket, n),
             { label:'Color…', fn:()=>openColorMenu(n, false, e.clientX, e.clientY, ()=>{ touch(pticket); save(); renderProjects(); }) } ]); });
           if (ownNotes.length>1){
             row.dataset.nid=n.id;
@@ -23216,7 +23290,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           pl.append(row);
         }
         for (const n of pjList){
-          const row=document.createElement('div'); row.className='proj-done-row pj-row';
+          const row=document.createElement('div'); row.className='proj-done-row pj-row'; row._pf=n;
           if (n.noteColor){ const c=NOTE_COLORS.find(x=>x.key===normNoteColor(n.noteColor)); if (c) row.style.borderLeftColor=c.hex; }
           const t1=document.createElement('div'); t1.className='pd-t1 pj-t1'; appendLinkedText(t1, n.text||'(empty note)');
           const when=document.createElement('div'); when.className='pd-when'; when.textContent=dayStamp(n.createdAt||now());
@@ -23406,7 +23480,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const lbl=document.createElement('div'); lbl.className='proj-done-lbl'; lbl.style.cursor='default'; lbl.textContent='Reference and temp notes ('+notes.length+')';
     const dl=document.createElement('div'); dl.className='proj-done-list pj-list';
     for (const n of notes){
-      const row=document.createElement('div'); row.className='proj-done-row pj-row';
+      const row=document.createElement('div'); row.className='proj-done-row pj-row'; row._pf=n;
       const k=document.createElement('span'); k.className='pf-kind'; k.textContent=isPerm(n)?'RN':'TN';
       const t1=document.createElement('div'); t1.className='pd-t1 pj-t1';
       t1.textContent=(n.text||'(empty note)')+((n.brain||'').trim() ? '\n'+n.brain.trim() : '');
@@ -23430,12 +23504,13 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (!findProject(name)) return;
     if (!pcardEl){
       pcardEl=document.createElement('div'); pcardEl.id='pcard-pop'; pcardEl.className='overlay'; pcardEl.hidden=true;
-      pcardEl.innerHTML='<div class="sheet"><h3><span class="pcard-t"></span><span class="pcard-acts">'
+      pcardEl.innerHTML='<div class="sheet"><h3><span class="pcard-t"></span><span class="pf-find" role="search"><input type="search" placeholder="Search this project" title="Search the notes, brainstorms, logs and tickets of this project  ( / )" aria-label="Search this project" autocomplete="off" spellcheck="false"><span class="pf-n"></span><div class="pf-res" hidden></div></span><span class="pcard-acts">'
         +'<button class="btn" data-a="info" title="The project ticket: notes, brainstorm, tags, history">Ticket info</button>'
         +'<button class="btn" data-a="view" title="Close this and show the project in the Projects view">Projects view</button>'
         +'<span class="x" title="Close (Esc)">×</span></span></h3><div class="pcard-body"></div></div>';
       document.body.append(pcardEl);
-      pcardEl.addEventListener('pointerdown', e=>{ if (e.target===pcardEl) closeProjCardPop(); });
+      pcardEl.addEventListener('pointerdown', e=>{ if (e.target===pcardEl) closeProjCardPop(); else if (!e.target.closest('.pf-find')) pfRes().hidden=true; });
+      pfBind();
       pcardEl.addEventListener('contextmenu', cardMenu);
       // a click on a ticket opens it (the board's own press code does not reach this pop-up)
       pcardEl.addEventListener('click', e=>{
@@ -23449,7 +23524,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       pcardEl.querySelector('[data-a="info"]').onclick=()=>openProjectDetail(pcardEl._name);
       pcardEl.querySelector('[data-a="view"]').onclick=()=>{ const n=pcardEl._name; closeProjCardPop(); showProjectInProjects(n); };
     }
-    projBigEnd(); pcardEl._name=name;
+    projBigEnd(); pfClear(); pcardEl._name=name;
     pcardEl.hidden=false;
     drawProjCardPop();
     if (sec) pcardEl.querySelector('[data-sec="'+sec+'"]')?.scrollIntoView({ block:'start' });
@@ -23489,7 +23564,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     for (const h of pf.querySelectorAll('.pf-h[data-big]')) h.title=sec ? 'Click to go back to all sections' : 'Click to show the '+PF_BIG[h.dataset.big]+' over the whole screen';
   }
   function projFullToMedium(name){ closeProjCardPop(); unfoldProj(name); persist(); if (view==='proj') renderProjects(); }
-  function closeProjCardPop(){ if (pcardEl){ projBigEnd(); pcardEl.hidden=true; pcardEl._name=null; } }
+  function closeProjCardPop(){ if (pcardEl){ projBigEnd(); pfClear(); pcardEl.hidden=true; pcardEl._name=null; } }
   function drawProjCardPop(){
     if (!pcardOpen()) return;
     const name=pcardEl._name;
@@ -23500,13 +23575,186 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const sel='.pf-cols, .pf-col', keep = body._for===name ? [...body.querySelectorAll(sel)].map(x=>x.scrollTop) : [];
     renderProjectsInto(body, name); body._for=name; projBigShow();
     [...body.querySelectorAll(sel)].forEach((x,i)=>{ if (keep[i]) x.scrollTop=keep[i]; });
+    if (pfQ()){ if (!pfRes().hidden) pfDraw(); pfPaint(); }
   }
   // Esc closes the card when nothing sits over it
   window.addEventListener('keydown', e=>{
     if (e.key!=='Escape' || !pcardOpen() || topOverlay()!==pcardEl || !ctx.hidden || !ctxSub.hidden) return;
     const a=document.activeElement;
+    if (a===pfInput() && a.value){ pfClear(); e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (a && pcardEl.contains(a) && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))){ a.blur(); e.preventDefault(); e.stopImmediatePropagation(); return; }
     e.preventDefault(); e.stopImmediatePropagation(); if (pcardEl._big) projBigSet(); else closeProjCardPop();
+  }, true);
+  // ── search in one project (the 🔍 of its full view) ──
+  // Looks in its notes, brainstorms, logs and tickets, also in what is folded or inside a ticket. Every word must be
+  // in the text. After the exact hits come the close ones: other spaces (nextstep = next step), a slip of the
+  // finger (plumbar = plumber) or letters left out (plmbr = plumber).
+  const PF_KINDS={ note:['Notes','#6f97f0'], brain:['Brainstorm','#e477b8'], log:['Logs','#3fb6c6'], dod:['Done when','#f0b429'], ticket:['Tickets','#ef7a5a'], done:['Completed','#6cc36f'] };
+  const pfInput = () => pcardEl?.querySelector('.pf-find input'), pfRes = () => pcardEl.querySelector('.pf-res'), pfQ = () => pfInput()?.value.trim()||'';
+  let pfHits=[], pfCur=0, pfKind='', pfMarks=[], pfRanges=[];   // pfMarks: the pieces of text to light up on the page
+  // every text of the project: { k: its kind, text, where, at, go() }
+  function pfTexts(name){
+    const p=findProject(name), pt=projectTicketOf(p), out=[], add=(k, text, go, where, at)=>{ text=String(text||'').trim(); if (text) out.push({ k, text, go, where, at }); };
+    // what is written inside a ticket or note; a click opens it at that place
+    const inside=(t, who)=>{
+      const open=()=>openDetail(t, completed.includes(t) ? { readonly:true } : undefined);
+      add('brain', t.brain, ()=>{ open(); ticketTlJump(t, 'brain'); }, who);
+      for (const n of t.notes||[]) note(t, n, ()=>{ n.expanded=true; open(); focusDetailNote(n.id); }, 'Note in '+who, 'in '+who);
+      for (const l of t.log||[]) if (l.done==null) add('log', l.text, ()=>{ open(); ticketTlJump(t, 'log', l.id); }, 'Log of '+who, l.at);
+    };
+    const note=(t, n, go, where, of)=>{
+      add('note', n.text, go, where, n.at);
+      for (const s of noteSubs(n)) add('note', s.text, ()=>{ n.expanded=true; openDetail(t); focusDetailNote(n.id, s.id); }, 'Subnote of “'+(firstLine(n.text).slice(0,40)||'a picture')+'” '+of, s.at);
+    };
+    const nm=t=>'“'+(firstLine(t.text).slice(0,50)||'untitled')+'”', tags=t=>{ const own=(t.tags||[]).filter(g=>!String(t.text||'').toLowerCase().includes('#'+String(g).toLowerCase())); return own.length ? '  '+own.map(g=>'#'+g).join(' ') : ''; };
+    if (pt){
+      for (const n of pt.notes||[]) note(pt, n, ()=>pfShow('notes', n, ()=>{ projPjOpen[name]=true; pnSetFold([pt.id+':'+n.id], false); }), 'Project note', '');
+      add('brain', pt.brain, ()=>pfBox('.proj-note-input:not(.proj-dod-input)'), 'This project');
+      for (const l of pt.log||[]) if (l.done==null || !findDone(l.done)) add('log', l.text, ()=>pfShow('timeline', l, ()=>projTlOpen.add('line:'+l.id)), 'Timeline', l.at);
+    }
+    add('dod', p.dod, ()=>{ projDodOpen[name]=true; pfBox('.proj-dod-input'); }, 'Definition of done');
+    for (const n of [...pjNotesOf(name), ...projOtherNotes(name, pt)]){
+      add('note', n.text+tags(n), ()=>pfShow('notes', n, ()=>{ projPjOpen[name]=true; pnSetFold([n.id], false); }), isPerm(n) ? 'Reference note' : isPJ(n) ? 'Project note' : 'Temp note', n.createdAt);
+      inside(n, nm(n));
+    }
+    for (const t of projectMembers(name).filter(t=>!isNote(t)).sort(byProjOrder)){ add('ticket', (t.text||'')+tags(t), ()=>pfShow('tickets', t), 'Ticket', t.createdAt); inside(t, nm(t)); }
+    for (const x of projectCompleted(name)){ add('done', (x.text||'')+tags(x), ()=>pfShow('done', x, ()=>{ projDoneOpen[name]=true; }), 'Completed', x.completedAt); inside(x, '✓ '+nm(x)); }
+    return out;
+  }
+  // where the words are in a text: { near: 0 = exact, more = further off, rs: [[from, to], …] }, or null
+  function pfMatch(text, words, memo=new Map()){
+    const x=text.toLowerCase(), rs=[]; let near=0, toks=null;
+    for (const w of words){
+      let i=x.indexOf(w);
+      if (i>=0){ for (let n=0; i>=0 && n<50; n++, i=x.indexOf(w, i+w.length)) rs.push([i, i+w.length]); continue; }
+      const m=w.length>1 && new RegExp([...w].map(c=>c.replace(/[^\p{L}\p{N}]/u, '\\$&')).join('\\s*'), 'u').exec(x);
+      if (m){ near=Math.max(near, 1); rs.push([m.index, m.index+m[0].length]); continue; }
+      toks ||= [...x.matchAll(/[\p{L}\p{N}]+/gu)]; let best=null;
+      for (const t of toks){
+        const k=w+' '+t[0]; let c=memo.get(k);
+        if (c===undefined){ const d=fuzzyTypo(w, t[0]), f=d || w.length<4 || t[0][0]!==w[0] ? -1 : fuzzyCost(w, t[0]); c=d ? d.d : f>=0 && f<=w.length ? 3 : 0; memo.set(k, c); }
+        if (c && (!best || c<best.c)) best={ c, t };
+      }
+      if (!best) return null;
+      near=Math.max(near, 1+best.c); rs.push([best.t.index, best.t.index+best.t[0].length]);
+    }
+    return { near, rs:rs.sort((a,b)=>a[0]-b[0]) };
+  }
+  function pfDraw(){
+    const res=pfRes(), words=[...new Set(pfQ().toLowerCase().split(/\s+/).filter(Boolean))], memo=new Map(), order=Object.keys(PF_KINDS);
+    res.replaceChildren(); pcardEl.querySelector('.pf-n').textContent='';
+    if (!words.length){ pfHits=[]; pfMarks=[]; res.hidden=true; return; }
+    let all=[]; for (const h of pfTexts(pcardEl._name)){ const m=pfMatch(h.text, words, memo); if (m) all.push(Object.assign(h, m)); }
+    all.sort((a,b)=>a.near-b.near || order.indexOf(a.k)-order.indexOf(b.k));
+    const exact=all.filter(h=>!h.near); all=[...exact, ...all.slice(exact.length, exact.length+(exact.length ? 8 : 40))];   // with exact hits, only a few close ones
+    const lit=new Set(); for (const h of all) for (const [a,b] of h.rs) if (b-a>1 || h.text.charCodeAt(a)>127) lit.add(h.text.slice(a,b).toLowerCase());
+    pfMarks=[...lit].slice(0,40);
+    const n={}; for (const h of all) n[h.k]=(n[h.k]||0)+1;
+    if (pfKind && !n[pfKind]) pfKind='';
+    pfHits=pfKind ? all.filter(h=>h.k===pfKind) : all; pfCur=Math.max(0, Math.min(pfCur, pfHits.length-1));
+    if (Object.keys(n).length>1){
+      const bar=document.createElement('div'); bar.className='pf-kinds';
+      for (const k of ['', ...order.filter(k=>n[k])]){
+        const b=document.createElement('button'); b.type='button'; b.textContent=(k ? PF_KINDS[k][0] : 'All')+' '+(k ? n[k] : all.length); b.classList.toggle('on', pfKind===k); b.setAttribute('aria-pressed', String(pfKind===k));
+        if (k) b.style.setProperty('--kc', PF_KINDS[k][1]);
+        b.onclick=()=>{ pfKind=k; pfCur=0; pfDraw(); pfInput().focus(); }; bar.append(b);
+      }
+      res.append(bar);
+    }
+    pfHits.forEach((h,i)=>{
+      if (h.near && (!i || !pfHits[i-1].near)){ const d=document.createElement('div'); d.className='pf-near'; d.textContent=i ? 'Close matches' : 'No exact match. Close ones:'; res.append(d); }
+      const b=document.createElement('button'), kd=document.createElement('span'), tx=document.createElement('span'), wh=document.createElement('span');
+      b.type='button'; b.className='pf-hit'; b.style.setProperty('--kc', PF_KINDS[h.k][1]);
+      kd.className='pf-k'; kd.textContent={ note:'Note', log:'Log', ticket:'Ticket' }[h.k] || PF_KINDS[h.k][0];
+      // the line that has the first hit, from a little before it
+      tx.className='pf-tx'; const at=h.rs[0][0], l0=h.text.lastIndexOf('\n', at-1)+1, nl=h.text.indexOf('\n', at), end=Math.min(nl<0 ? h.text.length : nl, at+180);
+      let p=l0; if (at-l0>50){ p=at-40; const sp=h.text.indexOf(' ', p); if (sp>=0 && sp<at) p=sp+1; tx.append('…'); }
+      for (const [a,z] of h.rs){ if (a<p || a>=end) continue; const m=document.createElement('mark'); m.textContent=h.text.slice(a, Math.min(z,end)); tx.append(h.text.slice(p,a), m); p=Math.min(z,end); }
+      tx.append(h.text.slice(p,end)+(end<h.text.length && end!==nl ? '…' : ''));
+      wh.className='pf-wh'; wh.textContent=[h.where, l0>0 && h.k==='note' ? '“'+firstLine(h.text).slice(0,40)+'”' : '', h.at ? dayStamp(h.at) : ''].filter(Boolean).join(' · ');
+      b.append(kd, tx, wh); b.onmousemove=()=>pfLight(i); b.onclick=()=>pfGo(i); res.append(b);
+    });
+    if (!pfHits.length){ const e=document.createElement('div'); e.className='pf-none'; e.textContent='Nothing in this project matches that.'; res.append(e); }
+    res.hidden=false; pfLight(pfCur);
+  }
+  function pfLight(i, scroll){
+    pfCur=i; const bs=pfRes().querySelectorAll('.pf-hit'); bs.forEach((b,j)=>b.classList.toggle('cur', j===i)); if (scroll) bs[i]?.scrollIntoView({ block:'nearest' });
+    pcardEl.querySelector('.pf-n').textContent=pfHits.length ? (i+1)+' / '+pfHits.length : '';
+  }
+  function pfGo(i){
+    const h=pfHits[i]; if (!h) return;
+    pfLight(i); pfRes().hidden=true; h.go();
+    if (!detail.hidden || matchMedia('(pointer:coarse)').matches) pfInput().blur();   // the keys go to the sheet; a phone puts its keyboard away
+    if (!detail.hidden) setTimeout(pfPaint, 150);
+  }
+  // Show a row of the full view: open() unfolds it, and it lights up for a moment.
+  function pfShow(sec, x, open){
+    if (pcardEl._big && pcardEl._big!==sec) projBigSet();
+    if (open) open();
+    drawProjCardPop();
+    pfLand([...pcardEl.querySelectorAll('.pf-col :is(.card, .proj-done-row, .ptl-item)')].find(e=>e._pf===x));
+  }
+  // the same for a text box; the cursor selects the first hit in it
+  function pfBox(sel){
+    if (pcardEl._big) projBigSet();
+    drawProjCardPop(); const ta=pcardEl.querySelector('.pf-col '+sel); if (!ta) return;
+    const m=pfMatch(ta.value, pfQ().toLowerCase().split(/\s+/).filter(Boolean)), at=m?.rs[0];
+    pfLand(ta, at && at[0]/(ta.value.length||1));
+    if (at && !matchMedia('(pointer:coarse)').matches){ ta.setSelectionRange(at[0], at[1]); ta.focus({ preventScroll:true }); ta.setSelectionRange(at[0], at[1]); }
+  }
+  // part: how far down in el the hit is (0 to 1), when it cannot be measured
+  function pfLand(el, part){
+    if (!el) return;
+    if (el.matches('.ptl-item') && tlIsCut(el)) tlSetFull(el, true);
+    pfPaint();
+    let sc=el.parentElement; while (sc && sc!==pcardEl && !(sc.scrollHeight>sc.clientHeight+1 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc=sc.parentElement;
+    if (sc && sc!==pcardEl){
+      const b=sc.getBoundingClientRect(), r=el.getBoundingClientRect(), hit=part==null && pfRanges.find(x=>el.contains(x.startContainer))?.getBoundingClientRect();
+      const y=r.height<b.height*.7 ? r.top+r.height/2 : hit && hit.height ? hit.top : r.top+r.height*(part||0);
+      sc.scrollTop+=y-b.top-b.height/2;
+    }
+    const f=el.tagName==='TEXTAREA' ? el.closest('.proj-note') || el.parentElement : el;
+    f.classList.remove('found-flash'); void f.offsetWidth; f.classList.add('found-flash'); setTimeout(()=>f.classList.remove('found-flash'), 1600);
+  }
+  // Light up every hit on the page, without touching the page itself (CSS highlights).
+  function pfPaint(){
+    if (!window.Highlight || !CSS.highlights) return;
+    pfRanges=[];
+    if (pcardOpen() && pfMarks.length) for (const root of [pcardEl.querySelector('.pf-cols'), detail.hidden ? null : detail]){
+      if (!root) continue;
+      const tw=document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let nd; (nd=tw.nextNode()) && pfRanges.length<3000;){
+        const x=nd.data.toLowerCase();
+        for (const m of pfMarks) for (let i=x.indexOf(m); i>=0; i=x.indexOf(m, i+m.length)){
+          if (nd.parentElement.closest('.pf-h, .proj-done-lbl, button, textarea')) break;
+          const r=document.createRange(); r.setStart(nd, i); r.setEnd(nd, Math.min(i+m.length, nd.length)); pfRanges.push(r);
+        }
+      }
+    }
+    if (pfRanges.length) CSS.highlights.set('pf-find', new Highlight(...pfRanges)); else CSS.highlights.delete('pf-find');
+  }
+  function pfClear(){
+    if (!pcardEl) return;
+    pfInput().value=''; pfKind=''; pfCur=0; pfDraw(); pfPaint();
+  }
+  function pfBind(){
+    const q=pfInput(); let t=0;
+    q.oninput=()=>{ pfCur=0; pfDraw(); clearTimeout(t); t=setTimeout(pfPaint, 120); };
+    q.onclick=()=>{ if (pfQ() && pfRes().hidden) pfDraw(); };
+    q.onkeydown=e=>{
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      const n=pfHits.length, shut=pfRes().hidden;
+      if (e.key==='ArrowDown' || e.key==='ArrowUp'){ e.preventDefault(); if (!pfQ()) return; if (shut) pfDraw(); if (n) pfLight((pfCur+(e.key==='ArrowDown' ? 1 : -1)+n)%n, true); }
+      // Enter goes to the marked hit; with the list shut, to the next one (Shift: the one before)
+      else if (e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); if (n) pfGo(shut ? (pfCur+(e.shiftKey ? -1 : 1)+n)%n : pfCur); }
+    };
+  }
+  // "/" or Ctrl+F in the full view goes to its search (Ctrl+F again there: the browser's own)
+  window.addEventListener('keydown', e=>{
+    if (!pcardOpen() || e.altKey || e.shiftKey || topOverlay()!==pcardEl || !ctx.hidden) return;
+    const cmd=e.ctrlKey||e.metaKey, a=document.activeElement, typing=a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+    if (cmd ? e.code!=='KeyF' || a===pfInput() : e.key!=='/' || typing) return;
+    e.preventDefault(); e.stopImmediatePropagation(); pfInput().focus(); pfInput().select(); if (pfQ()) pfDraw();
   }, true);
   // the projects to choose from, by rank; picking one opens its card
   function projCardMenu(x, y){
@@ -23788,7 +24036,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       ob.onclick=()=>{ ticketTlNewFirst=!ticketTlNewFirst; try{ localStorage.setItem('tier-table-ttl-new-first', ticketTlNewFirst?'1':'0'); }catch(_){ } rerender(); };
       const on=tracksOfProject(name), tb=document.createElement('button'); tb.className='rl-btn pj-tl-fold'; tb.type='button';
       tb.textContent='⟿ '+(on.length ? on.map(t=>t.name||'(untitled)').join(', ') : 'Track…'); if (on.length===1) tb.style.color=on[0].color;
-      tb.title=on.length ? 'This timeline is also a subtrack there — click to change or go there' : 'Make this project a subtrack of a track, sharing this timeline';
+      tb.title=on.length ? 'This timeline is also a subtrack there — click to change or go there' : 'Make this project a subtrack of one or more tracks, which then share this timeline';
       tb.onclick=()=>{ const b=tb.getBoundingClientRect(); openCtxMenu(b.left, b.bottom+4, projTrackItems(name, rerender)); };
       acts.append(ob, tb, tlCopyBtn(()=>top.closest('.ptl'), ()=>'⏱ '+name));
     }
@@ -24651,7 +24899,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const card=document.createElement('div'); card.className='ptl-card';
       for (const e of d.items){
         const key=keyOf(e), open=!!e.more && projTlOpen.has(key);
-        const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':''); it._more=e.more||''; if (e.kind!=='line'){ it._rec=e.x; it._re=rerender; }
+        const it=document.createElement('div'); it.className='ptl-item '+e.kind+(open?' open':''); it._more=e.more||''; it._pf=e.x; if (e.kind!=='line'){ it._rec=e.x; it._re=rerender; }
         // ▸ / ▾ when there is more to see; an empty slot otherwise, so the rows line up
         const fold=document.createElement('span'); fold.className='ptl-fold'; fold.textContent = e.more ? (open?'▾':'▸') : '';
         const tm=document.createElement('span'); tm.className='ptl-time'; tm.textContent=e.kind==='plan' && !(e.x.doOn && e.x.doAt) ? '' : hhmm(e.at);
@@ -27482,6 +27730,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           it.fn();
           return;
         }
+        // stay(): the items after the click. The menu stays open with them, to tick several
+        if (it.stay){ const r=panel.getBoundingClientRect(), y0=panel.scrollTop; it.fn(); if (!panel.hidden){ openCtxPanel(panel, r.left, r.top, it.stay()); panel.scrollTop=y0; } return; }
         closeCtx();
         it.fn();
       };
@@ -27785,7 +28035,11 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     items.push(
       { mid:'tonote', label:'Turn into note ▸', fn:()=>openNoteTypeMenu(t,null,null,onAfter) },
     );
-    if (isNote(t)) items.push({ mid:'totask', label:'Turn into a task', fn:after(()=>setTicketKind(t,'task')) });
+    if (isNote(t)){
+      const m=t.parentId!=null ? findTask(t.parentId) : null, pn=t.project || (m && familyProjectOf(m));   // a note hung under a ticket of a project counts as in it
+      items.push({ mid:'totask', label:'Convert to task', icon:'☑', iconColor:'#6cc36f', fn:after(()=>setTicketKind(t,'task')) });
+      if (pn && findProject(pn)) items.push({ mid:'totasknx', label:'Convert to task and set as next action', icon:'➜', iconColor:'#6cc36f', fn:after(noteTicketNext(t, pn)) });
+    }
     if (!isNote(t) && !isProject(t)) items.push(
       // A project is the ultimate mother ticket: promoting one ticket into it is the other
       // answer to "this is bigger than one thing to do".
@@ -27877,7 +28131,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     ['category','Category'], ['effort','Effort'], ['willing','Willingness'],
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
     ['tags','Tags'], ['never','Never forget'], ['tonote','Turn into note'],
-    ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['toidea','Turn into a project idea'], ['fromproject','Turn into a ticket (projects)'], ['complete','Complete'], ['compyday','Complete yesterday'], ['timeline','Timeline'],
+    ['totask','Convert to task (notes)'], ['totasknx','Convert to task, as next action (notes)'], ['toproject','Turn into a project'], ['toidea','Turn into a project idea'], ['fromproject','Turn into a ticket (projects)'], ['complete','Complete'], ['compyday','Complete yesterday'], ['timeline','Timeline'],
     ['forget','Forget'], ['someday','Send to Someday'], ['shortlist','Short list'], ['doon','Do on (date)'], ['due','Due (date)'], ['tojournal','Copy to Journal (notes)'], ['project','Assign project'], ['track','Track'],
     ['next','Next action (in a project)'], ['family','Family'], ['copyllm','Copy for LLM'], ['duplicate','Duplicate'], ['delete','Delete'],
   ];
@@ -28692,12 +28946,12 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     trackSave(); render(); if (onAfter) onAfter();
     selToast(on ? '“'+name+'” is now a subtrack of “'+(tr.name||'(untitled)')+'”' : '“'+name+'” is off “'+(tr.name||'(untitled)')+'”. The project keeps its timeline');
   }
-  // from the project's side: tick the tracks it is on
-  const projTrackLabel = name => { const on=tracksOfProject(name); return on.length ? 'Subtrack of: '+on.map(t=>t.name||'(untitled)').join(', ')+' ▸' : 'Make it a subtrack of ▸'; };
+  // from the project's side: tick the tracks it is on, one or several
+  const projTrackLabel = name => { const on=tracksOfProject(name); return on.length ? 'Subtrack of: '+on.map(t=>t.name||'(untitled)').join(', ')+' ▸' : 'Make it a subtrack of one or more tracks ▸'; };
   function projTrackItems(name, onAfter){
     const p=findProject(name), pid=p ? p.ticketId : null, on=tr=>pid!=null && !!projSubOf(tr, pid);
     return [
-      ...liveTracks().map(tr=>({ label:tr.name||'(untitled track)', swatch:tr.color, active:on(tr), fn:()=>setProjSub(tr, name, !on(tr), onAfter) })),
+      ...liveTracks().map(tr=>({ label:tr.name||'(untitled track)', swatch:tr.color, active:on(tr), stay:()=>projTrackItems(name, onAfter), fn:()=>setProjSub(tr, name, !on(tr), onAfter) })),
       { label:'+ New track…', fn:async ()=>{ const tr=await askNewTrack(); if (tr) setProjSub(tr, name, true, onAfter); } },
       ...liveTracks().filter(on).map(tr=>({ label:'Go to track “'+(tr.name||'(untitled)')+'”', fn:()=>{ xferClose(); closeProjCardPop(); trackSel=tr.id; setView('track'); } })),
     ];
@@ -28707,7 +28961,9 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const projects=liveProjects();
     if (!projects.length){ askNotice('There are no projects yet — create one in the Projects view first.'); return; }
     ensureProjectTickets();
-    openCtxMenu(x, y, projects.map(p=>{ const on=!!projSubOf(tr, p.ticketId); return { label:p.name, swatch:projectColorCss(p.color)||null, active:on, fn:()=>setProjSub(tr, p.name, !on) }; }));
+    const items=()=>projects.map(p=>{ const on=!!projSubOf(tr, p.ticketId), also=tracksOfProject(p.name).filter(x=>x!==tr).map(x=>x.name||'(untitled)');
+      return { label:p.name+(also.length ? '  (also on '+also.join(', ')+')' : ''), swatch:projectColorCss(p.color)||null, active:on, stay:items, fn:()=>setProjSub(tr, p.name, !on) }; });
+    openCtxMenu(x, y, items());
   }
   // A project about to be deleted for good leaves its entries on its tracks, as ordinary ones, on
   // a subtrack of the same name.
@@ -29254,7 +29510,11 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const t=document.createElement('div'); t.className='tk-name tk-name-ro'; t.textContent='All tracks';
       head.append(t, trackSizeBox(), trackOrderBtn(), tlCopyBtn(()=>main, ()=>'⏱ All tracks'));
       main.append(pick, head);
-      const evs=live.flatMap(trackEvents);
+      // an entry of a project that is on several tracks shows once, with the names of all of them
+      const seen=new Map(), evs=live.flatMap(trackEvents).filter(e=>{
+        if (!e.psub) return true;
+        const k=e.psub.pid+(e.kind==='note' ? '|n'+e.n.id : '|t'+e.rec.id), one=seen.get(k); if (one){ (one.also ||= []).push(e.tr); return false; }
+        seen.set(k, e); return true; });
       const st=document.createElement('div'); st.className='tk-stat';
       st.textContent=evs.length+' entr'+(evs.length===1?'y':'ies')+' across '+live.length+' tracks';
       main.append(st);
@@ -29711,10 +29971,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     };
     if (e.kind!=='note' && e.state==='done'){ line.append(tm, ic, doneStarBtn(e.rec, renderTrackView), tx, marks, corner); if (e.rec.doneStar) it.classList.add('starred'); }
     else line.append(tm, ic, tx, marks, corner);
-    if (opt.all){
-      const tg=document.createElement('span'); tg.className='tk-tag'; tg.textContent=tr.name||'(untitled)';
+    if (opt.all) for (const g of [tr, ...(e.also||[])]){
+      const tg=document.createElement('span'); tg.className='tk-tag'; tg.textContent=g.name||'(untitled)';
       tg.title='Go to this track';
-      tg.onclick=ev=>{ ev.stopPropagation(); trackSel=tr.id; persist(); renderTrackView(); };
+      tg.onclick=ev=>{ ev.stopPropagation(); trackSel=g.id; persist(); renderTrackView(); };
       line.append(tg);
     }
     // the journal day this entry belongs to: its own day, unless it was pointed at another
@@ -34918,6 +35178,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
           { label:'Edit', fn:()=>start(s) },
           copyTextItem(()=>s.text),
+          ...noteTaskItems(task, n, s),
           { label:'Color…', fn:()=>openColorMenu(s, true, ev.clientX, ev.clientY, ()=>{ touch(task); save(); draw(); }) },
           { label:'Delete subnote', danger:true, fn:()=>del(s) } ]); });
       }
@@ -35578,7 +35839,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const colored=(b, o, isSub, hex, n)=>{
       if (hex) b.style.setProperty('--nc', hex);
       b.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation(); openCtxMenu(ev.clientX, ev.clientY, [
-        { label:'Edit', fn:()=>editNoteOf(task, n, isSub ? o : null) }, copyTextItem(()=>isSub ? o.text : noteFull(o)),
+        { label:'Edit', fn:()=>editNoteOf(task, n, isSub ? o : null) }, copyTextItem(()=>isSub ? o.text : noteFull(o)), ...noteTaskItems(task, n, isSub ? o : null),
         { label:'Color…', fn:()=>openColorMenu(o, isSub, ev.clientX, ev.clientY, ()=>{ touch(task); save(); redraw(); }) } ]); });
       return b;
     };
@@ -35817,6 +36078,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       { label:'Duplicate', fn:()=>{ const i=task.notes.indexOf(n); const c={id:noteSeq++, text:n.text, subs:copySubs(n, true), hl:n.hl||0, color:n.color||null, expanded:false, history:[], imgs:(n.imgs||[]).map(im=>({...im, id:noteSeq++}))}; task.notes.splice(i<0?task.notes.length:i+1,0,c); renderNotesInto(grid,task); save(); } },
       // A note pinned to a ticket sometimes turns out to be a thought of its own. These lift
       // it out into a standalone note ticket rather than making the user retype it.
+      ...noteTaskItems(task, n),
       ...(!isNote(task) && (n.text||'').trim() ? [{ label:'✓ Complete as a subtask (keeps it in the Log)', fn:()=>completeNoteAsTask(task,grid,n) }] : []),
       { label:'Turn into a Temp note (TN)…', fn:()=>promoteNoteToTicket(task,grid,n,'note') },
       { label:'Turn into a Reference note (RN)…', fn:()=>promoteNoteToTicket(task,grid,n,'perm') },
@@ -36602,7 +36864,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   let ffOver=null;
   let ffEditable=false;
   const ffRender=$('#ff-render');
-  const FF_EDIT_HINT='<kbd>Esc</kbd> to save and return · <kbd>Alt+R</kbd> to render · <kbd>---</kbd> starts a new entry · <kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> size · <kbd>Ctrl+Alt+Shift+V</kbd> Vim';
+  const FF_EDIT_HINT='<kbd>Ctrl+Enter</kbd> or <kbd>Esc</kbd> to save and close · <kbd>Alt+R</kbd> to render · <kbd>---</kbd> starts a new entry · <kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> size · <kbd>Ctrl+Alt+Shift+V</kbd> Vim';
   // read-only text shown as the app renders it elsewhere: emphasis, links, tag chips
   function ffShowRich(text){
     ffRead.textContent='';
@@ -36752,6 +37014,15 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (ffEdit.hidden && (e.key==='c' || e.key==='C') && !e.ctrlKey && !e.metaKey && !e.altKey && !$('#ff-comp-bar').hidden){ e.preventDefault(); e.stopPropagation(); $('#ff-comp').onclick(); return; }
     if (e.key==='Escape' || (e.key==='Enter' && ffEdit.hidden && !e.target.closest('button'))){ e.preventDefault(); e.stopPropagation(); closeFieldFocus(); }
   });
+  // Ctrl+Enter: save and close, as in the box itself. A note, a quick note or a new timeline line is then finished too.
+  function ffFinish(){
+    const src=ffSrc; closeFieldFocus(); if (!src || !src.isConnected) return;
+    const ok=src.matches('.nedit') && src.closest('.n-sub, .note')?.querySelector('.note-btn.ok'); if (ok){ ok.click(); return; }
+    if (src.matches('.tk-ta') || (src===qnoteText && !qnote.hidden)) src.dispatchEvent(new KeyboardEvent('keydown', { key:'Enter', code:'Enter', ctrlKey:true, bubbles:true, cancelable:true }));
+  }
+  const ctrlEnter = e => e.key==='Enter' && (e.ctrlKey||e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing;
+  ffEl.addEventListener('keydown', e=>{ if (ctrlEnter(e)){ e.preventDefault(); e.stopImmediatePropagation(); ffFinish(); } }, true);
+  tfEl.addEventListener('keydown', e=>{ if (ctrlEnter(e)){ e.preventDefault(); e.stopImmediatePropagation(); closeTitleFocus(); } }, true);
   ffEl.addEventListener('pointerdown', e=>{ if (!e.target.closest('.ff-box')) closeFieldFocus(); });
   $('#ff-done').onclick=closeFieldFocus;
   // _ticket: the ticket of a timeline entry (tlFocusTicket), which is completed without its sheet
