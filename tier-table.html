@@ -3364,6 +3364,9 @@
      and white in light mode, where they are darkened. It is set alongside the hues themselves,
      so a theme swaps both together and neither can be left behind. */
   .vf button.on{ opacity:1; color:#171719; border-color:transparent; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+  /* how much is filed under each category */
+  #viewfilter .vf-n{ margin-left:5px; font-size:11px; font-weight:700; font-variant-numeric:tabular-nums; color:var(--ink); }
+  #viewfilter button.on .vf-n{ color:inherit; }
   /* the picked category: a bright ring around its fill, so it reads at a glance */
   #viewfilter button.on:not(.vf-all){ outline:2px solid var(--ink); outline-offset:2px; box-shadow:none; }
   /* view buttons: the same text size as the other toolbar buttons, full strength at rest */
@@ -8179,7 +8182,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     // change, so each starts on fresh indexes and hands the outer one fresh ones back
     const nested=renderMemo!=null; renderMemo={};
     try{ renderBody(); } finally { renderMemo = nested ? {} : null; }
-    if (!nested) flashGrownLists();
+    if (!nested){ flashGrownLists(); catNums(); }
   }
   // Shows where the action you just did took effect: when a ticket lands in a list (Completed,
   // Forgotten, Someday, Created, a category, or a view such as the Short List), that list's
@@ -38615,8 +38618,8 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (catBarHidden.includes(c.key) && cur!==c.key) continue;
       const b=document.createElement('button');
       b.dataset.c=c.key;
-      b.textContent=c.glyph || c.label;
-      b.title=c.label+' only'+(catBarHidden.includes(c.key)?' (normally in the ▾ list)':'')+'\nRight-click for its timeline, or to edit'+(c.builtin?' categories':' or delete it');
+      b.textContent=c.glyph || c.label; { const n=document.createElement('span'); n.className='vf-n'; b.append(n); }
+      b._t=c.label+' only'+(catBarHidden.includes(c.key)?' (normally in the ▾ list)':'')+'\nRight-click for its timeline, or to edit'+(c.builtin?' categories':' or delete it');
       b.onclick=()=>{ setBarCat(c.key); afterFilterChange(); };
       catDraggable(b, c.key, false);
       b.addEventListener('contextmenu', e=>{ e.preventDefault();
@@ -38639,7 +38642,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       more.onclick=()=>{
         const r=more.getBoundingClientRect();
         openCtxMenu(r.left, r.bottom+4, [
-          ...hiddenCats.map(c=>({ label:(c.glyph?c.glyph+' ':'')+c.label, swatch:c.color, active:cur===c.key,
+          ...hiddenCats.map(c=>({ label:(c.glyph?c.glyph+' ':'')+c.label+'  ·  '+catNum(catFiled(c.key)), swatch:c.color, active:cur===c.key,
             fn:()=>{ setBarCat(c.key); afterFilterChange(); } })),
           { label:'Edit categories…', icon:'✎', iconColor:'#9782d6', cls:'ctx-customize', fn:()=>openCatManager() },
         ]);
@@ -38650,7 +38653,19 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     ed.title='Categories — add, rename, recolour, delete, and see the tickets in each';
     ed.onclick=()=>openCatManager();
     box.append(ed);
-    renderViewFilter();
+    renderViewFilter(); catNums();
+  }
+  // The number on each category button: everything a delete would ask about (catFiled), projects too.
+  // Written after every redraw. e.g. "12/24 8", and in its tooltip "8 filed: 5 live tickets, 1 project, 2 in Someday".
+  const catNum = f => f.items.length+f.projs.length;
+  function catNums(){
+    const later=new Set(someday), again=new Set(recurring);
+    for (const b of document.querySelectorAll('#viewfilter button[data-c]')){
+      const f=catFiled(b.dataset.c), n=String(catNum(f)), s=b.querySelector('.vf-n'); if (!s) continue; if (s.textContent!==n) s.textContent=n;
+      const sd=f.items.filter(x=>later.has(x)).length, rc=f.items.filter(x=>again.has(x)).length, live=f.items.length-sd-rc;
+      const t=b._t.replace('\n', '\n'+(+n ? n+' filed: '+[[live,live===1?' live ticket':' live tickets'],[f.projs.length,f.projs.length===1?' project':' projects'],[sd,' in Someday'],[rc,' recurring']].filter(([k])=>k).map(([k,w])=>k+w).join(', ') : 'Nothing is filed under it')+'\n');
+      if (b.title!==t) b.title=t;
+    }
   }
 
   // ── Categories manager ──
