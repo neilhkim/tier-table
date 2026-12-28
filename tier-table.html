@@ -11207,7 +11207,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let rmSound=true;   // the whoosh of a dash to the next ticket and the thud of a blow, in 3D
   const rmRN = () => rmNotes && rmMode!=='rooms';   // Rooms sorts by tier and project, so it keeps to tickets
   // the colour of a dot, a figure or a card's edge: the tier, or for a note its own colour or its category's
-  const rmHue = t => isPerm(t) ? noteColorCss(t.noteColor) || (t.category ? catColor(t.category) : 'var(--perm)') : tierVar(t.tier ? displayKeyFor(t.tier) : 'BL');
+  // Three kinds of figure: a ticket, a note (Reference or Temp) and a project, which is the largest
+  const rmKind = t => isProject(t) ? 'project' : isNote(t) ? 'note' : 'ticket';
+  const RM_TALL=1.7, rmTall = t => isProject(t) ? RM_TALL : 1;
+  // its outline on the flat map: a ticket is a dot, a note a page with a cut corner, a project a crown
+  function rmShape(g, t, x, y, r){
+    const k=rmKind(t), P=k==='note' ? [[-.85,-1.1],[.35,-1.1],[.85,-.6],[.85,1.1],[-.85,1.1]] : k==='project' ? [[-1,-.6],[-.5,-.05],[0,-.9],[.5,-.05],[1,-.6],[.8,.75],[-.8,.75]] : null;
+    g.beginPath(); if (!P){ g.arc(x,y,r,0,6.2832); return; } P.forEach(([a,b],i)=>g[i ? 'lineTo' : 'moveTo'](x+a*r,y+b*r)); g.closePath();
+  }
+  const rmHue = t => isProject(t) ? projectColorCss(projectOf(t)?.color)||'var(--accent)' : isPerm(t) ? noteColorCss(t.noteColor) || (t.category ? catColor(t.category) : 'var(--perm)') : tierVar(t.tier ? displayKeyFor(t.tier) : 'BL');
   try{ const o=JSON.parse(localStorage.getItem(RM_KEY)||'{}');
     if (RM_LAYOUTS.some(l=>l[0]===o.layout)) rmLayout=o.layout;
     if (Number.isFinite(o.seed)) rmSeed=o.seed;
@@ -11220,7 +11228,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const rmSave=()=>{ try{ localStorage.setItem(RM_KEY, JSON.stringify({ layout:rmLayout, seed:rmSeed, zoom:+rmZoom.toFixed(3), gap:rmGap, wander:rmWander, mode:rmMode, sky:rm.skAt, notes:rmNotes, snd:rmSound, keys:rmKeysOn??undefined, day:rmDay==null ? undefined : +rmDay.toFixed(4), wx:rmWx, wxa:rmWxAuto })); }catch(_){ } };
   const rm={ skAt:rmSky0, built:false, nodes:new Map(), rooms:[], rings:[], box:{x0:0,y0:0,x1:0,y1:0}, me:{x:0,y:0,vx:0,vy:0}, cam:{x:0,y:0},
     keys:new Set(), fast:false, target:null, hold:null, near:null, hover:null, seen:new Set(), trail:[], tw:0, anchor:null, raf:0, last:0, W:0, H:0, walked:false, carry:null, face:{x:1,y:0}, undo:null, paused:0, gone:new Map(), puffs:[], stick:null, inLand:false, ang:-Math.PI/2, pitch:0, tilt:0, path:null, big:false };
-  const roamPool = () => rmRN() ? permNotes().filter(hasTitle) : tasks.filter(t=>passesFilter(t) && hasTitle(t) && !isNote(t) && !isProject(t));
+  // Land and 3D also have Temp notes and the projects under way; Rooms and Sky keep to tickets
+  const roamPool = () => rmRN() ? permNotes().filter(hasTitle) : tasks.filter(t=>hasTitle(t) && (isProject(t) ? inLand() && !!projectOf(t) && !projectOf(t).idea && passesFilterBase(t) : passesFilter(t) && (inLand() || !isNote(t))));
   const RM_COARSE=matchMedia('(pointer:coarse)'), RM_CALM=matchMedia('(prefers-reduced-motion: reduce)');
   const rmTouch = () => RM_COARSE.matches;
   const rmStill = () => RM_CALM.matches;
@@ -11477,9 +11486,10 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   // Complete or delete the ticket beside you, with an Undo on screen (the toolbar may be hidden)
   function rmAct(what){
-    const n=rm.near; if (what==='done' && n && isPerm(n.t)) return;   // a note is not a thing to complete
+    const n=rm.near; if (what==='done' && n && isNote(n.t)) return;   // a note is not a thing to complete
     if (!n || (rm.actAt && now()-rm.actAt<350) || (inSky() && !sk.there && !sk.free)) return;   // a double press must not take the next ticket too
     rm.actAt=now(); rm.target=rm.hold=null; rm.carry=null; rm.walked=true;   /* the hint has done its work, and the Undo goes there */
+    if (isProject(n.t)){ ldUnlock(); const p=projectOf(n.t); if (p) what==='done' ? completeProject(p.name) : deleteProject(p.name); return; }   // both ask first
     const name=undoName(n.t);
     if (what==='done') completeTicket(n.t); else deleteTicket(n.t);
     rm.undo=()=>{ if (undoLive() && undoStep.state==='undo') undoClick(); };
@@ -11657,15 +11667,15 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const pad=$('#roam-view .rm-pad'); pad.classList.toggle('off', !n); pad.querySelector('.rm-pb-pick span').textContent = n && n===rm.carry ? 'Put down' : 'Pick up'; pad.querySelector('.rm-pb-pick i').textContent = n && n===rm.carry ? '↧' : '↥'; pad.querySelector('.rm-pb-pick').classList.toggle('held', !!n && n===rm.carry);
     if (!n) return;
     const t=n.t, k=t.tier ? displayKeyFor(t.tier) : 'BL', days=Math.floor((now()-(t.lastTouched||now()))/864e5);
-    cap.querySelector('.rm-done-b').hidden=pad.querySelector('.rm-pb-done').hidden=isPerm(t);
+    cap.querySelector('.rm-done-b').hidden=pad.querySelector('.rm-pb-done').hidden=isNote(t);
     cap.style.setProperty('--tier', rmHue(t)); const rn=inLand() && rm.more===t.id; cap.classList.toggle('note', rn); { const b=cap.querySelector('.rm-more-b'); b.firstChild.nodeValue=rn ? 'Less' : 'More'; b.hidden=!inLand(); }
     cap.querySelector('.rm-cap-t').textContent=n.s;
     { const p=cap.querySelector('.rm-cap-p'); p.hidden=!t.project; p.textContent=t.project ? '▤ '+t.project : ''; p.title=t.project ? 'Project: '+t.project : ''; p.style.setProperty('--pc', rmProjCol(t)); }
-    cap.querySelector('.rm-cap-m').textContent=isPerm(t) ? (t.category ? catLabel(t.category) : NO_CAT)+' · '+agoText(t.lastRead) : [k==='BL'?'Backlog':'Tier '+k, t.category&&catLabel(t.category), days<1?'touched today':days===1?'touched yesterday':'untouched for '+days+' days'].filter(Boolean).join(' · ');
+    cap.querySelector('.rm-cap-m').textContent=isPerm(t) ? (t.category ? catLabel(t.category) : NO_CAT)+' · '+agoText(t.lastRead) : [isProject(t) ? 'Project' : (isNote(t) ? 'Temp note · ' : '')+(k==='BL'?'Backlog':'Tier '+k), t.category&&catLabel(t.category), days<1?'touched today':days===1?'touched yesterday':'untouched for '+days+' days'].filter(Boolean).join(' · ');
     if (rn){   // you read it right there
       const box=cap.querySelector('.rm-cap-n'), tx=document.createElement('div'), more=[String(t.text).trim().split('\n').slice(1).join('\n').trim(), String(t.brain||'').trim(), ...(t.notes||[]).map(x=>String(x.text||'').trim())].filter(Boolean).join('\n\n');
       box.replaceChildren(); if (more){ appendLinkedText(tx, more.length>8000 ? more.slice(0,8000)+' …' : more); box.append(tx); }
-      const facts=document.createElement('div'); facts.className='rm-cap-f'; for (const [k,v,c] of ldFacts(t)) if (!/^(It says|Brainstorm|Note|Tier|Category|Project|Last touched|Left alone|Last read)$/.test(k)){ const e=document.createElement('span'), b=document.createElement('b'); b.textContent=k; b.style.color=c; e.append(b, ' '+v); facts.append(e); }
+      const facts=document.createElement('div'); facts.className='rm-cap-f'; for (const [k,v,c] of ldFacts(t, true)) if (!/^(It says|Brainstorm|Note|Tier|Category|Project|Last touched|Left alone|Last read)$/.test(k)){ const e=document.createElement('span'), b=document.createElement('b'); b.textContent=k; b.style.color=c; e.append(b, ' '+v); facts.append(e); }
       if (facts.firstChild) box.append(facts);
     } else cap.querySelector('.rm-cap-n').textContent='';
     const pk=cap.querySelector('.rm-pick'), on=n===rm.carry; pk.firstChild.nodeValue=on ? 'Put down' : 'Pick up';
@@ -12455,6 +12465,9 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     LG.vaoS=gl.createVertexArray();
     // a ticket seen up close is a small pawn; one not met yet carries a mark over its head
     const A=[]; ldLathe(A,0,0,[[.27,0],[.25,.07],[.12,.42],[.15,.5],[0,.56]],0,12,0); ldLathe(A,0,0,[[0,.5],[.12,.54],[.185,.68],[.12,.82],[0,.87]],0,12,0); LG.pawn=ldMesh(A);
+    const K=[], G=[]; ldLathe(K,0,0,[[.3,0],[.28,.08],[.17,.22],[.13,.5],[.21,.57],[.21,.62],[.1,.65]],0,12,0); ldLathe(K,0,0,[[0,.6],[.12,.65],[.165,.75],[.13,.84],[0,.86]],0,12,0);   // a project: a king
+    ldLathe(G,0,0,[[.15,.8],[.19,.9]],0,10,0); for (let i=0;i<5;i++){ const a=i*1.2566; ldLathe(G,Math.cos(a)*.165,Math.sin(a)*.165,[[.06,.88],[0,1.03]],0,4,0); } LG.king=ldMesh(K); LG.crown=ldMesh(G);
+    const N=[], I=[]; ldBoxTo(N,-.27,-.04,.27,.04,.07,.84,0,-1); ldBoxTo(I,-.17,-.11,.17,.11,0,.07,0,-1); ldBoxTo(I,-.275,-.045,.275,.045,.72,.845,0,-1); for (const [z,r] of [[.57,.18],[.44,.18],[.31,.18],[.18,.02]]) ldBoxTo(I,-.18,-.046,r,.046,z,z+.045,0,-1); LG.page=ldMesh(N); LG.lines=ldMesh(I);   // a note: a written page on a foot
     const B=[]; ldLathe(B,0,0,[[0,1.05],[.075,1.17],[0,1.29]],0,4,0); LG.mark=ldMesh(B);
     const U=[]; ldBoxTo(U,-1,-1,1,1,-1,1,0,-1); LG.unit=ldMesh(U);
     if (!LG.heard){ LG.heard=true; cv.addEventListener('webglcontextlost', e=>{ e.preventDefault(); LG.gl=null; }); cv.addEventListener('webglcontextrestored', ()=>{ LG.ok=null; if (inLand() && ldGLOk()) rmKick(); }); }
@@ -12511,8 +12524,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // ── a finished ticket goes up to heaven ── it ducks, wings open, a ring settles over its head, and it
   // rises: slowly at first, then away into the sky, where it turns into a star. Feathers come down.
   const AS_UP=4600, AS_STAR=800;
+  // the pieces of a figure, each with its colour
+  const ldFig=(k,c)=>k==='project' ? [[LG.king,c],[LG.crown,[.95,.76,.3]]] : k==='note' ? [[LG.page,[.94,.93,.89]],[LG.lines,c]] : [[LG.pawn,c]];
   function ldAscend(n){
-    const c=ldRGB(rmHue(n.t)), a={ id:n.t.id, x:n.x/LT, y:n.y/LT, z:ldZ(n.x,n.y), c, s:1.12*(.9+(RM_R[n.t.tier ? displayKeyFor(n.t.tier) : 'BL']||6.5)*.016), t:performance.now(), f:0, dir:Math.atan2(n.y-rm.me.y,n.x-rm.me.x) };
+    const c=ldRGB(rmHue(n.t)), a={ id:n.t.id, kind:rmKind(n.t), x:n.x/LT, y:n.y/LT, z:ldZ(n.x,n.y), c, s:rmTall(n.t)*1.12*(.9+(RM_R[n.t.tier ? displayKeyFor(n.t.tier) : 'BL']||6.5)*.016), t:performance.now(), f:0, dir:Math.atan2(n.y-rm.me.y,n.x-rm.me.x) };
     (rm.asc ||= []).push(a); const d=Math.hypot(n.x-rm.me.x,n.y-rm.me.y)/LT; if (rm.look0==null && d<9 && Math.cos(ldTurn(rm.ang,a.dir))>.2) rm.look0=rm.pitch;   // you look up after it, unless you steer
     rmKick();
   }
@@ -12578,13 +12593,15 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const still0=fxOff(), dyn=T=>{ ldDyn(); gl.bindVertexArray(LG.dyn.v); gl.bindBuffer(gl.ARRAY_BUFFER,LG.dyn.b); gl.bufferData(gl.ARRAY_BUFFER,T,gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES,0,T.length/8); };
     if (deep) for (const n of rm.nodes.values()){
       const x=n.x/LT, y=n.y/LT, dx=x-LG.eye[0], dy=y-LG.eye[2]; if (dx*dx+dy*dy>K.r*K.r*.85 || (K.e>.98 && dx*Math.cos(K.a)+dy*Math.sin(K.a)<-1)) continue;
-      const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=ldRGB(rmHue(n.t)), met=land.met.has(String(n.t.id)), up=(n===rm.carry?.28:0)+(n.walk?Math.abs(Math.sin(n.walk*7))*.09:0), z=ldZ(n.x,n.y)+up, s=(n===rm.carry?.8:1.12)*(.9+(RM_R[key]||6.5)*.016);
+      const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=ldRGB(rmHue(n.t)), met=land.met.has(String(n.t.id)), up=(n===rm.carry?.28:0)+(n.walk?Math.abs(Math.sin(n.walk*7))*.09:0), z=ldZ(n.x,n.y)+up, s=rmTall(n.t)*(n===rm.carry?.8:1.12)*(.9+(RM_R[key]||6.5)*.016), kind=rmKind(n.t);
       const hp=n.hit && !still0 ? ldHitPose(n.hit, performance.now()) : null;
-      if (hp){ if (hp.white) gl.uniform4f(u.uC,1,1,1,2); else gl.uniform4f(u.uC,c[0],c[1],c[2],1); gl.uniform2f(u.uW,hp.bx,hp.by); at(x+hp.x,z+hp.z,y+hp.y,s*hp.w,s*hp.h,s*hp.w); mesh(LG.pawn); gl.uniform2f(u.uW,0,0); }
-      else { gl.uniform4f(u.uC,c[0],c[1],c[2],1); at(x,z,y,s,s,s); mesh(LG.pawn); }
+      const turn=kind==='note' ? Math.atan2(-dx,-dy)+.3 : 0, ct=Math.cos(turn), st=Math.sin(turn); if (turn) gl.uniformMatrix3fv(u.uR,false,[ct,0,-st, 0,1,0, st,0,ct]);   // a page is flat, so it faces you
+      if (hp){ gl.uniform2f(u.uW,hp.bx*ct-hp.by*st,hp.bx*st+hp.by*ct); at(x+hp.x,z+hp.z,y+hp.y,s*hp.w,s*hp.h,s*hp.w); } else at(x,z,y,s,s,s);
+      for (const [m,q] of ldFig(kind,c)){ if (hp?.white) gl.uniform4f(u.uC,1,1,1,2); else gl.uniform4f(u.uC,q[0],q[1],q[2],1); mesh(m); }
+      if (hp) gl.uniform2f(u.uW,0,0); if (turn) gl.uniformMatrix3fv(u.uR,false,LD_FLAT);
       if (!met && n!==rm.carry){ gl.uniform4f(u.uC,...LG.lit,2); mesh(LG.mark); }
     }
-    if (deep && rm.asc) for (const a of rm.asc){ const now1=performance.now(); if (now1-a.t>AS_UP) continue; const p=ldAscAt(a,now1); gl.uniform4f(u.uC,...a.c,1); at(p.x,p.z,p.y,a.s*(2-p.sq),a.s*p.sq,a.s*(2-p.sq)); mesh(LG.pawn);
+    if (deep && rm.asc) for (const a of rm.asc){ const now1=performance.now(); if (now1-a.t>AS_UP) continue; const p=ldAscAt(a,now1); at(p.x,p.z,p.y,a.s*(2-p.sq),a.s*p.sq,a.s*(2-p.sq)); for (const [m,q] of ldFig(a.kind,a.c)){ gl.uniform4f(u.uC,...q,1); mesh(m); }
       at(0,0,0,1,1,1); ldWings(a,p).forEach((T,i)=>{ if (i===2) gl.uniform4f(u.uC,.95,.76,.36,2); else if (i) gl.uniform4f(u.uC,.74,.77,.86,1); else gl.uniform4f(u.uC,.93,.94,.98,1); dyn(new Float32Array(T)); }); }
     if (deep && rm.deb) for (const p of rm.deb){ const q=p.rgb||P[p.c], z=p.s*Math.min(1,(p.L-(performance.now()-p.t))/160); if (z<=0) continue; gl.uniform4f(u.uC,Math.min(1,q[0]*p.k),Math.min(1,q[1]*p.k),Math.min(1,q[2]*p.k),1); if (p.g) at(p.x,p.z,p.y,z*1.7,z*.35,z); else at(p.x,p.z,p.y,z,z,z); mesh(LG.unit); }
     if (deep){ sky(); gl.useProgram(LG.po.p); }   // last, so that only the sky in sight is worked out
@@ -12699,7 +12716,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     { const k=rm.target && rm.target.far && !stop ? ease(12) : 1; me.vx+=(wx-me.vx)*k; me.vy+=(wy-me.vy)*k; } const sp=Math.hypot(me.vx,me.vy), ox=me.x, oy=me.y;
     if (sp>2){
       if (rm.target && rm.target.far){ me.x+=me.vx*dt; me.y+=me.vy*dt; } else if (rm.jz>0 || rm.hi || ldBlocked(land,me.x/LT,me.y/LT,.24,true)) ldClimb(me.vx*dt, me.vy*dt, t); else ldMove(me.vx*dt, me.vy*dt);
-      if (deep && !(rm.target && rm.target.far)) for (const n of rm.nodes.values()){ if (n===rm.carry || rm.az>ldZ(n.x,n.y)+.9) continue; const a=me.x-n.x, b=me.y-n.y, d=Math.hypot(a,b), R=25; if (d<R && d>.01){ const c=(me.x-ox)*b-(me.y-oy)*a, p=Math.min(R-d, Math.max(3,sp*dt*1.05)), q=(c<0?-1:1)*Math.min(p,8), x=me.x+a/d*p+b/d*q, y=me.y+b/d*p-a/d*q; if (rm.jz>0 || rm.hi ? ldFits(x/LT,y/LT,rm.az) : !ldBlocked(land,x/LT,y/LT,.24,true)){ me.x=x; me.y=y; } } }   // figures are solid: you slide round them
+      if (deep && !(rm.target && rm.target.far)) for (const n of rm.nodes.values()){ if (n===rm.carry || rm.az>ldZ(n.x,n.y)+.9) continue; const a=me.x-n.x, b=me.y-n.y, d=Math.hypot(a,b), R=isProject(n.t) ? 38 : 25; if (d<R && d>.01){ const c=(me.x-ox)*b-(me.y-oy)*a, p=Math.min(R-d, Math.max(3,sp*dt*1.05)), q=(c<0?-1:1)*Math.min(p,8), x=me.x+a/d*p+b/d*q, y=me.y+b/d*p-a/d*q; if (rm.jz>0 || rm.hi ? ldFits(x/LT,y/LT,rm.az) : !ldBlocked(land,x/LT,y/LT,.24,true)){ me.x=x; me.y=y; } } }   // figures are solid: you slide round them
       busy=true; const went=Math.hypot(me.x-ox,me.y-oy); if (went<sp*dt*.2){ me.vx*=.5; me.vy*=.5; rm.stall=(rm.stall||0)+dt; if (rm.stall>.35 && !rm.hold){ const e=rm.path?.[rm.path.length-1], P=e && rm.tries++<3 ? ldPath(e[0],e[1]) : []; rm.path=P.length ? P : null; rm.target=null; rm.stall=0; } } else rm.stall=0;   // caught on a corner: the way from here
       if (sp>30){ rm.walked=true; if (!deep){ rm.ang=Math.atan2(me.vy,me.vx); } }
       rm.steps=(rm.steps||0)+went; rm.sl=(rm.sl||0)+went; if (!still && !deep) rm.trail.push([me.x,me.y,t]);
@@ -12908,29 +12925,35 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     g.globalAlpha=1;
   }
   // What a ticket knows about itself, a few words at a time: [what it is, the words, colour]. Facts and the lines
-  // that were written on it take turns, the pressing ones first.
-  function ldFacts(t){
-    const A=[], B=[], put=(L,k,v,c)=>{ v=String(v??'').replace(/\s+/g,' ').trim(); if (v) L.push([k, v.length>170 ? v.slice(0,169)+'…' : v, c||'var(--ink-soft)']); }, fact=(k,v,c)=>put(A,k,v,c), red='#e0605f';
-    const days=ms=>{ const d=Math.floor((now()-ms)/DAY); return d<1 ? 'today' : d===1 ? 'yesterday' : d+' days ago'; }, cat=()=>{ if (t.category) fact('Category', catLabel(t.category), catColor(t.category)); };
-    String(t.text||'').trim().split('\n').slice(1).forEach(l=>put(B,'It says',l,'var(--ink)')); String(t.brain||'').split('\n').forEach(l=>put(B,isPerm(t)?'It says':'Brainstorm',l,DSEC_COLORS.think));
-    for (const n of t.notes||[]) String(n.text||'').split('\n').forEach(l=>put(B,'Note',l,noteColorCss(n.color)||DSEC_COLORS.think)); for (const l of (t.log||[]).slice(-4).reverse()) put(B,'Log · '+days(l.at||now()),l.text,DSEC_COLORS.doing);
-    if (isPerm(t)){ fact('Last read', t.lastRead ? days(t.lastRead) : 'never'); cat(); }
+  // that were written on it take turns, the pressing ones first. A blow gives only what is worth knowing; `all` (the
+  // unfolded caption) also has the small print: star, last change, day made. Tier, category and project are in the caption already.
+  function ldFacts(t, all){
+    const A=[], B=[], had=new Set(), put=(L,k,v,c)=>{ v=String(v??'').replace(/\s+/g,' ').trim(); if (v) L.push([k, v.length>170 ? v.slice(0,169)+'…' : v, c||'var(--ink-soft)']); }, fact=(k,v,c)=>put(A,k,v,c), red='#e0605f';
+    // a written line, without its list or heading mark; no rules ("---"), bare links or repeats
+    const line=(k,l,c)=>{ l=String(l||'').replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+•]\s+)?(?:\[[ xX]\]\s*)?/,'').trim(); if (!/[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(l) || /^https?:\S+$/.test(l) || had.has(l)) return; had.add(l); put(B,k,l,c); };
+    const days=ms=>{ const d=Math.floor((now()-ms)/DAY); return d<1 ? 'today' : d===1 ? 'yesterday' : d+' days ago'; };
+    String(t.text||'').trim().split('\n').slice(1).forEach(l=>line('It says',l,'var(--ink)')); String(t.brain||'').split('\n').forEach(l=>line(isPerm(t)?'It says':'Brainstorm',l,DSEC_COLORS.think));
+    for (const n of t.notes||[]) String(n.text||'').split('\n').forEach(l=>line('Note',l,noteColorCss(n.color)||DSEC_COLORS.think)); for (const l of (t.log||[]).slice(-4).reverse()) line((l.done!=null ? 'Completed · ' : 'Log · ')+days(l.at||now()),l.text,DSEC_COLORS.doing);
+    if (isPerm(t)) fact('Last read', t.lastRead ? days(t.lastRead) : 'never');
     else {
-      const due=ticketDue(t); if (due) fact('Due', dueWords(due), dueState(due)==='late' ? red : DSEC_COLORS.priority);
+      const p=projectOf(t), due=p ? p.due : ticketDue(t); if (due) fact('Due', dueWords(due), dueState(due)==='late' ? red : DSEC_COLORS.priority);
       if (t.doOn) fact('Do on', dueWords(t.doOn)+(t.doAt ? ', '+t.doAt : ''), DSEC_COLORS.doon);
+      if (p){
+        const x=projectNextAction(p), k=projectMembers(p.name).filter(m=>!isNote(m)).length; fact('Next action', x ? firstLine(x.text) : 'none chosen', x ? '#79b874' : red);
+        fact('Done when', p.dod || 'not written yet', p.dod ? '#79b874' : red); fact('Tickets', k ? k+' still open' : 'none open', DSEC_COLORS.doing); fact('Progress', projProgress(p)+'%', DSEC_COLORS.doing);
+      }
       if (isNextAction(t)) fact('Next action', 'of '+t.project, '#79b874');
       for (const k of t.special||[]) if (SPECIALS[k]) fact('Status', SPECIALS[k].name+(k==='waiting' && t.waitingOn ? ' for '+t.waitingOn : ''), DSEC_COLORS.doing);
-      { const d=Math.floor((now()-(t.lastTouched||now()))/DAY); fact(d<1 ? 'Last touched' : 'Left alone', d<1 ? 'today' : d===1 ? 'for a day' : 'for '+d+' days', d>30 ? red : null); }
-      if (t.project) fact('Project', t.project, rmProjCol(t));
+      { const d=Math.floor((now()-(t.lastTouched||now()))/DAY); if (d>=7) fact('Left alone', 'for '+d+' days', d>30 ? red : null); }
       if (effortTag(t)) fact('Takes', effortTag(t), EFFORT_COLORS[effortFrom(t)]);
       if (t.emUrgency) fact('Urgency', t.emUrgency, DSEC_COLORS.priority); if (t.emImportance) fact('Importance', t.emImportance, DSEC_COLORS.priority);
       if (t.willing) fact('Willingness', WILLING_LABELS[t.willing], WILLING_COLORS[t.willing]);
-      fact('Tier', t.tier ? displayKeyFor(t.tier) : 'Backlog', rmHue(t)); cat();
-      if (t.progress) fact('Progress', t.progress+'%', DSEC_COLORS.doing); if (t.timec) fact('Time', t.timec==='business' ? 'business hours' : 'weekend');
+      if (t.progress && !p) fact('Progress', t.progress+'%', DSEC_COLORS.doing); if (t.timec) fact('Time', t.timec==='business' ? 'business hours' : 'weekend');
     }
-    if (t.highlight) fact('Starred', '★', '#dcbf51'); if ((t.tags||[]).length) fact('Tags', t.tags.map(g=>'#'+g).join(' '), DSEC_COLORS.tag);
+    if ((t.tags||[]).length) fact('Tags', t.tags.map(g=>'#'+g).join(' '), DSEC_COLORS.tag);
     { const m=t.parentId!=null && findTask(t.parentId), k=childrenOf(t.id); if (m) fact('Mother', firstLine(m.text), DSEC_COLORS.think); if (k.length) fact(k.length>1 ? k.length+' daughters' : 'Daughter', k.slice(0,3).map(x=>firstLine(x.text)).join(', ')+(k.length>3 ? ' …' : ''), DSEC_COLORS.think); }
-    { const h=(t.history||[]).filter(h=>h.label && h.t).slice(-1)[0]; if (h) fact('Last change · '+days(h.t), h.label); } if (t.createdAt) fact('Made', days(t.createdAt));
+    if (all){ if (t.highlight) fact('Starred', '★', '#dcbf51'); const h=(t.history||[]).filter(h=>h.label && h.t).slice(-1)[0]; if (h) fact('Last change · '+days(h.t), h.label); if (t.createdAt) fact('Made', days(t.createdAt)); }
+    else if (!A.length && !B.length) fact('Nothing written yet', t.createdAt ? 'made '+days(t.createdAt) : 'open it to add something');
     const out=[]; for (let i=0;i<Math.max(A.length,B.length) && out.length<60;i++){ if (A[i]) out.push(A[i]); if (B[i]) out.push(B[i]); } return out;
   }
   function ldSpit(n, c, t){
@@ -12940,7 +12963,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // the pieces of news: shot out of the ticket's mouth, piled up on both sides of it, the newest lowest; then they fall away
   function ldChipsDraw(g, P3, now1, ink, soft){
     const { W, H }=rm, slim=W<620, max=slim ? Math.min(158,W*.42) : 250, still=fxOff(), dt=Math.min(.05,(now1-(rm.chAt||now1))/1000), base={}, count={}, FONT=SK_F, top=(rm.hudY||18)+48, low=Math.max(top+130, H-(slim ? 326 : 128)); rm.chAt=now1; g.textAlign='left'; g.textBaseline='alphabetic';   // top, low: between the compass and the caption
-    for (let i=rm.chips.length-1;i>=0;i--){ const c=rm.chips[i], a=now1-c.t; if (a<0) continue; const n=c.n, z=ldZ(n.x,n.y), x=n.x/LT, y=n.y/LT, q=P3(x,y,z+.78), e=LG.sky.R, r=P3(x+e[0]*.36,y+e[2]*.36,z+.4); if (n.d>5*LT) c.out ||= now1; if (!q || !r) continue;
+    for (let i=rm.chips.length-1;i>=0;i--){ const c=rm.chips[i], a=now1-c.t; if (a<0) continue; const n=c.n, z=ldZ(n.x,n.y), x=n.x/LT, y=n.y/LT, k0=rmTall(n.t), q=P3(x,y,z+.78*k0), e=LG.sky.R, r=P3(x+e[0]*.36*k0,y+e[2]*.36*k0,z+.4*k0); if (n.d>5*LT) c.out ||= now1; if (!q || !r) continue;
       if (!c.w){ g.font='600 14px '+FONT; c.L=skWrap(g, c.v, max-26, slim ? 4 : 3); c.w=Math.max(...c.L.map(s=>g.measureText(s).width)); g.font='800 10px '+FONT; c.K=skWrap(g, c.k.toUpperCase(), max-70, 1)[0]||''; c.kw=g.measureText(c.K).width; c.nw=g.measureText(c.no).width; c.w=Math.ceil(Math.max(c.w, c.kw+14+c.nw))+26; c.h=31+c.L.length*18; ldChipPaint(c, ink, soft); }
       const s=c.side, bw=Math.abs(r[0]-q[0]); base[s] ??= lclamp(q[1]+90, top+130, low); count[s]=(count[s]||0)+(c.out?0:1); if (count[s]>4 || (count[s]>1 && base[s]-c.h<top)) c.out ||= now1;   // no room left: the oldest falls away
       const tx=lclamp(q[0]+s*(bw+16+c.w/2), c.w/2+8, W-c.w/2-8), ty=base[s]-c.h/2; if (!c.out){ base[s]-=c.h+9; c.y=c.y==null ? ty : c.y+(ty-c.y)*(1-Math.exp(-dt*15)); } c.y ??= ty;
@@ -13000,7 +13023,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       g.closePath(); if (got){ g.fillStyle=ink; g.fill(); } else { g.strokeStyle=ink; g.lineWidth=1.3; g.stroke(); } }, .25); });
     if (land.home) add(land.home[0],land.home[1],400,'Your place',(X,Y)=>{ g.fillStyle=acc; g.beginPath(); g.moveTo(X-3.5,Y+6); g.lineTo(X-3.5,Y-6); g.lineTo(X+5,Y-2.6); g.lineTo(X-2,Y+.8); g.lineTo(X-2,Y+6); g.closePath(); g.fill(); }, .2);
     for (const n of rm.nodes.values()){ if (n===rm.carry) continue; const met=land.met.has(String(n.t.id));
-      add(n.x,n.y,met?34:15,met ? firstLine(n.t.text)||'(untitled)' : rmRN() ? 'A note you have not met' : 'A ticket you have not met',(X,Y)=>{ const c=rmCol(rmHue(n.t)); g.beginPath(); g.arc(X,Y,n===rm.near?5.2:3.8,0,6.2832); if (met){ g.fillStyle=c; g.fill(); g.strokeStyle=bg; g.lineWidth=1; g.stroke(); } else { g.strokeStyle=c; g.lineWidth=1.8; g.stroke(); } }, 0); }
+      add(n.x,n.y,met?34:15,met ? firstLine(n.t.text)||'(untitled)' : 'A '+rmKind(n.t)+' you have not met',(X,Y)=>{ const c=rmCol(rmHue(n.t)); rmShape(g,n.t,X,Y,(n===rm.near?5.2:3.8)*(isProject(n.t)?1.5:1)); if (met){ g.fillStyle=c; g.fill(); g.strokeStyle=bg; g.lineWidth=1; g.stroke(); } else { g.strokeStyle=c; g.lineWidth=1.8; g.stroke(); } }, 0); }
     seen.sort((a,b)=>b[0]-a[0]); for (const [,q,f,draw] of seen){ g.globalAlpha=f; draw(cx+q,my); }
     g.globalAlpha=.9; g.fillStyle=acc; g.beginPath(); g.moveTo(cx-4,y+h+1); g.lineTo(cx+4,y+h+1); g.lineTo(cx,y+h-4); g.closePath(); g.fill();
     if (best && !(rm.near && rm.near!==rm.carry && best[0]===(firstLine(rm.near.t.text)||'(untitled)'))){ g.font='600 12.5px '+FONT; g.textBaseline='top'; const mt=Math.round(best[1]), tail='  '+mt+' m', room=Math.min(w,W-40)-g.measureText(tail).width; let s=best[0]; if (g.measureText(s).width>room){ while (s.length>1 && g.measureText(s+'…').width>room) s=s.slice(0,-1); s+='…'; } text(s+tail, cx, y+h+7, ink, 1); }
@@ -13019,8 +13042,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       if (rm.near && rm.near!==rm.carry){ const a=P(me.x,me.y), b=P(rm.near.x,rm.near.y); g.globalAlpha=.45; g.strokeStyle=ink; g.lineWidth=1.25; g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.stroke(); }
       const dot=n=>{
         if (n.a<.02) return; const q=P(n.x,n.y), x=q[0], y=q[1]-(n===rm.carry?5:0)-(n.walk?Math.abs(Math.sin(n.walk*7))*2.4*k:0); if (x<-100||x>W+100||y<-60||y>H+30) return;
-        const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=rmCol(rmHue(n.t)), r=(RM_R[key]||6.5)*zr*1.08*(n===rm.carry?1.2:1), met=land.met.has(String(n.t.id));
-        g.globalAlpha=n.a; g.beginPath(); g.arc(x,y,r+2.2,0,6.2832); g.fillStyle=bg; g.fill(); g.beginPath(); g.arc(x,y,r,0,6.2832); if (met){ g.fillStyle=c; g.fill(); } else { g.strokeStyle=c; g.lineWidth=2.4*zr; g.stroke(); }
+        const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=rmCol(rmHue(n.t)), r=(RM_R[key]||6.5)*zr*1.08*rmTall(n.t)*(n===rm.carry?1.2:1), met=land.met.has(String(n.t.id));
+        g.globalAlpha=n.a; rmShape(g,n.t,x,y,r+2.2); g.fillStyle=bg; g.fill(); rmShape(g,n.t,x,y,r); if (met){ g.fillStyle=c; g.fill(); } else { g.strokeStyle=c; g.lineWidth=2.4*zr; g.stroke(); }
         if (n===rm.near){ g.globalAlpha=.85; g.strokeStyle=c; g.lineWidth=1.5; g.beginPath(); g.arc(x,y,r+6,0,6.2832); g.stroke(); }
         if (n.d<130 && Math.abs(me.y-n.y)>8) n.up=me.y>n.y;   // the title keeps to the side you are not on
         if (n.lab>.02) { const l=lines(n), p=n.t.project ? 20 : 0, y0=n.up ? y-r-8-p-l.length*15.5 : y+r+8; l.forEach((s,i)=>text(s,x,y0+i*15.5,n===rm.near||n===rm.hover?ink:soft,n.lab*n.a)); rmTag(g,n,x,y0+l.length*15.5+1,n.lab*n.a); }
@@ -13040,7 +13063,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       // the names, over everything else: large, the one beside you largest of all and first; one that would lie over another is left out
       g.textAlign='center'; g.textBaseline='top'; g.lineJoin='round'; const shown=[];
       for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>(b===rm.near)-(a===rm.near) || a.d-b.d)){
-        if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; const mine=n===rm.near, big=mine ? (W<620 ? 28 : 34) : 25, bh=big*1.2, bw=Math.min(mine ? 460 : 320,W*.8); g.font=(mine?'800 ':'700 ')+big+'px '+FONT; if (n.bigOf!==n.s+big+'/'+bw){ n.bigOf=n.s+big+'/'+bw; n.big=rmLines(g,n,bw); n.bigW=Math.max(...n.big.map(s=>g.measureText(s).width),0); }
+        if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,(1.22+(land.met.has(String(n.t.id))?0:.35))*rmTall(n.t)); if (!q || q[0]<-90 || q[0]>W+90) continue; const mine=n===rm.near, big=mine ? (W<620 ? 28 : 34) : 25, bh=big*1.2, bw=Math.min(mine ? 460 : 320,W*.8); g.font=(mine?'800 ':'700 ')+big+'px '+FONT; if (n.bigOf!==n.s+big+'/'+bw){ n.bigOf=n.s+big+'/'+bw; n.big=rmLines(g,n,bw); n.bigW=Math.max(...n.big.map(s=>g.measureText(s).width),0); }
         const L=n.big, tag=n.t.project ? 28 : 0, h=L.length*bh+tag, y0=Math.max((rm.hudY||18)+(mine?34:50),q[1]-h-6), x0=q[0]-n.bigW/2, x1=q[0]+n.bigW/2; if (shown.some(b=>x0<b[2] && x1>b[0] && y0<b[3] && y0+h>b[1])) continue; shown.push([x0,y0,x1,y0+h]);
         L.forEach((s,i)=>text(s,q[0],y0+i*bh,mine?ink:soft,n.lab,mine?8:6)); if (tag){ g.save(); g.translate(q[0],y0+L.length*bh+1); g.scale(1.4,1.4); rmTag(g,n,0,0,n.lab); g.restore(); } }
       if (!rm.big) ldHud(g, text, ink, soft, acc, bg, FONT);
@@ -13050,7 +13073,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const m=ldMapAt(); $('#roam-view').classList.toggle('big-map', !!rm.big); rmMapBtn(m); if (!m.off){
       g.globalAlpha=m.big?.97:.9; g.fillStyle=rmCol('var(--surface)'); g.beginPath(); g.roundRect(m.x,m.y,m.w,m.h,10); g.fill(); g.globalAlpha=1; g.strokeStyle=rmCol('var(--line)'); g.lineWidth=1; g.stroke();
       const p=6, s=(m.w-2*p)/land.N, X=x=>m.x+p+x/LT*s, Y=y=>m.y+p+y/LT*s; g.drawImage(land.mini,m.x+p,m.y+p,m.w-2*p,m.h-2*p);
-      const r=m.big?3:1.3; for (const n of rm.nodes.values()) if (land.met.has(String(n.t.id))){ g.fillStyle=rmCol(rmHue(n.t)); g.beginPath(); g.arc(X(n.x),Y(n.y),r,0,6.2832); g.fill(); }
+      const r=m.big?3:1.3; for (const n of rm.nodes.values()) if (land.met.has(String(n.t.id))){ g.fillStyle=rmCol(rmHue(n.t)); rmShape(g,n.t,X(n.x),Y(n.y),r*(isProject(n.t)?2:1)); g.fill(); }
       if (m.big){ g.font='700 10.5px '+FONT; for (const i of land.found){ const q=land.places[i]; if (q) text(q.name,X(q.x*LT),Y((q.y-q.R*.7)*LT)-6,ink,.9); } }
       const x=X(me.x), y=Y(me.y), z=m.big?5:3; g.globalAlpha=.3; g.fillStyle=ink; if (rmMode==='deep'){ g.beginPath(); g.moveTo(x,y); g.arc(x,y,m.big?34:18,rm.ang-.55,rm.ang+.55); g.fill(); } g.globalAlpha=1; g.fillStyle=ink; g.strokeStyle=bg; g.lineWidth=1.5; g.beginPath(); g.roundRect(x-z,y-z,z*2,z*2,1.5); g.stroke(); g.fill();
     }
@@ -23229,6 +23252,16 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const head=(x0?._head ?? x?.textContent ?? '').trim(), more=String(it._more||'').trim(); return more && more!==head ? head+'\n'+more : head;
   }
   const tlCopyItem = it => ({ label:'⧉ Copy this entry', fn:()=>navigator.clipboard.writeText(tlEntryText(it).trim()).then(()=>selToast('Copied'), ()=>selToast('Could not copy')) });
+  // Right-click on what folds (a project card, a project's note, a subnote, a timeline entry): its menu has Fold or
+  // Unfold as the second row, which presses its own ▸ / ▾.
+  let foldCtx=null;
+  window.addEventListener('contextmenu', e=>{
+    foldCtx=null; if (e.target.closest?.('textarea, input')) return;
+    const el=e.target.closest?.('.card, .pj-row, .n-sub, .ptl-item, .proj-panel:not(.proj-full)'); if (!el || el.matches('.card')) return;
+    const b=el.querySelector(el.matches('.proj-panel') ? '.pfoldbtn' : '.pn-fold, .n-sub-fold, .ptl-fold');
+    if (!b || !b.textContent || b.style.visibility==='hidden') return;
+    const shut=b.textContent==='▸'; foldCtx={ label:shut ? 'Unfold' : 'Fold', icon:shut ? '▾' : '▴', fn:()=>b.click() }; setTimeout(()=>{ foldCtx=null; }, 0);
+  }, true);
   window.addEventListener('contextmenu', e=>{
     const it=e.target.closest?.(TL_ENTRY); if (!it) return;   // a card passes its right-click on to its head: the item stays
     tlCtx=null; if (e.target.closest('textarea, input')) return;
@@ -27081,6 +27114,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       return;
     }
     ctxNextPos=null;
+    if (foldCtx){ items=[...items.slice(0,1), foldCtx, ...items.slice(1)]; foldCtx=null; }
     if (tlCtx){ items=[...(items.some(i=>i.label==='Copy text') ? tlCtx.slice(0, 1) : tlCtx), ...items]; tlCtx=null; }
     closeCtxSub();
     openCtxPanel(ctx, x, y, items);
