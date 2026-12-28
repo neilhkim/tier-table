@@ -20988,6 +20988,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const cap=el('pidle-cap'), cols=el('pidle-cols'), agoOf=o=>{ const g=o.d===0 ? 'today' : o.d===1 ? '1 day' : o.d+' days'; return o.a ? g : 'nothing yet · made '+(o.d ? g+' ago' : g); };
     const say=(o, lead)=>cap.replaceChildren(...(lead ? [el('pidle-n', 'Longest:')] : []), el('pidle-nm', o.p.name), el('pidle-n', agoOf(o)));
     say(rows[0], true); box.append(cap, cols); cols.onpointerleave=()=>say(rows[0], true);
+    // a plain mouse wheel goes sideways through the columns; at either end it scrolls the side column again
+    cols.addEventListener('wheel', e=>{ if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX)>=Math.abs(e.deltaY)) return;
+      if (e.deltaY>0 ? cols.scrollLeft+cols.clientWidth>=cols.scrollWidth-1 : cols.scrollLeft<=0) return;
+      e.preventDefault(); e.stopPropagation(); cols.scrollLeft+=e.deltaY*(e.deltaMode===1 ? 34 : 1); }, { passive:false });
     for (const o of rows){
       const b=document.createElement('button'), plot=el('pidle-plot'), bar=el('pidle-bar'), on=()=>say(o);
       b.type='button'; b.className='pidle-row'+(o.a ? '' : ' never'); b.dataset.project=o.p.name; b.setAttribute('aria-label', o.p.name+', '+agoOf(o)); b.style.setProperty('--c', projectColorCss(o.p.color)||'var(--accent)');
