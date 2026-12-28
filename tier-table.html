@@ -721,13 +721,13 @@
     border-radius:6px; font:700 11px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:0; text-transform:none; padding:4px 8px; }
   .proj-rows .vf.pcols-seg button:hover{ color:var(--ink); }
   .proj-rows .vf.pcols-seg button.on{ background:var(--v-proj); border-color:transparent; color:#1b1b1b; }
-  /* right rail: search every live ticket and drag one into any panel */
+  /* right rail: charts of the projects shown */
   .proj-side{ flex:0 0 auto; width:var(--side-w, min(280px,26vw)); display:flex; flex-direction:column; gap:8px; position:sticky; top:0; max-height:calc(100vh - 90px); }
   /* drag the left edge to change the column's width (touch: press and hold, then drag) */
   .proj-side-grip{ position:absolute; left:-7px; top:0; bottom:0; width:12px; cursor:col-resize; z-index:3; touch-action:pan-y; }
   .proj-side-grip::after{ content:''; position:absolute; left:5px; top:30%; bottom:30%; width:2px; border-radius:2px; background:var(--line); opacity:0; transition:opacity .15s; }
   .proj-side-grip:hover::after, .proj-side-grip.on::after{ opacity:1; background:var(--accent); }
-  .proj-side .proj-results{ flex:0 1 auto; max-height:40%; }
+  .proj-side.dragover{ outline:2px dashed var(--accent); outline-offset:4px; border-radius:8px; }   /* a ticket let go here leaves its project */
   /* every project shown, one row each: its name over a bar on one time axis (drawProjChart) */
   .proj-ch{ flex:0 0 auto; container-type:inline-size; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:thin; }
   .pch-in{ position:relative; min-width:100%; padding-top:18px; overflow-x:clip; }
@@ -779,20 +779,7 @@
   .side-fold-h:hover{ opacity:.85; }
   .side-car{ display:inline-block; width:1.1em; opacity:.7; }
   .proj-side h4{ margin:0; font:800 12px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
-  #proj-search{ width:100%; padding:9px 11px; background:var(--surface-2); border:1px solid var(--line); border-radius:9px; color:var(--ink); font-size:13px; line-height:1; outline:none; }
-  #proj-search:focus{ border-color:var(--accent); }
-  .proj-results{ background:var(--row-bg); border:1px solid var(--line-2); border-radius:12px; padding:6px 8px; display:flex; flex-direction:column; gap:3px; overflow-y:auto; flex:1 1 auto; }
-  .proj-results.dragover{ border-color:var(--accent); background:rgba(240,198,116,.08); }
-  .proj-hit{ display:flex; align-items:center; gap:7px; background:var(--surface-2); border:1px solid var(--line-2); border-left:4px solid var(--tier-BL); border-radius:8px; padding:2px 6px 2px 8px; min-height:24px; box-sizing:border-box; cursor:grab; }
-  .proj-hit.dragging{ opacity:.4; }
-  .proj-hit .t1{ flex:1; min-width:0; font-size:12px; line-height:1.15; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .proj-hit .t2{ flex:0 0 auto; font:700 8.5px/1 ui-monospace,monospace; color:var(--muted); }
-  /* the file-it-somewhere button: a drag needs a visible column to aim at, this doesn't */
-  .proj-hit-add{ flex:0 0 auto; cursor:pointer; width:18px; height:18px; display:grid; place-items:center;
-    font-weight:800; font-size:14px; line-height:1; color:var(--ink-soft); background:rgba(128,128,128,.14);
-    border:1px solid var(--line-2); border-radius:6px; padding:0; }
-  .proj-hit-add:hover{ color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
-  /* on mobile the search rail drops below the panels instead of squeezing them */
+  /* on mobile the side column drops below the panels instead of squeezing them */
   @media (max-width:700px), (hover:none) and (pointer:coarse){
     #proj{ flex-direction:column; }
     /* a phone: ONE thing scrolls up and down, the page (the board). The strip is as tall as its
@@ -808,7 +795,6 @@
     #proj .proj-done-list, #proj .proj-side-tl{ max-height:none; overflow-y:visible; }
     .proj-side{ width:100%; position:static; max-height:none; }
     .proj-side-grip{ display:none; }
-    .proj-results{ max-height:40vh; }
   }
   .proj-topbar{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:0 0 auto; }
   /* one short row: every control in it kept to the height of a line of small text */
@@ -2659,10 +2645,6 @@
   .sl-rail-col{ flex:0 0 auto; width:calc(190px * var(--scale)); align-self:stretch; min-height:0; }
   .sl-rail-col .sl-rail-body{ flex:1 1 auto; min-height:0; }
   /* in the Matrix side and the Projects rail */
-  .sl-rail-side .sl-rail-body{ max-height:200px; gap:3px; }
-  .sl-rail-side .sl-rail-item{ padding:3px 8px; gap:6px; border-radius:8px; }
-  .sl-rail-side .sl-rail-item .t1{ font-size:12px; line-height:1.15; }
-  .sl-rail-side .sl-rail-item .mini{ padding:2px 5px; font-size:8.5px; }
   .sl-rail-item.dragging{ opacity:.35; }
 
   /* ── short list view ── */
@@ -5196,7 +5178,7 @@
      The row-shaped listings do not all establish a containing block of their own — without
      this the overlay would escape to the nearest positioned ancestor and cover the view. */
   .nv-item.found-flash, .race-lane.found-flash, .sl-item.found-flash,
-  .proj-hit.found-flash, .jr-item.found-flash{ position:relative; }
+  .jr-item.found-flash{ position:relative; }
 
   /* notes */
   .notes-head{ display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
@@ -21060,18 +21042,15 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   };
   window.addEventListener('pointerdown', e=>{ if(!padd.hidden && !padd.contains(e.target)) closeProjAdd(); }, true);
 
-  let projQuery='';
-  // Right rail: on top, search across every live ticket and drag one straight into a panel
-  // (or drag a project's ticket out onto it); below, how long each project
-  // shown has been left (drawProjIdle) and a chart of them all (drawProjChart); then the Short List.
+  // Right rail: how long each project shown has been left (drawProjIdle) and a chart of them all (drawProjChart).
   // the side column can be folded all the way in (kept per device)
   let projSideShut=false;
   try{ projSideShut=localStorage.getItem('tier-table-proj-side-shut')==='1'; }catch(_){ }
   // Projects side column: each part folds on a click of its heading (▾ open, ▸ folded).
-  // The folded ones are kept per device, e.g. {"tickets","chart"}. All but the chart of all projects start folded.
+  // The folded ones are kept per device, e.g. {"idle"}. Longest without action starts folded.
   // Folds saved under the older keys, from when Longest without action did not start folded, are kept,
   // and that part is folded once.
-  let projSideFolds=new Set(['tickets','shortlist','idle']);
+  let projSideFolds=new Set(['idle']);
   try{
     const kept=k=>{ const v=JSON.parse(localStorage.getItem('tier-table-proj-side-'+k)); return Array.isArray(v) ? v : null; };
     const v=kept('folds4'), v3=kept('folds3'), v2=kept('folds2');
@@ -21098,23 +21077,6 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     shut.title='Fold this side column away';
     shut.onclick=()=>{ projSideShut=true; try{ localStorage.setItem('tier-table-proj-side-shut','1'); }catch(_){ } renderProjects(); };
     side.append(shut);
-    const h=document.createElement('h4'); h.textContent='Existing Tickets';
-    const search=document.createElement('input'); search.id='proj-search';
-    search.placeholder='Search live tickets…'; search.value=projQuery;
-    search.oninput=()=>{ projQuery=search.value; renderProjResults(results); };
-    const results=document.createElement('div'); results.className='proj-results'; results.id='proj-results';
-    // dropping a card here is the inverse of dragging one into a panel: it releases the
-    // ticket from its project (the ticket itself is untouched).
-    results.addEventListener('dragover', e=>{ e.preventDefault(); e.dataTransfer.dropEffect='move'; results.classList.add('dragover'); });
-    results.addEventListener('dragleave', e=>{ if(!results.contains(e.relatedTarget)) results.classList.remove('dragover'); });
-    results.addEventListener('drop', e=>{
-      e.preventDefault(); results.classList.remove('dragover');
-      const id=e.dataTransfer.getData('text/proj-remove'); if(!id) return;
-      const t=findTask(id); if(!t || !t.project) return;
-      t.history.push({type:'tag',t:now(),label:'Removed from project "'+t.project+'"'});
-      t.project=null; t.projectOrder=null;
-      touch(t); render();
-    });
     // the two charts of the projects shown; they scroll together
     const tl=document.createElement('div'); tl.className='proj-side-tl';
     const chH=document.createElement('h4'); chH.textContent=projIdeas ? 'All ideas' : 'All projects';
@@ -21154,12 +21116,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
     });
     side.append(grip);
-    sideFold(h, 'tickets', [search, results]);
-    const sl=buildShortlistRail({ cls:'sl-rail-side', rerender:()=>renderProjects() });
-    const slHead=sl.querySelector('.sl-rail-head'), slBody=sl.querySelector('.sl-rail-body');
-    if (slHead && slBody) sideFold(slHead, 'shortlist', [slBody]);
-    side.append(h, search, results, tl, sl);
-    renderProjResults(results);   // fill now — it need not be in the document yet
+    side.append(tl);
     return side;
   }
   // the project whose row stands out in the side column's chart (kept per device)
@@ -21342,43 +21299,6 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (!panels.some(el=>el.dataset.project===projSideName)) projSideName=panels[0]?.dataset.project || null;
     for (const el of panels) el.classList.toggle('side-on', el.dataset.project===projSideName);
     for (const el of document.querySelectorAll('#proj .pch-row')) el.classList.toggle('on', el.dataset.project===projSideName);
-  }
-  function renderProjResults(box){
-    box = box || $('#proj-results'); if(!box) return;
-    box.innerHTML='';
-    const q=projQuery.trim().toLowerCase();
-    // Reference notes are not project work and cannot be filed into a column, so they stay out of
-    // the rail — the same rule projectMembers() already applies.
-    const hits=tasks
-      .filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t))
-      .filter(t=>!q || fuzzyHas(t.text, q) || fuzzyHas(t.project, q))
-      .sort((a,b)=>a.order-b.order);
-    if (!hits.length){ box.innerHTML='<div class="sl-empty">No matching tickets.</div>'; return; }
-    for (const t of hits.slice(0,120)){
-      const row=document.createElement('div'); row.className='proj-hit'; row.draggable=true; row.dataset.id=t.id;
-      row.style.borderLeftColor=tierVar(t.tier);
-      const t1=document.createElement('span'); t1.className='t1'; t1.textContent=t.text||'(untitled)'; t1.title=t.text||'';
-      const t2=document.createElement('span'); t2.className='t2'; t2.textContent=t.project?'▤':(t.tier||'BL');
-      if (t.project) t2.title='Already in “'+t.project+'”';
-      // Dragging a row into a column is the mouse gesture; this is the one that works
-      // everywhere, including a phone where there is no column on screen to drag to.
-      const add=document.createElement('button'); add.className='proj-hit-add'; add.textContent='+';
-      add.title = t.project ? 'Move “'+(t.text||'untitled')+'” to another project' : 'Add this ticket to a project';
-      add.addEventListener('pointerdown', e=>e.stopPropagation());
-      add.onclick=e=>{
-        e.stopPropagation(); e.preventDefault();
-        const r=add.getBoundingClientRect();
-        openProjectMenu(t, r.left, r.bottom+4, ()=>renderProjects());
-      };
-      row.append(t1,t2,add);
-      row.addEventListener('dragstart', e=>{ row.classList.add('dragging'); e.dataTransfer.effectAllowed='copy'; e.dataTransfer.setData('text/proj-add', String(t.id)); });
-      row.addEventListener('dragend', ()=>row.classList.remove('dragging'));
-      row.addEventListener('dblclick', ()=>openDetail(t));
-      row.addEventListener('contextmenu', e=>{ e.preventDefault(); openTicketMenu(t, e.clientX, e.clientY, ()=>renderProjects()); });
-      // the side calendar sits next to this list; on the first fill the list is not in the page yet
-      attachCalHover(row, t.createdAt, box.parentElement?.querySelector('#proj-cal') || $('#proj-cal'), false, 'Created');
-      box.append(row);
-    }
   }
   // Definition-of-done pads are folded away by default unless there is something in them —
   // view state only, deliberately not saved: it is chrome, not a fact about the project.
@@ -21878,7 +21798,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     else if (projSideShut){
       // the side column folded all the way in: only a thin strip to bring it back
       const tab=document.createElement('button'); tab.type='button'; tab.className='proj-side-tab'; tab.textContent='«';
-      tab.title='Show the side column (existing tickets, charts of all the projects shown, Short List)';
+      tab.title='Show the side column (charts of all the projects shown)';
       tab.onclick=()=>{ projSideShut=false; try{ localStorage.setItem('tier-table-proj-side-shut','0'); }catch(_){ } renderProjects(); };
       root.append(wrap, tab);
     } else root.append(wrap, buildProjSide());
@@ -22015,7 +21935,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
 
     if (!projects.length){
       const e=document.createElement('div'); e.className='race-empty';
-      e.textContent=ideas ? 'No ideas yet. Use “+ New idea” to work out a project here: it stays out of your projects, and its tickets off the table, until you press “Start project” on it.' : 'No projects yet — use “+ New project”, then drag a ticket in from the right (or right-click a ticket ▸ Project).';
+      e.textContent=ideas ? 'No ideas yet. Use “+ New idea” to work out a project here: it stays out of your projects, and its tickets off the table, until you press “Start project” on it.' : 'No projects yet — use “+ New project”, then right-click its header ▸ Add tickets, or right-click a ticket ▸ Assign project.';
       wrap.append(e);
       return;
     }
@@ -26229,13 +26149,12 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     if (v==='tags') return tagsPoolFor(tagsSelected);
     return tasks.filter(t=>passesFilter(t));   // board, tboard, em
   }
-  // What the view ALSO renders, off to the side. Short List and Projects each carry a rail of
-  // every live ticket — "Existing Tickets" and the search results pane — so a ticket that is
-  // not in the sequence or filed into a column is still on screen, and jumping to another view
-  // to show it would be throwing away the view you were working in. These rails ignore the
-  // toolbar filters, because they are their own listing with their own search box.
+  // What the view ALSO renders, off to the side. The Short List carries a list of every live
+  // ticket, so one that is not in the sequence is still on screen, and jumping to another view
+  // to show it would be throwing away the view you were working in. That list ignores the
+  // toolbar filters, because it has its own search box.
   function findPoolSide(v){
-    if (v==='sl' || v==='proj') return tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t));
+    if (v==='sl') return tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t));
     // A note hidden only by this view's own Work/Home scope is still this view's note — the
     // scope is a filter you set, not a statement that the note belongs elsewhere. Picking it
     // widens the scope rather than sending you to the Graph (or back to the list).
@@ -26542,13 +26461,11 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const host={ board:'#rows', tboard:'#rows', em:'#em', sl:'#sl', race:'#race', proj:'#proj', notes:'#notes-view', sorts:'#sorts-view' }[v] || '#rows';
     const at = () => document.querySelector(host+' [data-id="'+cssEscape(String(rec.id))+'"]');
     let node=at();
-    // Not in the main area, but this view carries a rail of every live ticket — Projects'
-    // "Existing Tickets" and the Short List's results pane. Both are searchable, so a standing
-    // query can be hiding the very row we are trying to point at: clear it, re-render the rail,
-    // and the row is there. Better than bouncing the user into a view they did not ask for.
-    if (!node && (v==='proj' || v==='sl') && findHas(findPoolSide(v), rec)){
-      if (v==='proj'){ projQuery=''; const box=$('#proj-results'); if(box){ const f=$('#proj-search'); if(f) f.value=''; renderProjResults(box); } }
-      else           { slQuery='';   const f=$('#sl-search'); if(f) f.value='';   renderSLResults(); }
+    // Not in the main area, but the Short List carries a list of every live ticket, with a search:
+    // a standing query can be hiding the very row we are trying to point at. Clear it, draw the
+    // list again, and the row is there. Better than bouncing the user into a view they did not ask for.
+    if (!node && v==='sl' && findHas(findPoolSide(v), rec)){
+      slQuery=''; const f=$('#sl-search'); if(f) f.value=''; renderSLResults();
       node=at();
     }
     if (!node){ openDetail(rec); return; }
@@ -30633,16 +30550,13 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
 
   let dropTarget=null;
   function updateDrop(x,y){
-    document.querySelectorAll('.row.dragover,.em-box.dragover,.proj-panel.dragover,.proj-results.dragover').forEach(r=>r.classList.remove('dragover'));
+    document.querySelectorAll('.row.dragover,.em-box.dragover,.proj-panel.dragover,.proj-side.dragover').forEach(r=>r.classList.remove('dragover'));
     // REMNANT: a kanban branch here mapped the drop onto a .kcol column's kanbanStage.
     // REMNANT: this branch used to compute free x/y coordinates for the project canvas.
     // Projects are columns now, so a drop is a column plus a rank in it — the same shape as a
     // tier drop on the transposed board, marker included.
     if (view==='proj'){
       const el=document.elementFromPoint(x,y);
-      // dropping onto the search rail releases the ticket from its project
-      const rail=el?.closest?.('.proj-results');
-      if (rail){ ins.style.display='none'; rail.classList.add('dragover'); dropTarget={ projRemove:true }; return; }
       // Anywhere on the panel counts as that project — a column's ticket list can be short,
       // and on a phone the header and notes pad take up most of it. Landing on the header is
       // unmistakably "put it in this project", so it should not read as a miss.
@@ -30655,9 +30569,9 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       }
       if (!panel){
         ins.style.display='none'; dropTarget=null;
-        // outside every panel: a project's ticket leaves its project (the rail lights up to say so)
+        // outside every panel: a project's ticket leaves its project (the side column lights up to say so)
         if (drag?.task?.project && !el?.closest?.('#proj .proj-topbar, #pcard-pop')){
-          document.querySelector('#proj .proj-results')?.classList.add('dragover');
+          document.querySelector('#proj .proj-side')?.classList.add('dragover');
           dropTarget={ projRemove:true };
         }
         return;
@@ -30728,7 +30642,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     ins.style.left=markX+'px'; ins.style.top=(tr.top+6)+'px'; ins.style.height=(tr.height-12)+'px';
   }
   function commitDrop(){
-    document.querySelectorAll('.row.dragover,.em-box.dragover,.proj-panel.dragover,.proj-results.dragover').forEach(r=>r.classList.remove('dragover'));
+    document.querySelectorAll('.row.dragover,.em-box.dragover,.proj-panel.dragover,.proj-side.dragover').forEach(r=>r.classList.remove('dragover'));
     if (!dropTarget) return;
     const t=drag.task;
     if (dropTarget.projRemove){
