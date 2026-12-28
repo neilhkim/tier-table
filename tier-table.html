@@ -21063,7 +21063,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // the same move backwards. p.origin is kept as provenance — it records the tier the ticket
   // came off, which is where a demoted project lands again.
   // Resolves to true once converted, false when nothing changed.
-  async function ticketToProject(t){
+  // idea: it becomes a project idea, off the table until it is started
+  async function ticketToProject(t, idea){
     if (!t || isNote(t) || isProject(t)) return false;  // a note is not work; a project already is one
     const base=(t.text||'').trim();
     if (!base){ askNotice('Give the ticket a title first — its title becomes the project name.'); return false; }
@@ -21076,8 +21077,9 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const deeper=below.length-kids.length;
     const mother = t.parentId!=null ? findTask(t.parentId) : null;
     const ok = await askConfirm(
-      'Turn "'+(base.length>52?base.slice(0,52)+'…':base)+'" into a project?',
+      'Turn "'+(base.length>52?base.slice(0,52)+'…':base)+'" into a project'+(idea ? ' idea' : '')+'?',
       (name!==base ? 'A project called “'+base+'” already exists, so this one is created as “'+name+'”. ' : '')
+      + (idea ? 'It goes among the ideas in the Projects view, and stays off the table until you start it. ' : '')
       + 'The ticket is not consumed: it becomes the project’s own ticket, keeping its notes, brainstorm, tags, marker and history. It stops appearing on the board and in every other view — from now on it is drawn only as its column, and you open it by clicking that column’s name.'
       + (kids.length ? ' Its '+kids.length+' daughter'+(kids.length>1?'s become the project’s first tickets, and stay its daughters.':' becomes the project’s first ticket, and stays its daughter.') : '')
       + (deeper ? (deeper>1 ? ' The '+deeper+' tickets' : ' One more ticket')+' below '+(kids.length>1?'them':'her')+' join'+(deeper>1?'':'s')+' the project too, with '+(deeper>1?'their':'its')+' links kept.' : '')
@@ -21086,8 +21088,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       + ' You can turn it back into an ordinary ticket at any time.');
     if (!ok) return false;
 
-    const p=newProject(name);
-    p.ticketId=t.id;
+    const p=newProject(name); if (idea){ p.idea=true; projCollapsed[name]=true; }
+    p.ticketId=t.id; p.due=normYmd(t.due); projImpNew.add(p);
     p.category=t.category||null;
     p.progress=snapPct(t.progress);
     // provenance only — nothing here is needed to rebuild the ticket, since the ticket itself
@@ -21102,7 +21104,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     t.tier=null;
     // a Someday ticket leaves that list: a project lives in `tasks` like every other ticket
     if (inSomeday(t)){ someday=someday.filter(x=>x!==t); tasks.push(t); }
-    t.history.push({type:'tag',t:now(),label:'Became project "'+name+'"'});
+    t.history.push({type:'tag',t:now(),label:'Became project '+(idea ? 'idea ' : '')+'"'+name+'"'});
     touch(t);
 
     let ord=1000;
@@ -21115,25 +21117,28 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (editing && editing.id===t.id){ detail.hidden=true; editing=null; }
     shortlist=shortlist.filter(id=>id!==t.id);
     graphPos.delete(t.id);
-    save(); setView('proj');
+    save(); showProjectInProjects(name);
     return true;
   }
-  // project → ticket. The mirror image: the column disappears and the ticket it was standing
-  // for goes back on the board, with its members hung under it as daughters (their own internal
-  // parent links are kept — only the roots hang off the mother).
+  // project or idea → ticket. The mirror image: the column disappears and the ticket it was standing
+  // for goes back on the board. Only for one without tickets of its own, open, put off or completed.
   async function projectToTicket(name){
     const p=findProject(name); if(!p) return;
     ensureProjectTickets();
     const t=projectTicketOf(p); if(!t) return;
-    const members=projectMembers(name).sort(byProjOrder);
+    const open=[...projectMembers(name), ...someday.filter(x=>(x.project||null)===name)].filter(x=>!isNote(x)).length, done=projectCompleted(name).length, what=p.idea ? 'idea' : 'project';
+    if (open || done){ askNotice('“'+name+'” has '+[open && open+' open', done && done+' completed'].filter(Boolean).join(' and ')+' ticket'+(open+done===1 ? '' : 's')+'. Only '+(p.idea ? 'an idea' : 'a project')+' without tickets can be turned into a ticket.'+(open && !done ? ' Move or delete them first.' : '')); return; }
+    const members=projectMembers(name).sort(byProjOrder);   // only notes are left
     const o=p.origin||null;
     const ok=await askConfirm(
-      'Turn project "'+(name.length>52?name.slice(0,52)+'…':name)+'" back into a ticket?',
+      'Turn '+what+' "'+(name.length>52?name.slice(0,52)+'…':name)+'" back into a ticket?',
       'The column disappears and the project’s own ticket becomes an ordinary one, back on the board with everything already on it.'
-      + (members.length ? ' Its '+members.length+' ticket'+(members.length>1?'s become daughters':' becomes a daughter')+' of it, and the whole family lands on one tier.' : '')
+      + (members.length ? ' Its '+members.length+' temp note'+(members.length>1?'s are':' is')+' linked to it.' : '')
       + ' The project’s note pad and definition of done are appended to its brainstorm.'
       + (pjNotesOf(name).length ? ' Its '+pjNotesOf(name).length+' project note'+(pjNotesOf(name).length>1?'s become Temp notes':' becomes a Temp note')+'.' : ''));
     if (!ok) return;
+    if (findProject(name)!==p) return;
+    trackKeepProject(t, name);
     // a PJ note has no panel to live in once the project is a ticket, so it is released as a temp note
     for (const n of pjNotesOf(name)){ n.kind='note'; n.project=null; n.projectOrder=null; n.history.push({type:'tag',t:now(),label:'Project "'+name+'" became a ticket — turned into a Temp note (TN)'}); touch(n); }
 
@@ -21144,7 +21149,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     t.brain=brainBits.join('\n\n');
     t.kind='task';
     t.category=p.category||null;
-    t.progress=snapPct(p.progress);
+    t.progress=snapPct(p.progress); t.due=normYmd(p.due);
     // back to the tier it was promoted off, or the backlog if it never was a board ticket
     t.tier = o ? (o.tier??null) : null;
     t.order = orderForInsert(displayKeyFor(t.tier), null);
@@ -21162,7 +21167,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       touch(m);
     }
     projects=projects.filter(x=>x.name!==name);
-    delete projCollapsed[name];
+    for (const x of [...tasks, ...someday, ...forgotten]) if ((x.project||null)===name){ x.project=null; x.projectOrder=null; }   // its Reference notes, and what was forgotten of it
+    delete projCollapsed[name]; if (projFilter===name) projFilter=null; closeProjCardPop();
     moveFamilyToTier(t, t.tier);                 // one family, one tier — same rule as anywhere
     save(); render(); openDetail(t);
   }
@@ -22456,7 +22462,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           { label:'All next actions / notes: copy, move, delete, revive', icon:'⇄', submenu:true, fn:()=>{ const { x, y }=ctxNextPos||{ x:e.clientX, y:e.clientY }; openCtxMenu(null, null, projBulkItems(name, x, y)); } },
           // the mirror of the ticket menu's "Turn into a project…"
           { label:'∞ Never forget', active:!!projectTicketOf(proj)?.forgetExempt, fn:()=>{ ensureProjectTickets(); const pt=projectTicketOf(proj); if (pt) setTicketField(pt, 'forgetExempt', !pt.forgetExempt, pt.forgetExempt ? 'May be forgotten' : 'Never forget'); } },
-          { label:'Turn back into a ticket…', fn:()=>projectToTicket(name) },
+          { label:'Turn into a ticket…', fn:()=>projectToTicket(name) },
           proj.idea ? { label:'▶ Start project', fn:()=>startProject(name) } : { label:'💡 Back to ideas…', fn:()=>projectToIdea(name) },
           ...(proj.idea ? [] : [{ label:'Complete project…', fn:()=>completeProject(name) }]),
           { label:proj.idea ? 'Delete idea' : 'Delete project', danger:true, fn:()=>deleteProject(name) },
@@ -27308,11 +27314,13 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       { mid:'tonote', label:'Turn into note ▸', fn:()=>openNoteTypeMenu(t,null,null,onAfter) },
     );
     if (isNote(t)) items.push({ mid:'totask', label:'Turn into a task', fn:after(()=>setTicketKind(t,'task')) });
-    if (!isNote(t)) items.push(
+    if (!isNote(t) && !isProject(t)) items.push(
       // A project is the ultimate mother ticket: promoting one ticket into it is the other
       // answer to "this is bigger than one thing to do".
       { mid:'toproject', label:'Turn into a project…', fn:()=>ticketToProject(t) },
+      { mid:'toidea', label:'💡 Turn into a project idea…', fn:()=>ticketToProject(t, true) },
     );
+    if (isProject(t)) items.push({ mid:'fromproject', label:'Turn into a ticket…', fn:()=>{ const p=projectOf(t); if (p) projectToTicket(p.name); } });
     // Completing a project is completing the column, not just the ticket standing for it —
     // completeTicket() would take the ticket and leave the column behind with nothing to open.
     // Routed through completeProject() from wherever the ticket is met (Race, the board, the
@@ -27397,7 +27405,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     ['category','Category'], ['effort','Effort'], ['willing','Willingness'],
     ['urgency','Urgency'], ['importance','Importance'], ['time','Time'], ['addnote','Add note'],
     ['tags','Tags'], ['never','Never forget'], ['tonote','Turn into note'],
-    ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['complete','Complete'], ['compyday','Complete yesterday'], ['timeline','Timeline'],
+    ['totask','Turn into a task (notes)'], ['toproject','Turn into a project'], ['toidea','Turn into a project idea'], ['fromproject','Turn into a ticket (projects)'], ['complete','Complete'], ['compyday','Complete yesterday'], ['timeline','Timeline'],
     ['forget','Forget'], ['someday','Send to Someday'], ['shortlist','Short list'], ['doon','Do on (date)'], ['due','Due (date)'], ['tojournal','Copy to Journal (notes)'], ['project','Assign project'], ['track','Track'],
     ['next','Next action (in a project)'], ['family','Family'], ['copyllm','Copy for LLM'], ['duplicate','Duplicate'], ['delete','Delete'],
   ];
@@ -33350,18 +33358,18 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       for (const k of kidsN) k.parent=null; fam.next.delete(n.key); renderFamily(); } });
     // the top ticket can grow into a project that holds the whole family
     if (!famIsPh(n) && n.parent==null && !isNote(n.t) && !isProject(n.t))
-      items.push({ label:'Turn into a project…', key:'j', fn:()=>famToProject(n.t.id) });
+      items.push({ label:'Turn into a project…', key:'j', fn:()=>famToProject(n.t.id) }, { label:'💡 Turn into a project idea…', fn:()=>famToProject(n.t.id, true) });
     openCtxMenu(ev.clientX, ev.clientY, items);
   }
   // Saves the draft (like Done), then converts. An open sheet saves first too, or its own Done
   // would later write the old project and tier back. On cancel, the sheet and editor reopen.
-  async function famToProject(id){
+  async function famToProject(id, idea){
     const focusId=fam.focusId;
     commitFamily();
     const sheetId = editing && !detail.hidden ? editing.id : null;
     if (sheetId!=null){ commitDetail(); if (editing) return; }   // a refused save keeps the sheet open
     const t=findTask(id);
-    if (!t || await ticketToProject(t)) return;
+    if (!t || await ticketToProject(t, idea)) return;
     const s=sheetId!=null ? findTask(sheetId) : null;
     if (s) openDetail(s);
     openFamily(findTask(focusId) || t);
@@ -42487,6 +42495,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
             shortlist=shortlist.filter(id=>!ids.has(String(id))); selClear(); save(); render(); selToast(k+' removed from the Short List'); } }
         : { label:'📋 Add to the Short List', key:'s', fn:()=>{ let k=0; for (const t of selTickets()) if (!shortlist.includes(t.id)){ shortlist.push(t.id); k++; } save(); render(); selToast(k+' added to the Short List'); } },
       { label:'▤ Turn each into a project…', fn:async ()=>{ const l=selTickets().filter(t=>!isNote(t) && !isProject(t)); selClear(); for (const t of l) await ticketToProject(t); } },
+      { label:'💡 Turn each into a project idea…', fn:async ()=>{ const l=selTickets().filter(t=>!isNote(t) && !isProject(t)); selClear(); for (const t of l) await ticketToProject(t, true); } },
       { label:'∞ Never forget'+mark(t=>t.forgetExempt), fn:()=>setField('Never forget','forgetExempt',true) },
       { label:'Allow forgetting again', fn:()=>setField('May be forgotten','forgetExempt',false) },
       { label:'💪 Mark hard-won'+mark(t=>t.hardWon), fn:()=>setField('Marked hard-won','hardWon',true) },
