@@ -11615,8 +11615,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       cap.querySelector('.rm-cap-m').textContent = !rm.rooms.length ? 'Carrying it. Put it down anywhere.' : !q ? 'Between rooms. Put down here, it goes back.' : q.key===rmRoomKey(t) ? 'Carrying it. Put it down anywhere, or in another room.' : 'Put it down to move it to '+q.label; }
   }
   // the title under a dot: two lines at most, measured once
-  function rmLines(g, n){
-    const max=150, w=s=>g.measureText(s).width, out=[]; let rest=n.s;
+  function rmLines(g, n, max=150){
+    const w=s=>g.measureText(s).width, out=[]; let rest=n.s;
     for (let l=0; l<2 && rest; l++){
       if (w(rest)<=max){ out.push(rest); rest=''; break; }
       let lo=1, hi=rest.length; while (lo<hi){ const m=(lo+hi+1)>>1; if (w(rest.slice(0,m)+(l?'…':''))<=max) lo=m; else hi=m-1; }
@@ -12473,10 +12473,10 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   }
   const ldGo=(x,y,n)=>{ rm.target=null; rm.tries=0; rm.path=ldPath(x,y); rm.pathTo=n||null; if (!rm.path.length){ rm.path=null; if (rmMode==='land') rm.target={ x, y }; } rm.stall=0; rmKick(); };
   // a place to stand by a ticket, on the side a0 if there is room there, with nothing between the two of you if possible
-  function ldBeside(n, a0=Math.PI, far=40){ const h=ldHouse(n.x,n.y); for (const r of far>40 ? [far,40] : [40]) for (const open of [true,false]) for (let i=0;i<16;i++){ const a=a0+(i%2?1:-1)*Math.ceil(i/2)*.4, x=n.x+Math.cos(a)*r, y=n.y+Math.sin(a)*r;
+  function ldBeside(n, a0=Math.PI, far=40){ const h=ldHouse(n.x,n.y); for (const r of far>40 ? [far,far*.76,40] : [40]) for (const open of [true,false]) for (let i=0;i<16;i++){ const a=a0+(i%2?1:-1)*Math.ceil(i/2)*.4, x=n.x+Math.cos(a)*r, y=n.y+Math.sin(a)*r;
       if (ldHouse(x,y)===h && !ldBlocked(land,x/LT,y/LT,.26) && (!open || ldClear(x/LT,y/LT,n.x/LT,n.y/LT,.1))) return [x,y]; } return [n.x,n.y]; }
   // from Find: over land you fly there; in 3D you are simply put down beside it
-  function ldFly(n){ const [x,y]=ldBeside(n); rm.path=rm.hop=null; rm.keys.clear(); if (rmMode==='deep' || rmStill()){ Object.assign(rm.me,{ x, y, vx:0, vy:0 }); rm.eye=ldZ(x,y)+1.2; rm.ang=Math.atan2(n.y-y,n.x-x); rm.pitch=-.12; } else rm.target={ x, y, far:true }; rmKick(); }
+  function ldFly(n){ const [x,y]=rmMode==='deep' ? ldBeside(n, Math.PI, HT_D) : ldBeside(n); rm.path=rm.hop=null; rm.keys.clear(); if (rmMode==='deep' || rmStill()){ Object.assign(rm.me,{ x, y, vx:0, vy:0 }); rm.eye=ldZ(x,y)+1.2; rm.ang=Math.atan2(n.y-y,n.x-x); rm.pitch=-.12; } else rm.target={ x, y, far:true }; rmKick(); }
   function ldPut(n, cancel){
     if (cancel){ n.back=true; rmKick(); return; }
     let x=n.x, y=n.y; if (ldBlocked(land,x/LT,y/LT,.2) || ldHouse(x,y)!==ldHouse(rm.me.x,rm.me.y)){ x=rm.me.x; y=rm.me.y; }
@@ -12524,7 +12524,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     else if (rm.sd){ const [a,b]=rm.sd, S=LD_STEP, to=(p,w)=>Math.abs(w)<.01 ? p : (w>0 ? Math.ceil(p/S-.02) : Math.floor(p/S+.02))*S, rest=S-(rm.sl||0)%S; rm.sd=null; if (!wx && !wy && !rm.path && !rm.target) rm.snap=deep ? { x:me.x+a*rest, y:me.y+b*rest, end:t+120, v:V } : { x:to(me.x,a), y:to(me.y,b), end:t+120, v:V }; }
     if (rm.snap){ const q=rm.snap, a=q.x-me.x, b=q.y-me.y, d=Math.hypot(a,b); if (wx||wy||rm.path||rm.target||t>q.end||d<.05){ rm.snap=null; if (d<.05 && !ldBlocked(land,q.x/LT,q.y/LT,.24,true)){ me.x=rm.lx=q.x; me.y=rm.ly=q.y; } } else { const v=Math.min(q.v, d/Math.max(dt,.001)); wx=a/d*v; wy=b/d*v; } }
     if (!deep && rm.hold && rm.hold.live){ const [x,y]=ldUnder(rm.hold.x,rm.hold.y); rm.target={ x, y }; rm.path=null; }
-    if (rm.path && rm.pathTo && Math.hypot(rm.pathTo.x-me.x,rm.pathTo.y-me.y)<44 && ldHouse(me.x,me.y)===ldHouse(rm.pathTo.x,rm.pathTo.y)){ rm.path=null; stop=true; rm.faceTo=rm.pathTo; }
+    if (rm.path && rm.pathTo && Math.hypot(rm.pathTo.x-me.x,rm.pathTo.y-me.y)<(deep ? HT_D : 44) && ldHouse(me.x,me.y)===ldHouse(rm.pathTo.x,rm.pathTo.y)){ rm.path=null; stop=true; rm.faceTo=rm.pathTo; }
     const go=rm.path ? rm.path[0] : rm.target ? [rm.target.x,rm.target.y] : null;
     if (go && !wx && !wy){
       const ax=go[0]-me.x, ay=go[1]-me.y, d=Math.hypot(ax,ay), far=rm.target && rm.target.far, last=!rm.path || rm.path.length===1, V=far ? Math.min(5200,140+d*4.5) : Math.min(deep?320:460, last ? d/Math.max(dt,.001) : 1e9);
@@ -12534,7 +12534,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     } else if (deep && rm.faceTo && !wx && !wy){ const q=ldTurn(rm.ang,Math.atan2(rm.faceTo.y-me.y,rm.faceTo.x-me.x)); rm.ang+=q*ease(18); if (Math.abs(q)<.03) rm.faceTo=null; busy=true; }
     if (wx||wy) rm.faceTo=null;
     if (rm.atk?.n && !rm.hop && rm.atk.n!==rm.carry){ const A=rm.atk, n=A.n, ax=n.x-me.x, ay=n.y-me.y, d=Math.hypot(ax,ay)||1, a=t-A.t;   // a blow takes you a step in, and your eyes to the ticket
-      if (!A.did && !wx && !wy && d>60 && d<130){ const v=Math.min(900,(d-58)/Math.max(.016,(HT_AT-a)/1000)); wx=ax/d*v; wy=ay/d*v; }
+      if (!A.did && !wx && !wy && d>HT_D+3 && d<HT_R){ const v=Math.min(900,(d-HT_D)/Math.max(.016,(HT_AT-a)/1000)); wx=ax/d*v; wy=ay/d*v; }
       const q=Math.atan2(ldZ(n.x,n.y)+.62-(rm.eye||0), d/LT)-rm.pitch; if (a<160 && Math.abs(q)>.26) rm.pitch=lclamp(rm.pitch+(q-Math.sign(q)*.26)*ease(24),-.95,.75); }
     { const k=rm.target && rm.target.far && !stop ? ease(12) : 1; me.vx+=(wx-me.vx)*k; me.vy+=(wy-me.vy)*k; } const sp=Math.hypot(me.vx,me.vy), ox=me.x, oy=me.y;
     if (sp>2){
@@ -12572,7 +12572,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       const a=rm.asc[rm.asc.length-1]; if (rm.look0!=null && a){ if (wx||wy||rm.jz>0) rm.look0=null; else if (t-a.t<AS_UP+AS_STAR-250){ const p=ldAscAt(a,Math.min(t,a.t+AS_UP)), dx=p.x-me.x/LT, dy=p.y-me.y/LT, up=lclamp(Math.atan2(p.z+.6-(rm.eye||0),Math.hypot(dx,dy)||.1)-.04, Math.min(rm.look0,.75), .75); rm.pitch+=(up-rm.pitch)*ease(3.4); rm.ang+=ldTurn(rm.ang,Math.atan2(dy,dx))*ease(2.6); } }
     } else if (rm.look0!=null){ const q=rm.look0-rm.pitch; if (wx||wy||Math.abs(q)<.008) rm.look0=null; else { rm.pitch+=q*ease(3.6); busy=true; } }
     if (rm.atk){ const A=rm.atk, a=t-A.t; busy=true;
-      if (!A.did && a>=HT_AT){ A.did=true; if (A.n && rm.nodes.get(A.n.t.id)===A.n && Math.hypot(A.n.x-me.x,A.n.y-me.y)<118) ldStrike(A.n, A.k, t); }
+      if (!A.did && a>=HT_AT){ A.did=true; if (A.n && rm.nodes.get(A.n.t.id)===A.n && Math.hypot(A.n.x-me.x,A.n.y-me.y)<HT_R) ldStrike(A.n, A.k, t); }
       if (A.again && a>=A.next) ldHit(); else if (a>950) rm.atk=null; }
     if (rm.chips){ for (const c of rm.chips) if (!c.out && t-c.t>3000+c.v.length*34) c.out=t; rm.chips=rm.chips.filter(c=>!c.out || t-c.out<CH_OUT); if (rm.chips.length) busy=true; else rm.chips=null; }
     if (rm.bang && t-rm.bang.t>260) rm.bang=null;
@@ -12598,14 +12598,14 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       const dx=n.x-me.x, dy=n.y-me.y, d=n.d=Math.hypot(dx,dy), id=String(n.t.id), met=land.met.has(id), room=ldHouse(n.x,n.y)===hs; let see=0;
       if (n===rm.carry) see=1; else if (room || deep){ const r=(ldAt(land,land.F,n.x/LT,n.y/LT)>.55 ? 170 : 300)*(wood?.85:1); see=met && ldMask(n.x,n.y)>110 ? .9 : lclamp((r-d)/60,0,1); }
       n.see=see; if (n.hit){ if (t-n.hit.t>HT_L) n.hit=null; else busy=true; }
-      if (!rm.hop && see>.5 && room && d<100 && n!==rm.carry && rm.az-ldZ(n.x,n.y)<3.4 && ldSight(n)){ const q=deep ? (d>1 && (dx*fx+dy*fy)/d<.35 && d>34 ? 1e9 : d*(1.6-.6*(dx*fx+dy*fy)/(d||1))) : d; if (q<nd){ nd=q; near=n; } }
+      if (!rm.hop && see>.5 && room && d<(deep ? HT_R-15 : 100) && n!==rm.carry && rm.az-ldZ(n.x,n.y)<3.4 && ldSight(n)){ const q=deep ? (d>1 && (dx*fx+dy*fy)/d<.35 && d>34 ? 1e9 : d*(1.6-.6*(dx*fx+dy*fy)/(d||1))) : d; if (q<nd){ nd=q; near=n; } }
     }
     if (rm.carry) near=rm.carry;
     for (const n of rm.nodes.values()){
       const met=land.met.has(String(n.t.id)), want=(n===near||n===rm.hover&&n.see>.3 ? 1 : lclamp(((met?250:130)-n.d)/70,0,1)*.9)*(n.see>.3?1:0);
       for (const [f,w] of [['lab',want],['a',n.see]]) if (Math.abs(n[f]-w)>.01){ n[f]+=(w-n[f])*fade; busy=true; } else n[f]=w;
     }
-    if (near && near.d<92 && !rm.target?.far && !land.met.has(String(near.t.id))){
+    if (near && near.d<(deep ? HT_R-25 : 92) && !rm.target?.far && !land.met.has(String(near.t.id))){
       land.met.add(String(near.t.id)); land.saved=0; rm.capFor=0; if (!still) rm.puffs.push({ x:near.x, y:near.y, t:performance.now(), c:rmHue(near.t), ring:true }); busy=true;
       let left=0; for (const n of rm.nodes.values()) if (!land.met.has(String(n.t.id))) left++; if (!left) ldBanner('You have met everyone','“New island” hides them all again');
     }
@@ -12655,7 +12655,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // and is over in a blink. What stands in the way is leapt over, and a roof or a treetop will do to push off from.
   const ldLid=(x,y)=>{ const w=land, k=(y|0)*w.N+(x|0), i=w.hid[k], l=w.bk[k], g=ldAt(w,w.Z,x,y); let z=g; if (i>=0) z=Math.max(z, ldRoofZ(w.houses[i].roof,x,y)); if (l) for (const q of l) if (ldOver(q,x,y,.24)) z=Math.max(z, Math.min(ldTopOf(q,x,y), g+3.2)); return z; };
   function ldDart(n){
-    const me=rm.me, [x,y]=ldBeside(n, Math.atan2(me.y-n.y,me.x-n.x), 58); if (rm.chips) for (const c of rm.chips) c.out ||= performance.now();
+    const me=rm.me, [x,y]=ldBeside(n, Math.atan2(me.y-n.y,me.x-n.x), HT_D); if (rm.chips) for (const c of rm.chips) c.out ||= performance.now();
     rm.path=rm.target=rm.hold=rm.snap=rm.dash=rm.sd=rm.faceTo=rm.look0=rm.atk=null; rm.jump=0; rm.walked=true;
     if (rmStill()){ ldFly(n); return; }
     const dx=x-me.x, dy=y-me.y, L=Math.hypot(dx,dy)||1, D=L/LT, k=D<3.5 ? 1 : D<10 ? 2 : D<30 ? 3 : 4, P=[[me.x,me.y,rm.az]], side=rm.lean||1, wide=Math.min(1.5,D*.14);
@@ -12683,6 +12683,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   // ── hitting a ticket (3D) ── R: a right, a left, and a slash of the blade, in turn while you keep at it. The blow lands
   // almost with the key, and nothing waits for it: the ticket flashes, bends and flies back at once, and with every
   // blow it spits out something it knows: a date, a note, how long it has been left. Nothing about the ticket is changed.
+  const HT_D=94, HT_R=175;   // px: how far from a ticket a dash leaves you in 3D; how far a blow reaches
   const HT_UP=14, HT_AT=42, HT_L=800, CH_OUT=320;   // ms: the arm drawn back; from the key to the blow; the ticket's wobble; a piece of news falling away
   function ldHit(){
     if (!land || rmMode!=='deep' || rm.tilt<1 || rm.hop) return;
@@ -12725,7 +12726,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
     const base=(z,r)=>{ const X=v3n(v3x([0,1,0],z)), Y=v3x(z,X), c=Math.cos(r||0), s=Math.sin(r||0); return [X.map((v,i)=>v*c+Y[i]*s), Y.map((v,i)=>v*c-X[i]*s), z]; };
     if (A.k===2){ const s=ldSwing(a), W=v3x(s.n,s.d), Z=v3n(s.p.map((v,i)=>v-[.42,-.95,-.05][i]));
       put(M.S,cloth,s.p,...base(Z)); put(M.G,glove,s.p,s.n,s.d,W); put(M.E,LG.lit,s.p,s.n,s.d,W); put(M.B,[.9,.93,1],s.p,s.n,s.d,W,a>HT_UP&&a<100?2:1); return out; }
-    const d=A.n ? lclamp(Math.hypot(A.n.x-rm.me.x,A.n.y-rm.me.y)/LT-.42,.62,1.1) : .95, rest=[.66,-.86,.3], wind=[.5,-.44,.34], hit=[.05,-.13,d];
+    const d=A.n ? lclamp(Math.hypot(A.n.x-rm.me.x,A.n.y-rm.me.y)/LT-.42,.62,1.4) : .95, rest=[.66,-.86,.3], wind=[.5,-.44,.34], hit=[.05,-.13,d];
     const p=a<HT_UP ? v3m(rest,wind,1-Math.pow(1-a/HT_UP,2)) : a<HT_AT ? v3m(wind,hit,Math.pow((a-HT_UP)/(HT_AT-HT_UP),1.4)) : a<HT_AT+25 ? hit : v3m(hit,rest,(v=>v*v*(3-2*v))(lclamp((a-HT_AT-25)/(A.L-HT_AT-25),0,1)));
     const b=base(v3n(p.map((v,i)=>v-[.3,-.5,-.35][i])), -1.3*(1-lclamp((a-HT_UP)/(HT_AT-HT_UP),0,1))); put(M.S,cloth,p,...b); put(M.F,glove,p,...b); return out;
   }
@@ -12847,7 +12848,7 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
   function landDraw(){
     const { W, H, me }=rm, g=$('#roam-view .rm-cv').getContext('2d'), k=ldK(), FONT='ui-sans-serif, system-ui, sans-serif', bg=rmCol('var(--bg)'), ink=rmCol('var(--ink)'), soft=rmCol('var(--ink-soft)'), acc=rmCol('var(--accent)');
     ldGL(); g.setTransform(rm.d,0,0,rm.d,0,0); g.clearRect(0,0,W,H); if (rm.hop && rm.tilt>=1) ldRushDraw(g); g.lineJoin='round'; g.textBaseline='top'; g.textAlign='center';
-    const text=(s,x,y,c,a)=>{ g.globalAlpha=a*.85; g.strokeStyle=bg; g.lineWidth=3.5; g.strokeText(s,x,y); g.globalAlpha=a; g.fillStyle=c; g.fillText(s,x,y); };
+    const text=(s,x,y,c,a,w)=>{ g.globalAlpha=a*.85; g.strokeStyle=bg; g.lineWidth=w||3.5; g.strokeText(s,x,y); g.globalAlpha=a; g.fillStyle=c; g.fillText(s,x,y); };
     const lines=n=>{ g.font='600 12.5px '+FONT; return n.lines ||= rmLines(g,n); };
     if (rm.tilt<=0){
       const P=(x,y,up)=>rmScr(x,y,up), zr=Math.max(.62,Math.min(1.25,Math.pow(k,.7)));
@@ -12869,8 +12870,12 @@ void main(){ vec3 d=normalize(uF+uR*v.x*uP.x+uU*(v.y-uP.z)*uP.y); float y=max(d.
       if (rm.carry) dot(rm.carry);
       if (rm.wind?.length) ldWindDraw(g,P,ink);
     } else if (rm.tilt>=1){
-      for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>b.d-a.d)){
-        if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; const L=lines(n), y0=Math.max((rm.hudY||18)+50,q[1]-L.length*15.5-6-(n.t.project?20:0)); L.forEach((s,i)=>text(s,q[0],y0+i*15.5,n===rm.near?ink:soft,n.lab)); rmTag(g,n,q[0],y0+L.length*15.5+1,n.lab); }
+      // large, the closest first; one that would lie over another is left out
+      const shown=[], big=W<620 ? 25 : 27, bh=big*1.22, bw=Math.min(340,W*.76);
+      for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>(b===rm.near)-(a===rm.near) || a.d-b.d)){
+        if (n!==rm.near && !ldSight(n)) continue; const q=rmScr(n.x,n.y,1.22+(land.met.has(String(n.t.id))?0:.35)); if (!q || q[0]<-90 || q[0]>W+90) continue; g.font='700 '+big+'px '+FONT; if (n.bigOf!==n.s+bw){ n.bigOf=n.s+bw; n.big=rmLines(g,n,bw); n.bigW=Math.max(...n.big.map(s=>g.measureText(s).width),0); }
+        const L=n.big, tag=n.t.project ? 28 : 0, h=L.length*bh+tag, y0=Math.max((rm.hudY||18)+50,q[1]-h-6), x0=q[0]-n.bigW/2, x1=q[0]+n.bigW/2; if (shown.some(b=>x0<b[2] && x1>b[0] && y0<b[3] && y0+h>b[1])) continue; shown.push([x0,y0,x1,y0+h]);
+        L.forEach((s,i)=>text(s,q[0],y0+i*bh,n===rm.near?ink:soft,n.lab,6)); if (tag){ g.save(); g.translate(q[0],y0+L.length*bh+1); g.scale(1.4,1.4); rmTag(g,n,0,0,n.lab); g.restore(); } }
       { const now1=performance.now(), M=LG.vp, P3=(x,y,z)=>{ const q=M[3]*x+M[7]*z+M[11]*y+M[15]; return q<.12 ? null : [((M[0]*x+M[4]*z+M[8]*y+M[12])/q+1)*W/2,(1-(M[1]*x+M[5]*z+M[9]*y+M[13])/q)*H/2]; };
         for (const p of rm.rip||[]){ const u=lclamp((now1-p.t)/p.L,0,1), r=p.r*(1-(1-u)*(1-u)); if (now1<p.t) continue; g.globalAlpha=(1-u)*(p.w ? .5*Math.min(1,p.w) : .75); g.strokeStyle=ink; g.lineWidth=p.w ? 1+p.w*(1-u) : 1+4*(1-u); g.beginPath(); let pen=false; for (let i=0;i<=40;i++){ const a=i*.15708, x=p.x+Math.cos(a)*r, y=p.y+Math.sin(a)*r, gz=ldZ(x*LT,y*LT)+.04, q=p.w && gz>.05 ? null : P3(x,y,Math.abs(gz-p.z)<.7 && rm.az-gz<.5 ? gz : p.z); if (!q){ pen=false; continue; } if (pen) g.lineTo(q[0],q[1]); else g.moveTo(q[0],q[1]); pen=true; } g.stroke(); }
         for (const a of rm.asc||[]){ const u=(now1-a.t-AS_UP+160)/(AS_STAR+160); if (u<0 || u>1) continue; const p=ldAscAt(a,a.t+AS_UP), q=P3(p.x,p.y,p.z); if (!q) continue; const v=Math.sin(Math.PI*Math.pow(u,.6)), R=15*v; g.globalAlpha=Math.min(1,v*1.4); g.fillStyle=LG.light ? '#b98a2e' : '#fff6dd'; g.beginPath(); for (let i=0;i<8;i++){ const b=i*Math.PI/4+u*.5, r=i%2 ? R*.2 : R; g.lineTo(q[0]+Math.cos(b)*r,q[1]+Math.sin(b)*r); } g.closePath(); g.fill(); }
