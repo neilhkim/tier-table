@@ -3884,6 +3884,10 @@
      scrolls past a slider would move it); with a mouse there is a slider beside them too. */
   #settings .sheet{ padding-top:0; padding-bottom:10px; scrollbar-width:thin; scrollbar-color:color-mix(in srgb, var(--muted) 60%, transparent) transparent; }
   #settings h3{ position:sticky; top:0; z-index:2; margin:0; padding:14px 0 12px; background:var(--surface); }   /* the × stays in reach */
+  /* search: the sheet hangs from the top, so the box stays put while the list gets shorter */
+  #settings{ align-items:start; } #settings .sheet{ margin-top:6vh; }
+  #settings .pf-find{ order:0; flex:1 1 0; margin-left:6px; } #settings .pf-find input{ padding-right:10px; }
+  #settings .st-off{ display:none !important; }
   .st-sec > summary{ scroll-margin-top:56px; } .st-sec, .st-sub{ scroll-margin-top:56px; }
   .st-sec{ border-top:1px solid var(--line); }
   .st-sec > summary, .st-sub > summary{ cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; color:var(--ink); }
@@ -6287,7 +6291,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   <!-- settings modal -->
   <div id="settings" class="overlay" hidden>
     <div class="sheet">
-      <h3><span>Settings</span><span class="x" id="settings-x">×</span></h3>
+      <h3><span>Settings</span><span class="pf-find" role="search"><input id="st-q" type="search" placeholder="Search settings" title="Search settings  ( / )" aria-label="Search settings" autocomplete="off" spellcheck="false"></span><span class="x" id="settings-x">×</span></h3>
+      <div class="pf-none st-off" id="st-none" role="status"></div>
       <details class="st-sec" data-s="look" open><summary>Look</summary><div class="st-body">
       <div class="st-row"><label>Theme</label><div class="seg" id="theme-row"></div></div>
       <div class="st-row"><label for="st-gray">Muted colours</label><input type="checkbox" class="st-sw" id="st-gray" /></div>
@@ -11376,7 +11381,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   let rmSky0=null;   // the card you were in front of in the sky
   let rmNotes=false;   // Sky, Land and 3D show Reference notes instead of tickets
   let rmDay=null, rmWx='clear', rmWxAuto=true;   // 3D: the time of its day (0 to 1, 0 is midnight), the weather, and whether both are new at each visit
-  let rmSound=true;   // the whoosh of a dash to the next ticket and the thud of a blow, in 3D
+  let rmSound=false;   // the whoosh of a dash to the next ticket and the thud of a blow, in 3D; off until turned on
   const rmRN = () => rmNotes && rmMode!=='rooms';   // Rooms sorts by tier and project, so it keeps to tickets
   // the colour of a dot, a figure or a card's edge: the tier, or for a note its own colour or its category's
   // Three kinds of figure: a ticket, a note (Reference or Temp) and a project, which is the largest
@@ -11392,12 +11397,12 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (RM_LAYOUTS.some(l=>l[0]===o.layout)) rmLayout=o.layout;
     if (Number.isFinite(o.seed)) rmSeed=o.seed;
     if (RM_GAPS.includes(o.gap)) rmGap=o.gap;
-    rmWander=o.wander===true; if (['rooms','land','deep','sky'].includes(o.mode)) rmMode=o.mode; rmSky0=o.sky??null; rmNotes=o.notes===true; rmSound=o.snd!==false;
+    rmWander=o.wander===true; if (['rooms','land','deep','sky'].includes(o.mode)) rmMode=o.mode; rmSky0=o.sky??null; rmNotes=o.notes===true; rmSound=o.sound===true;
     if (o.day>=0 && o.day<1) rmDay=o.day; rmWxAuto=o.wxa!==false; if (/^(clear|cloudy|rain|storm|snow|fog)$/.test(o.wx)) rmWx=o.wx;
     if (o.zoom>=.2 && o.zoom<=1.8) rmZoom=o.zoom; }catch(_){ }
   let rmKeysOn=null;   // the list of keys: shown or hidden with ?, or as the width of the screen has it
   try{ const k=JSON.parse(localStorage.getItem(RM_KEY)||'{}').keys; if (typeof k==='boolean') rmKeysOn=k; }catch(_){ }
-  const rmSave=()=>{ try{ localStorage.setItem(RM_KEY, JSON.stringify({ layout:rmLayout, seed:rmSeed, zoom:+rmZoom.toFixed(3), gap:rmGap, wander:rmWander, mode:rmMode, sky:rm.skAt, notes:rmNotes, snd:rmSound, keys:rmKeysOn??undefined, day:rmDay==null ? undefined : +rmDay.toFixed(4), wx:rmWx, wxa:rmWxAuto })); }catch(_){ } };
+  const rmSave=()=>{ try{ localStorage.setItem(RM_KEY, JSON.stringify({ layout:rmLayout, seed:rmSeed, zoom:+rmZoom.toFixed(3), gap:rmGap, wander:rmWander, mode:rmMode, sky:rm.skAt, notes:rmNotes, sound:rmSound, keys:rmKeysOn??undefined, day:rmDay==null ? undefined : +rmDay.toFixed(4), wx:rmWx, wxa:rmWxAuto })); }catch(_){ } };
   const rm={ skAt:rmSky0, built:false, nodes:new Map(), rooms:[], rings:[], box:{x0:0,y0:0,x1:0,y1:0}, me:{x:0,y:0,vx:0,vy:0}, cam:{x:0,y:0},
     keys:new Set(), fast:false, target:null, hold:null, near:null, hover:null, seen:new Set(), trail:[], tw:0, anchor:null, raf:0, last:0, W:0, H:0, walked:false, carry:null, face:{x:1,y:0}, undo:null, paused:0, gone:new Map(), puffs:[], stick:null, inLand:false, ang:-Math.PI/2, pitch:0, tilt:0, path:null, big:false };
   // Land and 3D also have Temp notes and the projects under way; Rooms and Sky keep to tickets
@@ -13187,7 +13192,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   function ldSnd(what, k, wait){
     if (!rmSound || grayMode) return;
     try{
-      const S=rm.snd ||= (()=>{ const C=new (window.AudioContext||window.webkitAudioContext)(), out=C.createGain(), lim=C.createDynamicsCompressor(), nb=C.createBuffer(1,C.sampleRate,C.sampleRate), d=nb.getChannelData(0); for (let i=0;i<d.length;i++) d[i]=Math.random()*2-1; out.gain.value=1; out.connect(lim); lim.connect(C.destination); return { C, out, nb }; })();
+      const S=rm.snd ||= (()=>{ const C=new (window.AudioContext||window.webkitAudioContext)(), out=C.createGain(), lim=C.createDynamicsCompressor(), nb=C.createBuffer(1,C.sampleRate,C.sampleRate), d=nb.getChannelData(0); for (let i=0;i<d.length;i++) d[i]=Math.random()*2-1; out.gain.value=1; out.connect(lim); const vol=C.createGain(); vol.gain.value=.3; lim.connect(vol); vol.connect(C.destination);   /* .3 sounds about half as loud */ return { C, out, nb }; })();
       const { C, out, nb }=S; if (C.state==='suspended') C.resume(); const t=C.currentTime+Math.max(0,wait||0)+.003;
       const env=(v,up,len)=>{ const g=C.createGain(); g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(v,t+up); g.gain.exponentialRampToValueAtTime(.0001,t+len); g.connect(out); return g; };
       const air=(type,f0,f1,f2,v,up,len,Q)=>{ const n=C.createBufferSource(), f=C.createBiquadFilter(); n.buffer=nb; n.loop=true; f.type=type; f.Q.value=Q||1; f.frequency.setValueAtTime(f0,t); f.frequency.exponentialRampToValueAtTime(f1,t+up); f.frequency.exponentialRampToValueAtTime(f2,t+len); n.connect(f); f.connect(env(v,up,len)); n.start(t,Math.random()*.5); n.stop(t+len+.02); };
@@ -40194,12 +40199,54 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       return { ok:false, why:(err && err.message) || 'network error' };
     }
   }
-  $('#b-settings').onclick=()=>{ renderTierLayout(); renderTierOverflow(); renderThemeRow(); renderFmtHelp(); $('#show-row-btns').checked=showRowBtns; syncGhFields(); syncImgQuality(); $('#st-gray').checked=grayMode; renderStViews(); $('#st-conn').open=!ghConfigured(); settings.hidden=false; };
+  $('#b-settings').onclick=()=>{ stQ.value=''; stFind(); renderTierLayout(); renderTierOverflow(); renderThemeRow(); renderFmtHelp(); $('#show-row-btns').checked=showRowBtns; syncGhFields(); syncImgQuality(); $('#st-gray').checked=grayMode; renderStViews(); $('#st-conn').open=!ghConfigured(); settings.hidden=false; };
+  // Search: only the settings that have every word stay, with their groups open. Clearing it folds the groups as before.
+  const stQ=$('#st-q'); let stWasOpen=null;   // group → was it open before the search
+  function stFind(){
+    const norm=x=>x.toLowerCase().replace(/colour/g,'color'), words=norm(stQ.value).split(/\s+/).filter(Boolean), folds=[...settings.querySelectorAll('details')];
+    settings.querySelectorAll('.st-off').forEach(x=>x.classList.remove('st-off'));
+    if (!words.length){
+      if (stWasOpen) for (const [d,o] of stWasOpen) d.open=o;
+      stWasOpen=null; $('#st-none').classList.add('st-off'); return;
+    }
+    if (!stWasOpen) stWasOpen=new Map(folds.map(d=>[d, d.open]));
+    const notHere=matchMedia('(pointer:coarse)').matches ? '.st-mouse' : '.st-touch';
+    // the words on it and its buttons' hover info, without the number itself ("Back to 100%")
+    const text=els=>norm(els.map(x=>[x.textContent, ...[...x.querySelectorAll('[title]:not(.val)')].map(y=>y.title)].join(' ')).join(' '));
+    const has=t=>words.every(w=>t.includes(w));
+    let any=false;
+    for (const sec of settings.querySelectorAll('.st-sec')){
+      // a note belongs to the setting above it; one at the top belongs to the whole group
+      const head=[sec.querySelector('summary')], units=[];
+      for (const x of sec.querySelector('.st-body').children){
+        if (x.id==='st-views') units.push(...[...x.children].map(v=>[v]));
+        else if (x.matches('.ghnote')) (units[units.length-1]||head).push(x);
+        else if (!x.matches(notHere)) units.push([x]);
+      }
+      const ht=text(head), all=has(ht); let n=0;
+      for (const u of units){
+        const hit=all || has(ht+' '+text(u)); if (hit) n++; else u.forEach(x=>x.classList.add('st-off'));
+        if (u[0].matches('.st-sub')) u[0].open=all ? stWasOpen.get(u[0]) : hit;
+      }
+      sec.classList.toggle('st-off', !n); sec.open=!!n; any=any||!!n;
+    }
+    $('#st-none').textContent='No setting has “'+stQ.value.trim()+'”.'; $('#st-none').classList.toggle('st-off', any);
+  }
+  stQ.oninput=()=>{ stFind(); settings.querySelector('.sheet').scrollTop=0; };
+  // Esc empties the search first, then closes Settings; "/" goes to the search
+  window.addEventListener('keydown', e=>{
+    if (topOverlay()!==settings || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const a=document.activeElement;
+    if (e.key==='Escape' && a===stQ){ if (stQ.value){ stQ.value=''; stFind(); } else settings.hidden=true; }
+    else if (e.key==='/' && !a?.matches('input:not([type=range], [type=checkbox])')){ stQ.focus(); stQ.select(); }
+    else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
   // which groups are open, kept on this device
   {
     const KEY='tier-table-settings-open', secs=[...settings.querySelectorAll('.st-sec')];
     try{ const v=JSON.parse(localStorage.getItem(KEY)||'null'); if (Array.isArray(v)) for (const d of secs) d.open=v.includes(d.dataset.s); }catch(_){ }
-    for (const d of secs) d.addEventListener('toggle', ()=>{ try{ localStorage.setItem(KEY, JSON.stringify(secs.filter(x=>x.open).map(x=>x.dataset.s))); }catch(_){ } });
+    for (const d of secs) d.addEventListener('toggle', ()=>{ if (stWasOpen) return; try{ localStorage.setItem(KEY, JSON.stringify(secs.filter(x=>x.open).map(x=>x.dataset.s))); }catch(_){ } });
   }
   // − and +: one step a press, on and on while held. The number itself goes back to the usual size.
   for (const row of settings.querySelectorAll('.st-n')){
@@ -40235,6 +40282,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       };
       row.append(lab, mv(-1,'▲'), mv(1,'▼'), cb); w.append(row);
     });
+    if (stQ.value) stFind();
   }
   $('#s-cats').onclick=()=>{ settings.hidden=true; openCatManager(); };
   $('#s-ctx').onclick=()=>{ settings.hidden=true; openCtxCustomizer(); };
