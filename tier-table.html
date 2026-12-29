@@ -24122,6 +24122,43 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     pt.log=(pt.log||[]).filter(x=>x!==l);
     touch(pt); save();
   }
+  // ── a log into a plan, and back ── one step for ↶ Undo, which the bar at the bottom offers too
+  function tlTurn(what, src, fn, rerender){
+    urgentPush=true; withUndo('Turn '+undoName(src)+' into a '+what, fn); render(); rerender();
+    const step=undoStep;
+    xferBarShow('Turned into a '+what, '↶ Undo', ()=>{ xferBarHide();
+      if (undoStep===step && step.state==='undo' && undoLive()){ undoClick(); rerender(); } else selToast('Something else changed since: too late to undo'); }, 12000);
+  }
+  // The line becomes a ticket of the project, to do on that day (YYYY-MM-DD), with the line's text and pictures.
+  function logToPlan(name, l, day, rerender){
+    tlTurn('plan', l, ()=>{
+      const keep=[planAt, planDue], k=planTierOf(name);
+      const t=addPlanTicket(String(l.text||'').trim()||linkTitle(l)||'(picture)', { doOn:day, at:null, due:null, tier:k==='BL' ? k : displayKeyFor(k) },
+        { imgs:entryImgs([...(l.imgs||[]), ...linkedImgs(l)]), project:name, category:findProject(name)?.category||null, projectOrder:projOrderForInsert(name, null, null) });
+      [planAt, planDue]=keep;   // a plan being written keeps its own time and due date
+      t.order=orderForInsert(displayKeyFor(t.tier), null);
+      deleteProjTlLine(name, l);
+    }, rerender);
+  }
+  // The ticket becomes one line on its day. Its brainstorm, notes and pictures go into the line; its own log lines stand beside it.
+  function planToLog(name, t, rerender){
+    tlTurn('log', t, ()=>{
+      const notes=(t.notes||[]).flatMap(n=>[n, ...noteSubs(n)]), log=(t.log||[]).filter(l=>l.done==null);
+      entryPutProject(name, { moving:true, at:t.doOn && t.doAt ? trackPlanAtMs(t) : dayAtClock(planDayOf(t), now()),
+        text:[t.text, t.brain, ...notes.map(n=>n.text)].map(x=>String(x||'').trim()).filter(Boolean).join(String.fromCharCode(10)),
+        imgs:[t, ...notes].flatMap(x=>[...(x.imgs||[]), ...linkedImgs(x)]) });
+      const pt=projectTicketOf(findProject(name)); if (log.length) pt.log=[...pt.log, ...log];
+      deleteTicketNow(t);
+    }, rerender);
+  }
+  // the days offered for the plan: the line's own day first when it is still to come
+  function logToPlanItem(name, l, x, y, rerender){
+    const own=dayKeyOf(l.at), today=todayKey(), go=d=>logToPlan(name, l, d, rerender);
+    const days=[[today,'Today'], [ymdAdd(today, 1),'Tomorrow']]; if (own>days[1][0]) days.unshift([own, 'Its own day']);
+    return { label:'Turn into a plan ▸', icon:'📅', fn:()=>openCtxMenu(null, null, [
+      ...days.map(([d,lbl])=>({ label:'Do on: '+lbl+' ('+shortDay(d)+')', fn:()=>go(d) })),
+      { label:'Pick a day…', fn:()=>trackPickDay(x, y, own>today ? own : today, go) }]) };
+  }
   // ── Copy for an LLM ──
   // One project (or all) as plain text, to paste into a chat and ask about it. Everything is copied
   // in full. Only a single text over LLM_MAX characters (about 20 pages) is cut, with a mark, e.g.
@@ -24986,7 +25023,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           const c=document.createElement('button'); c.type='button'; c.className='ptl-ic tk-check'; c.textContent='✓'; c.title='Mark it done — completes the ticket'; c.setAttribute('aria-label', 'Mark it done');
           c.onclick=ev2=>{ ev2.stopPropagation(); completeTicket(e.x); rerender(); };
           line.append(c);
-          tx.classList.add('plan-tx'); tx.title='Open the ticket'; tx.onclick=ev2=>{ ev2.stopPropagation(); const id=e.x.id; if (editing && !detail.hidden) commitDetail(); const t=findTask(id); if (t) openDetail(t); };
+          tx.classList.add('plan-tx'); tx.title='Open the ticket (right-click for more, e.g. turn it into a log)'; tx.onclick=ev2=>{ ev2.stopPropagation(); const id=e.x.id; if (editing && !detail.hidden) commitDetail(); const t=findTask(id); if (t) openDetail(t); };
         }
         line.append(tx);
         if (e.kind==='plan') line.append(...planBadges(e.x));
@@ -25003,12 +25040,13 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openCompletedMenu(e.x, ev2.clientX, ev2.clientY); });
         } else if (e.kind==='plan'){
           it.style.borderLeftColor=tierVar(e.x.tier);
-          it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation(); openTicketMenu(e.x, ev2.clientX, ev2.clientY, rerender); });
+          it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation();
+            openCtxMenu(ev2.clientX, ev2.clientY, [{ label:'Turn into a log', icon:'✎', fn:()=>planToLog(name, e.x, rerender) }, ...ticketMenuItems(e.x, ev2.clientX, ev2.clientY, rerender)]); });
         } else {
-          it.title='Added for '+shortWhenDay(e.at)+' — right-click to edit, move or delete'; if (it.querySelector('.tl-box')) it.title='';
+          it.title='Added for '+shortWhenDay(e.at)+' — right-click to edit, move, delete or turn into a plan'; if (it.querySelector('.tl-box')) it.title='';
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation();
             openCtxMenu(ev2.clientX, ev2.clientY, [
-              ...(e.x.done==null ? [{ label:'Edit', key:'e', fn:()=>tlEditStart(e.x, rerender) }] : []),
+              ...(e.x.done==null ? [{ label:'Edit', key:'e', fn:()=>tlEditStart(e.x, rerender) }, logToPlanItem(name, e.x, ev2.clientX, ev2.clientY, rerender)] : []),
               ...entryTransferItems({ text:e.x.text||'', at:e.x.at, subs:[], ticket:projectTicketOf(findProject(name)),
                 imgs:e.x.imgs, imgLink:e.x.imgLink, link:{ pid:projectTicketOf(findProject(name))?.id, lid:e.x.id },
                 remove:()=>deleteProjTlLine(name, e.x) }, ev2.clientX, ev2.clientY),
