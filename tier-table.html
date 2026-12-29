@@ -923,6 +923,8 @@
   .ptl-fold{ flex:0 0 10px; font-size:10px; color:var(--muted); }
   .pj-tl .ptl-more{ margin:4px 0 2px 16px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; color:var(--ink-soft); }
   .pj-tl-top{ display:flex; flex-direction:column; gap:6px; margin:0 0 12px 4px; }
+  .pj-tl-kind{ display:flex; flex-direction:column; gap:6px; }
+  .pj-tl-plan{ flex:1 0 100%; display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
   .pj-tl-top .tk-add .rl-btn, .pj-tl-fold{ font-size:12px; padding:6px 10px; }
   .pj-tl-fold{ align-self:flex-start; }
   .pj-tl-acts{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
@@ -24048,14 +24050,14 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const top=document.createElement('div'); top.className='pj-tl-top';
     const row=document.createElement('div'); row.className='tk-add';
     const date=document.createElement('input'); date.type='date'; date.className='tk-date';
-    date.value=projTlDay||todayKey(); date.title='The day this line belongs to — past or future';
+    date.value=projTlDay||todayKey(); date.title='The day this entry belongs to — past or future';
     date.onchange=()=>{ projTlDay = (date.value && date.value!==todayKey()) ? date.value : null; };
     const ta=document.createElement('textarea'); ta.className='tk-ta'; ta.rows=1;
     const plan=projTlKind==='plan', pf=plan ? planFields(name) : null;
-    ta.placeholder=plan ? 'An appointment, an event, something to do…  (Ctrl+Enter adds it)' : 'Add a line to the timeline…  (Ctrl+Enter adds it)';
+    ta.placeholder=plan ? 'An appointment, an event, something to do…  (Ctrl+Enter adds it)' : 'Log something on this day…  (Ctrl+Enter adds it)';
     const refocus=()=>requestAnimationFrame(()=>{ const f=[...document.querySelectorAll('textarea[data-fkey="ptl:draft:'+CSS.escape(name)+'"]')].find(x=>x.offsetWidth); if (f) f.focus({ preventScroll:true }); });
     const kind=document.createElement('div'); kind.className='dt-seg';
-    for (const [k,lbl,tip] of [['line','✎ Line','A dated line, kept on this timeline only'],['plan','📅 Plan','An event or something to do, with a Do-on day, a due date or both: makes a ticket of this project, listed in Upcoming']]){
+    for (const [k,lbl,tip] of [['line','✎ Log','A dated entry, kept on this timeline only'],['plan','📅 Plan','An event or something to do, with a Do-on day, a due date or both: makes a ticket of this project, listed in Upcoming']]){
       const b=document.createElement('button'); b.type='button'; b.textContent=lbl; b.title=tip; b.classList.toggle('on', projTlKind===k);
       b.onclick=()=>{ projTlKind=k; projTlDraft[name]=ta.value; rerender(); refocus(); };
       kind.append(b);
@@ -24088,7 +24090,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     };
     go.onclick=commit;
     ta.onkeydown=e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); commit(); } };
-    row.append(kind, ...(plan ? pf.els : [date]), ta, go);
+    // the dates stand under Log | Plan, so the text box gets the width: the day in the same column, a plan's fields in a row of their own
+    const under=document.createElement('div'); under.className=plan ? 'pj-tl-plan' : 'pj-tl-kind';
+    if (plan){ under.append(...pf.els, go); row.append(kind, ta, under); }
+    else { under.append(kind, date); row.append(under, ta, go); }
     top.append(row);
     const acts=document.createElement('div'); acts.className='pj-tl-acts';
     if (keys.length){
@@ -24941,7 +24946,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     wrap.append(projTlTop(name, rerender, ev.filter(e=>e.more).map(keyOf)));
     if (!ev.length){
       const e=document.createElement('div'); e.className='proj-empty';
-      e.textContent='Nothing yet — plans, completed tickets and the lines you add appear here, by day.';
+      e.textContent='Nothing yet — plans, completed tickets and what you log appear here, by day.';
       wrap.append(e); return wrap;
     }
     ev.sort((a,b)=>a.at-b.at);   // oldest first, unless switched (the same switch as a ticket's timeline)
