@@ -216,6 +216,15 @@
   #roam-view:not(.in-deep) .rm-look{ display:none; } @media (pointer:coarse){ #roam-view .rm-look{ display:none; } }
   #roam-view .rm-free{ display:none; position:absolute; top:var(--hud, 60px); left:14px; color:var(--ink); font:600 11px/1.3 ui-sans-serif,system-ui,sans-serif; pointer-events:none; opacity:0; } #roam-view.looking .rm-free{ display:block; animation:rm-free 4s linear; } @keyframes rm-free{ 0%, 75%{ opacity:.55; } 100%{ opacity:0; } }   /* said quietly, in the corner, and gone after a moment */
   #roam-view.in-deep:has(.rm-cap.on) .rm-place{ opacity:0; }   /* a ticket's name comes first */
+  /* news picked up from the ground, large in the middle */
+  #roam-view .rm-news{ position:absolute; left:16px; right:16px; top:50%; transform:translateY(-50%); z-index:4; display:flex; flex-direction:column; align-items:center; gap:10px; pointer-events:none; } #roam-view:not(.in-deep) .rm-news, #roam-view.big-map .rm-news{ display:none; }
+  #roam-view .rm-news:not([data-more=""])[data-more]::after{ content:'+' attr(data-more) ' more'; padding:3px 11px; border-radius:99px; background:var(--surface); color:var(--ink-soft); font:700 12px/1.3 ui-sans-serif,system-ui,sans-serif; }
+  #roam-view .rm-nw{ box-sizing:border-box; max-width:min(660px, 100%); padding:16px 26px 14px; border:2px solid var(--nc); border-radius:14px; background:color-mix(in srgb, var(--surface) 94%, transparent); color:var(--ink); text-align:center; box-shadow:0 0 0 5px color-mix(in srgb, var(--nc) 25%, transparent), 0 18px 50px rgba(0,0,0,.45); animation:rm-nw .32s cubic-bezier(.2,1.5,.4,1); transition:opacity .25s, transform .25s; }
+  #roam-view .rm-nw.off{ opacity:0; transform:translateY(-14px); } @keyframes rm-nw{ from{ opacity:0; transform:translateY(70px) scale(.4); } }
+  #roam-view .rm-nw b{ display:block; color:var(--nc); font:800 12px/1.2 ui-sans-serif,system-ui,sans-serif; letter-spacing:.09em; text-transform:uppercase; } #roam-view .rm-nw p{ margin:7px 0 8px; font:700 27px/1.28 ui-sans-serif,system-ui,sans-serif; overflow-wrap:anywhere; }
+  #roam-view .rm-nw.mid p{ font-size:20px; line-height:1.38; } #roam-view .rm-nw.long p{ font:600 16px/1.5 ui-sans-serif,system-ui,sans-serif; text-align:left; } #roam-view .rm-nw small{ display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; }
+  @media (max-width:620px){ #roam-view .rm-nw{ padding:12px 16px 11px; } #roam-view .rm-nw p{ font-size:21px; } #roam-view .rm-nw.mid p{ font-size:17px; } #roam-view .rm-nw.long p{ font-size:14px; } }
+  @media (prefers-reduced-motion:reduce){ #roam-view .rm-nw{ animation:none; transition:none; } }
   #roam-view.in-deep .rm-place{ top:max(17%, calc(var(--hud, 0px) + 34px)); }
   #roam-view .rm-pad.off{ opacity:.38; }
   #roam-view .rm-leap{ display:none; position:absolute; right:14px; bottom:calc(232px + env(safe-area-inset-bottom, 0px)); gap:8px; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
@@ -11695,6 +11704,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function rmCarry(){
     if (inSky() || rm.hop) return;
     if (rm.carry){ rmPut(); return; }
+    if (!rm.near && rmMode==='deep' && land){ const d=nwOf().lie.filter(d=>d.d<110 && performance.now()-(d.t0||0)>NW_FLY).sort((a,b)=>a.d-b.d)[0]; if (d){ nwTake(d); return; } }   // a page on the ground
     if (!rm.near || rm.tw) return;
     rm.carry=rm.near; rm.target=rm.path=null; rm.anchor=null; rm.walked=true; Object.assign(rm.carry, { goal:null, walk:0, back:false }); rm.capFor=null; rmKick();
   }
@@ -11749,7 +11759,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const [q,k,l,d] of [['.rm-open-b','↵','E','E'],['.rm-hide-b','Q','T','T'],['.rm-pick','F','F','C'],['.rm-done-b','C','C','O']]){ const b=$('#roam-view '+q); if (!b) continue; const x=rmMode==='deep' ? d : inLand() ? l : k; b.querySelector('kbd').textContent=x; b.title=b.title.replace(/\( .+ \)$/, '( '+(x==='↵' ? 'Enter' : x)+' )'); }
     const box=$('#roam-view .rm-keys'), el=(t,c,x)=>{ const e=document.createElement(t); if (c) e.className=c; if (x!=null) e.textContent=x; return e; }, deep=rmMode==='deep', L=inLand(), Y=inSky(); box.replaceChildren();
     const rows=Y && sk.free ? [[['A','D'],'drift left · right (or ← →)'],[['W','S'],'nearer · farther'],[['↑','↓'],'up · down'],[['Shift'],'faster, while held'],[['Drag'],'move the sky'],[['Scroll'],'nearer · farther'],[['Click'],'fly to that card, on the map too'],[['↵'],'open the one in the middle'],...(rmNotes ? [] : [[['C'],'complete it']]),[['X'],'delete it'],[['Z'],'undo'],[['M'],'large map'],[['R'],'fly to a random card'],[['V','Esc'],'back to my card']]
-      : Y ? [[['V'],'look around (or drag the sky)'],[['M'],'large map'],[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['R'],'a random card'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card, on the map too'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['5','6','7','8'],'rooms · land · 3D · sky'],[['`'],'menu of everything here'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['1','2'],'turn left · right, while held (or [ and ])'],[['\\'],'turn right round'],[['V'],'mouse look on · off (a click turns it on, Esc off)'],[['Drag'],'look around without it'],[['Tab'],'dash to the next '+(rmRN() ? 'note' : 'ticket')+' · Shift+Tab back'],[['R'],'hit it: it spits out what it knows, and falls at 0'],[['!'],'after you: hit it, or get away']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
+      : Y ? [[['V'],'look around (or drag the sky)'],[['M'],'large map'],[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['R'],'a random card'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card, on the map too'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['5','6','7','8'],'rooms · land · 3D · sky'],[['`'],'menu of everything here'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['1','2'],'turn left · right, while held (or [ and ])'],[['\\'],'turn right round'],[['V'],'mouse look on · off (a click turns it on, Esc off)'],[['Drag'],'look around without it'],[['Tab'],'dash to the next '+(rmRN() ? 'note' : 'ticket')+' · Shift+Tab back'],[['R'],'hit it: what it knows falls to the ground'],[['!'],'after you: hit it, or get away'],[['Page'],'walk over it to read it']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
       ...(L ? [[['N'],rmNotes ? 'show tickets' : 'show Reference notes']] : []),[['Shift'],'run'],...(L ? [[['Q'],'dash, on and on while held'],[['Space'],'jump · again and again in the air, as high as you like'],[['B'],'stuck? back to a safe spot nearby']] : []),[[L ? 'E' : '↵'],'open'],...(L ? [[['I'],'read all of it here · fold it']] : []),[[deep ? 'C' : 'F'],'pick up · put down'],...(deep ? [[['F'],'a label on everything clickable: type it to click']] : []),...(rmRN() ? [] : [[[deep ? 'O' : 'C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[[L ? 'T' : 'Q'],'hide from here'],[['M'],(rmRN() ? 'notes' : 'tickets')+' wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),[['Click map'],'go there'],[['5','6','7','8'],'rooms · land · 3D · sky'],[['`'],'menu of everything here'],[[L ? '0' : 'E'],L ? 'leave (E comes back)' : 'leave · come back']];
     rows.unshift([['?','/'],'hide · show this list']);
     for (const [ks,l] of rows){ const row=el('div','rm-key'); for (const k of ks) row.append(el('kbd','',k)); row.append(el('span','',l)); box.append(row); }
@@ -11796,10 +11806,11 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       const keys=mk('div','rm-keys');
       const probe=mk('span','rm-probe'); probe.hidden=true;
       const em=mk('div','rm-empty','No tickets to walk among with these filters.'); em.hidden=true;
+      const got=mk('div','rm-news'); got.setAttribute('role','status');
       const pl=mk('div','rm-place'); pl.setAttribute('role','status'); pl.append(mk('b',''), mk('span',''));
       const sy=mk('div','rm-sky'), ar=(d,t)=>{ const b=mk('button',''); b.type='button'; b.append(...(d==='l' ? [t, mk('span','')] : [mk('span',''), t])); b.onclick=()=>{ b.blur(); skMove(d); }; return b; }, md2=mk('div',''); sy.hidden=true; md2.append(mk('b',''), mk('span',''), mk('i','')); sy.append(ar('l','‹'), md2, ar('r','›'));
       const mb=mk('button','rm-mapb'); mb.type='button'; mb.hidden=true; mb.onclick=()=>{ mb.blur(); if (inSky()) skMapBig(); else { rm.big=!rm.big; rmKick(); } };
-      root.append(gl, cv, pl, bar, sy, mk('div','rm-hint'), keys, cap, em, probe, mb);
+      root.append(gl, cv, pl, got, bar, sy, mk('div','rm-hint'), keys, cap, em, probe, mb);
       rmPads(root, mk); ldPointer(cv); skPointer(cv); rmPointer(cv); if (inLand() && !ldGLOk()) rmMode='rooms'; rmHints();
       new ResizeObserver(()=>{ rmSize(); rmKick(); }).observe(cv); new ResizeObserver(()=>{ rmSize(); rmKick(); }).observe(bar);
       new ResizeObserver(()=>rmTop()).observe($('#bar-wrap'));
@@ -12166,7 +12177,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (view!=='roam' || !rm.built) return;
     if (e.key==='Shift') rm.fast=true;
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    const Y=inSky(), G=inLand(), d=RM_KEYS[e.code] || (rmMode==='deep' && DP_TURN[e.code]) || (Y && e.code==='Space' ? (e.shiftKey?'d':'u') : null), act=e.code==='Slash' || e.key==='?' || e.key==='/' ? 'keys' : G && e.code==='KeyI' && !e.shiftKey ? 'more' : rmMode==='deep' && e.code==='Backslash' && !e.shiftKey ? 'about' : rmMode==='deep' && DP_KEYS[e.code] ? DP_KEYS[e.code] : G && LD_KEYS[e.code] ? LD_KEYS[e.code] : rmMode==='deep' && e.code==='KeyV' ? 'look' : Y && (e.code==='KeyV' || (sk.free && !rm.big && e.code==='Escape')) ? 'gaze' : Y && e.code==='KeyR' && !e.shiftKey ? 'random' : Y && e.code==='KeyM' ? 'skmap' : e.shiftKey || (Y && /^Key[MF]$/.test(e.code)) ? null : { Digit1:'rooms', Digit2:'land', Digit3:'deep', Digit4:'sky', Digit5:'rooms', Digit6:'land', Digit7:'deep', Digit8:'sky', Backquote:'all', KeyC:'done', KeyX:'del', Delete:'del', KeyZ:'undo', KeyM:'wander', KeyF:'carry', KeyQ:'hide', ...((Y || G) && { KeyN:'what', Digit9:'what' }), ...(G && { KeyB:'safe' }), Digit0:'leave', KeyP:'time', Space:'time', Escape:rm.carry ? 'cancel' : rm.big ? 'map' : null }[e.code]; if (!d && !act && e.key!=='Enter') return;
+    const Y=inSky(), G=inLand(), d=RM_KEYS[e.code] || (rmMode==='deep' && DP_TURN[e.code]) || (Y && e.code==='Space' ? (e.shiftKey?'d':'u') : null), act=e.code==='Slash' || e.key==='?' || e.key==='/' ? 'keys' : G && e.code==='KeyI' && !e.shiftKey ? 'more' : rmMode==='deep' && e.code==='Backslash' && !e.shiftKey ? 'about' : rmMode==='deep' && DP_KEYS[e.code] ? DP_KEYS[e.code] : G && LD_KEYS[e.code] ? LD_KEYS[e.code] : rmMode==='deep' && e.code==='KeyV' ? 'look' : Y && (e.code==='KeyV' || (sk.free && !rm.big && e.code==='Escape')) ? 'gaze' : Y && e.code==='KeyR' && !e.shiftKey ? 'random' : Y && e.code==='KeyM' ? 'skmap' : e.shiftKey || (Y && /^Key[MF]$/.test(e.code)) ? null : { Digit1:'rooms', Digit2:'land', Digit3:'deep', Digit4:'sky', Digit5:'rooms', Digit6:'land', Digit7:'deep', Digit8:'sky', Backquote:'all', KeyC:'done', KeyX:'del', Delete:'del', KeyZ:'undo', KeyM:'wander', KeyF:'carry', KeyQ:'hide', ...((Y || G) && { KeyN:'what', Digit9:'what' }), ...(G && { KeyB:'safe' }), Digit0:'leave', KeyP:'time', Space:'time', Escape:$('#roam-view .rm-news')?.firstChild && rmMode==='deep' ? 'read' : rm.carry ? 'cancel' : rm.big ? 'map' : null }[e.code]; if (!d && !act && e.key!=='Enter') return;
     const el=document.activeElement;
     if (kbTyping(el) || kbSheetOpen() || kbHints || kbSemi || kbMarkPend || $('#gm-ov') || (kbG && Date.now()-kbG<KB_G_MS)) return;
     if (d && e.code==='Space' && el?.closest('button, a, [role="button"]')) return;
@@ -12174,7 +12185,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if (!rm.snd && rmMode==='deep' && (d || act)) ldSnd('ready');   // setting the sound up takes a moment: not in the middle of a blow
     if (d){ e.preventDefault(); e.stopImmediatePropagation(); rm.keys.add(d); rm.fast=e.shiftKey; if (G && !e.repeat) ldTap(d); if (Y && !e.repeat){ skMove(d); sk.hold={ d, t:performance.now()+260 }; } rmKick(); return; }
     if ((act==='jump' || act==='next' || (act==='time' && e.code==='Space')) && el?.closest('button, a, [role="button"]')) return;   // Space presses a focused button, Tab goes on to the next one
-    if (act){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) /^(rooms|land|deep|sky)$/.test(act) ? rmSetMode(act) : act==='what' ? skWhat(!rmNotes) : act==='gaze' ? skGaze() : act==='skmap' ? skMapBig() : act==='random' ? skRandom() : act==='map' ? (rm.big=false, rmKick()) : act==='carry' ? rmCarry() : act==='hints' ? kbHintsOpen(false) : act==='hide' ? rmHide() : act==='jump' ? ldJump() : act==='next' ? ldNext(e.shiftKey) : act==='hit' ? ldHit() : act==='about' ? ldAbout() : act==='more' ? rmMore() : act==='keys' ? rmKeysShow() : act==='all' ? rmAll() : act==='dash' ? (rm.keys.add('dash'), ldDash(), rmKick()) : act==='open' ? rmOpen(rm.near) : act==='leave' ? setView(roamBack) : act==='safe' ? ldRespawn('near') : act==='look' ? ldLook() : act==='time' ? rmTime() : act==='cancel' ? rmPut(true) : act==='wander' ? rmSetWander(!rmWander) : act==='undo' ? rmUndo() : rmAct(act); return; }
+    if (act){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) /^(rooms|land|deep|sky)$/.test(act) ? rmSetMode(act) : act==='what' ? skWhat(!rmNotes) : act==='gaze' ? skGaze() : act==='skmap' ? skMapBig() : act==='random' ? skRandom() : act==='map' ? (rm.big=false, rmKick()) : act==='carry' ? rmCarry() : act==='hints' ? kbHintsOpen(false) : act==='read' ? nwClear() : act==='hide' ? rmHide() : act==='jump' ? ldJump() : act==='next' ? ldNext(e.shiftKey) : act==='hit' ? ldHit() : act==='about' ? ldAbout() : act==='more' ? rmMore() : act==='keys' ? rmKeysShow() : act==='all' ? rmAll() : act==='dash' ? (rm.keys.add('dash'), ldDash(), rmKick()) : act==='open' ? rmOpen(rm.near) : act==='leave' ? setView(roamBack) : act==='safe' ? ldRespawn('near') : act==='look' ? ldLook() : act==='time' ? rmTime() : act==='cancel' ? rmPut(true) : act==='wander' ? rmSetWander(!rmWander) : act==='undo' ? rmUndo() : rmAct(act); return; }
     if (rm.near && !e.repeat && !el?.closest('button, a, [role="button"]')){ e.preventDefault(); e.stopImmediatePropagation(); rmOpen(rm.near); }
   }, true);
   window.addEventListener('keyup', e=>{ if (e.key==='Shift') rm.fast=false; const d=RM_KEYS[e.code] || DP_TURN[e.code]; if (d) rm.keys.delete(d); if (LD_KEYS[e.code]==='dash') rm.keys.delete('dash'); if (SK_LIFT[e.code]) rm.keys.delete(SK_LIFT[e.code]); if (e.code==='Space' && inSky()){ rm.keys.delete('u'); rm.keys.delete('d'); } }, true);
@@ -12493,7 +12504,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     if ((m==='land' || m==='deep') && !ldGLOk()){ selToast('This browser cannot draw the land (it has no WebGL)'); return; }
     if (inLand()) ldSave(); if (m==='deep') rm.wxIn=false;
     const kind=x=>x==='deep' ? 'land' : x; if (kind(m)!==kind(rmMode)){ rm.nodes.clear(); rm.near=rm.hover=rm.carry=null; rm.trail.length=0; rm.puffs.length=0; rm.tw=0; rm.inLand=sk.on=false; $('#roam-view .rm-cv').style.cursor=''; }
-    rmMode=m; rmSave(); rm.target=rm.path=rm.hold=null; rm.keys.clear(); rm.big=false; ldUnlock(); rm.relock=false; rm.look0=null; rm.asc=rm.deb=rm.rip=rm.wind=rm.hop=rm.atk=rm.foe=rm.bang=rm.chips=null; rm.walked=false; rm.snap=rm.dash=rm.sd=null; rm.jz=rm.jv=rm.jump=0; $('#roam-view .rm-hint').classList.remove('off');
+    rmMode=m; rmSave(); rm.target=rm.path=rm.hold=null; rm.keys.clear(); rm.big=false; ldUnlock(); rm.relock=false; rm.look0=null; rm.asc=rm.deb=rm.rip=rm.wind=rm.hop=rm.atk=rm.foe=rm.bang=rm.mum=null; nwClear(); rm.walked=false; rm.snap=rm.dash=rm.sd=null; rm.jz=rm.jv=rm.jump=0; $('#roam-view .rm-hint').classList.remove('off');
     rmBar(); rmHints(); rmArrange(); rmKick(); 
   }
   const ldUnlock = () => { if (document.pointerLockElement){ rm.relock=true; document.exitPointerLock(); } };
@@ -12538,8 +12549,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function ldNew(){
     ldSave(); let was=null; try{ was=localStorage.getItem(LD_KEY); localStorage.removeItem(LD_KEY); }catch(_){ }
-    land=null; rm.inLand=false; rm.tour=rm.hop=null; rmArrange(); ldSave(); rmKick();
-    rm.undo=()=>{ try{ if (was) localStorage.setItem(LD_KEY, was); }catch(_){ } land=null; rm.inLand=false; if (inLand()) rmArrange(); rmKick(); };
+    const lay=news; nwClear(); land=null; rm.inLand=false; rm.tour=rm.hop=null; rmArrange(); ldSave(); rmKick();
+    rm.undo=()=>{ try{ if (was) localStorage.setItem(LD_KEY, was); }catch(_){ } if (lay){ news=lay; nwSave(); } land=null; rm.inLand=false; if (inLand()) rmArrange(); rmKick(); };
     showCatUndo('A new island. The old one is gone, with what you had found there.', rmUndo, 'Z');
   }
   // the ground around you is uncovered as you go
@@ -12848,6 +12859,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       if (hp || lg) gl.uniform2f(u.uW,0,0); if (turn || lie) gl.uniformMatrix3fv(u.uR,false,LD_FLAT);
       if (!met && !lie && n!==rm.carry){ gl.uniform4f(u.uC,...LG.lit,2); mesh(LG.mark); }
     }
+    if (deep) for (const d of nwOf().lie){ const now1=performance.now(); if (now1<(d.t0||0)) continue; const [x,y,z,k]=nwAt(d,now1), dx=x-LG.eye[0], dy=y-LG.eye[2]; if (dx*dx+dy*dy>22*22 || (K.e>.98 && dx*Math.cos(K.a)+dy*Math.sin(K.a)<-1)) continue;   // a page on the ground, its lines alight in the colour of what it is about
+      const a=Math.atan2(-dx,-dy)+(k<1 ? (1-k)*14 : 0), ct=Math.cos(a), st=Math.sin(a), w=.46*k, c=ldRGB(d.c); gl.uniformMatrix3fv(u.uR,false,[ct,0,-st, 0,1,0, st,0,ct]); at(x,z,y,w,w,w); gl.uniform4f(u.uC,.97,.96,.92,1); mesh(LG.page); gl.uniform4f(u.uC,c[0],c[1],c[2],2); mesh(LG.lines); gl.uniformMatrix3fv(u.uR,false,LD_FLAT); }
     if (deep && rm.asc) for (const a of rm.asc){ const now1=performance.now(); if (now1-a.t>AS_UP) continue; const p=ldAscAt(a,now1); at(p.x,p.z,p.y,a.s*(2-p.sq),a.s*p.sq,a.s*(2-p.sq)); for (const [m,q] of ldFig(a.kind,a.c)){ gl.uniform4f(u.uC,...q,1); mesh(m); }
       at(0,0,0,1,1,1); ldWings(a,p).forEach((T,i)=>{ if (i===2) gl.uniform4f(u.uC,.95,.76,.36,2); else if (i) gl.uniform4f(u.uC,.74,.77,.86,1); else gl.uniform4f(u.uC,.93,.94,.98,1); dyn(new Float32Array(T)); }); }
     if (deep && rm.deb) for (const p of rm.deb){ const q=p.rgb||P[p.c], z=p.s*Math.min(1,(p.L-(performance.now()-p.t))/160); if (z<=0) continue; gl.uniform4f(u.uC,Math.min(1,q[0]*p.k),Math.min(1,q[1]*p.k),Math.min(1,q[2]*p.k),1); if (p.g) at(p.x,p.z,p.y,z*1.7,z*.35,z); else at(p.x,p.z,p.y,z,z,z); mesh(LG.unit); }
@@ -13001,7 +13014,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       if (A.again && a>=A.next) ldHit(); else if (a>950) rm.atk=null; }
     if (deep && rm.tilt>=1){ if (ldFoes(dt, t)) busy=true; if (rm.ouch && t-rm.ouch<450) busy=true; } else if (!deep) ldPeace();
     if (ldKnock(dt, t)) busy=true;
-    if (rm.chips){ for (const c of rm.chips) if (!c.out && t-c.t>3000+c.v.length*34) c.out=t; rm.chips=rm.chips.filter(c=>!c.out || t-c.out<CH_OUT); if (rm.chips.length) busy=true; else rm.chips=null; }
+    if (deep && rm.tilt>=1 && nwStep(t)) busy=true;
     if (rm.bang && t-rm.bang.t>260) rm.bang=null;
     if (rm.rip?.length){ rm.rip=rm.rip.filter(p=>t-p.t<p.L); busy=true; }
     if (rm.wind?.length){ rm.wind=rm.wind.filter(w=>performance.now()-w.t<WD_L); busy=true; }
@@ -13083,7 +13096,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // and is over in a blink. What stands in the way is leapt over, and a roof or a treetop will do to push off from.
   const ldLid=(x,y)=>{ const w=land, k=(y|0)*w.N+(x|0), i=w.hid[k], l=w.bk[k], g=ldAt(w,w.Z,x,y); let z=g; if (i>=0) z=Math.max(z, ldRoofZ(w.houses[i].roof,x,y)); if (l) for (const q of l) if (ldOver(q,x,y,.24)) z=Math.max(z, Math.min(ldTopOf(q,x,y), g+3.2)); return z; };
   function ldDart(n){
-    const me=rm.me, [x,y]=ldBeside(n, Math.atan2(me.y-n.y,me.x-n.x), HT_D); if (rm.chips) for (const c of rm.chips) c.out ||= performance.now();
+    const me=rm.me, [x,y]=ldBeside(n, Math.atan2(me.y-n.y,me.x-n.x), HT_D);
     rm.path=rm.target=rm.hold=rm.snap=rm.dash=rm.sd=rm.faceTo=rm.look0=rm.atk=null; rm.jump=0; rm.walked=true;
     if (rmStill()){ ldFly(n); return; }
     const dx=x-me.x, dy=y-me.y, L=Math.hypot(dx,dy)||1, D=L/LT, k=D<3.5 ? 1 : D<10 ? 2 : D<30 ? 3 : 4, P=[[me.x,me.y,rm.az]], side=rm.lean||1, wide=Math.min(1.5,D*.14);
@@ -13110,15 +13123,15 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   }
   // ── hitting a ticket (3D) ── R: a right, a left, and a slash of the blade, in turn while you keep at it. The blow lands
   // almost with the key, and you never wait for it. The ticket is held for a blink, then it is pushed back and stays where it
-  // stops: a step for a punch, off its feet and skidding for the slash. With every blow it spits out something it knows:
-  // a date, a note, how long it has been left. Only its place on the island is changed.
+  // stops: a step for a punch, off its feet and skidding for the slash. With every blow it spits out something it knows,
+  // which falls to the ground: a line of its brainstorm, a note, a date. Only its place on the island is changed.
   const HT_D=94, HT_R=175;   // px: how far from a ticket a dash leaves you in 3D; how far a blow reaches
   const HT_FAR=260;   // px: how far off the ticket you just hit still counts as beside you, so you can go after it
   const HT_HOLD=[28,32,62], HT_GO=[7,8,11.5];   // ms the ticket is held still by a blow before it goes; tiles a second it goes at then
-  const HT_UP=14, HT_AT=42, HT_L=800, CH_OUT=320;   // ms: the arm drawn back; from the key to the blow; the ticket's wobble; a piece of news falling away
+  const HT_UP=14, HT_AT=42, HT_L=800;   // ms: the arm drawn back; from the key to the blow; the ticket's wobble
   function ldHit(){
     if (!land || rmMode!=='deep' || rm.tilt<1 || rm.hop || rm.dead) return;
-    const t=performance.now(), A=rm.atk; if (A && t-A.t<A.next){ A.again=true; return; }   // a press too early is kept
+    rm.nwHit=true; const t=performance.now(), A=rm.atk; if (A && t-A.t<A.next){ A.again=true; return; }   // a press too early is kept
     const n=rm.near||null, k=A && t-A.t<950 ? (A.k+1)%3 : 0; const far=n ? Math.hypot(n.x-rm.me.x,n.y-rm.me.y)-HT_D : 0, wait=n && n===rm.foe ? Math.max(0, far/1.3-HT_AT) : 0;   // it is a way off now: you dart after it first
     rm.atk={ t:t+wait, k, n, next:k===2 ? 230 : 150, L:k===2 ? 240 : 225 }; rm.walked=true; if (n) rm.faceTo=n; if (wait>25 && !fxOff()) ldWind((n.x-rm.me.x)/(far+HT_D), (n.y-rm.me.y)/(far+HT_D), 14);
     ldSnd('swing', k); rmKick();
@@ -13180,7 +13193,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   const ldVital = n => { const m=ldFight().of, k=n.t.id; let v=m.get(k); if (!v) m.set(k, v={ hp:100, hurt:0, down:0, up:0, x:1, y:0 }); return v; };
   const ldDown = n => !!rm.fight?.of.get(n.t.id)?.down;
   // everything stands still while you read, pick from a menu or look away from the page
-  const ldTruce = () => !!(rm.paused || rm.dead || rm.big || rm.more!=null || kbHints || kbBtn || !document.hasFocus() || kbSheetOpen());
+  const ldTruce = () => !!(rm.paused || rm.dead || rm.big || rm.more!=null || nwReading() || kbHints || kbBtn || !document.hasFocus() || kbSheetOpen());
   // one step to x, y, round what is in the way; false when there is no way
   function ldTread(n, x, y, step){
     const X=n.x/LT, Y=n.y/LT, dx=x-n.x, dy=y-n.y, d=Math.hypot(dx,dy)||1, l=Math.min(step,d)/LT, side=n.lean||1;
@@ -13291,57 +13304,110 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     g.globalAlpha=1;
   }
   // What a ticket knows about itself, a few words at a time: [what it is, the words, colour]. Facts and the lines
-  // that were written on it take turns, the pressing ones first. A blow gives only what is worth knowing; `all` (the
-  // unfolded caption) also has the small print: star, last change, day made. Tier, category and project are in the caption already.
+  // that were written on it take turns, the pressing ones first. `all` (the unfolded caption) also has the small print: star,
+  // last change, day made; without it, for the pages on the ground, each relative and each of a project's notes comes on its
+  // own, with a fourth part where the words change by themselves. Tier, category and project are in the caption already.
   function ldFacts(t, all){
-    const A=[], B=[], had=new Set(), put=(L,k,v,c)=>{ v=String(v??'').replace(/\s+/g,' ').trim(); if (v) L.push([k, v.length>170 ? v.slice(0,169)+'…' : v, c||'var(--ink-soft)']); }, fact=(k,v,c)=>put(A,k,v,c), red='#e0605f';
+    const A=[], B=[], had=new Set(), put=(L,k,v,c,id)=>{ v=String(v??'').replace(/\s+/g,' ').trim(); const m=all ? 170 : 600; if (v) L.push([k, v.length>m ? v.slice(0,m-1)+'…' : v, c||'var(--ink-soft)', id]); }, fact=(k,v,c,id)=>put(A,k,v,c,id), red='#e0605f';
     // a written line, without its list or heading mark; no rules ("---"), bare links or repeats
     const line=(k,l,c)=>{ l=String(l||'').replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+•]\s+)?(?:\[[ xX]\]\s*)?/,'').trim(); if (!/[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(l) || /^https?:\S+$/.test(l) || had.has(l)) return; had.add(l); put(B,k,l,c); };
     const days=ms=>{ const d=Math.floor((now()-ms)/DAY); return d<1 ? 'today' : d===1 ? 'yesterday' : d+' days ago'; };
     String(t.text||'').trim().split('\n').slice(1).forEach(l=>line('It says',l,'var(--ink)')); String(t.brain||'').split('\n').forEach(l=>line(isPerm(t)?'It says':'Brainstorm',l,DSEC_COLORS.think));
     for (const n of t.notes||[]) String(n.text||'').split('\n').forEach(l=>line('Note',l,noteColorCss(n.color)||DSEC_COLORS.think)); for (const l of (t.log||[]).slice(-4).reverse()) line((l.done!=null ? 'Completed · ' : 'Log · ')+days(l.at||now()),l.text,DSEC_COLORS.doing);
-    if (isPerm(t)) fact('Last read', t.lastRead ? days(t.lastRead) : 'never');
+    if (isPerm(t)) fact('Last read', t.lastRead ? days(t.lastRead) : 'never', null, 1);
     else {
-      const p=projectOf(t), due=p ? p.due : ticketDue(t); if (due) fact('Due', dueWords(due), dueState(due)==='late' ? red : DSEC_COLORS.priority);
-      if (t.doOn) fact('Do on', dueWords(t.doOn)+(t.doAt ? ', '+t.doAt : ''), DSEC_COLORS.doon);
+      const p=projectOf(t), due=p ? p.due : ticketDue(t); if (due) fact('Due', dueWords(due), dueState(due)==='late' ? red : DSEC_COLORS.priority, String(due));
+      if (t.doOn) fact('Do on', dueWords(t.doOn)+(t.doAt ? ', '+t.doAt : ''), DSEC_COLORS.doon, t.doOn+(t.doAt||''));
       if (p){
+        if (!all) for (const m of pjNotesOf(p.name)) [m.text, m.brain, ...(m.notes||[]).map(q=>q.text)].forEach(q=>String(q||'').split('\n').forEach(l=>line('Project note',l,DSEC_COLORS.think)));
         const x=projectNextAction(p), k=projectMembers(p.name).filter(m=>!isNote(m)).length, w=projIsWaiting(p); if (x || !w) fact('Next action', x ? firstLine(x.text)+(w ? ' (on hold)' : '') : 'none chosen', w ? '#d49a2a' : x ? '#79b874' : red);
         fact('Done when', p.dod || 'not written yet', p.dod ? '#79b874' : red); fact('Tickets', k ? k+' still open' : 'none open', DSEC_COLORS.doing); fact('Progress', projProgress(p)+'%', DSEC_COLORS.doing);
       }
       if (isNextAction(t)) fact('Next action', 'of '+t.project, '#79b874');
       for (const k of t.special||[]) if (SPECIALS[k]) fact('Status', SPECIALS[k].name+(k==='waiting' ? (t.waitingOn ? ' for '+t.waitingOn : '')+(waitDueText(t) ? ', '+waitDueText(t) : '') : ''), DSEC_COLORS.doing);
-      { const d=Math.floor((now()-(t.lastTouched||now()))/DAY); if (d>=7) fact('Left alone', 'for '+d+' days', d>30 ? red : null); }
+      { const d=Math.floor((now()-(t.lastTouched||now()))/DAY); if (d>=7) fact('Left alone', 'for '+d+' days', d>30 ? red : null, 1); }
       if (effortTag(t)) fact('Takes', effortTag(t), EFFORT_COLORS[effortFrom(t)]);
       if (t.emUrgency) fact('Urgency', t.emUrgency, DSEC_COLORS.priority); if (t.emImportance) fact('Importance', t.emImportance, DSEC_COLORS.priority);
       if (t.willing) fact('Willingness', WILLING_LABELS[t.willing], WILLING_COLORS[t.willing]);
       if (t.progress && !p) fact('Progress', t.progress+'%', DSEC_COLORS.doing); if (t.timec) fact('Time', t.timec==='business' ? 'business hours' : 'weekend');
     }
     if ((t.tags||[]).length) fact('Tags', t.tags.map(g=>'#'+g).join(' '), DSEC_COLORS.tag);
-    { const m=t.parentId!=null && findTask(t.parentId), k=childrenOf(t.id); if (m) fact('Mother', firstLine(m.text), DSEC_COLORS.think); if (k.length) fact(k.length>1 ? k.length+' daughters' : 'Daughter', k.slice(0,3).map(x=>firstLine(x.text)).join(', ')+(k.length>3 ? ' …' : ''), DSEC_COLORS.think); }
+    if (!all){
+      const m=t.parentId!=null && findTask(t.parentId), kin=(k,x)=>fact(k, firstLine(x.text), DSEC_COLORS.think); if (m){ kin('Mother',m); for (const x of childrenOf(m.id)) if (x!==t) kin('Sister',x); } for (const x of childrenOf(t.id)) kin('Daughter',x);
+      if (t.createdAt){ const d=Math.floor((now()-t.createdAt)/DAY), at=new Date(t.createdAt), y=at.getFullYear(); fact(isPerm(t) ? 'Written' : 'On the list', (d<1 ? 'since today' : d===1 ? 'since yesterday' : 'for '+d+' days')+(d>1 ? ', since '+at.toLocaleDateString('en-US', { month:'short', day:'numeric', ...(y!==new Date().getFullYear() && { year:'numeric' }) }) : ''), DSEC_COLORS.doing, 1); }
+    } else { const m=t.parentId!=null && findTask(t.parentId), k=childrenOf(t.id); if (m) fact('Mother', firstLine(m.text), DSEC_COLORS.think); if (k.length) fact(k.length>1 ? k.length+' daughters' : 'Daughter', k.slice(0,3).map(x=>firstLine(x.text)).join(', ')+(k.length>3 ? ' …' : ''), DSEC_COLORS.think); }
     if (all){ if (t.highlight) fact('Starred', '★', '#dcbf51'); const h=(t.history||[]).filter(h=>h.label && h.t).slice(-1)[0]; if (h) fact('Last change · '+days(h.t), h.label); if (t.createdAt) fact('Made', days(t.createdAt)); }
-    else if (!A.length && !B.length) fact('Nothing written yet', t.createdAt ? 'made '+days(t.createdAt) : 'open it to add something');
+    if (!all) return [...A,...B];
     const out=[]; for (let i=0;i<Math.max(A.length,B.length) && out.length<60;i++){ if (A[i]) out.push(A[i]); if (B[i]) out.push(B[i]); } return out;
   }
+  // ── news on the ground (3D) ── What a figure spits out lands around it as a small page and stays there, also after a
+  // reload, until you walk over it (or press C with nobody beside you); then it is shown large in the middle of the screen.
+  // What it told you it does not tell again for two weeks, unless it changed, nor while the page still lies there.
+  // The order: brainstorm, notes, family, due, do on, progress, importance, willingness, how long it has been on the
+  // list, then the rest; one of each, then the second of each, and so on, so that a long brainstorm hides nothing.
+  const NW_KEY=LD_KEY+'-news', NW_LONG=14, NW_MAX=600, NW_FLY=560, NW_NEAR=30, NW_SHOW=3;   // days; pages on the island; ms in the air; px: how near picks it up; how many are shown at once
+  const NW_RANK=[/^(Brainstorm|It says)/, /^(Note|Project note)/, /^(Mother|Daughter|Sister)/, /^Due/, /^Do on/, /^Progress/, /^Importance/, /^Willingness/, /^(On the list|Written)/];
+  let news=null;   // { seed, lie:[{ id, k, v, c, key, x, y }], said:{ ticket id:{ key:day } } }
+  const nwDay = () => Math.floor(now()/DAY);
+  // what tells one piece from another: not the words that change by themselves ("in 3 days"), and not the ticket
+  function nwHash(f){ const x=f[0].split(' · ')[0]+'|'+(f[3]??f[1]); let h=2166136261; for (let i=0;i<x.length;i++) h=Math.imul(h^x.charCodeAt(i),16777619); return (h>>>0).toString(36); }
+  function nwOf(){
+    if (news && news.seed===land.seed) return news;
+    let o=null; try{ o=JSON.parse(localStorage.getItem(NW_KEY)||'null'); }catch(_){ }
+    const said={}, day=nwDay(), live=new Set([...tasks,...completed].map(t=>String(t.id)));
+    for (const id in (o?.said && typeof o.said==='object' ? o.said : {})) if (live.has(id)) for (const k in o.said[id]) if (day-o.said[id][k]<NW_LONG) (said[id] ||= {})[k]=o.said[id][k];
+    const lie=o && o.seed===land.seed && Array.isArray(o.lie) ? o.lie.filter(d=>d && live.has(String(d.id)) && typeof d.k==='string' && typeof d.v==='string' && Number.isFinite(d.x) && Number.isFinite(d.y)) : [];   // on a new island nothing lies about yet
+    return news={ seed:land.seed, lie, said };
+  }
+  function nwSave(){ if (!news) return; try{ localStorage.setItem(NW_KEY, JSON.stringify({ seed:news.seed, said:news.said, lie:news.lie.map(({ id, k, v, c, key, x, y })=>({ id, k, v, c, key, x:Math.round(x), y:Math.round(y) })) })); }catch(_){ } }
+  function nwLeft(t){   // what it has not told yet, in the order it will
+    const N=nwOf(), id=String(t.id), said=N.said[id]||{}, day=nwDay(), had=new Set(N.lie.filter(d=>String(d.id)===id).map(d=>d.key)), at=[], out=[];
+    for (const f of ldFacts(t)){ const key=nwHash(f); let q=NW_RANK.findIndex(x=>x.test(f[0])); if (q<0) q=NW_RANK.length; const no=at[q]=(at[q]??-1)+1;   // the how-manieth of its sort, told ones counted too
+      if (had.has(key) || day-(said[key]??-1e9)<NW_LONG) continue; had.add(key); out.push({ no, q, d:{ id:t.id, k:f[0], v:f[1], c:f[2], key } }); }
+    return out.sort((a,b)=>a.no-b.no || a.q-b.q).map(o=>o.d);
+  }
+  // a free bit of ground beside it, to your left or right of it, not under your feet
+  function nwPlace(n){
+    const me=rm.me, a0=Math.atan2(n.y-me.y,n.x-me.x), x=n.x/LT, y=n.y/LT;
+    for (let i=0;i<60;i++){ const side=(rm.nwSide=-(rm.nwSide||1)), a=a0+side*(.5+Math.random()*(i<30 ? 1.3 : 2.6)), d=(i<45 ? 1.2 : .6)+Math.random()*(1.7+i*.05), X=x+Math.cos(a)*d, Y=y+Math.sin(a)*d;
+      if (ldBlocked(land,X,Y,.25) || ldAt(land,land.H,X,Y)<LW+.012 || !ldClear(x,y,X,Y,.12)) continue;
+      if (i<50 && (Math.hypot(X-me.x/LT,Y-me.y/LT)<1.35 || news.lie.some(q=>Math.hypot(q.x/LT-X,q.y/LT-Y)<(i<40 ? 1.3 : .7)))) continue;
+      return [X*LT,Y*LT]; }
+    return [n.x,n.y];
+  }
   function ldSpit(n, c, t){
-    const F=ldFacts(n.t), L=rm.chips ||= []; for (const x of L) if (x.n!==n) x.out ||= t; c=Math.min(c, F.length);
-    for (let i=0;i<c;i++){ const j=(n.said||0)%F.length; n.said=j+1; rm.side=-(rm.side||-1); L.push({ n, k:F[j][0], v:F[j][1], c:F[j][2], no:(j+1)+' / '+F.length, side:rm.side, t:t+i*60, r0:(Math.random()-.5)*2.4, r1:(Math.random()-.5)*.07, w:0 }); ldSnd('pop', i, (t-performance.now())/1000+i*.06); }
+    const N=nwOf(), L=nwLeft(n.t).slice(0,c), id=String(n.t.id); if (!L.length){ rm.mum={ n, t }; return; }
+    L.forEach((d,i)=>{ const [x,y]=nwPlace(n); (N.said[id] ||= {})[d.key]=nwDay(); N.lie.push(Object.assign(d, { x, y, t0:t+i*80, from:[n.x/LT,n.y/LT,ldZ(n.x,n.y)+.75*rmTall(n.t)] })); ldSnd('pop', i, (t-performance.now())/1000+i*.08); });
+    if (N.lie.length>NW_MAX) N.lie.splice(0, N.lie.length-NW_MAX); nwSave();
   }
-  // the pieces of news: shot out of the ticket's mouth, piled up on both sides of it, the newest lowest; then they fall away
-  function ldChipsDraw(g, P3, now1, ink, soft){
-    const { W, H }=rm, slim=W<620, max=slim ? Math.min(158,W*.42) : 250, still=fxOff(), dt=Math.min(.05,(now1-(rm.chAt||now1))/1000), base={}, count={}, FONT=SK_F, top=(rm.hudY||18)+48, low=Math.max(top+130, H-(slim ? 326 : 128)); rm.chAt=now1; g.textAlign='left'; g.textBaseline='alphabetic';   // top, low: between the compass and the caption
-    for (let i=rm.chips.length-1;i>=0;i--){ const c=rm.chips[i], a=now1-c.t; if (a<0) continue; const n=c.n, z=ldZ(n.x,n.y), x=n.x/LT, y=n.y/LT, k0=rmTall(n.t), q=P3(x,y,z+.78*k0), e=LG.sky.R, r=P3(x+e[0]*.36*k0,y+e[2]*.36*k0,z+.4*k0); if (n.d>(n===rm.foe ? HT_FAR : 5*LT)) c.out ||= now1; if (!q || !r) continue;
-      if (!c.w){ g.font='600 14px '+FONT; c.L=skWrap(g, c.v, max-26, slim ? 4 : 3); c.w=Math.max(...c.L.map(s=>g.measureText(s).width)); g.font='800 10px '+FONT; c.K=skWrap(g, c.k.toUpperCase(), max-70, 1)[0]||''; c.kw=g.measureText(c.K).width; c.nw=g.measureText(c.no).width; c.w=Math.ceil(Math.max(c.w, c.kw+14+c.nw))+26; c.h=31+c.L.length*18; ldChipPaint(c, ink, soft); }
-      const s=c.side, bw=Math.abs(r[0]-q[0]); base[s] ??= lclamp(q[1]+90, top+130, low); count[s]=(count[s]||0)+(c.out?0:1); if (count[s]>4 || (count[s]>1 && base[s]-c.h<top)) c.out ||= now1;   // no room left: the oldest falls away
-      const tx=lclamp(q[0]+s*(bw+16+c.w/2), c.w/2+8, W-c.w/2-8), ty=base[s]-c.h/2; if (!c.out){ base[s]-=c.h+9; c.y=c.y==null ? ty : c.y+(ty-c.y)*(1-Math.exp(-dt*15)); } c.y ??= ty;
-      const u=still ? 1 : Math.min(1,a/260), o=1+2.4*Math.pow(u-1,3)+1.4*Math.pow(u-1,2), f=c.out ? lclamp((now1-c.out)/CH_OUT,0,1) : 0, X=q[0]+(tx-q[0])*o, Y=q[1]+(c.y-q[1])*o-Math.sin(Math.PI*u)*60+(still?0:f*f*150), k=.18+.82*Math.min(1.06,o);
-      g.save(); g.translate(X,Y); g.rotate(still ? 0 : c.r0*(1-u)*(1-u)+c.r1+f*s*.45); g.scale(k,k); g.globalAlpha=(still ? Math.min(1,a/160) : 1)*(1-f); g.drawImage(c.im,-c.w/2-3,-c.h/2-3,c.im.width/c.s,c.im.height/c.s); g.restore(); }
-    g.globalAlpha=1; g.textAlign='center'; g.textBaseline='top';
+  function nwStep(t){
+    const N=nwOf(), me=rm.me; let busy=!!rm.mum && t-rm.mum.t<1500, got=null;
+    for (const d of N.lie){ d.d=Math.hypot(d.x-me.x,d.y-me.y); const fly=t-(d.t0||0)<NW_FLY+120; if (fly || (d.d<9*LT && !fxOff())) busy=true;
+      if (!fly && d.d<NW_NEAR && !rm.dead && !rm.hop && !(rm.target && rm.target.far) && Math.abs(rm.az-ldZ(d.x,d.y))<.9) (got ||= []).push(d); }
+    if (got){ for (const d of got) nwTake(d); busy=true; } return busy;
   }
-  // a card, painted once and moved about as a picture from then on
-  function ldChipPaint(c, ink, soft){
-    const m=c.im=document.createElement('canvas'), g=m.getContext('2d'), { w, h }=c, s=c.s=rm.d, col=rmCol(c.c), FONT=SK_F; m.width=Math.ceil((w+9)*s); m.height=Math.ceil((h+11)*s); g.scale(s,s); g.translate(3,3); g.textBaseline='alphabetic';
-    g.fillStyle='rgba(0,0,0,.22)'; g.beginPath(); g.roundRect(2,4,w,h,9); g.fill(); g.fillStyle=rmCol('var(--surface)'); g.beginPath(); g.roundRect(0,0,w,h,9); g.fill(); g.strokeStyle=col; g.lineWidth=1.6; g.stroke();
-    g.fillStyle=col; g.font='800 10px '+FONT; g.fillText(c.K,13,18); g.fillStyle=soft; g.font='600 10px '+FONT; g.fillText(c.no,w-13-c.nw,18); g.fillStyle=ink; g.font='600 14px '+FONT; c.L.forEach((l,j)=>g.fillText(l,13,36+j*18));
+  function nwTake(d){
+    const N=nwOf(), i=N.lie.indexOf(d); if (i<0) return; N.lie.splice(i,1); (N.said[String(d.id)] ||= {})[d.key]=nwDay(); nwSave();
+    const t=findTask(d.id) || completed.find(c=>c.id===d.id), f=t && ldFacts(t).find(f=>nwHash(f)===d.key); if (f){ d.v=f[1]; d.k=f[0]; }   // as it is today
+    d.of=t ? firstLine(t.text)||'(untitled)' : ''; (rm.got ||= []).push(d); rm.nwHit=false; ldSnd('pop',2); nwShow();
+  }
+  // the middle of the screen: up to three at a time, each for as long as it takes to read; the others wait
+  function nwShow(){
+    const box=$('#roam-view .rm-news'); if (!box) return;
+    while (rm.got?.length && box.children.length<NW_SHOW){
+      const d=rm.got.shift(), e=document.createElement('div'), put=(tag,s)=>{ const x=document.createElement(tag); x.textContent=s; e.append(x); }, n=d.v.length; e.className='rm-nw'+(n>220 ? ' long' : n>80 ? ' mid' : ''); e.style.setProperty('--nc', d.c);
+      put('b', d.k); put('p', d.v); if (d.of) put('small', d.of); box.append(e);
+      setTimeout(()=>{ if (!e.isConnected) return; e.classList.add('off'); setTimeout(()=>{ if (!e.isConnected) return; e.remove(); nwShow(); rmKick(); }, fxOff() ? 0 : 260); }, Math.min(15000, 2800+n*58)); }
+    box.dataset.more=rm.got?.length || '';
+  }
+  function nwClear(){ rm.got=null; const box=$('#roam-view .rm-news'); if (box){ box.replaceChildren(); box.dataset.more=''; } }
+  const nwReading = () => !rm.nwHit && !!$('#roam-view .rm-news')?.firstChild;   // nobody hits you while you read, unless you go on hitting
+  // where a page is now, and how large: out of its mouth in an arc, then it hovers a little above the ground
+  function nwAt(d, t){ const u=lclamp((t-(d.t0||0))/NW_FLY,0,1), z=ldZ(d.x,d.y)+.1+(fxOff() || u<1 ? 0 : .05*(1+Math.sin(t/430+d.x))), F=d.from; return !F || u>=1 || fxOff() ? [d.x/LT,d.y/LT,z,1] : [F[0]+(d.x/LT-F[0])*u, F[1]+(d.y/LT-F[1])*u, F[2]+(z-F[2])*u+Math.sin(Math.PI*u)*1.15, .4+.6*u]; }
+  function nwDraw(g, P3, now1, text, FONT){
+    if (rm.mum && now1-rm.mum.t<1500){ const n=rm.mum.n, a=(now1-rm.mum.t)/1500, q=P3(n.x/LT,n.y/LT,ldZ(n.x,n.y)+(ldDown(n) ? .6 : .95*rmTall(n.t))); if (q){ g.font='700 16px '+FONT; g.textBaseline='bottom'; text('Nothing new to tell', q[0], q[1]-(fxOff() ? 0 : a*22), rmCol('var(--ink)'), Math.min(1,(1-a)*3), 5); } }
+    g.textBaseline='bottom'; g.font='800 12px '+FONT; let k=0; for (const d of nwOf().lie.filter(d=>d.d<7*LT && now1-(d.t0||0)>NW_FLY).sort((a,b)=>a.d-b.d)){ if (k>=8) break; if (!ldSight(d)) continue; const [x,y,z]=nwAt(d,now1), q=P3(x,y,z+.5); if (!q || q[0]<-60 || q[0]>rm.W+60) continue; k++; text(d.k.toUpperCase(), q[0], q[1], rmCol(d.c), lclamp((7*LT-d.d)/60,0,1), 4); }
+    g.textBaseline='top'; g.globalAlpha=1;
   }
   // The sounds are made on the spot from noise and a few tones. None with Muted, or with Sound off.
   function ldSnd(what, k, wait){
@@ -13427,9 +13493,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         for (const p of rm.rip||[]){ const u=lclamp((now1-p.t)/p.L,0,1), r=p.r*(1-(1-u)*(1-u)); if (now1<p.t) continue; g.globalAlpha=(1-u)*(p.w ? .5*Math.min(1,p.w) : .75); g.strokeStyle=ink; g.lineWidth=p.w ? 1+p.w*(1-u) : 1+4*(1-u); g.beginPath(); let pen=false; for (let i=0;i<=40;i++){ const a=i*.15708, x=p.x+Math.cos(a)*r, y=p.y+Math.sin(a)*r, gz=ldZ(x*LT,y*LT)+.04, q=p.w && gz>.05 ? null : P3(x,y,Math.abs(gz-p.z)<.7 && rm.az-gz<.5 ? gz : p.z); if (!q){ pen=false; continue; } if (pen) g.lineTo(q[0],q[1]); else g.moveTo(q[0],q[1]); pen=true; } g.stroke(); }
         for (const a of rm.asc||[]){ const u=(now1-a.t-AS_UP+160)/(AS_STAR+160); if (u<0 || u>1) continue; const p=ldAscAt(a,a.t+AS_UP), q=P3(p.x,p.y,p.z); if (!q) continue; const v=Math.sin(Math.PI*Math.pow(u,.6)), R=15*v; g.globalAlpha=Math.min(1,v*1.4); g.fillStyle=LG.light ? '#b98a2e' : '#fff6dd'; g.beginPath(); for (let i=0;i<8;i++){ const b=i*Math.PI/4+u*.5, r=i%2 ? R*.2 : R; g.lineTo(q[0]+Math.cos(b)*r,q[1]+Math.sin(b)*r); } g.closePath(); g.fill(); }
         if (rm.wind?.length) ldWindDraw(g,P3,ink);
-        if (!fxOff()){ if (rm.atk?.k===2) ldTrailDraw(g,P3,now1-rm.atk.t); if (rm.bang) ldBangDraw(g,P3,now1,ink); } if (rm.chips) ldChipsDraw(g,P3,now1,ink,soft);
+        if (!fxOff()){ if (rm.atk?.k===2) ldTrailDraw(g,P3,now1-rm.atk.t); if (rm.bang) ldBangDraw(g,P3,now1,ink); }
         const fall=rm.jz>0 && rm.jv<-15 ? Math.min(1,(-rm.jv-15)/14) : 0, v=Math.max(rm.rush ? 1-(now1-rm.rush)/280 : 0, fall); if (v>0 && !fxOff()){ const R1=Math.hypot(W,H)/2; g.strokeStyle=ink; g.lineCap='round'; for (let i=0;i<26;i++){ const a=i*.2417+((i*7919)%13)*.017, o=.56+((i*31)%17)/17*.24+(1-v)*.16, z=o+.1+((i*13)%7)/7*.16; g.globalAlpha=v*.34; g.lineWidth=1+((i*5)%3)*.6; g.beginPath(); g.moveTo(W/2+Math.cos(a)*R1*o,H/2+Math.sin(a)*R1*o); g.lineTo(W/2+Math.cos(a)*R1*z,H/2+Math.sin(a)*R1*z); g.stroke(); } } g.globalAlpha=1; }
       ldFightDraw(g, (x,y,z)=>{ const M=LG.vp, q=M[3]*x+M[7]*z+M[11]*y+M[15]; return q<.12 ? null : [((M[0]*x+M[4]*z+M[8]*y+M[12])/q+1)*W/2,(1-(M[1]*x+M[5]*z+M[9]*y+M[13])/q)*H/2]; }, performance.now(), bg, FONT);
+      nwDraw(g, (x,y,z)=>{ const M=LG.vp, q=M[3]*x+M[7]*z+M[11]*y+M[15]; return q<.12 ? null : [((M[0]*x+M[4]*z+M[8]*y+M[12])/q+1)*W/2,(1-(M[1]*x+M[5]*z+M[9]*y+M[13])/q)*H/2]; }, performance.now(), text, FONT);
       // the names, over everything else: large, the one beside you largest of all and first; one that would lie over another is left out
       g.textAlign='center'; g.textBaseline='top'; g.lineJoin='round'; const shown=[];
       for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>(b===rm.near)-(a===rm.near) || a.d-b.d)){
@@ -42968,7 +43035,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       [['\\'],'Scratch pad'],
       [['Esc'],'Close the top sheet, or leave hints'],
     ]],
-    ['Views',[...KB_VIEWS.map(([k,v])=>[['q',k],kbViewName(v)+(v==='board' ? ' (in Explore: g, then the letter)' : '')]), [['[',']'],'Previous / next view'], [['e'],'Open Explore · again to go back'], [['←','↑','↓','→'],'In Explore: walk (or W A S D, or H J K L), Shift to run, Enter to open the ticket beside you'], [['1','2'],'In Explore, 3D: turn left · right while held (or [ and ])'], [['\\'],'In Explore, 3D: turn right round'], [['5','6','7','8'],'In Explore: Rooms, Land, 3D, Sky'], [['9','N'],'In Explore: tickets or Reference notes'], [['`'],'In Explore: a menu of everything on its bar; type to find'], [['?','/'],'In Explore: show or hide its list of keys'], [['I'],'In Explore, Land and 3D: read all of the ticket or note beside you, or fold it away'], [['Q'],'In Explore, Land and 3D: dash, on and on while held; over water too'], [['Space'],'In Explore, Land and 3D: jump, and again in the air as often as you like'], [['1','2','3','4'],'In Explore: rooms, land from above, 3D, or the sky, where each press flies you to the next card (← → to another constellation; hold to keep flying)'], [['R'],'In Explore, 3D: hit the ticket beside you. Some run up and hit you too: with no health left you are back on the Board. Everybody is well again the next time you open Explore'], [['R'],'In Explore, Sky: fly to a random card'], [['F'],'In Explore (C in 3D, where F is the click hints): pick up the ticket beside you, or put it down. In another room it takes that tier, category or project (Esc: put it back)'], [['C'],'In Explore (O in 3D): complete the ticket beside you'], [['X','Delete'],'In Explore: delete it'], [['Z'],'In Explore: undo that'], [['Q'],'In Explore: hide the ticket beside you from Explore only (T in Land and 3D; it is not deleted; Z or “hidden · Show” brings it back)'], [['Space'],'In Explore: pause or resume time, while the tickets wander (P in Land and 3D)'], [['M'],'In Explore: let the tickets wander about, or send them back'],
+    ['Views',[...KB_VIEWS.map(([k,v])=>[['q',k],kbViewName(v)+(v==='board' ? ' (in Explore: g, then the letter)' : '')]), [['[',']'],'Previous / next view'], [['e'],'Open Explore · again to go back'], [['←','↑','↓','→'],'In Explore: walk (or W A S D, or H J K L), Shift to run, Enter to open the ticket beside you'], [['1','2'],'In Explore, 3D: turn left · right while held (or [ and ])'], [['\\'],'In Explore, 3D: turn right round'], [['5','6','7','8'],'In Explore: Rooms, Land, 3D, Sky'], [['9','N'],'In Explore: tickets or Reference notes'], [['`'],'In Explore: a menu of everything on its bar; type to find'], [['?','/'],'In Explore: show or hide its list of keys'], [['I'],'In Explore, Land and 3D: read all of the ticket or note beside you, or fold it away'], [['Q'],'In Explore, Land and 3D: dash, on and on while held; over water too'], [['Space'],'In Explore, Land and 3D: jump, and again in the air as often as you like'], [['1','2','3','4'],'In Explore: rooms, land from above, 3D, or the sky, where each press flies you to the next card (← → to another constellation; hold to keep flying)'], [['R'],'In Explore, 3D: hit the ticket beside you. It spits out what it knows (a line of its brainstorm, a note, family, dates…) as pages that stay on the ground: walk over one to read it in the middle of the screen (Esc puts it away). Some run up and hit you too: with no health left you are back on the Board. Everybody is well again the next time you open Explore'], [['R'],'In Explore, Sky: fly to a random card'], [['F'],'In Explore (C in 3D, where F is the click hints): pick up the ticket beside you, or put it down. In another room it takes that tier, category or project (Esc: put it back)'], [['C'],'In Explore (O in 3D): complete the ticket beside you'], [['X','Delete'],'In Explore: delete it'], [['Z'],'In Explore: undo that'], [['Q'],'In Explore: hide the ticket beside you from Explore only (T in Land and 3D; it is not deleted; Z or “hidden · Show” brings it back)'], [['Space'],'In Explore: pause or resume time, while the tickets wander (P in Land and 3D)'], [['M'],'In Explore: let the tickets wander about, or send them back'],
       [['1','–','4'],'The first four view tabs, in toolbar order'],
       [['Alt','4–9, 0'],'The tabs from the fourth to the tenth, in toolbar order (Alt+0 is the tenth)']]],
     ['Select (Board, Columns, Matrix)',[
