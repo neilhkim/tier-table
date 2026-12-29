@@ -5720,7 +5720,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
 .pf-near, .pf-none{ padding:8px 8px 4px; font-size:12px; color:var(--ink-soft); }
 .pf-near:not(:first-child){ margin-top:4px; border-top:1px solid var(--line-2); }
 .pf-none{ padding:14px 10px; font-size:13px; }
-::highlight(pf-find){ background-color:rgba(240,180,41,.45); }
+::highlight(pf-find), ::highlight(find-hit){ background-color:rgba(240,180,41,.45); }
 @media (max-width:760px){
   #pcard-pop h3:has(.pf-find){ flex-wrap:wrap; } #pcard-pop .pcard-t{ flex-basis:0; }
   .pf-find{ order:3; flex:1 0 100%; }
@@ -27282,15 +27282,15 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const seen=new Set(), scored=[];
     const consider=(key, item, name, texts)=>{
       if (seen.has(key)) return;
-      let r=findRank(name, q), snip='';
+      let r=findRank(name, q), snip='', body='';
       if (r<0){
         const hit=texts.find(x=>x && String(x).toLowerCase().includes(q));
-        if (hit){ r=3; snip=findSnippet(hit, q); }
+        if (hit){ r=3; snip=findSnippet(hit, q); body=String(hit); }
       }
       if (r<0){ const m=fuzzyMatch(name, q); if (m) r=4+m.cost; }
       if (r<0) return;
       seen.add(key);
-      scored.push({ ...item, r, snip, len:(name||'').length });
+      scored.push({ ...item, r, snip, body, q, name, len:(name||'').length });
     };
     const ticket=(t, kind)=>consider('t:'+t.id, { kind, t }, t.text, ticketTexts(t).slice(1));
     for (const t of tasks) ticket(t, 'live');
@@ -27357,12 +27357,12 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       b.onclick=()=>{ clearTimeout(clickT); clickT=setTimeout(()=>findGoMatch(m), t ? 250 : 0); };
       if (t){
         const ro = m.kind==='completed' || m.kind==='forgotten';
-        b.ondblclick=()=>{ clearTimeout(clickT); closeFind(); openDetail(t, ro ? {readonly:true} : undefined); };
+        b.ondblclick=()=>{ clearTimeout(clickT); findOpenMatch(m, ro); };
         b.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation();
           if (m.kind==='completed') openCompletedMenu(t, e.clientX, e.clientY);
-          else if (m.kind==='forgotten') openCtxMenu(e.clientX, e.clientY, [{ label:'Open ticket', fn:()=>{ closeFind(); openDetail(t, {readonly:true}); } }]);
+          else if (m.kind==='forgotten') openCtxMenu(e.clientX, e.clientY, [{ label:'Open ticket', fn:()=>findOpenMatch(m, true) }]);
           else openCtxMenu(e.clientX, e.clientY, [
-            { label:'Open ticket', fn:()=>{ closeFind(); openDetail(t); } },
+            { label:'Open ticket', fn:()=>findOpenMatch(m) },
             { label:'Go to it', fn:()=>findGoMatch(m) },
           ]);
         });
@@ -27372,13 +27372,17 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   }
   // Journal days and period notes open in the Journal; forgotten tickets have no view, so
   // they open read-only in the detail sheet; everything else goes through findGo().
-  function findGoMatch(m){
+  // A match in the text of something opens it down to that text: the note, subnote or brainstorm of a
+  // ticket, the field of a journal day, the place in a project. The words are lit there.
+  function findGoMatch(m){ findLitSet(m); findLitHold=true; try{ findGoTo(m); } finally{ findLitHold=false; } }
+  function findOpenMatch(m, ro){ findLitSet(m); closeFind(); openDetail(m.t, ro ? { readonly:true } : undefined); findLitTicket(m); }   // the ticket itself, whatever matched
+  function findGoTo(m){
     if (m.kind==='journal'){
       closeFind();
       if (view!=='journal') clearFoundMarker();
       view='journal'; journalScope='day'; journalOnly=null; journalAnchor=null;
       persist(); render();
-      requestAnimationFrame(()=>scrollJournalToDay(m.id, { noFocus:true }));
+      requestAnimationFrame(()=>{ scrollJournalToDay(m.id, { noFocus:true }); if (m.body) findLitDay(m.id, m.q); else findPaint(); });
       return;
     }
     if (m.kind==='period'){
@@ -27387,10 +27391,109 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const [sc,key]=m.id.split(':');
       view='journal'; journalScope=sc; journalAnchor=key; journalOnly=null;
       persist(); render();
+      setTimeout(()=>findLitShow(()=>document.querySelector('#journal .jr-period-note')?.closest('.jr-parts')), 80);
       return;
     }
-    if (m.kind==='forgotten'){ closeFind(); openDetail(m.t, { readonly:true }); return; }
+    if (m.kind==='forgotten'){ closeFind(); openDetail(m.t, { readonly:true }); findLitTicket(m); return; }
+    if (m.body && isProject(m.t) && projectOf(m.t)){ closeFind(); findLitProject(m, projectOf(m.t).name); return; }
     findGo(m.t);
+    // behind the sheet the view stands at the ticket, so closing the sheet leaves you there
+    if (m.body){ const lit=findLit; setTimeout(()=>{
+      if (findLit!==lit) return;
+      if (detail.hidden || editing!==m.t) openDetail(m.t, m.kind==='completed' ? { readonly:true } : undefined);
+      findLitTicket(m); }, 80); }
+  }
+
+  // ── the words of the last search, lit where it took you ── CSS highlights, so the page itself is
+  // not touched. They stay until the next search or a change of view, as the marker on the ticket does.
+  let findLit=null, findLitObs=null, findLitT=0, findLitHold=false;   // { marks: pieces of text in lower case, id: the ticket, day: the journal day }
+  function findLitSet(m){
+    const marks=[];
+    if (m.body || findRank(m.name, m.q)>=0) marks.push(m.q);
+    else {   // a fuzzy match of the name: the pieces of it that matched
+      const x=String(m.name||'').toLowerCase(), hit=fuzzyMatch(m.name, m.q)?.hit || new Set();
+      for (let i=0;i<x.length;i++) if (hit.has(i)){ let j=i; while (hit.has(j)) j++; const w=x.slice(i,j).trim(); if ((w.length>1 || x.charCodeAt(i)>127) && w) marks.push(w); i=j; }
+    }
+    findLit={ marks:[...new Set(marks)], id:m.t ? String(m.t.id) : null, day:m.kind==='journal' ? m.id : null, period:m.kind==='period' };
+    findLitObs ||= new MutationObserver(ms=>{ if (ms.some(x=>x.target.nodeType===1 && !x.target.closest('#find, .fs-btn'))) findPaintSoon(); });
+    findLitObs.observe(document.body, { childList:true, subtree:true });
+  }
+  function findPaintSoon(){ if (!findLitT) findLitT=setTimeout(()=>{ findLitT=0; findPaint(); }, 100); }
+  function findLitClear(){
+    if (!findLit || findLitHold) return;   // held: this change of view is the search's own
+    findLit=null; findLitObs?.disconnect(); clearTimeout(findLitT); findLitT=0; if (window.Highlight && CSS.highlights) CSS.highlights.delete('find-hit');
+  }
+  const findLitIn = s => !!findLit && findLit.marks.some(m=>String(s||'').toLowerCase().includes(m));
+  // every hit in el, also one that runs over bold text or a link; not one that runs over two lines
+  function findRangesIn(el, out=[]){
+    const ns=[]; let x='', last=null;
+    const tw=document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let nd; nd=tw.nextNode();){
+      const pe=nd.parentElement; if (!pe || pe.closest('button, textarea, select, script, style, .field-label, .jr-lbl')) continue;
+      const box=pe.closest('div, p, li, td, th, pre, h1, h2, h3, h4, blockquote, section') || el; if (last && box!==last) x+='\n'; last=box;
+      ns.push([x.length, nd]); x+=nd.data.toLowerCase().length===nd.length ? nd.data.toLowerCase() : nd.data;
+    }
+    const at=(p,end)=>{ let k=0, hi=ns.length-1; while (k<hi){ const mid=(k+hi+1)>>1; if (end ? ns[mid][0]<p : ns[mid][0]<=p) k=mid; else hi=mid-1; } return [ns[k][1], Math.min(p-ns[k][0], ns[k][1].length)]; };
+    for (const m of findLit?.marks||[]) for (let i=x.indexOf(m); i>=0 && out.length<2000; i=x.indexOf(m, i+m.length)){
+      const r=document.createRange(); r.setStart(...at(i,false)); r.setEnd(...at(i+m.length,true)); out.push(r);
+    }
+    return out;
+  }
+  // a text box cannot be lit itself: its rendered copy, shown while it is not being edited, is
+  function findPaint(){
+    if (!findLit || !window.Highlight || !CSS.highlights) return;
+    const L=findLit, roots=[], out=[];
+    if (L.id!=null){
+      if (!detail.hidden && editing && String(editing.id)===L.id) roots.push($('#detail .sheet'));
+      for (const e of document.querySelectorAll('[data-id="'+cssEscape(L.id)+'"]')) if (!roots.some(r=>r.contains(e))) roots.push(e);
+      const p=projects.find(p=>String(p.ticketId)===L.id); if (p) for (const e of document.querySelectorAll('#proj-cols .proj-panel')) if (e.dataset.project===p.name) roots.push(e);
+      if (p && pcardOpen() && pcardEl._name===p.name) roots.push(pcardEl.querySelector('.pcard-body'));
+    }
+    if (L.day){ const e=document.querySelector('#journal .jr-day[data-day="'+cssEscape(L.day)+'"]'); if (e) roots.push(e); }
+    if (L.period){ const e=$('#journal'); if (e) roots.push(e); }
+    for (const e of roots){
+      for (const ta of e.querySelectorAll('textarea')) if (ta!==document.activeElement && ta.offsetParent && findLitIn(ta.value) && !ta.closest('.ta-wrap.fmt-on')) showFmtPreview(ta);
+      findRangesIn(e, out);
+    }
+    if (out.length) CSS.highlights.set('find-hit', new Highlight(...out)); else CSS.highlights.delete('find-hit');
+  }
+  // light it all, and bring the first hit inside get() to the middle of whatever scrolls round it
+  function findLitShow(get){
+    findPaint(); const el=get(); if (!el) return;
+    const r=findRangesIn(el).find(r=>r.getClientRects().length);
+    if (!r){ el.scrollIntoView({ block:'center' }); return; }
+    const from=r.startContainer.parentElement;
+    for (let sc=from; sc && sc!==document.body; sc=sc.parentElement){
+      if (sc.scrollHeight<=sc.clientHeight+1 || !/auto|scroll/.test(getComputedStyle(sc).overflowY)) continue;
+      const b=sc.getBoundingClientRect(), y=r.getBoundingClientRect(); sc.scrollTop+=y.top+y.height/2-b.top-b.height/2;
+    }
+  }
+  // in the open sheet of a ticket: unfold the section, note and subnote the text is in
+  function findLitTicket(m){
+    const t=editing; if (!m.body || !t || String(t.id)!==String(m.t.id)) return;
+    let k='brainstorm', nid=null, sid=null;
+    if (t.brain!==m.body){
+      if (t.mark===m.body) k='marker';
+      else for (const n of t.notes||[]){ const s=n.text===m.body ? null : noteSubs(n).find(x=>x.text===m.body); if (n.text===m.body || s){ k='notes'; nid=String(n.id); if (s){ sid=String(s.id); s.fold=false; } n.expanded=true; renderNotes(); break; } }
+    }
+    revealDetailSection(k); const lit=findLit;
+    const get=()=>{ const n=nid && notesGrid.querySelector('.note[data-nid="'+cssEscape(nid)+'"]'); return (sid && n && n.querySelector('.n-sub[data-sid="'+cssEscape(sid)+'"]')) || n || (k==='brainstorm' && $('#brain-input').closest('.ta-wrap')) || dsecs.get(k); };
+    setTimeout(()=>{ if (findLit===lit && !detail.hidden && editing===t) findLitShow(get); }, 120);   // once the text boxes show their text rendered
+  }
+  // in a journal day: unfold the first field that has the words
+  function findLitDay(day, q){
+    const sec=document.querySelector('#journal .jr-day[data-day="'+cssEscape(day)+'"]'), lit=findLit; if (!sec) return;
+    const has=el=>[...el.querySelectorAll('textarea, input')].some(x=>x.value.toLowerCase().includes(q)) || [...el.children].some(c=>!c.classList.contains('jr-lbl') && c.textContent.toLowerCase().includes(q));
+    const el=[...sec.querySelectorAll('.jr-sec, .jr-done-list')].find(e=>e._jrFold && has(e));
+    if (el){ jrFoldOv.set(day+'|'+el._jrF, false); el._jrFold(); for (const ta of el.querySelectorAll('textarea.jr-input')) growJournalInput(ta); }
+    const f=el?._jrF, get=()=>{ const d=document.querySelector('#journal .jr-day[data-day="'+cssEscape(day)+'"]'); return d && [...d.querySelectorAll('.jr-sec, .jr-done-list')].find(e=>f && e._jrF===f) || d; };
+    setTimeout(()=>{ if (findLit===lit) findLitShow(get); }, 160);
+  }
+  // in a project: its full view, with its own search set to the words and standing at the hit
+  function findLitProject(m, name){
+    openProjCardPop(name); pfInput().value=m.q; pfDraw();
+    const b=m.body.trim(); let i=pfHits.findIndex(h=>h.text===b); if (i<0) i=pfHits.findIndex(h=>h.text.toLowerCase().includes(m.q));
+    if (i>=0) pfGo(i); else pfRes().hidden=true;
   }
 
   function openFind(){
@@ -27506,13 +27609,14 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   let foundId=null;
   function flashFound(el){
     if (!el) return;
-    clearFoundMarker();
+    findLitHold=true; clearFoundMarker(); findLitHold=false; findPaintSoon();   // a new marker, the same search
     foundId = el.dataset.id || null;
     el.classList.add('found-flash');
   }
   // Drops the marker everywhere it might be showing. Called on a new search, on a view change,
   // and before setting a new one.
   function clearFoundMarker(){
+    findLitClear();
     document.querySelectorAll('.found-flash').forEach(e=>e.classList.remove('found-flash'));
     foundId=null;
     // the Graph draws its marker on canvas rather than with a class, but it is the same marker
@@ -27522,6 +27626,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // on screen simply does not match — the id is kept, so scrolling it back into a rendered
   // state (or reopening the view) brings the marker back with it.
   function paintFoundMarker(){
+    if (findLit) findPaintSoon();
     if (foundId==null) return;
     document.querySelectorAll('.found-flash').forEach(e=>e.classList.remove('found-flash'));
     document.querySelectorAll('[data-id="'+cssEscape(String(foundId))+'"]')
@@ -32731,10 +32836,11 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // than the markers are worth — so they keep the plain text they have always had.
   const FMT_PREVIEW_SCOPE = '#journal, #brain-input, #detail-text';   // the ticket title too: its #tags light up
   const fmtPreviewable = ta => ta && ta.tagName==='TEXTAREA' && !ta.disabled
-    && (ta.matches(FMT_PREVIEW_SCOPE) || ta.closest(FMT_PREVIEW_SCOPE))
+    && (ta.matches(FMT_PREVIEW_SCOPE) || ta.closest(FMT_PREVIEW_SCOPE) || findLitIn(ta.value) && ta.closest('#pcard-pop, #proj-cols'))
     // nothing to resolve: skip the whole overlay rather than cover the box for no reason.
     // A #tag counts: it is shown as a tag whenever the field is not being edited
-    && (FMT_CHARS.test(ta.value||'') || MD_HINT.test(ta.value||'') || /(^|[^\w#])#[\w-]*[a-z_-]/i.test(ta.value||'') || /https?:\/\/|www\./i.test(ta.value||''));
+    // (so does a word looked for with Find: only the rendered copy can be lit)
+    && (findLitIn(ta.value) || FMT_CHARS.test(ta.value||'') || MD_HINT.test(ta.value||'') || /(^|[^\w#])#[\w-]*[a-z_-]/i.test(ta.value||'') || /https?:\/\/|www\./i.test(ta.value||''));
 
   function hideFmtPreview(ta){
     const host=ta && ta.closest('.ta-wrap');
