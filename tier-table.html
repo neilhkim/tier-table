@@ -3595,6 +3595,8 @@
     padding:3px 6px; border-radius:5px; color:var(--st, var(--muted)); border:1px solid color-mix(in srgb, var(--st, var(--muted)) 50%, transparent);
     background:color-mix(in srgb, var(--st, var(--muted)) 14%, transparent); white-space:nowrap; }
   .detail-state[hidden]{ display:none; }
+  .detail-state.pick{ cursor:pointer; position:relative; } .detail-state.pick::after{ content:''; position:absolute; inset:-8px -6px; }   /* a larger place to press */
+  .detail-state.pick:hover, .detail-state.pick:focus-visible{ outline:none; border-color:var(--st); background:color-mix(in srgb, var(--st) 30%, transparent); }
   /* where completing this ticket will also be written: its project's timeline, its tracks */
   .detail-rec{ flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     font:700 10.5px/1 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); padding:3px 7px; border-radius:5px;
@@ -33562,6 +33564,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (draftTier==='SD') sd.style.background='var(--muted)';
     sd.onclick=()=>{ draftTier='SD'; renderTierBtns(); if (editing) renderRelations(); };
     w.append(sd);
+    syncDetailState();   // the badge at the top says the same
   }
   // Type: Task or Note. Switching to Note hides (never deletes) every task-shaped field, so
   // flipping back within the same edit session restores what was on screen before.
@@ -33647,11 +33650,26 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   }
   function syncDetailState(){
     const el=$('#detail-state'); if (!el) return;
-    const st=detailStateOf(editing);
+    let st=detailStateOf(editing);
+    // on a live ticket it is also the quick way to another tier, and shows the one picked, saved or not yet
+    const pick=!!editing && !detailIsNew && !detailReadonly && draftKind==='task' && !isProject(editing) && (tasks.includes(editing) || inSomeday(editing));
+    if (pick) st={ txt:draftTier==='SD' ? 'Someday' : draftTier ? 'Tier '+draftTier : 'Backlog', c:draftTier==='SD' ? '#8fb8e0' : draftTier ? tierVar(draftTier) : 'var(--muted)', tip:'Click to change the tier' };
+    el.classList.toggle('pick', pick);
+    if (pick){ el.tabIndex=0; el.setAttribute('role','button'); el.setAttribute('aria-haspopup','menu'); } else for (const a of ['tabindex','role','aria-haspopup']) el.removeAttribute(a);
     el.hidden=!st; if (!st) return;
     el.textContent=st.txt; el.title=st.tip; el.style.setProperty('--st', st.c);
     syncCompRec();
   }
+  // the badge's menu: the same choices as the Tier row further down, written as that row writes them
+  function detailTierMenu(){
+    const el=$('#detail-state'); if (!el.classList.contains('pick')) return;
+    const b=el.getBoundingClientRect(), set=v=>{ draftTier=v; renderTierBtns(); if (editing) renderRelations(); };
+    openCtxMenu(b.left, b.bottom+6, [...TIER_UNIVERSE.map((v,i)=>({ label:'Tier '+v, key:String(i+1), swatch:tierVar(v), active:draftTier===v, fn:()=>set(v) })),
+      { label:'Backlog', key:'0', active:!draftTier, fn:()=>set(null) }, { label:'Someday', active:draftTier==='SD', fn:()=>set('SD') }]);
+  }
+  $('#detail-state').addEventListener('pointerdown', e=>{ if (e.currentTarget.classList.contains('pick')) e.stopPropagation(); });   // not a drag of the sheet by its header
+  $('#detail-state').addEventListener('click', e=>{ e.stopPropagation(); detailTierMenu(); });
+  $('#detail-state').addEventListener('keydown', e=>{ if (e.key==='Enter' || e.key===' '){ e.preventDefault(); e.stopPropagation(); detailTierMenu(); } });
   // Where a completion is written besides the journal: the project's timeline and every track
   // the ticket is on. `project` overrides the ticket's own (the sheet's unsaved pick).
   function completionDests(t, project){
