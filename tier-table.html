@@ -11656,7 +11656,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function rmStroll(dt, t){
     for (const n of rm.nodes.values()){
-      if (n===rm.carry || n.back || n.kb || n.mad || n.home || ldDown(n)) continue;
+      if (n===rm.carry || n.back || n.kb || n.mad || n.home || n.romp || n.row || ldDown(n)) continue;
       if (n===rm.hover || Math.hypot(n.x-rm.me.x, n.y-rm.me.y)<115){ n.walk=0; n.rest=Math.max(n.rest||0, t+900); continue; }   // stands and waits for you
       if (!n.goal){
         if (n.rest==null) n.rest=t+Math.random()*3500;   // not all at once
@@ -12869,7 +12869,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=ldRGB(rmHue(n.t)), met=land.met.has(String(n.t.id)), up=(n===rm.carry?.28:0)+(n.walk?Math.abs(Math.sin(n.walk*7))*.09:0)+(n.kb?.z||0), z=ldZ(n.x,n.y)+up, s=rmTall(n.t)*(n===rm.carry?.8:1.12)*(.9+(RM_R[key]||6.5)*.016), kind=rmKind(n.t);
       const hp=n.hit && !still0 ? ldHitPose(n.hit, performance.now()) : null;
       const lie=ldLie(n, performance.now()), lg=hp || still0 ? 0 : ldLunge(n, performance.now()), turn=kind==='note' && !lie ? Math.atan2(-dx,-dy)+.3 : 0, ct=Math.cos(turn), st=Math.sin(turn); if (turn) gl.uniformMatrix3fv(u.uR,false,[ct,0,-st, 0,1,0, st,0,ct]); if (lie){ const v=ldVital(n); gl.uniformMatrix3fv(u.uR,false,ldTopple(v.x,v.y,lie)); }   // a page is flat, so it faces you
-      if (hp){ gl.uniform2f(u.uW,hp.bx*ct-hp.by*st,hp.bx*st+hp.by*ct); at(x+hp.x,z+lie*(kind==='note' ? .06 : .3)*s,y+hp.y,s*hp.w,s*hp.h,s*hp.w); } else if (lg){ const e=Math.hypot(dx,dy)||1, a=-dx/e*lg, b=-dy/e*lg, f=lg>0 ? .55 : .2; gl.uniform2f(u.uW,(a*ct-b*st)*.6,(a*st+b*ct)*.6); at(x+a*f,z,y+b*f,s,s,s); } else at(x,z+lie*(kind==='note' ? .06 : .3)*s,y,s,s,s);
+      if (hp){ gl.uniform2f(u.uW,hp.bx*ct-hp.by*st,hp.bx*st+hp.by*ct); at(x+hp.x,z+lie*(kind==='note' ? .06 : .3)*s,y+hp.y,s*hp.w,s*hp.h,s*hp.w); } else if (lg){ const o=n.row?.o, px=o ? o.x-n.x : -dx, py=o ? o.y-n.y : -dy, e=Math.hypot(px,py)||1, a=px/e*lg, b=py/e*lg, f=lg>0 ? .55 : .2; gl.uniform2f(u.uW,(a*ct-b*st)*.6,(a*st+b*ct)*.6); at(x+a*f,z,y+b*f,s,s,s); } else at(x,z+lie*(kind==='note' ? .06 : .3)*s,y,s,s,s);
       for (const [m,q] of ldFig(kind,c)){ if (hp?.white) gl.uniform4f(u.uC,1,1,1,2); else gl.uniform4f(u.uC,q[0],q[1],q[2],1); mesh(m); }
       if (hp || lg) gl.uniform2f(u.uW,0,0); if (turn || lie) gl.uniformMatrix3fv(u.uR,false,LD_FLAT);
       if (!met && !lie && n!==rm.carry){ gl.uniform4f(u.uC,...LG.lit,2); mesh(LG.mark); }
@@ -13181,10 +13181,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         for (const a of [0,.25,-.25,.5,-.5]){ const p=Math.cos(a), q=Math.sin(a), X=x+sx*p-sy*q, Y=y+sx*q+sy*p; if (!ldBlocked(land,X,Y,r)){ to=[X,Y]; if (a) [b.vx,b.vy]=[(b.vx*p-b.vy*q)*p,(b.vx*q+b.vy*p)*p]; break; } }
         const ux=b.vx/v, uy=b.vy/v;
         if (!to){
-          if (v>3.5 && ldAt(land,land.H,x+ux*.4,y+uy*.4)>LW+.02){ const p=Math.min(1.1,v/8); n.hit={ t, x:-ux, y:-uy, p, k:0, soft:true }; ldSnd('slam',p); dust(n,Math.round(12*p),2.6); if (show){ ring(n,1.5*p); rm.shk={ a:.012*p, L:150, t }; } slow(-.1); } else slow(0);
+          if (v>3.5 && ldAt(land,land.H,x+ux*.4,y+uy*.4)>LW+.02){ const p=Math.min(1.1,v/8); n.hit={ t, x:-ux, y:-uy, p, k:0, soft:true }; ldSnd('slam',b.own ? p*ldLoud(n) : p); dust(n,Math.round(12*p),2.6); if (show) ring(n,1.5*p); if (show && !b.own){ rm.shk={ a:.012*p, L:150, t }; } slow(-.1); } else slow(0);
           break; }
         let hit=null; for (const m of rm.nodes.values()) if (m!==n && m!==rm.carry && b.z<1){ const mx=m.x/LT-x, my=m.y/LT-y, d=Math.hypot(mx,my)||.01; if (d<.33*(rmTall(n.t)+rmTall(m.t)) && mx*ux+my*uy>0){ hit=[m,mx/d,my/d]; break; } }
-        if (hit){ const [m,mx,my]=hit; if (v>2.5){ ldShove(m, mx*v*.55, my*v*.55, t, 0); m.hit={ t, x:mx, y:my, p:Math.min(1,v/8), k:0, soft:true }; if (m.rest!=null) m.rest=Math.max(m.rest,t+3000); ldSnd('thump',Math.min(1,v/8)); slow(.3); } else slow(0); break; }
+        if (hit){ const [m,mx,my]=hit; if (v>2.5 && !b.own){ ldShove(m, mx*v*.55, my*v*.55, t, 0); m.hit={ t, x:mx, y:my, p:Math.min(1,v/8), k:0, soft:true }; if (m.rest!=null) m.rest=Math.max(m.rest,t+3000); ldSnd('thump',Math.min(1,v/8)); slow(.3); } else slow(0); break; }
         n.x=to[0]*LT; n.y=to[1]*LT;
       }
       if (!b.z && v>1.6 && t-b.d>36){ b.d=t; dust(n,2,1.1); }
@@ -13199,11 +13199,15 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   const FT_SEE=420, FT_LOSE=720, FT_NEAR=76, FT_REACH=112;   // px: it notices you; it gives up; it stops to hit; its blow reaches
   const FT_GRACE=5000, FT_WIND=430, FT_BLOW=760, FT_DOWN=20000, FT_HEAL=20000, FT_OUT=1100;   // ms: peace when you arrive; the arm drawn back; the whole blow; how long it lies; a wound closes; your own fall
   const FT_MAX=3, FT_RUN=275, FT_HOME=95, FT_MINE=[20,20,35];   // how many at a time; px a second, running and going home; what your blows take
+  // Now and then, all by themselves (3D): one of them dashes about for a while and walks home, or two of them have a fight,
+  // until one falls down. Only where you could see it; whoever you are beside, or on your way to, stays put.
+  const RO_WAIT=[14000,34000], RW_WAIT=[35000,80000], RO_RUN=230, RO_FAR=420, RW_NEAR=58, RW_REACH=92;   // ms: from one run, or fight, to the next; px a second; px: how far from home it runs; how close two of them stand to fight; how far their blows reach
+  const ldSoon = ([a,b]) => performance.now()+a+Math.random()*(b-a), ldLoud = n => lclamp(1-(n.d||0)/950, .02, 1);
   const ldIsMad = (F,n) => { let h=F.seed; for (const c of String(n.t.id)) h=Math.imul(h^c.charCodeAt(0),16777619); h^=h>>>15; return (h>>>0)%3===0; };
   function ldFight(){
     if (rm.fight) return rm.fight;
-    for (const n of rm.nodes.values()){ if (n.away){ n.x=n.tx; n.y=n.ty; } n.mad=n.home=n.away=null; n.calm=0; }
-    return rm.fight={ seed:2166136261^Math.floor(Math.random()*1e9), me:100, of:new Map(), from:performance.now() };
+    for (const n of rm.nodes.values()){ if (n.away){ n.x=n.tx; n.y=n.ty; } n.mad=n.home=n.away=n.romp=n.row=null; n.calm=0; }
+    return rm.fight={ seed:2166136261^Math.floor(Math.random()*1e9), me:100, of:new Map(), from:performance.now(), romp:ldSoon([6000,16000]), row:ldSoon([15000,38000]) };
   }
   const ldVital = n => { const m=ldFight().of, k=n.t.id; let v=m.get(k); if (!v) m.set(k, v={ hp:100, hurt:0, down:0, up:0, x:1, y:0 }); return v; };
   const ldDown = n => !!rm.fight?.of.get(n.t.id)?.down;
@@ -13217,20 +13221,74 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       if (hit) continue; if (a) n.lean=Math.sign(a)*side; n.x=u*LT; n.y=v*LT; return true; }
     return false;
   }
+  // nothing is drawn while nobody moves, so this wakes it when the next run or fight is due
+  function ldStir(){
+    clearTimeout(rm.stirT); rm.stirT=0; const F=rm.fight; if (view!=='roam' || rmMode!=='deep' || !F) return;
+    const w=Math.min(F.romp,F.row)-performance.now(); if (w<=0 && !ldTruce()) rmKick(); rm.stirT=setTimeout(ldStir, lclamp(w+20,1500,30000));
+  }
+  // those with nothing to do, in a random order, sooner the ones in front of you
+  function ldIdle(t){
+    const L=[], c=Math.cos(rm.ang), q=Math.sin(rm.ang);
+    for (const n of rm.nodes.values()){ if (!(n.d>150 && n.d<900) || n.mad || n.row || n.romp || n.home || n.away || n.back || n.kb || t<n.calm || ldDown(n) || [rm.carry,rm.near,rm.hover,rm.foe,rm.pathTo,rm.faceTo].includes(n)) continue;
+      L.push([Math.random()+.5*((n.x-rm.me.x)*c+(n.y-rm.me.y)*q)/n.d, n]); }
+    return L.sort((a,b)=>b[0]-a[0]).map(x=>x[1]);
+  }
+  // a spot to run to: a clear way there, and a clear way home from it
+  function ldRunTo(n){
+    for (let i=0;i<30;i++){ const a=Math.random()*6.283, d=(i<20 ? 3.5+Math.random()*5.5 : 2+Math.random()*2)*LT, x=n.x+Math.cos(a)*d, y=n.y+Math.sin(a)*d;
+      if (Math.hypot(x-n.tx,y-n.ty)<RO_FAR && Math.hypot(x-rm.me.x,y-rm.me.y)>120 && ldClear(n.x/LT,n.y/LT,x/LT,y/LT,.28) && ldClear(x/LT,y/LT,n.tx/LT,n.ty/LT,.28)) return { x, y }; }
+    return null;
+  }
+  function ldRomp(t){
+    for (const n of ldIdle(t).slice(0,8)){ const g=ldRunTo(n); if (!g) continue; n.romp={ ...g, legs:2+Math.floor(Math.random()*3), wait:0, stuck:0 }; n.away=true; n.goal=null; n.walk=0; return true; }
+    return false;
+  }
+  function ldRow(t){
+    const L=ldIdle(t);
+    for (const n of L.slice(0,10)) for (const o of L){ const d=Math.hypot(o.x-n.x,o.y-n.y); if (o===n || d>480 || Math.abs(ldZ(n.x,n.y)-ldZ(o.x,o.y))>1 || !ldClear(n.x/LT,n.y/LT,o.x/LT,o.y/LT,.24)) continue;
+      for (const [a,b] of [[n,o],[o,n]]){ a.row={ t, o:b, w:0, next:0, stuck:0 }; a.away=true; a.goal=null; a.walk=0; } return true; }
+    return false;
+  }
+  function ldPart(n, t){ n.row=n.romp=null; n.home=true; n.lost=0; n.walk=0; n.calm=t+7000; }   // it has had enough, and walks home
+  function ldRowStep(n, dt, t){
+    const M=n.row, o=M.o, dx=o.x-n.x, dy=o.y-n.y, d=Math.hypot(dx,dy)||1;
+    if (rm.nodes.get(o.t.id)!==o || o.row?.o!==n || ldDown(o) || M.stuck>2 || t-M.t>40000){ ldPart(n, t); return; }
+    if (M.w){ const a=t-M.w; n.walk=0; if (!M.did && a>=FT_WIND){ M.did=true; if (d<RW_REACH) ldClash(n, o, t, dx/d, dy/d); } if (a>FT_BLOW){ M.w=0; M.next=t+250+Math.random()*800; } }
+    else if (d<=RW_NEAR+6){ n.walk=0; M.stuck=0; if (!M.here){ M.here=true; M.next=t+Math.random()*600; } if (t>M.next){ M.w=t; M.did=false; } }
+    else if (ldTread(n, o.x-dx/d*RW_NEAR, o.y-dy/d*RW_NEAR, RO_RUN*dt)){ n.walk=(n.walk||0)+dt*1.7; if (Math.hypot(o.x-n.x,o.y-n.y)>d-RO_RUN*dt*.15) M.stuck+=dt; else M.stuck=Math.max(0,M.stuck-dt); }
+    else { n.walk=0; M.stuck+=dt; }
+  }
+  function ldClash(n, o, t, x, y){   // n hits o. Neither of them gets another place on the island for it
+    const k=Math.random()<.5 ? 0 : 1, v=ldLoud(o); o.hit={ t, x, y, p:.9, k, hold:HT_HOLD[0] }; if (!rmStill()){ ldShove(o, x*4.5, y*4.5, t+HT_HOLD[0], 0); o.kb.own=true; }
+    ldSnd('thump', v); ldWound(o, k, t, x, y, (isProject(n.t) ? 20 : isNote(n.t) ? 11 : 15)*(.7+Math.random()*.6));
+    if (!fxOff()){ ldBits(7, 2.2, false, o); (rm.rip ||= []).push({ x:o.x/LT, y:o.y/LT, z:ldZ(o.x,o.y)+.04, r:1.1, t, L:240 }); }
+  }
   function ldFoes(dt, t){
     const F=ldFight(), me=rm.me, truce=ldTruce(); let busy=false, mad=0;
-    if (rm.truce && !truce) for (const n of rm.nodes.values()) if (n.mad) Object.assign(n.mad, { w:0, next:t+500 });   // back from a menu: not hit at once
+    if (truce || t-F.from<FT_GRACE);
+    else if (rm.truce){ F.romp=Math.max(F.romp, ldSoon([2000,6000])); F.row=Math.max(F.row, ldSoon([5000,12000])); }   // not the moment you are back from a menu
+    else { if (t>F.romp) F.romp=ldRomp(t) ? ldSoon(RO_WAIT) : t+6000; if (t>F.row) F.row=ldRow(t) ? ldSoon(RW_WAIT) : t+8000; }
+    if (!rm.stirT) ldStir();
+    if (rm.truce && !truce) for (const n of rm.nodes.values()) for (const M of [n.mad,n.row]) if (M) Object.assign(M, { w:0, next:t+500 });   // back from a menu: not hit at once
     rm.truce=truce; for (const n of rm.nodes.values()) if (n.mad) mad++;
     for (const n of rm.nodes.values()){
       const v=F.of.get(n.t.id); if (v){ if (v.down || v.hp<100) busy=true;
         if (v.down ? t-v.down>FT_DOWN : v.hp<100 && t-v.hurt>FT_HEAL){ if (v.down){ v.up=t; n.home=!!n.away; n.calm=t+6000; } v.hp=100; v.down=0; } }
-      if (n===rm.carry){ if (n.mad) mad--; n.mad=n.home=n.away=null; continue; }
-      if (v?.down){ if (n.mad) mad--; n.mad=null; n.walk=0; continue; }
+      if (n===rm.carry){ if (n.mad) mad--; n.mad=n.home=n.away=n.romp=n.row=null; continue; }
+      if (v?.down){ if (n.mad) mad--; n.mad=n.romp=n.row=null; n.walk=0; continue; }
       if (n.kb || truce) continue;
+      if (n.row){ busy=true; ldRowStep(n, dt, t); continue; }
       const dx=me.x-n.x, dy=me.y-n.y, d=Math.hypot(dx,dy), up=Math.abs(rm.az-ldZ(n.x,n.y));
       if (!n.mad){
         if (t-F.from<FT_GRACE) busy=true;
-        else if (mad<FT_MAX && d<FT_SEE && up<1.4 && !(t<n.calm) && !rm.hop && ldIsMad(F,n) && ldClear(n.x/LT,n.y/LT,me.x/LT,me.y/LT,.22)){ mad++; n.mad={ t, next:0, w:0, stuck:0 }; n.away=true; n.home=null; n.goal=null; n.back=false; ldSnd('pop',0); }
+        else if (mad<FT_MAX && d<FT_SEE && up<1.4 && !(t<n.calm) && !rm.hop && ldIsMad(F,n) && ldClear(n.x/LT,n.y/LT,me.x/LT,me.y/LT,.22)){ mad++; n.mad={ t, next:0, w:0, stuck:0 }; n.away=true; n.home=n.romp=null; n.goal=null; n.back=false; ldSnd('pop',0); }
+        else if (n.romp){ const R=n.romp, e=Math.hypot(R.x-n.x,R.y-n.y);
+          if (d<115 || n===rm.hover){ n.walk=0; continue; }   // stands and waits for you
+          busy=true; if (t<R.wait){ n.walk=0; continue; }
+          if (e<4){ const g=--R.legs>0 && ldRunTo(n) || (!R.last && Math.random()<.6 && (R.last={ x:n.tx, y:n.ty })); if (R.last) R.legs=0; if (g){ R.x=g.x; R.y=g.y; R.wait=t+150+Math.random()*700; } else ldPart(n, t); }
+          else if (R.stuck>1.2) ldPart(n, t);
+          else if (ldTread(n, R.x, R.y, RO_RUN*dt)){ n.walk=(n.walk||0)+dt*1.7; if (Math.hypot(R.x-n.x,R.y-n.y)>e-RO_RUN*dt*.15) R.stuck+=dt; }
+          else { n.walk=0; R.stuck+=dt; } }
         else if (n.home){ busy=true; const e=Math.hypot(n.tx-n.x,n.ty-n.y); if (e<2){ n.x=n.tx; n.y=n.ty; n.home=n.away=null; n.walk=0; } else if (ldTread(n,n.tx,n.ty,FT_HOME*dt)){ n.walk=(n.walk||0)+dt; n.lost=(n.lost||0)+dt; if (n.lost>25){ n.lost=0; n.home=n.away=null; n.back=true; } } else { n.home=n.away=null; n.lost=0; n.back=true; } }
         else if (t<n.calm) busy=true;
         if (!n.mad) continue;
@@ -13247,7 +13305,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     return busy;
   }
   // seen from above, or in the rooms: nobody fights there
-  function ldPeace(){ for (const n of rm.nodes.values()) if (n.mad || n.home || n.away){ n.mad=n.home=n.away=null; n.walk=0; if (n!==rm.carry && !n.kb) n.back=true; } }
+  function ldPeace(){ for (const n of rm.nodes.values()) if (n.mad || n.home || n.away){ n.mad=n.home=n.away=n.romp=n.row=null; n.walk=0; if (n!==rm.carry && !n.kb) n.back=true; } }
   function ldOuch(n, t){   // you are hit
     const F=ldFight(), a=Math.atan2(n.y-rm.me.y,n.x-rm.me.x); F.me=Math.max(0, F.me-(isProject(n.t) ? 13 : isNote(n.t) ? 6 : 9)); rm.ouch=t; ldSnd('slam',.75);
     if (!fxOff()){ rm.shk={ a:.03, L:240, t }; rm.punch=-.45; rm.roll=(Math.sin(a-rm.ang)>0?-1:1)*.05; try{ if (rmTouch()) navigator.vibrate?.(45); }catch(_){ } }
@@ -13255,20 +13313,22 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   }
   // out of health: to the Board, or to the first of Sorts, Projects and Journal when the Board is off the bar
   function ldBeaten(){ rm.dead=rm.roll=0; if (view!=='roam') return; setView(['board','sorts','proj','journal'].find(v=>!vsHidden.has(v))||'board'); selToast('You were knocked out in Explore. Your health is full again when you go back'); }
-  function ldWound(n, k, t, x, y){   // one of them is hit
-    const v=ldVital(n); if (v.down) return; v.hp=Math.max(0, v.hp-FT_MINE[k]*(isProject(n.t) ? .7 : isNote(n.t) ? 1.3 : 1)); v.hurt=t;
-    if (n.mad) Object.assign(n.mad, { w:0, next:t+600 }); if (v.hp<.5){ v.hp=0; v.down=t; const a=(k===1?-1:1)*1.15, c=Math.cos(a), q=Math.sin(a); v.x=x*c-y*q; v.y=x*q+y*c; ldSnd('slam',.6,.12); }
+  function ldWound(n, k, t, x, y, take){   // one of them is hit; take: by another of them, and how hard
+    const v=ldVital(n); if (v.down) return; v.hp=Math.max(0, v.hp-(take||FT_MINE[k])*(isProject(n.t) ? .7 : isNote(n.t) ? 1.3 : 1)); v.hurt=t;
+    if (n.mad) Object.assign(n.mad, { w:0, next:t+600 }); if (n.row) Object.assign(n.row, { w:0, next:t+300+Math.random()*500 });
+    if (!take && (n.romp || n.row && ldIsMad(rm.fight,n))){ ldPart(n, t); n.calm=0; }   // your blow ends its run; one with a temper leaves its fight and comes for you
+    if (v.hp<.5){ v.hp=0; v.down=t; const a=(k===1?-1:1)*1.15, c=Math.cos(a), q=Math.sin(a); v.x=x*c-y*q; v.y=x*q+y*c; ldSnd('slam',.6*(take ? ldLoud(n) : 1),.12); }
   }
   // how far over it lies: 0 standing, 1 on the ground
   function ldLie(n, t){ const v=rm.fight?.of.get(n.t.id); if (!v) return 0; const S=fxOff(); if (v.down) return S ? 1 : (u=>u*u)(lclamp((t-v.down)/380,0,1)); return v.up && !S ? 1-lclamp((t-v.up)/600,0,1) : 0; }
   // turns a figure over towards x, y: q of a quarter turn
   function ldTopple(x, y, q){ const a=q*1.5, c=Math.cos(a), s=Math.sin(a), k=1-c, u=y, w=-x; return [c+u*u*k, w*s, u*w*k, -w*s, c, u*s, u*w*k, -u*s, c+w*w*k]; }
-  // drawn back, then thrown at you: how far it leans your way, and how far it comes
-  function ldLunge(n, t){ const M=n.mad; if (!M?.w) return 0; const a=t-M.w; return a<FT_WIND ? -.38*Math.sin(Math.min(1,a/(FT_WIND-70))*1.571)*(a>FT_WIND-70 ? 1-(a-FT_WIND+70)/35 : 1) : .75*(1-lclamp((a-FT_WIND-60)/(FT_BLOW-FT_WIND-60),0,1)); }
+  // drawn back, then thrown at you, or at the one it fights: how far it leans that way, and how far it comes
+  function ldLunge(n, t){ const M=n.mad||n.row; if (!M?.w) return 0; const a=t-M.w; return a<FT_WIND ? -.38*Math.sin(Math.min(1,a/(FT_WIND-70))*1.571)*(a>FT_WIND-70 ? 1-(a-FT_WIND+70)/35 : 1) : .75*(1-lclamp((a-FT_WIND-60)/(FT_BLOW-FT_WIND-60),0,1)); }
   function ldBar(g, x, y, w, h, v, bg){ g.globalAlpha*=.92; g.fillStyle=bg; g.beginPath(); g.roundRect(x-1.5,y-1.5,w+3,h+3,(h+3)/2); g.fill(); if (v>0){ g.fillStyle=v>.5 ? '#79b874' : v>.25 ? '#d49a2a' : '#e0605f'; g.beginPath(); g.roundRect(x,y,Math.max(h,w*v),h,h/2); g.fill(); } }
   function ldFightDraw(g, P3, now1, bg, FONT){
     const { W, H }=rm, F=ldFight();
-    for (const n of rm.nodes.values()){ const v=F.of.get(n.t.id); if (n===rm.carry || !(n.mad || v && (v.down || v.hp<100)) || n.d>700 || !ldSight(n)) continue;
+    for (const n of rm.nodes.values()){ const v=F.of.get(n.t.id); if (n===rm.carry || !(n.mad || n.row || v && (v.down || v.hp<100)) || n.d>700 || !ldSight(n)) continue;
       const q=P3(n.x/LT, n.y/LT, ldZ(n.x,n.y)+(n.kb?.z||0)+(v?.down ? .55 : 1.2*rmTall(n.t))); if (!q) continue; const w=lclamp(5200/Math.max(60,n.d),26,70), a=lclamp((700-n.d)/120,0,1);
       g.globalAlpha=a; ldBar(g, q[0]-w/2, q[1], w, 5, v ? v.hp/100 : 1, bg); if (n.mad && now1-n.mad.t<900){ g.globalAlpha=a; g.font='900 26px '+FONT; g.textAlign='center'; g.textBaseline='bottom'; g.lineWidth=5; g.strokeStyle=bg; g.strokeText('!',q[0]+w/2+12,q[1]+14); g.fillStyle='#e0605f'; g.fillText('!',q[0]+w/2+12,q[1]+14); } }
     const o=rm.dead ? .75*lclamp((now1-rm.dead)/FT_OUT,.35,1) : rm.ouch && !fxOff() ? .5*(1-lclamp((now1-rm.ouch)/420,0,1)) : 0;
