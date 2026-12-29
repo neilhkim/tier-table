@@ -781,7 +781,7 @@
   .pch-gap::before{ content:''; position:absolute; left:-4px; top:-5px; width:8px; height:8px; border-radius:50%; background:var(--ink); }
   .pch-gap.never{ border-top-style:dashed; border-color:var(--ink-soft); } .pch-gap.never::before{ box-sizing:border-box; background:var(--bg); border:2px solid var(--ink-soft); }
   .pch-ago{ flex:0 0 auto; color:var(--ink); font-size:11px; font-weight:700; } .pch-ago.never{ color:var(--ink-soft); font-weight:600; }
-  .pch-idleb.on{ opacity:1; border-color:var(--accent); color:var(--accent); }
+  .pch-idleb.on, .pch-progb.on{ opacity:1; border-color:var(--accent); color:var(--accent); }
   .proj-ch, .proj-side, .proj-side *, .bk-cplist{ scrollbar-color:color-mix(in srgb, var(--muted) 60%, transparent) transparent; }   /* no white bar */
   #proj-chart .sheet{ width:min(1400px, calc(100vw - 32px)); max-width:none; }
   @media (max-width:720px){ #proj-chart .pg-body{ width:100%; } .st-top .nv-head{ flex-wrap:wrap; padding-right:34px; } .st-top .nv-head h4{ white-space:nowrap; } }
@@ -19611,11 +19611,12 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // width there is; it lasts while one chart stays open.
   let pgZoom=0;
   const PG_ZOOM=[0,2,4,8,14,26,44,80];
-  function pgBars(series){
+  // byProg: the furthest along on top, else the oldest
+  function pgBars(series, byProg){
     const wrap=document.createElement('div'); wrap.className='pg-wrap';
     const day0=ms=>{ const d=new Date(ms); d.setHours(0,0,0,0); return d.getTime(); }, dayEnd=ms=>{ const d=new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()+1).getTime(); };   // by date: a day is 23 or 25 hours long when the clocks change
     const runs=series.filter(s=>s.pts && s.pts.length).map(s=>{ const done=!!s.end, a=day0(s.pts[0][0]), b=dayEnd(done ? s.end : Math.max(now(), s.pts[s.pts.length-1][0]));
-      return { name:s.name||'Progress', color:s.color||'var(--accent)', made:s.pts[0][0], start:s.startWord||'Created', end:s.end, done, a, b, steps:progSteps(s.pts, done) }; }).sort((x,y)=>x.a-y.a);
+      return { name:s.name||'Progress', color:s.color||'var(--accent)', made:s.pts[0][0], start:s.startWord||'Created', end:s.end, done, a, b, steps:progSteps(s.pts, done) }; }).sort((x,y)=>(byProg ? (y.steps.at(-1)?.v||0)-(x.steps.at(-1)?.v||0) : 0) || x.a-y.a);
     if (!runs.length) return wrap;
     const B=Math.max(dayEnd(now()), ...runs.map(r=>r.b)), A=Math.min(...runs.map(r=>r.a), day0(B-7*DAY)), days=Math.max(1, Math.round((B-A)/DAY));   // at least a week wide
     const mk=(cls,txt,tag)=>{ const e=document.createElement(tag||'span'); if (cls) e.className=cls; if (txt!=null) e.textContent=txt; return e; }, pct=ms=>100*(ms-A)/(B-A), md=ms=>{ const d=new Date(ms); return MONTH_NAMES[d.getMonth()]+' '+d.getDate()+(d.getFullYear()===new Date().getFullYear() ? '' : " '"+String(d.getFullYear()).slice(2)); };
@@ -19684,6 +19685,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // keys of the lanes shown, kept per device; null = pick the started ones
   let pgPicked=null;
   try{ const v=JSON.parse(localStorage.getItem('tier-table-pg-picked')); if (Array.isArray(v)) pgPicked=new Set(v); }catch(_){ }
+  let pgByProg=false;   // sort by progress, kept per device
+  try{ pgByProg=localStorage.getItem('tier-table-pg-sort')==='prog'; }catch(_){ }
   const pgSave=()=>{ try{ localStorage.setItem('tier-table-pg-picked', JSON.stringify([...pgPicked])); }catch(_){ } };
   // all: start with every lane ticked, and leave the kept ticks alone (Projects side column)
   function openProgressCompare(runners, all){
@@ -19703,7 +19706,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const draw=()=>{
       if (!all) pgSave();
       const shown=items.filter(x=>picked.has(x.key));
-      body.replaceChildren(pgBars(shown.map(x=>({ pts:progPoints(x.t).pts, color:x.color, name:x.name }))));
+      body.replaceChildren(pgBars(shown.map(x=>({ pts:progPoints(x.t).pts, color:x.color, name:x.name })), pgByProg));
       ov.querySelector('.pg-note').textContent = shown.length ? shown.length+' shown. The higher the fill, the further along it was; each step is a change. Point at a bar, or tap it, for the date.' : 'Tick a lane on the left to show it.';
     };
     const acts=document.createElement('div'); acts.className='pg-acts';
@@ -19713,7 +19716,13 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     mk('Started', ()=>{ picked.clear(); items.filter(x=>x.p>0).forEach(x=>picked.add(x.key)); });
     mk('Projects', ()=>{ picked.clear(); items.filter(x=>x.key.startsWith('p:')).forEach(x=>picked.add(x.key)); });
     mk('Tasks', ()=>{ picked.clear(); items.filter(x=>x.key.startsWith('t:')).forEach(x=>picked.add(x.key)); });
-    list.append(acts);
+    const seg=document.createElement('div'), rows=[]; seg.className='dt-seg';
+    const order=()=>{ [...seg.children].forEach((b,i)=>b.classList.toggle('on', !!i===pgByProg)); list.append(...(pgByProg ? [...rows].sort((a,b)=>b._p-a._p) : rows)); };
+    for (const [on,txt,tip] of [[false,'By start','The oldest bar on top'],[true,'By progress','The furthest along on top']]){
+      const b=document.createElement('button'); b.type='button'; b.textContent=txt; b.title=tip; seg.append(b);
+      b.onclick=()=>{ pgByProg=on; try{ localStorage.setItem('tier-table-pg-sort', on ? 'prog' : 'start'); }catch(_){ } order(); draw(); };
+    }
+    list.append(acts, seg);
     for (const x of items){
       const lb=document.createElement('label'); lb.className='pg-item';
       const cb=document.createElement('input'); cb.type='checkbox'; cb.value=x.key; cb.checked=picked.has(x.key);
@@ -19721,9 +19730,9 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const sw=document.createElement('span'); sw.className='pg-sw'; sw.style.background=x.color;
       const nm=document.createElement('span'); nm.className='pg-nm'; nm.textContent=x.name; nm.title=x.name;
       const pc=document.createElement('span'); pc.className='pg-pc'; pc.textContent=x.p+'%';
-      lb.append(cb, sw, nm, pc); list.append(lb);
+      lb.append(cb, sw, nm, pc); lb._p=x.p; rows.push(lb);
     }
-    main.prepend(list);
+    order(); main.prepend(list);
     draw();
     ov.hidden=false; ov.focus();
   }
@@ -21864,8 +21873,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   for (const k in pchZoom) try{ const v=localStorage.getItem('tier-table-pch-zoom-'+k); if (v!=null && PCH_ZOOM.includes(+v)) pchZoom[k]=+v; }catch(_){ }
   let pchIdle=true;   // the line under each bar, from its last action to today (kept per device)
   try{ pchIdle=localStorage.getItem('tier-table-pch-idle')!=='0'; }catch(_){ }
+  let pchByProg=false;   // the furthest along on top, instead of the order of the cards (kept per device)
+  try{ pchByProg=localStorage.getItem('tier-table-pch-sort')==='prog'; }catch(_){ }
   // what the chart is drawn from: when it changes, the charts on screen are drawn again (projIdleSoon)
-  const pchSig = () => { const m=projLastActs(); return JSON.stringify([todayKey(), pchIdle, projShownNow().map(p=>[p.name, p.color, p.due, projProgress(p), m.get(p.name), !!(p.dod||'').trim()])]); };
+  const pchSig = () => { const m=projLastActs(); return JSON.stringify([todayKey(), pchIdle, pchByProg, projShownNow().map(p=>[p.name, p.color, p.due, projProgress(p), m.get(p.name), !!(p.dod||'').trim()])]); };
   function pchRefresh(){
     const sig=pchSig(), pop=document.getElementById('proj-chart');
     for (const [host, where] of [[document.querySelector('#proj .proj-side .proj-ch'), 'side'], [pop && !pop.hidden ? pop.querySelector('.proj-ch') : null, 'pop']]) if (host && host._sig!==sig) drawProjChart(host, where);
@@ -21883,6 +21894,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       pchIdle=!pchIdle; try{ localStorage.setItem('tier-table-pch-idle', pchIdle?'1':'0'); }catch(_){ }
       for (const b of document.querySelectorAll('.pch-idleb')) b.classList.toggle('on', pchIdle); pchRefresh(); });
     ib.classList.add('pch-idleb'); ib.classList.toggle('on', pchIdle);
+    const pb=mk('↓ By progress', 'Sort by progress, the furthest along on top. Off: the order of the cards', ()=>{
+      pchByProg=!pchByProg; try{ localStorage.setItem('tier-table-pch-sort', pchByProg ? 'prog' : 'cards'); }catch(_){ }
+      for (const b of document.querySelectorAll('.pch-progb')) b.classList.toggle('on', pchByProg); pchRefresh(); });
+    pb.classList.add('pch-progb'); pb.classList.toggle('on', pchByProg);
     if (where==='side') mk('⛶ Wide', 'Open this chart in a wide pop-up', openProjChartPop);
     mk('▤ Compare', 'How the progress of these projects moved over time; tick which to show', ()=>openProgressCompare(projShownNow().map(p=>({ proj:p, p:projProgress(p) })), true));
     sync(); return acts;
@@ -21949,6 +21964,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const box=document.createElement('div'); box.className='pch-in'+(pchIdle ? ' idle' : ''); host.onscroll=null; host.replaceChildren(box); host._sig=pchSig();
     const list=projShownNow(), t=now(), last=projLastActs();
     if (!list.length){ const e=document.createElement('div'); e.className='proj-side-none'; e.textContent='No project to show.'; box.append(e); return; }
+    if (pchByProg) list.sort((x,y)=>projProgress(y)-projProgress(x));
     const rows=list.map(p=>{
       const due=normYmd(p.due), a=projCreatedAt(p)||t, d=due ? dayKeyToMs(due)+DAY/2 : null;   // from noon to the end of the due day
       return { p, due, a, d, b:Math.max(t, d||0), late:dueState(due)==='late', pc:projProgress(p) };
