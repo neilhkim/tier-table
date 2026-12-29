@@ -3346,6 +3346,19 @@
   .proj-nextbar.has{ cursor:pointer; }
   .proj-nextbar.has:hover{ border-color:var(--accent); }
   .proj-nextbar.none{ border-left-color:var(--tier-S); color:var(--tier-S); }
+  /* the project waits for something: that comes first, and the next action, on hold, is the small line under it */
+  .proj-nextbar.wait{ cursor:pointer; border-color:color-mix(in srgb, #d49a2a 60%, transparent); border-left-color:#d49a2a; background:color-mix(in srgb, #d49a2a 18%, var(--surface-2)); }
+  .proj-nextbar.wait:hover{ border-color:#d49a2a; }
+  .proj-nextbar.wait .proj-next-badge, .card.proj-next.on-hold .proj-next-badge{ background:#d49a2a; color:#16161a; }
+  .proj-body .card.proj-next.on-hold{ outline-color:#d49a2a; background:color-mix(in srgb, #d49a2a 14%, var(--surface)) !important; }
+  .proj-nextbar .pnb-col{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:3px; }
+  .proj-nextbar .pnb-then{ align-self:flex-start; max-width:100%; box-sizing:border-box; border:0; padding:0; background:none; text-align:left; cursor:pointer; font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .proj-nextbar .pnb-then:hover{ color:var(--ink); text-decoration:underline; }
+  .proj-nextbar .pnb-wait{ flex:none; border:1px solid var(--line); border-radius:6px; padding:4px 7px; background:var(--surface); color:var(--ink-soft); cursor:pointer; font:700 11.5px/1 ui-sans-serif,system-ui,sans-serif; white-space:nowrap; }
+  .proj-nextbar .pnb-wait:hover{ color:var(--ink); border-color:#d49a2a; }
+  @media (pointer:coarse){ .proj-nextbar .pnb-wait{ padding:9px 10px; } .proj-nextbar .pnb-then{ padding:5px 0; } }
+  .proj-nextbar .pnb-when{ font:600 12px/1.3 ui-sans-serif,system-ui,sans-serif; color:var(--ink-soft); } .proj-nextbar .pnb-when.late{ color:var(--danger); font-weight:700; }
+  .pp-na.wait{ color:var(--ink-soft); }
   #detail-nextbar .proj-nextbar{ margin:6px 0; }
   /* on the unfolded card the next action is the biggest line; the other actions sit small under it */
   .proj-panel > .proj-nextbar{ font-size:14px; padding:8px 10px; }
@@ -4453,6 +4466,10 @@
   #askt .prev mark{ background:var(--accent); color:var(--on-accent); border-radius:3px; padding:0 1px; white-space:pre; }
   #askt .prev .pv-in{ outline:1px dashed var(--on-accent); outline-offset:-1px; min-width:4px; display:inline-block; }
   #askt .prev .pv-n{ margin-top:5px; color:var(--muted); font-size:11px; }
+  .askt-date{ display:flex; align-items:center; gap:8px; margin-top:10px; font-weight:600; font-size:12.5px; color:var(--ink-soft); } .askt-date[hidden]{ display:none; }
+  .askt-date input{ padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); color:var(--ink); font:inherit; color-scheme:light dark; } .askt-date input:focus{ outline:none; border-color:var(--accent); }
+  .askt-date button{ border:0; background:none; color:var(--muted); cursor:pointer; padding:7px; font-size:12px; line-height:1; } .askt-date button:hover{ color:var(--ink); }
+  #detail .askt-date{ margin-top:8px; }
   #askt .btns{ margin-top:12px; display:flex; gap:8px; justify-content:flex-end; }
   #askt .btns button{ cursor:pointer; font-weight:800; font-size:12px; line-height:1; border-radius:8px; padding:9px 14px;
     border:1px solid var(--line); background:var(--surface-2); color:var(--ink-soft); }
@@ -5928,6 +5945,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div class="msg" id="askt-msg"></div>
       <div class="sub" id="askt-sub"></div>
       <textarea id="askt-input" rows="3" placeholder="How did it go?"></textarea>
+      <label class="askt-date" id="askt-date" hidden><span></span><input type="date"><button type="button" title="No date" aria-label="No date">✕</button></label>
       <div class="prev" id="askt-prev" hidden></div>
       <div class="btns">
         <button id="askt-preset" hidden></button>
@@ -6177,6 +6195,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
       <div class="field-label task-only" data-k="flags">Do/Wait</div>
       <div class="seg task-only" id="special-row"></div>
       <input id="waiting-input" class="mark-input task-only" placeholder="Waiting on — what or whom?" maxlength="60" autocomplete="off" hidden />
+      <label id="waiting-due" class="askt-date task-only" hidden><span>Expected (optional)</span><input type="date"><button type="button" title="No date" aria-label="No date">✕</button></label>
 
       <!-- REMNANT: the Physical action section (#action-lbl, #action-row). The field lives on in the
            ticket menu, the filters and the cards; renderActionRow() finds no row and does nothing. -->
@@ -7106,15 +7125,20 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   function syncDoneAt(t){ if ((t.special||[]).includes('done')){ if(!t.doneAt) t.doneAt=now(); } else delete t.doneAt; }
   // flag chip text: Done carries its date, e.g. "DONE 10/21"
   // Waiting carries who or what it waits on, e.g. "WAIT · Dana"; the full text is in the tooltip.
+  // When what it waits for is expected: t.waitDue, 'YYYY-MM-DD' or null. It need not be given.
+  const waitDueOf = t => t && (t.special||[]).includes('waiting') ? normYmd(t.waitDue) : null;
+  function waitDueText(t){ const d=waitDueOf(t); if (!d) return ''; const n=dueDaysAway(d); return n<0 ? 'was expected '+dueWords(d) : 'expected '+(n>13 ? dueLabel(d) : dueWords(d)); }
+  const waitLLM = t => ((t.waitingOn||'').trim() ? ' on '+t.waitingOn.trim() : '')+(waitDueOf(t) ? ' (expected '+waitDueOf(t)+')' : '');
   function flagAbbr(t,k){
     if (k==='done' && t && t.doneAt){ const d=new Date(t.doneAt); return 'DONE '+(d.getMonth()+1)+'/'+d.getDate(); }
-    if (k==='waiting' && t){ const w=(t.waitingOn||'').trim(); if (w) return 'WAIT · '+(w.length>12 ? w.slice(0,12)+'…' : w); }
+    if (k==='waiting' && t){ const w=(t.waitingOn||'').trim(), d=waitDueOf(t); if (w || d) return ['WAIT', w && (w.length>12 ? w.slice(0,12)+'…' : w), d && dueLabel(d)].filter(Boolean).join(' · '); }
     return SPECIALS[k].abbr;
   }
   function flagTitle(t,k){
     let s=SPECIALS[k].label;
     if (k==='done' && t && t.doneAt) s+=' · '+new Date(t.doneAt).toLocaleString();
     if (k==='waiting' && t && (t.waitingOn||'').trim()) s='Waiting on '+t.waitingOn.trim();
+    if (k==='waiting' && waitDueText(t)) s+=' · '+waitDueText(t);
     return s;
   }
   // Eisenhower matrix: a ticket is "categorized" once both emImportance and emUrgency are set.
@@ -7430,7 +7454,8 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // Reference note is never part of any ordinary view — the Reference Notes view calls passesFilterNoCat.
   // Project filter, set from the Projects popup: null = off, a project's name = only its
   // tickets, PF_NONE = only tickets that belong to no project (GTD: loose actions).
-  // PF_NEXT = those, plus each project's next action (GTD: everything that can be done now).
+  // PF_NEXT = those, plus each project's next action (GTD: everything that can be done now;
+  // so not the next action of a project that waits for something).
   const PF_NONE = '\u0000none', PF_NEXT = '\u0000next';
   const PF_SPECIAL = v => v===PF_NONE || v===PF_NEXT;
   let projFilter = null;
@@ -7440,7 +7465,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const projFilterNow = () => pfPaused() ? null : projFilter;
   const passesProjFilter = t => { const pf=projFilterNow(); return pf==null ? true
     : pf===PF_NONE ? !t.project
-    : pf===PF_NEXT ? (!t.project || isNextAction(t))
+    : pf===PF_NEXT ? (!t.project || isDoableNext(t))
     : (t.project||null)===pf; };
   const passesFilterBase = t => {
     if (catFilter && (t.category||null)!==catFilter) return false;
@@ -8093,7 +8118,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
         const pn=t.project; s.textContent='▤ '+(pn.length>12 ? pn.slice(0,12)+'…' : pn);
         s.title='Project: '+t.project;
         // the project's next action says so on the chip, in every view
-        if (isNextAction(t)){ s.textContent='➜ '+s.textContent; s.classList.add('na'); s.title='Next action of project “'+t.project+'”'; }
+        if (isNextAction(t)){ s.textContent='➜ '+s.textContent; s.classList.add('na'); s.title='Next action of project “'+t.project+'”'; if (!isDoableNext(t)){ s.textContent=s.textContent.replace('➜','⏳'); s.title+='\nOn hold. '+projWaitText(findProject(t.project)); } }
         // the chip is the one place a card already names its project, so that is where the
         // project's colour belongs — the tier keeps the card's left border
         const pc=projectColorOf(t.project);
@@ -13176,11 +13201,11 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const p=projectOf(t), due=p ? p.due : ticketDue(t); if (due) fact('Due', dueWords(due), dueState(due)==='late' ? red : DSEC_COLORS.priority);
       if (t.doOn) fact('Do on', dueWords(t.doOn)+(t.doAt ? ', '+t.doAt : ''), DSEC_COLORS.doon);
       if (p){
-        const x=projectNextAction(p), k=projectMembers(p.name).filter(m=>!isNote(m)).length; fact('Next action', x ? firstLine(x.text) : 'none chosen', x ? '#79b874' : red);
+        const x=projectNextAction(p), k=projectMembers(p.name).filter(m=>!isNote(m)).length, w=projIsWaiting(p); if (x || !w) fact('Next action', x ? firstLine(x.text)+(w ? ' (on hold)' : '') : 'none chosen', w ? '#d49a2a' : x ? '#79b874' : red);
         fact('Done when', p.dod || 'not written yet', p.dod ? '#79b874' : red); fact('Tickets', k ? k+' still open' : 'none open', DSEC_COLORS.doing); fact('Progress', projProgress(p)+'%', DSEC_COLORS.doing);
       }
       if (isNextAction(t)) fact('Next action', 'of '+t.project, '#79b874');
-      for (const k of t.special||[]) if (SPECIALS[k]) fact('Status', SPECIALS[k].name+(k==='waiting' && t.waitingOn ? ' for '+t.waitingOn : ''), DSEC_COLORS.doing);
+      for (const k of t.special||[]) if (SPECIALS[k]) fact('Status', SPECIALS[k].name+(k==='waiting' ? (t.waitingOn ? ' for '+t.waitingOn : '')+(waitDueText(t) ? ', '+waitDueText(t) : '') : ''), DSEC_COLORS.doing);
       { const d=Math.floor((now()-(t.lastTouched||now()))/DAY); if (d>=7) fact('Left alone', 'for '+d+' days', d>30 ? red : null); }
       if (effortTag(t)) fact('Takes', effortTag(t), EFFORT_COLORS[effortFrom(t)]);
       if (t.emUrgency) fact('Urgency', t.emUrgency, DSEC_COLORS.priority); if (t.emImportance) fact('Importance', t.emImportance, DSEC_COLORS.priority);
@@ -20238,7 +20263,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   function altProj(p){
     const id=String(p.ticketId), el=altEl('div','al-proj'), n=projectNextAction(p), cnt=projectMembers(p.name).filter(t=>!isNote(t)).length;
     el.dataset.key='p:'+id; el.tabIndex=0; el.setAttribute('role','button'); el.style.setProperty('--c', projectColorCss(p.color)||ALT_LV[4].hue); el.title='Open the project';
-    el.append(altEl('b','',p.name), altEl('span','al-next', n ? '➜ '+altTitle(n) : 'No next action'));
+    el.append(altEl('b','',p.name), altEl('span','al-next', projIsWaiting(p) ? '⏳ '+projWaitText(p) : n ? '➜ '+altTitle(n) : 'No next action'));
     const foot=altEl('div','al-foot'), tools=altEl('span','al-tools'); altUpChips(foot, p, altLive().filter(a=>a.pj.includes(id)));
     const c=altEl('span','al-next', cnt+(cnt===1 ? ' ticket' : ' tickets')); c.style.margin='0'; tools.style.alignItems='center'; tools.append(c, altEye('p:'+id)); foot.append(tools); el.append(foot);
     const bar=altEl('span','al-bar'); bar.style.width=projProgress(p)+'%'; el.append(bar);
@@ -20791,6 +20816,35 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     return acts.find(t=>String(t.id)===String(p.nextId)) || null;
   }
   const isNextAction = t => !!(t && t.project && !isNote(t) && projectNextAction(findProject(t.project))===t);
+  // ── waiting (GTD: waiting for) ── A project can be blocked on someone or something, so that its next action
+  // cannot be done yet. Kept as the Waiting flag of the project's own ticket, with what it waits on; the
+  // next action stays chosen, and is on hold until the wait is over.
+  const projIsWaiting = p => !!(projectTicketOf(p)?.special||[]).includes('waiting');
+  const projWaitOn = p => projIsWaiting(p) ? firstLine((projectTicketOf(p).waitingOn||'').trim()) : '';
+  const projWaitWhen = p => waitDueText(projectTicketOf(p));
+  const projWaitText = p => (projWaitOn(p) ? 'Waiting for: '+projWaitOn(p) : 'Waiting (not said for what)')+(projWaitWhen(p) ? ' · '+projWaitWhen(p) : '');
+  const isDoableNext = t => isNextAction(t) && !projIsWaiting(findProject(t.project));
+  // on: what it waits on ('' = not said); null = no longer waiting. due: the day it is expected, or null
+  function setProjWaiting(p, on, due=null){
+    const pt=projectTicketOf(p); if (!pt) return;
+    const was=projIsWaiting(p), had=(pt.waitingOn||'').trim(), hadDue=waitDueOf(pt);
+    pt.special=(pt.special||[]).filter(k=>k!=='waiting'); if (on!=null) pt.special.push('waiting');
+    pt.waitingOn=on||''; pt.waitDue=on==null ? null : normYmd(due);
+    if (on==null ? was : (!was || had!==on || hadDue!==pt.waitDue)) pt.history.push({ type:'tag', t:now(), label:on==null ? 'No longer waiting'+(had ? ' on: '+had : '') : 'Waiting on: '+(on||'(not said)')+(pt.waitDue ? ', expected '+pt.waitDue : '') });
+    if (editing===pt && !detail.hidden){   // its sheet is open: its draft must say the same, or closing it would undo this
+      draftSpecial=draftSpecial.filter(k=>k!=='waiting'); if (on!=null) draftSpecial.push('waiting'); draftWaitingOn=pt.waitingOn; draftWaitDue=pt.waitDue; renderSpecialBtns();
+      $('#detail-nextbar').replaceChildren(projectNextBar(p));
+    }
+    touch(pt); save(); render(); if (!$('#projpop-pop').hidden) renderProjPop();
+  }
+  async function askProjWaiting(p){
+    ensureProjectTickets(); const name=p.name, date={ label:'Expected (optional)', value:projectTicketOf(p)?.waitDue||'' };
+    const v=await askText('What is “'+name+'” waiting for?', 'Someone or something that has to come first. Until then its next action is on hold.', { placeholder:'e.g. reply from Dana, delivery, legal review', ok:'Set', value:projectTicketOf(p)?.waitingOn||'', date });
+    const q=findProject(name); if (v!=null && q) setProjWaiting(q, v.trim(), date.value);
+  }
+  const projWaitItems = p => projIsWaiting(p)
+    ? [{ label:'✓ It came: no longer waiting', title:projWaitText(p), fn:()=>setProjWaiting(p, null) }, { label:'Change what it waits for…', icon:'⏳', fn:()=>askProjWaiting(p) }]
+    : [{ label:'Waiting for…', icon:'⏳', title:'Say what the project waits for; its next action is on hold until then', fn:()=>askProjWaiting(p) }];
   function setProjectNext(p, t){
     if (!p) return;
     p.nextId = t ? t.id : null;
@@ -20817,18 +20871,32 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   function projectNextBar(p){
     const n=projectNextAction(p), acts=projectMembers(p.name).filter(t=>!isNote(t)).length;
     const d=document.createElement('div'), tx=document.createElement('span'); tx.className='pnb-tx';
+    const goNext=()=>{ const id=n.id; if (editing && !detail.hidden) commitDetail(); const x=findTask(id); if (x) openDetail(x); };
+    if (projIsWaiting(p)){
+      d.className='proj-nextbar wait'; d.title=projWaitText(p)+' — click to change it, or to say it came';
+      const b=document.createElement('span'), col=document.createElement('div'); b.className='proj-next-badge'; b.textContent='WAITING'; col.className='pnb-col';
+      tx.textContent=projWaitOn(p) || 'Not said for what'; col.append(tx);
+      if (projWaitWhen(p)){ const w=document.createElement('span'); w.className='pnb-when'+(dueState(waitDueOf(projectTicketOf(p)))==='late' ? ' late' : ''); w.textContent=projWaitWhen(p); w.title=ymdLong(waitDueOf(projectTicketOf(p))); col.append(w); }
+      if (n){ const th=document.createElement('button'); th.type='button'; th.className='pnb-then'; th.textContent='then ➜ '+(firstLine(n.text)||'(untitled)'); th.title='The next action, on hold until then — click to open it'; th.onclick=e=>{ e.stopPropagation(); goNext(); }; col.append(th); }
+      d.append(b, col);
+      d.addEventListener('pointerdown', e=>e.stopPropagation());
+      d.onclick=e=>{ e.stopPropagation(); const r=d.getBoundingClientRect(); openCtxMenu(r.left, r.bottom+4, [...projWaitItems(p), ...(acts>1 ? [{ label:'Choose next action ▸', fn:()=>openCtxMenu(null, null, projectNextMenuItems(p)) }] : [])]); };
+      return d;
+    }
+    const wb=document.createElement('button'); wb.type='button'; wb.className='pnb-wait'; wb.textContent='⏳ Wait'; wb.title='Is the project waiting for something? Say what; its next action is on hold until then';
+    wb.addEventListener('pointerdown', e=>e.stopPropagation()); wb.onclick=e=>{ e.stopPropagation(); askProjWaiting(p); };
     if (n){
       d.className='proj-nextbar has';
       const b=document.createElement('span'); b.className='proj-next-badge'; b.textContent='NEXT';
       tx.textContent=(n.text||'(untitled)').split('\n')[0];
       d.title='Next action of this project — click to open it';
-      d.append(b, tx);
+      d.append(b, tx, wb);
       d.addEventListener('pointerdown', e=>e.stopPropagation());
-      d.onclick=e=>{ e.stopPropagation(); const id=n.id; if (editing && !detail.hidden) commitDetail(); const x=findTask(id); if (x) openDetail(x); };
+      d.onclick=e=>{ e.stopPropagation(); goNext(); };
     } else {
       d.className='proj-nextbar none';
       tx.textContent = acts ? '⚠ No next action — press “➜ Set next” on a ticket' : '⚠ No next action — no tickets yet';
-      d.append(tx);
+      d.append(tx, wb);
     }
     return d;
   }
@@ -20929,9 +20997,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   function projectNextMenuItems(p){
     const acts=projectMembers(p.name).filter(t=>!isNote(t)).sort(byProjOrder);
     const cur=projectNextAction(p);
-    if (!acts.length) return [{ label:'No action tickets in this project yet', fn:()=>{} }];
+    if (!acts.length) return [{ label:'No action tickets in this project yet', fn:()=>{} }, ...projWaitItems(p)];
     const items=acts.map(t=>({ label:(t.text||'(untitled)').split('\n')[0].slice(0,60), active:t===cur, fn:()=>setProjectNext(p,t) }));
     if (acts.length>1 && p.nextId!=null) items.push({ label:'Clear the choice', danger:true, fn:()=>setProjectNext(p,null) });
+    items.push(...projWaitItems(p));
     return items;
   }
   // -- a project and its ticket --
@@ -21959,7 +22028,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // pointer arrives, so it is always the next action of now.
   function projBarTip(b, name, rest){
     const set=()=>{ const p=findProject(name), n=p && projectNextAction(p), pl=n && planDayOf(n);
-      b._tipC=projectColorCss(p?.color)||'var(--accent)'; b.title=name+'\n➜ '+(n ? (firstLine(String(n.text||'').trim()).slice(0,200)||'(untitled)')+(pl ? '\nPlanned: '+dueWords(pl) : '') : 'No next action')+'\n\n'+rest; };
+      b._tipC=projectColorCss(p?.color)||'var(--accent)'; const w=projIsWaiting(p); b.title=name+(w ? '\n'+projWaitText(p) : '')+(w && !n ? '' : '\n➜ ')+(w && !n ? '' : n ? (firstLine(String(n.text||'').trim()).slice(0,200)||'(untitled)')+(pl ? '\nPlanned: '+dueWords(pl) : '') : 'No next action')+'\n\n'+rest; };
     set(); b.addEventListener('pointerenter', set); b.addEventListener('focus', set);
   }
   const idleDays = at => Math.max(0, Math.round((dayKeyToMs(todayKey())-dayKeyToMs(dayKeyOf(at)))/DAY));   // whole days from then to today
@@ -22354,7 +22423,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       case 'created':  return projCreatedAt(p);
       case 'changed':  return projChangedAt(p);
       case 'stale':    { const c=projChangedAt(p); return c ? now()-c : null; }   // time since any sign of life
-      case 'nextact':  return projectNextAction(p) ? 0 : 1;
+      case 'nextact':  return projectNextAction(p) || projIsWaiting(p) ? 0 : 1;
       case 'race':     return -(projPriorityRank(p)*100000 + projects.indexOf(p));   // as the Race view lists them
       case 'due':      return p.due ? Date.parse(p.due) : null;
       case 'progress': return projProgress(p);
@@ -22488,7 +22557,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   function projPeekLinesOf(proj, list, nextT, nActs, doneList, ownNotes, pjList, pticket){
     const L=[];
     const firstLine = s => (s||'').split('\n').map(x=>x.trim()).find(Boolean) || '';
-    if (nextT) L.push({ k:'Next', t:nextT.text||'(untitled)', cls:'next go', open:()=>openDetail(nextT) });
+    const wait=projIsWaiting(proj);
+    if (wait) L.push({ k:'Waiting', t:(projWaitOn(proj)||'Not said for what')+(projWaitWhen(proj) ? ' · '+projWaitWhen(proj) : ''), cls:'next' });
+    if (nextT) L.push({ k:wait ? 'Then' : 'Next', t:nextT.text||'(untitled)', cls:'next go', open:()=>openDetail(nextT) });
+    else if (wait);
     else if (!list.length) L.push({ k:'Next', t:'No tickets yet', cls:'empty' });
     else if (nActs>1) L.push({ k:'Next', t:'No next action chosen', cls:'warn' });
     const nDone=doneList.filter(counts).length;
@@ -22985,14 +23057,11 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         c.title='A subtrack of “'+(tr.name||'(untitled)')+'” — click to change or go there'; head.append(c);
         chipMenu(c, ()=>projTrackItems(name));
       }
-      if (waiting){
+      if (waiting && folded){   // an open card says it in its next action line
         const c=document.createElement('span'); c.className='pchip pwait'; c.textContent='⏳ '+flagAbbr(waitT,'waiting').replace('WAIT','Waiting');
         c.title=flagTitle(waitT,'waiting')+' — click to change'; head.append(c);
         c.style.cursor='pointer';
-        chipMenu(c, ()=>[
-          { label:'Waiting on…', fn:async ()=>{ await askWaitingOn(waitT); touch(waitT); save(); render(); } },
-          { label:'No longer waiting', fn:()=>{ waitT.special=(waitT.special||[]).filter(k=>k!=='waiting'); waitT.waitingOn=''; touch(waitT); save(); render(); } },
-        ]);
+        chipMenu(c, ()=>projWaitItems(proj));
       }
       // what is missing, readable even with the card folded: no next action, no definition of done
       const hflag=(txt, title, fn, cls)=>{
@@ -23002,7 +23071,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         head.append(c);
       };
       // (an open card says both in its body)
-      if (folded && !projectNextAction(proj)) hflag('No NxAc', 'No next action — click to see the tickets and set one', ()=>openProjCardPop(name, 'tickets'));
+      if (folded && !waiting && !projectNextAction(proj)) hflag('No NxAc', 'No next action — click to see the tickets and set one', ()=>openProjCardPop(name, 'tickets'));
       if (folded && !(proj.dod||'').trim()) hflag('No DoD', 'No definition of done — click to write one', ()=>openProjDod(name), 'nodod');
       head.append(count);
       // REMNANT: a ↥ mark here said the project was promoted from a ticket; the header menu still offers turning it back
@@ -23061,6 +23130,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           { label:'Shuffle tickets', fn:()=>shuffleProject(name) },
           { label:'Add tickets…', fn:()=>openProjAdd(name, e.clientX, e.clientY) },
           logDoneItem(name),
+          ...projWaitItems(proj),
           { label:'All next actions / notes: copy, move, delete, revive', icon:'⇄', submenu:true, fn:()=>{ const { x, y }=ctxNextPos||{ x:e.clientX, y:e.clientY }; openCtxMenu(null, null, projBulkItems(name, x, y)); } },
           // the mirror of the ticket menu's "Turn into a project…"
           { label:'∞ Never forget', active:!!projectTicketOf(proj)?.forgetExempt, fn:()=>{ ensureProjectTickets(); const pt=projectTicketOf(proj); if (pt) setTicketField(pt, 'forgetExempt', !pt.forgetExempt, pt.forgetExempt ? 'May be forgotten' : 'Never forget'); } },
@@ -23264,6 +23334,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           card.title=(nActs===1 ? 'Next action — the only action ticket in this project' : 'Next action of this project')
             +(card.title ? '\n\n'+card.title : '');
           const badge=document.createElement('span'); badge.className='proj-next-badge'; badge.textContent='NEXT';
+          if (waiting){ card.classList.add('on-hold'); badge.textContent='⏳ NEXT'; card.title='On hold. '+projWaitText(proj)+'\n'+card.title; }
           card.prepend(badge);
         } else if (!isNote(t) && nActs>1){
           // ➜ on hover: make this ticket the next action
@@ -23491,7 +23562,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       if (proj.idea){ panel.classList.add('idea'); panel.append(projIdeaBar(proj, folded)); }
       if (sumBox) panel.append(sumBox);
       const nextBar=projectNextBar(proj);
-      if (!nextT && nActs && !full){
+      if (!nextT && nActs && !full && !waiting){
         // no ticket list here to press “➜ Set next” in: the line itself opens the choice
         nextBar.classList.add('pick'); nextBar.querySelector('.pnb-tx').textContent='⚠ No next action — click to choose one';
         nextBar.addEventListener('pointerdown', e=>e.stopPropagation());
@@ -24315,9 +24386,9 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (p.createdAt) st.push('started '+day(p.createdAt));
     if (pt && pt.lastTouched) st.push('last change '+day(pt.lastTouched));
     out.push('Status: '+st.join(' · '));
-    if (pt && (pt.special||[]).includes('waiting')) out.push('Waiting on: '+((pt.waitingOn||'').trim()||'(not said)'));
+    if (pt && (pt.special||[]).includes('waiting')) out.push('Waiting on: '+((pt.waitingOn||'').trim()||'(not said)')+(waitDueOf(pt) ? ' · expected '+waitDueOf(pt) : ''));
     const nextT=projectNextAction(p);
-    out.push('Next action: '+(nextT ? (nextT.text||'(untitled)') : '(none chosen)'));
+    out.push('Next action: '+(nextT ? (nextT.text||'(untitled)')+(projIsWaiting(p) ? ' (on hold while waiting)' : '') : '(none chosen)'));
     out.push('Definition of done:'); out.push(...((p.dod||'').trim() ? llmLines(p.dod, 'definition of done of "'+name+'"') : ['  (not written)']));
     const brain=[p.note, pt && pt.brain].map(s=>String(s||'').trim()).filter(Boolean).join(NL+NL);
     if (brain){ out.push('Brainstorm:'); out.push(...llmLines(brain, 'brainstorm of "'+name+'"')); }
@@ -24406,7 +24477,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     out.push(''); out.push('## '+kind+': '+title);
     const st=[];
     if (!isNote(t)) st.push(t.tier==null ? 'backlog' : 'tier '+t.tier);
-    for (const k of (t.special||[])) if (SPECIALS[k]) st.push(SPECIALS[k].name+(k==='waiting' && (t.waitingOn||'').trim() ? ' on '+t.waitingOn.trim() : ''));
+    for (const k of (t.special||[])) if (SPECIALS[k]) st.push(SPECIALS[k].name+(k==='waiting' ? waitLLM(t) : ''));
     if (t.project) st.push('project "'+t.project+'"'+(isNextAction(t) ? ' (its next action)' : ''));
     const cat=allCats().find(c=>c.key===t.category); if (cat) st.push('category '+cat.label);
     if (t.due) st.push('due '+t.due);
@@ -24442,7 +24513,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     return { pre, title:(firstLine(r.text)||'(untitled)')+(r.project && !isProject(r) ? ' ['+r.project+']' : '')+(r.notDone ? ' (failed / no-go)' : ''),
       full:seen=>{
         const cat=allCats().find(c=>c.key===r.category), m=[isNote(r) || isProject(r) ? recKind(r) : r.tier==null ? 'Backlog' : 'Tier '+r.tier];
-        for (const k of (r.special||[])) if (SPECIALS[k]) m.push(SPECIALS[k].name+(k==='waiting' && (r.waitingOn||'').trim() ? ' on '+r.waitingOn.trim() : ''));
+        for (const k of (r.special||[])) if (SPECIALS[k]) m.push(SPECIALS[k].name+(k==='waiting' ? waitLLM(r) : ''));
         if (cat) m.push(cat.label);
         if (r.doOn) m.push('do on '+r.doOn);
         if (r.due) m.push('due '+r.due);
@@ -24562,7 +24633,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   const llmDay = ymd => { const d=Math.round((Date.parse(ymd)-Date.parse(ymdToday()))/DAY); return ymd+' ('+(d===0 ? 'today' : d===1 ? 'tomorrow' : d>0 ? 'in '+d+' days' : d===-1 ? '1 day ago' : -d+' days ago')+')'; };
   function llmTicketFacts(t){
     const m=[], cat=allCats().find(c=>c.key===t.category), at=shortlist.findIndex(id=>String(id)===String(t.id)), e=effortFrom(t), mom=recById(t.parentId);
-    for (const k of (t.special||[])) if (SPECIALS[k]) m.push(SPECIALS[k].name.toLowerCase()+(k==='waiting' && (t.waitingOn||'').trim() ? ' on '+t.waitingOn.trim() : ''));
+    for (const k of (t.special||[])) if (SPECIALS[k]) m.push(SPECIALS[k].name.toLowerCase()+(k==='waiting' ? waitLLM(t) : ''));
     if (at>=0) m.push('short list #'+(at+1));
     if (t.project) m.push('project "'+t.project+'"'+(isNextAction(t) ? ', its next action' : ''));
     if (mom && !isProject(mom)) m.push('part of "'+firstLine(mom.text)+'"');
@@ -24586,10 +24657,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const m=['importance '+(pri ? pri.label.toLowerCase() : 'not set'), projProgress(p)+'% done', projectMembers(p.name).length+' open tickets', projectCompleted(p.name).length+' completed'];
     if (p.due) m.push('due '+llmDay(p.due));
     if (cat) m.push('category '+cat.label);
-    if (pt && (pt.special||[]).includes('waiting')) m.push('waiting'+((pt.waitingOn||'').trim() ? ' on '+pt.waitingOn.trim() : ''));
+    if (pt && (pt.special||[]).includes('waiting')) m.push('waiting'+waitLLM(pt));
     if (cr) m.push('started '+llmAgo(cr));
     if (ch) m.push('last sign of life '+llmAgo(ch));
-    return ['### '+p.name, m.join(' · '), 'Next action: '+(nx ? firstLine(nx.text) : '(none chosen)'), 'Done when: '+((p.dod||'').trim() || '(not written)')].join('\n');
+    return ['### '+p.name, m.join(' · '), 'Next action: '+(nx ? firstLine(nx.text)+(projIsWaiting(p) ? ' (on hold while waiting)' : '') : '(none chosen)'), 'Done when: '+((p.dod||'').trim() || '(not written)')].join('\n');
   }
   // what: 'both', 'tickets' or 'projects'
   function llmActiveText(what, full){
@@ -24642,7 +24713,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       help:'Only name is needed. importance: highest, high, medium, low, lowest. tickets: titles, or tickets in full. If the project exists, its new tickets and notes are added to it.' },
     ticket:{ label:'Ticket', ico:'☐', alias:['tickets','task','tasks','todo','todos'], sample:[
       { type:'ticket', title:'Renew passport', details:'More lines under the title', tier:'A', category:'life', project:'Kitchen renovation', doOn:'2026-12-30', at:'14:30', due:'2027-01-15',
-        important:true, urgent:false, star:true, status:['waiting'], waitingOn:'City office', progress:20, tags:['errand'], brainstorm:'What to bring', notes:['First note','Second note'] },
+        important:true, urgent:false, star:true, status:['waiting'], waitingOn:'City office', waitDue:'2027-01-05', progress:20, tags:['errand'], brainstorm:'What to bring', notes:['First note','Second note'] },
       { type:'ticket', title:'Buy milk' }, { type:'ticket', title:'Learn the cello', tier:'Someday' } ],
       help:'Only title is needed. tier: S, A, B, C, D, E, Backlog or Someday (none = Backlog). status: doing, waiting, researching, done.' },
     upcoming:{ label:'Upcoming', ico:'📅', alias:['upcomings','event','events'], sample:[
@@ -24765,7 +24836,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       if (yes('star') || yes('starred')){ x.highlight=1; x.emImportance='high'; }
       const st=texts('status','flags').map(s=>s.toLowerCase()); x.special=st.filter(s=>SPECIALS[s]);
       if (st.length>x.special.length) warn.push('no status “'+st.find(s=>!SPECIALS[s])+'”');
-      x.waitingOn=str('waitingon'); x.tags=tags(); x.brain=str('brainstorm','brain'); x.progress=pc();
+      x.waitingOn=str('waitingon'); x.waitDue=x.special.includes('waiting') ? day('waitdue','expected') : null; x.tags=tags(); x.brain=str('brainstorm','brain'); x.progress=pc();
       const notes=texts('notes','note');
       if (notes.length) sub.push(notes.length+' note'+(notes.length>1 ? 's' : ''));
       return { title, x, tr, some, pn, make:(U, proj)=>{
@@ -26906,14 +26977,14 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const tr = tier ?? null;
     const task = Object.assign({ id:newId(), text:text||'', tier:tr, order:orderForInsert(displayKeyFor(tr),null),
       kind:'task',
-      kanbanStage:0, special:[], waitingOn:'', mark:'', effort:null, estimate:null, willing:null, brain:'', category:null, timec:null, action:null, tags:[], parentId:null, forgetExempt:false, highlight:0, noteColor:null, notes:[], imgs:[],
+      kanbanStage:0, special:[], waitingOn:'', waitDue:null, mark:'', effort:null, estimate:null, willing:null, brain:'', category:null, timec:null, action:null, tags:[], parentId:null, forgetExempt:false, highlight:0, noteColor:null, notes:[], imgs:[],
       emImportance:null, emUrgency:null, progress:0, project:null, projectOrder:null,
       lastTouched:now(), createdAt:now(), history:[], cf:1 }, extra||{});
     setTaskKanbanStage(task, task.kanbanStage ?? task.status);
     return task;
   }
   function snapOf(t, extra){
-    const task = Object.assign({ id:t.id, text:t.text, tier:t.tier, kind:t.kind||'task', kanbanStage:getTaskKanbanStage(t), special:[...(t.special||[])], waitingOn:t.waitingOn||'', mark:t.mark||'', effort:effortFrom(t), estimate:normEst(t.estimate), willing:t.willing||null, brain:t.brain||'', category:t.category||null, timec:t.timec||null, action:t.action||null,
+    const task = Object.assign({ id:t.id, text:t.text, tier:t.tier, kind:t.kind||'task', kanbanStage:getTaskKanbanStage(t), special:[...(t.special||[])], waitingOn:t.waitingOn||'', waitDue:waitDueOf(t), mark:t.mark||'', effort:effortFrom(t), estimate:normEst(t.estimate), willing:t.willing||null, brain:t.brain||'', category:t.category||null, timec:t.timec||null, action:t.action||null,
       tags:t.tags||[], parentId:(t.parentId??null), highlight:t.highlight||0, noteColor:normNoteColor(t.noteColor), forgetExempt:!!t.forgetExempt,
       emImportance:t.emImportance||null, emUrgency:t.emUrgency||null, progress:snapPct(t.progress),
       project:t.project||null, projectOrder:(typeof t.projectOrder==='number'?t.projectOrder:null),
@@ -28152,7 +28223,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // The free-text sibling of askConfirm. Resolves to the typed string, or null on cancel —
   // so "confirmed with nothing typed" ('') stays distinct from "backed out" (null).
   const asktEl=$('#askt');
-  let asktResolve=null;
+  let asktResolve=null, asktDate=null;
   function askText(msg, sub, opts){
     $('#askt-msg').textContent=msg;
     const b=$('#askt-sub'); b.textContent=sub||''; b.hidden=!sub;
@@ -28162,6 +28233,9 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     box.hidden=!!(opts&&opts.noInput);
     box.placeholder=(opts&&opts.placeholder)||'';
     $('#askt-yes').textContent=(opts&&opts.ok)||'OK';
+    // Optional day under the text: opts.date={ label, value }; its value is the chosen day ('' = none) once OK is pressed
+    const dl=$('#askt-date'), di=dl.querySelector('input'); asktDate=(opts&&opts.date)||null; dl.hidden=!asktDate;
+    if (asktDate){ dl.querySelector('span').textContent=asktDate.label; di.value=asktDate.value||''; dl.querySelector('button').onclick=e=>{ e.preventDefault(); di.value=''; }; }
     // Optional one-click text, e.g. { preset:'Done in the past. Date inaccurate.' }
     const p=$('#askt-preset'), preset=opts&&opts.preset;
     p.hidden=!preset; p.textContent=preset||'';
@@ -28208,6 +28282,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   function asktClose(ans){
     if (!asktResolve) return;
     asktEl.hidden=true;
+    if (asktDate && ans!=null) asktDate.value=$('#askt-date input').value; asktDate=null;
     const r=asktResolve; asktResolve=null; r(ans);
   }
   const asktVal=()=>{ const b=$('#askt-input'); return b.dataset.raw ? b.value : b.value.trim(); };
@@ -28220,7 +28295,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (!asktResolve) return;
     e.stopPropagation();
     if (e.key==='Escape'){ e.preventDefault(); asktClose(rtVimOver($('#askt-input')) ? asktVal() : null); }
-    else if (e.key==='Enter' && !e.shiftKey){ e.preventDefault(); asktClose(asktVal()); }
+    else if (e.key==='Enter' && !e.shiftKey && !e.target.closest?.('#askt-date button')){ e.preventDefault(); asktClose(asktVal()); }
   }, true);
 
   $('#askc-yes').onclick=()=>askcClose(true);
@@ -28258,7 +28333,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     return base;
   }
   function duplicateTicket(t, openIt){
-    const copy=newTask(uniqueTitle(t.text), t.tier, { kind:isProject(t)?'task':(t.kind||'task'), special:[...(t.special||[])], waitingOn:t.waitingOn||'', mark:t.mark||'', effort:effortFrom(t), estimate:normEst(t.estimate), willing:t.willing||null, brain:t.brain||'', category:t.category, timec:t.timec, action:t.action||null, tags:[...(t.tags||[])],
+    const copy=newTask(uniqueTitle(t.text), t.tier, { kind:isProject(t)?'task':(t.kind||'task'), special:[...(t.special||[])], waitingOn:t.waitingOn||'', waitDue:waitDueOf(t), mark:t.mark||'', effort:effortFrom(t), estimate:normEst(t.estimate), willing:t.willing||null, brain:t.brain||'', category:t.category, timec:t.timec, action:t.action||null, tags:[...(t.tags||[])],
       emImportance:t.emImportance||null, emUrgency:t.emUrgency||null, progress:snapPct(t.progress),
       project:t.project||null,
       // the copy lands just under the original in its project column
@@ -28752,11 +28827,11 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         const turningOn=!sp.includes(k);
         if (k==='doing' && turningOn && !doingRoom(t.id)) return;
         t.special = turningOn ? [...sp,k] : sp.filter(s=>s!==k);
-        if (k==='waiting' && !turningOn) t.waitingOn='';   // no longer waiting: nothing left to wait on
+        if (k==='waiting' && !turningOn){ t.waitingOn=''; t.waitDue=null; }   // no longer waiting: nothing left to wait on
         syncDoneAt(t);
         // the sheet may be open on this very ticket — keep its draft in step, or commitDetail()
         // would write the pre-toggle flags back over what just changed
-        if (editing && editing.id===t.id){ draftSpecial=[...t.special]; if (k==='waiting' && !turningOn) draftWaitingOn=''; }
+        if (editing && editing.id===t.id){ draftSpecial=[...t.special]; if (k==='waiting' && !turningOn){ draftWaitingOn=''; draftWaitDue=null; } }
         touch(t);
         // Waiting is only half the fact — go straight to asking what or whom it waits on
         if (k==='waiting' && turningOn){ render(); await askWaitingOn(t); touch(t); }
@@ -28767,7 +28842,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     }));
     if ((t.special||[]).includes('waiting')){
       const w=(t.waitingOn||'').trim();
-      items.push({ label:'✎ Waiting on'+(w?': '+w:'')+'…', key:'o', fn:async ()=>{
+      items.push({ label:'✎ Waiting on'+(w?': '+w:'')+(waitDueText(t) ? ' · '+waitDueText(t) : '')+'…', key:'o', fn:async ()=>{
         if (await askWaitingOn(t)){ touch(t); render(); if(onAfter) onAfter(); }
       } });
     }
@@ -28776,11 +28851,13 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // Flagging a ticket Waiting is only half the fact; the other half is what or whom it waits on.
   // Cancelling keeps the flag and leaves the note as it was; an empty answer clears it.
   async function askWaitingOn(t){
-    const v=await askText('Waiting on', 'What or whom is this blocked on? Leave it empty if you are not sure yet.', { placeholder:'e.g. Dana, legal review, vendor quote', ok:'Set', value:t.waitingOn||'' });
+    const date={ label:'Expected (optional)', value:t.waitDue||'' }, had=t.waitDue||null;
+    const v=await askText('Waiting on', 'What or whom is this blocked on? Leave it empty if you are not sure yet.', { placeholder:'e.g. Dana, legal review, vendor quote', ok:'Set', value:t.waitingOn||'', date });
     if (v==null) return false;
     t.waitingOn=v.trim();
-    if (t.waitingOn) t.history.push({ type:'tag', t:now(), label:'Waiting on: '+t.waitingOn });
-    if (editing && editing.id===t.id){ draftWaitingOn=t.waitingOn; renderSpecialBtns(); }
+    t.waitDue=normYmd(date.value);
+    if (t.waitingOn || t.waitDue || had) t.history.push({ type:'tag', t:now(), label:'Waiting on: '+(t.waitingOn||'(not said)')+(t.waitDue ? ', expected '+t.waitDue : '') });
+    if (editing && editing.id===t.id){ draftWaitingOn=t.waitingOn; draftWaitDue=t.waitDue; renderSpecialBtns(); }
     return true;
   }
   function clearParentFor(t){
@@ -32290,7 +32367,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   const detailTitleEl=$('#detail-title');
   // REMNANT: draftKanbanStage and draftPerm (Removability) were drafted here too.
   let draftProgByLog=false;   // the draft progress moved because a log entry was added (not by you)
-  let editing=null, detailIsNew=false, detailReadonly=false, draftTier, draftKind='task', draftSpecial=[], draftWaitingOn='', draftMark='', draftEffort=null, draftEst=null, draftWilling=null, draftCat, draftTime, draftTags=[], draftExempt=false, draftHl=null, draftNoteColor=null, draftEmImportance=null, draftEmUrgency=null, draftProgress=0, draftProject=null, draftAction=null;
+  let editing=null, detailIsNew=false, detailReadonly=false, draftTier, draftKind='task', draftSpecial=[], draftWaitingOn='', draftWaitDue=null, draftMark='', draftEffort=null, draftEst=null, draftWilling=null, draftCat, draftTime, draftTags=[], draftExempt=false, draftHl=null, draftNoteColor=null, draftEmImportance=null, draftEmUrgency=null, draftProgress=0, draftProject=null, draftAction=null;
 
   function updateDetailTitle(text){
     if (!detailTitleEl) return;
@@ -33183,7 +33260,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const rv=$('#detail-revive'); rv.hidden=!forgotten.includes(t);
     rv.onclick=()=>{ detail.hidden=true; editing=null; detailReadonly=false; drawerReturnPending=false; doRestore(forgotten, t, t.tier||null); save(); revealRevived(t.id); };
     $('#mark-input').value=draftMark;
-    draftWaitingOn=t.waitingOn||'';
+    draftWaitingOn=t.waitingOn||''; draftWaitDue=waitDueOf(t);
     $('#brain-input').value=t.brain||'';
     renderBrainPreview();
     renderDetailImages();
@@ -33253,6 +33330,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (draftTier!==(inSomeday(t)?'SD':t.tier)) add('Tier: '+(inSomeday(t)?'Someday':tierName(t.tier))+' → '+(draftTier==='SD'?'Someday':tierName(draftTier)));
     val('Marker', t.mark, newMark);
     val('Waiting on', t.waitingOn||null, draftSpecial.includes('waiting') ? (draftWaitingOn.trim()||null) : null);
+    val('Wait expected', waitDueOf(t), draftSpecial.includes('waiting') ? draftWaitDue : null);
     val('Effort', t.effort, draftEffort);
     val('Estimated time', normEst(t.estimate), draftEst, v=>v==null?none:fmtEst(v));
     val('Willingness', t.willing, draftWilling, v=>WILLING_LABELS[v]||none);
@@ -33364,6 +33442,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       || draftEffort!==t.effort || draftEst!==normEst(t.estimate) || draftWilling!==(t.willing||null) || newBrain!==t.brain
       || !sameArr(draftSpecial,t.special) || draftTier!==(inSomeday(t)?'SD':t.tier)
       || (draftSpecial.includes('waiting')?draftWaitingOn.trim():'')!==(t.waitingOn||'')
+      || (draftSpecial.includes('waiting')?draftWaitDue:null)!==waitDueOf(t)
       || (draftCat||null)!==(t.category||null) || (draftTime||null)!==(t.timec||null)
       || (draftAction||null)!==(t.action||null)
       || !sameArr(draftTags,t.tags) || !!draftExempt!==!!t.forgetExempt
@@ -33408,6 +33487,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     t.brain=newBrain;
     t.special=[...draftSpecial]; syncDoneAt(t);
     t.waitingOn = draftSpecial.includes('waiting') ? draftWaitingOn.trim() : '';
+    t.waitDue = draftSpecial.includes('waiting') ? draftWaitDue : null;
     const toSD = draftTier==='SD', newTier = toSD ? null : draftTier;
     if (isDoneT){ if (!toSD) t.tier=newTier; }   // finished: record the tier, move nothing
     else if (newTier!==t.tier){ t.tier=newTier; t.order=orderForInsert(displayKeyFor(newTier),null); moveFamilyToTier(t, newTier); }
@@ -33666,7 +33746,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       b.onclick=()=>{
         if (k==='doing' && !on && !doingRoom(editing && editing.id)) return;
         draftSpecial = on ? draftSpecial.filter(x=>x!==k) : [...draftSpecial,k];
-        if (k==='waiting' && on) draftWaitingOn='';
+        if (k==='waiting' && on){ draftWaitingOn=''; draftWaitDue=null; }
         renderSpecialBtns(); nudgeProgress();
         // switching Waiting on goes straight to the field for what or whom it waits on
         if (k==='waiting' && !on) $('#waiting-input').focus();
@@ -33681,8 +33761,11 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const wi=$('#waiting-input');
     wi.hidden=!draftSpecial.includes('waiting');
     if (document.activeElement!==wi) wi.value=draftWaitingOn;
+    const wd=$('#waiting-due'), wdi=wd.querySelector('input'); wd.hidden=wi.hidden; if (document.activeElement!==wdi) wdi.value=draftWaitDue||'';
   }
   $('#waiting-input').addEventListener('input', e=>{ draftWaitingOn=e.target.value; });
+  $('#waiting-due input').addEventListener('input', e=>{ draftWaitDue=normYmd(e.target.value); });
+  $('#waiting-due button').onclick=e=>{ e.preventDefault(); draftWaitDue=null; $('#waiting-due input').value=''; };
   // Progress (0-100). A flag change is the moment the ticket's real state moved, so every
   // flag toggle steers the user straight at this field rather than letting it go stale.
   function renderProgressInput(){
@@ -34028,7 +34111,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const rc=document.createElementNS(NS,'rect');
       rc.setAttribute('x',n.x); rc.setAttribute('y',n.y); rc.setAttribute('width',W); rc.setAttribute('height',H); rc.setAttribute('rx',4);
       const isP = n.t===V || isProject(n.t);
-      if (isP && pObj && !pnx) rc.classList.add('nonext');
+      if (isP && pObj && !pnx && !projIsWaiting(pObj)) rc.classList.add('nonext');
       if (!isP && pnx && n.t===pnx) rc.classList.add('pnx');
       // notes get their own label and colour (as in the kind row); a ticket with no tier is a backlog one
       const noteLbl = isPJ(n.t) ? 'PN' : isPerm(n.t) ? 'RN' : isNote(n.t) ? 'TN' : null;
@@ -34036,7 +34119,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         : noteLbl ? (isPJ(n.t) ? 'var(--sp)' : isPerm(n.t) ? 'var(--perm)' : 'var(--muted)') : tierVar(tierOf(n.t));
       if (isP && n.t!==t){
         // the project block opens the project
-        const tt=document.createElementNS(NS,'title'); tt.textContent='Project: '+projName+(pnx ? ' — next action: '+(pnx.text||'(untitled)').split('\n')[0] : ' — NO next action chosen')+' — click for its ticket info or its Projects card'; rc.append(tt);
+        const tt=document.createElementNS(NS,'title'); tt.textContent='Project: '+projName+(pObj && projIsWaiting(pObj) ? ' — '+projWaitText(pObj) : '')+(pnx ? ' — next action: '+(pnx.text||'(untitled)').split('\n')[0] : ' — NO next action chosen')+' — click for its ticket info or its Projects card'; rc.append(tt);
         rc.addEventListener('click', e=>{ e.stopPropagation(); openCtxMenu(e.clientX, e.clientY, projectChoiceItems(projName)); });
         svg.append(rc);
         label(n, 'P', projName);
@@ -34588,11 +34671,11 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     // the project's next action: that ticket's box is framed; the project box says when there is none
     const pjT=all.map(n=>n.t).find(x=>x && isProject(x));
     const pObj=findProject(fam.project || (pjT ? projectOf(pjT)?.name : null)), pnx=pObj ? projectNextAction(pObj) : null;
-    const pjKind=(box, text)=>{
-      const k=document.createElement('span'); k.className='fam-kind'+(pObj && !pnx ? ' fam-nonext' : '');
-      k.textContent = pObj && !pnx ? text+' · no next' : text;
-      if (pObj) box.title=(pnx ? 'Next action of the project: '+(pnx.text||'(untitled)').split('\n')[0] : 'This project has NO next action chosen')+'\n\n'+box.title;
-      if (pObj && !pnx) box.classList.add('nonext');
+    const pWait=!!pObj && projIsWaiting(pObj), pjKind=(box, text)=>{
+      const k=document.createElement('span'); k.className='fam-kind'+(pObj && !pnx && !pWait ? ' fam-nonext' : '');
+      k.textContent = pWait ? text+' · waiting' : pObj && !pnx ? text+' · no next' : text;
+      if (pObj) box.title=(pWait ? projWaitText(pObj)+'\n' : '')+(pnx ? 'Next action of the project: '+(pnx.text||'(untitled)').split('\n')[0] : 'This project has NO next action chosen')+'\n\n'+box.title;
+      if (pObj && !pnx && !pWait) box.classList.add('nonext');
       return k;
     };
     if (projBox){
@@ -37728,7 +37811,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const t=editing; if(!t || draftKind!=='task') return;
     tfEl.hidden=true; if (!ffEl.hidden) closeFieldFocus();   // completing closes the sheet, so the full-screen views go with it
     if (inSomeday(t)){ someday=someday.filter(x=>x!==t); tasks.push(t); }   // finishing a Someday ticket brings it onto the books
-    t.text=detailText.value.replace(/\s+$/,''); t.tier=draftTier==='SD'?null:draftTier; t.mark=$('#mark-input').value.trim(); t.special=[...draftSpecial]; syncDoneAt(t); t.waitingOn=draftSpecial.includes('waiting')?draftWaitingOn.trim():'';
+    t.text=detailText.value.replace(/\s+$/,''); t.tier=draftTier==='SD'?null:draftTier; t.mark=$('#mark-input').value.trim(); t.special=[...draftSpecial]; syncDoneAt(t); t.waitingOn=draftSpecial.includes('waiting')?draftWaitingOn.trim():''; t.waitDue=draftSpecial.includes('waiting')?draftWaitDue:null;
     t.project=draftProject||null;   // the project picked in the sheet is the one the timeline gets
     completeTicket(t, note, false, minor);
   }
@@ -39402,7 +39485,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       if (typeof d.projectOrder==='number') x.projectOrder=d.projectOrder;
     }
     for (const k of ['doOn','doAt','due','emImportance','emUrgency']) if (d[k]) x[k]=d[k];
-    for (const k of ['category','timec','action','mark','effort','estimate','willing','waitingOn']) if (d[k] && !x[k]) x[k]=d[k];
+    for (const k of ['category','timec','action','mark','effort','estimate','willing','waitingOn','waitDue']) if (d[k] && !x[k]) x[k]=d[k];
     x.special=[...new Set([...(x.special||[]), ...(d.special||[])])];
     x.tags=[...new Set([...(x.tags||[]), ...(d.tags||[])])];
     if ((d.brain||'').trim()) x.brain=[x.brain, d.brain].filter(b=>(b||'').trim()).join('\n\n');
@@ -39417,7 +39500,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     closeOtherNoteEdits(t, null);
     const more=detailContinuous, tier=TIER_UNIVERSE.includes(draftTier) ? draftTier : undefined;
     takePlaceOf(x, { ...t, project:draftProject, projectOrder:draftProject===t.project ? t.projectOrder : null, category:draftCat, timec:draftTime, action:draftAction,
-      mark:$('#mark-input').value.trim(), brain:$('#brain-input').value, effort:effortOfEst(draftEst), estimate:draftEst, willing:draftWilling, special:draftSpecial, waitingOn:draftWaitingOn,
+      mark:$('#mark-input').value.trim(), brain:$('#brain-input').value, effort:effortOfEst(draftEst), estimate:draftEst, willing:draftWilling, special:draftSpecial, waitingOn:draftWaitingOn, waitDue:draftSpecial.includes('waiting') ? draftWaitDue : null,
       tags:draftTags, emImportance:draftEmImportance, emUrgency:draftEmUrgency }, tier);
     for (const c of tasks) if (c.parentId===t.id) c.parentId = canSetParent(c.id, x.id) ? x.id : null;
     for (const p of projects) if (String(p.nextId)===String(t.id)) p.nextId=x.id;
@@ -40094,7 +40177,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (!box.firstChild){
       for (const [v,lbl,tip] of [[null,'All','Every ticket, in a project or not'],
                                  [PF_NONE,'Non-proj','Non-project tickets only — those that belong to no project'],
-                                 [PF_NEXT,'Non-proj + NA','Non-project tickets plus each project’s next action (NA)']]){
+                                 [PF_NEXT,'Non-proj + NA','Non-project tickets plus each project’s next action (NA), except in projects that are waiting for something']]){
         const b=document.createElement('button'); b.type='button'; b.textContent=lbl; b.title=tip;
         b._v=v; b.onclick=()=>{ projFilter=v; closeProjPop(); persist(); afterFilterChange(); };
         box.append(b);
@@ -40144,7 +40227,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const live=tasks.filter(t=>!isPerm(t) && !isProject(t) && !isPJ(t) && !isNote(t) && !inIdea(t));
     row('All tickets', live.length, null, { title:'No project filter' });
     row('Non-proj', live.filter(t=>!t.project).length, PF_NONE, { title:'Non-project tickets only — those that belong to no project' });
-    row('Non-proj + NA (next actions)', live.filter(t=>!t.project || isNextAction(t)).length, PF_NEXT,
+    row('Non-proj + NA (next actions)', live.filter(t=>!t.project || isDoableNext(t)).length, PF_NEXT,
       { title:'Tickets in no project, plus each project’s next action' });
     if (!projects.length){
       const e=document.createElement('div'); e.className='pp-empty';
@@ -40171,7 +40254,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   function projPopLine(p){
     const d=document.createElement('span'); d.className='pp-na';
     const n=projectActions(p.name).length, na=projectNextAction(p);
-    if (na){ const b=document.createElement('b'); b.textContent='➜'; d.append(b, (na.text||'(untitled)').split('\n')[0]); d.title='Next action: '+na.text; }
+    if (projIsWaiting(p)){ d.classList.add('wait'); d.textContent='⏳ '+(projWaitOn(p)||'Waiting')+(projWaitWhen(p) ? ' · '+projWaitWhen(p) : ''); d.title=projWaitText(p)+(na ? '\nThen: '+na.text : ''); }
+    else if (na){ const b=document.createElement('b'); b.textContent='➜'; d.append(b, (na.text||'(untitled)').split('\n')[0]); d.title='Next action: '+na.text; }
     else if (n){ d.classList.add('missing'); d.textContent='No next action — right-click to choose'; }
     else d.textContent='No action tickets';
     return d;
@@ -41137,6 +41221,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       if (typeof t.projectOrder!=='number' || !isFinite(t.projectOrder)) t.projectOrder=null;
       t.doOn=normYmd(t.doOn);   // the Do-on day, 'YYYY-MM-DD' or null
       t.doAt=t.doOn ? normHm(t.doAt) : null;   // its time of day, 'HH:MM' or null
+      t.waitDue=waitDueOf(t);
       t.due=normYmd(t.due);   // its own deadline, 'YYYY-MM-DD' or null (a project ticket uses its project's)
     }
     // Tickets deleted on an older version sat in `deleted`; deletion is permanent now, so
@@ -43510,7 +43595,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           // Doing fills up to its limit; the rest of the selection is left as it was
           if (k==='doing' && !on && !doingRoom(t.id, true)) return false;
           t.special = on ? t.special.filter(x=>x!==k) : [...(t.special||[]), k]; syncDoneAt(t);
-          if (k==='waiting' && on) t.waitingOn=''; }) }; })));
+          if (k==='waiting' && on){ t.waitingOn=''; t.waitDue=null; } }) }; })));
     b('Effort ▾','Effort and willingness', x=>selMenu(x, [
       ...EFFORT_LEVELS.map(v=>({ label:EFFORT_LABELS[v]+' ('+EFFORT_SPAN[v]+')'+mark(t=>t.effort===v), fn:()=>bulk(EFFORT_LABELS[v], t=>setEffort(t,v)) })),
       { label:'Effort: unset', fn:()=>bulk('Effort cleared', t=>setEffort(t,null)) },
