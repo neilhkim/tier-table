@@ -11634,7 +11634,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function rmStroll(dt, t){
     for (const n of rm.nodes.values()){
-      if (n===rm.carry || n.back || n.kb) continue;
+      if (n===rm.carry || n.back || n.kb || n.mad || n.home || ldDown(n)) continue;
       if (n===rm.hover || Math.hypot(n.x-rm.me.x, n.y-rm.me.y)<115){ n.walk=0; n.rest=Math.max(n.rest||0, t+900); continue; }   // stands and waits for you
       if (!n.goal){
         if (n.rest==null) n.rest=t+Math.random()*3500;   // not all at once
@@ -11749,7 +11749,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     for (const [q,k,l,d] of [['.rm-open-b','↵','E','E'],['.rm-hide-b','Q','T','T'],['.rm-pick','F','F','C'],['.rm-done-b','C','C','O']]){ const b=$('#roam-view '+q); if (!b) continue; const x=rmMode==='deep' ? d : inLand() ? l : k; b.querySelector('kbd').textContent=x; b.title=b.title.replace(/\( .+ \)$/, '( '+(x==='↵' ? 'Enter' : x)+' )'); }
     const box=$('#roam-view .rm-keys'), el=(t,c,x)=>{ const e=document.createElement(t); if (c) e.className=c; if (x!=null) e.textContent=x; return e; }, deep=rmMode==='deep', L=inLand(), Y=inSky(); box.replaceChildren();
     const rows=Y && sk.free ? [[['A','D'],'drift left · right (or ← →)'],[['W','S'],'nearer · farther'],[['↑','↓'],'up · down'],[['Shift'],'faster, while held'],[['Drag'],'move the sky'],[['Scroll'],'nearer · farther'],[['Click'],'fly to that card, on the map too'],[['↵'],'open the one in the middle'],...(rmNotes ? [] : [[['C'],'complete it']]),[['X'],'delete it'],[['Z'],'undo'],[['M'],'large map'],[['R'],'fly to a random card'],[['V','Esc'],'back to my card']]
-      : Y ? [[['V'],'look around (or drag the sky)'],[['M'],'large map'],[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['R'],'a random card'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card, on the map too'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['5','6','7','8'],'rooms · land · 3D · sky'],[['`'],'menu of everything here'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['1','2'],'turn left · right, while held (or [ and ])'],[['\\'],'turn right round'],[['V'],'mouse look on · off (a click turns it on, Esc off)'],[['Drag'],'look around without it'],[['Tab'],'dash to the next '+(rmRN() ? 'note' : 'ticket')+' · Shift+Tab back'],[['R'],'hit it: it is pushed back and spits out what it knows']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
+      : Y ? [[['V'],'look around (or drag the sky)'],[['M'],'large map'],[['W','S'],'next card · back (or ↑ ↓)'],[['A','D'],'other constellation (or ← →)'],[['R'],'a random card'],[['Hold'],'keep flying'],[['Shift'],'faster, while held'],[['Space'],'next card'],[['Scroll'],'card by card'],[['Click'],'fly to that card, on the map too'],[['N'],rmNotes ? 'show tickets' : 'show Reference notes'],[['↵'],'open'],...(rmNotes ? [] : [[['C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[['Q'],'hide from here'],[['5','6','7','8'],'rooms · land · 3D · sky'],[['`'],'menu of everything here'],[['E'],'leave · come back']] : [...(deep ? [[['W','A','S','D'],'walk, step aside (or arrows)'],[['1','2'],'turn left · right, while held (or [ and ])'],[['\\'],'turn right round'],[['V'],'mouse look on · off (a click turns it on, Esc off)'],[['Drag'],'look around without it'],[['Tab'],'dash to the next '+(rmRN() ? 'note' : 'ticket')+' · Shift+Tab back'],[['R'],'hit it: it spits out what it knows, and falls at 0'],[['!'],'after you: hit it, or get away']] : [[['W','A','S','D'],'walk'],[['H','J','K','L'],'walk too, or arrows']]),
       ...(L ? [[['N'],rmNotes ? 'show tickets' : 'show Reference notes']] : []),[['Shift'],'run'],...(L ? [[['Q'],'dash, on and on while held'],[['Space'],'jump · again and again in the air, as high as you like'],[['B'],'stuck? back to a safe spot nearby']] : []),[[L ? 'E' : '↵'],'open'],...(L ? [[['I'],'read all of it here · fold it']] : []),[[deep ? 'C' : 'F'],'pick up · put down'],...(deep ? [[['F'],'a label on everything clickable: type it to click']] : []),...(rmRN() ? [] : [[[deep ? 'O' : 'C'],'complete']]),[['X'],'delete'],[['Z'],'undo'],[[L ? 'T' : 'Q'],'hide from here'],[['M'],(rmRN() ? 'notes' : 'tickets')+' wander'],[L ? ['P'] : ['Space'],'pause · resume time'],...(deep ? [] : [[['Scroll'],'zoom']]),[['Click map'],'go there'],[['5','6','7','8'],'rooms · land · 3D · sky'],[['`'],'menu of everything here'],[[L ? '0' : 'E'],L ? 'leave (E comes back)' : 'leave · come back']];
     rows.unshift([['?','/'],'hide · show this list']);
     for (const [ks,l] of rows){ const row=el('div','rm-key'); for (const k of ks) row.append(el('kbd','',k)); row.append(el('span','',l)); box.append(row); }
@@ -12842,11 +12842,11 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const x=n.x/LT, y=n.y/LT, dx=x-LG.eye[0], dy=y-LG.eye[2]; if (dx*dx+dy*dy>K.r*K.r*.85 || (K.e>.98 && dx*Math.cos(K.a)+dy*Math.sin(K.a)<-1)) continue;
       const key=n.t.tier ? displayKeyFor(n.t.tier) : 'BL', c=ldRGB(rmHue(n.t)), met=land.met.has(String(n.t.id)), up=(n===rm.carry?.28:0)+(n.walk?Math.abs(Math.sin(n.walk*7))*.09:0)+(n.kb?.z||0), z=ldZ(n.x,n.y)+up, s=rmTall(n.t)*(n===rm.carry?.8:1.12)*(.9+(RM_R[key]||6.5)*.016), kind=rmKind(n.t);
       const hp=n.hit && !still0 ? ldHitPose(n.hit, performance.now()) : null;
-      const turn=kind==='note' ? Math.atan2(-dx,-dy)+.3 : 0, ct=Math.cos(turn), st=Math.sin(turn); if (turn) gl.uniformMatrix3fv(u.uR,false,[ct,0,-st, 0,1,0, st,0,ct]);   // a page is flat, so it faces you
-      if (hp){ gl.uniform2f(u.uW,hp.bx*ct-hp.by*st,hp.bx*st+hp.by*ct); at(x+hp.x,z,y+hp.y,s*hp.w,s*hp.h,s*hp.w); } else at(x,z,y,s,s,s);
+      const lie=ldLie(n, performance.now()), lg=hp || still0 ? 0 : ldLunge(n, performance.now()), turn=kind==='note' && !lie ? Math.atan2(-dx,-dy)+.3 : 0, ct=Math.cos(turn), st=Math.sin(turn); if (turn) gl.uniformMatrix3fv(u.uR,false,[ct,0,-st, 0,1,0, st,0,ct]); if (lie){ const v=ldVital(n); gl.uniformMatrix3fv(u.uR,false,ldTopple(v.x,v.y,lie)); }   // a page is flat, so it faces you
+      if (hp){ gl.uniform2f(u.uW,hp.bx*ct-hp.by*st,hp.bx*st+hp.by*ct); at(x+hp.x,z+lie*(kind==='note' ? .06 : .3)*s,y+hp.y,s*hp.w,s*hp.h,s*hp.w); } else if (lg){ const e=Math.hypot(dx,dy)||1, a=-dx/e*lg, b=-dy/e*lg, f=lg>0 ? .55 : .2; gl.uniform2f(u.uW,(a*ct-b*st)*.6,(a*st+b*ct)*.6); at(x+a*f,z,y+b*f,s,s,s); } else at(x,z+lie*(kind==='note' ? .06 : .3)*s,y,s,s,s);
       for (const [m,q] of ldFig(kind,c)){ if (hp?.white) gl.uniform4f(u.uC,1,1,1,2); else gl.uniform4f(u.uC,q[0],q[1],q[2],1); mesh(m); }
-      if (hp) gl.uniform2f(u.uW,0,0); if (turn) gl.uniformMatrix3fv(u.uR,false,LD_FLAT);
-      if (!met && n!==rm.carry){ gl.uniform4f(u.uC,...LG.lit,2); mesh(LG.mark); }
+      if (hp || lg) gl.uniform2f(u.uW,0,0); if (turn || lie) gl.uniformMatrix3fv(u.uR,false,LD_FLAT);
+      if (!met && !lie && n!==rm.carry){ gl.uniform4f(u.uC,...LG.lit,2); mesh(LG.mark); }
     }
     if (deep && rm.asc) for (const a of rm.asc){ const now1=performance.now(); if (now1-a.t>AS_UP) continue; const p=ldAscAt(a,now1); at(p.x,p.z,p.y,a.s*(2-p.sq),a.s*p.sq,a.s*(2-p.sq)); for (const [m,q] of ldFig(a.kind,a.c)){ gl.uniform4f(u.uC,...q,1); mesh(m); }
       at(0,0,0,1,1,1); ldWings(a,p).forEach((T,i)=>{ if (i===2) gl.uniform4f(u.uC,.95,.76,.36,2); else if (i) gl.uniform4f(u.uC,.74,.77,.86,1); else gl.uniform4f(u.uC,.93,.94,.98,1); dyn(new Float32Array(T)); }); }
@@ -12931,7 +12931,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const tw=deep?1:0; if (rm.tilt!==tw){ rm.tilt=still ? tw : lclamp(rm.tilt+(deep?1:-1)*dt/1.1,0,1); busy=true; }
     if (rmWander && !rm.paused){ rmStroll(dt, t); busy=true; }
     if (!detail.hidden){ rm.keys.clear(); rm.stick=rm.tap=null; ldUnlock(); }
-    const K=rm.hop ? LD_NONE : rm.keys, tap=rm.hop ? null : rm.tap, on=k=>K.has(k)||tap===k?1:0, run=rm.fast; rm.tap=null; let keyed=false; const J=rm.hop ? null : rm.stick, jm=J ? Math.hypot(J.x,J.y) : 0, V=deep ? (run||jm>.94 ? 440 : 240) : (run||jm>.94 ? 590 : 330); let wx=0, wy=0, stop=false;
+    if (rm.dead){ busy=true; rm.stick=rm.tap=null; if (t-rm.dead>(still ? 60 : FT_OUT)){ setTimeout(ldBeaten, 0); rm.dead=Infinity; } }
+    const K=rm.hop || rm.dead ? LD_NONE : rm.keys, tap=rm.hop ? null : rm.tap, on=k=>K.has(k)||tap===k?1:0, run=rm.fast; rm.tap=null; let keyed=false; const J=rm.hop ? null : rm.stick, jm=J ? Math.hypot(J.x,J.y) : 0, V=deep ? (run||jm>.94 ? 440 : 240) : (run||jm>.94 ? 590 : 330); let wx=0, wy=0, stop=false;
     { let f=on('u')-on('d'), q=on('r')-on('l'), v=V; if (jm>.1){ f=-J.y; q=J.x; v*=Math.min(1,.3+jm*.75); } else keyed=!!(f||q);
       if (f||q){ const l=Math.hypot(f,q), c=Math.cos(rm.ang), z=Math.sin(rm.ang); if (deep){ wx=(c*f-z*q)/l*v; wy=(z*f+c*q)/l*v; } else { wx=q/l*v; wy=-f/l*v; } rm.path=rm.target=null; } }
     if (deep){ const q=on('tr')-on('tl'), w=q*(run ? 3.6 : 2.5);   // turning: up to speed and to rest again within a tenth of a second
@@ -12998,6 +12999,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (rm.atk){ const A=rm.atk, a=t-A.t; busy=true;
       if (!A.did && a>=HT_AT){ A.did=true; if (A.n && rm.nodes.get(A.n.t.id)===A.n && Math.hypot(A.n.x-me.x,A.n.y-me.y)<HT_R) ldStrike(A.n, A.k, t); }
       if (A.again && a>=A.next) ldHit(); else if (a>950) rm.atk=null; }
+    if (deep && rm.tilt>=1){ if (ldFoes(dt, t)) busy=true; if (rm.ouch && t-rm.ouch<450) busy=true; } else if (!deep) ldPeace();
     if (ldKnock(dt, t)) busy=true;
     if (rm.chips){ for (const c of rm.chips) if (!c.out && t-c.t>3000+c.v.length*34) c.out=t; rm.chips=rm.chips.filter(c=>!c.out || t-c.out<CH_OUT); if (rm.chips.length) busy=true; else rm.chips=null; }
     if (rm.bang && t-rm.bang.t>260) rm.bang=null;
@@ -13010,7 +13012,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (deep && ldWxStep(still)) busy=true;
     const gz=ldZ(me.x,me.y), c=deep ? 1 : ease(rm.target&&rm.target.far?14:32), py=me.y-gz*LT*LOB; cam.x+=(me.x-cam.x)*c; cam.y+=(py-cam.y)*c; if (Math.hypot(me.x-cam.x,py-cam.y)>.3) busy=true; else { cam.x=me.x; cam.y=py; }
     { const e=rm.eo||0; if (Math.abs(e)>.004){ rm.eo=lclamp(e*(1-ease(26)),-1.2,.6); busy=true; } else rm.eo=0; rm.eye=rm.az+1.2+rm.eo+(rm.fl||0); if (rm.jz>0) busy=true;
-      rm.bob=(still ? 0 : (rm.jz || rm.wet ? 0 : Math.abs(Math.sin(rm.steps/24))*(rm.dash ? .012 : .055)*Math.min(1,sp/200))-(thud<1 ? Math.sin(thud*Math.PI)*Math.min(.52,.04+(rm.thV||10)*.017) : 0)); }
+      rm.bob=(still ? 0 : (rm.jz || rm.wet ? 0 : Math.abs(Math.sin(rm.steps/24))*(rm.dash ? .012 : .055)*Math.min(1,sp/200))-(thud<1 ? Math.sin(thud*Math.PI)*Math.min(.52,.04+(rm.thV||10)*.017) : 0)); if (rm.dead && !still){ const u=rm.dead>t ? 1 : lclamp((t-rm.dead)/700,0,1); rm.eye-=.85*u*u; rm.roll=.55*u*u; } }
     if (rm.carry){ const n=rm.carry, l=Math.hypot(rm.face.x,rm.face.y)||1, r=deep?46:29, x=me.x+rm.face.x/l*r, y=me.y+rm.face.y/l*r, q=deep?1:ease(20); if (Math.hypot(x-n.x,y-n.y)>.4){ n.x+=(x-n.x)*q; n.y+=(y-n.y)*q; busy=true; } }
     for (const n of rm.nodes.values()) if (n.back && n!==rm.carry){ const q=ease(9); n.x+=(n.tx-n.x)*q; n.y+=(n.ty-n.y)*q; busy=true; if (Math.hypot(n.tx-n.x,n.ty-n.y)<.5){ n.x=n.tx; n.y=n.ty; n.back=false; } }
     if (!rm.hop && (!(rm.target && rm.target.far) || Math.hypot(rm.target.x-me.x,rm.target.y-me.y)<200)) ldReveal();
@@ -13115,7 +13117,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   const HT_HOLD=[28,32,62], HT_GO=[7,8,11.5];   // ms the ticket is held still by a blow before it goes; tiles a second it goes at then
   const HT_UP=14, HT_AT=42, HT_L=800, CH_OUT=320;   // ms: the arm drawn back; from the key to the blow; the ticket's wobble; a piece of news falling away
   function ldHit(){
-    if (!land || rmMode!=='deep' || rm.tilt<1 || rm.hop) return;
+    if (!land || rmMode!=='deep' || rm.tilt<1 || rm.hop || rm.dead) return;
     const t=performance.now(), A=rm.atk; if (A && t-A.t<A.next){ A.again=true; return; }   // a press too early is kept
     const n=rm.near||null, k=A && t-A.t<950 ? (A.k+1)%3 : 0; const far=n ? Math.hypot(n.x-rm.me.x,n.y-rm.me.y)-HT_D : 0, wait=n && n===rm.foe ? Math.max(0, far/1.3-HT_AT) : 0;   // it is a way off now: you dart after it first
     rm.atk={ t:t+wait, k, n, next:k===2 ? 230 : 150, L:k===2 ? 240 : 225 }; rm.walked=true; if (n) rm.faceTo=n; if (wait>25 && !fxOff()) ldWind((n.x-rm.me.x)/(far+HT_D), (n.y-rm.me.y)/(far+HT_D), 14);
@@ -13124,7 +13126,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   function ldStrike(n, k, t){
     const me=rm.me, ax=n.x-me.x, ay=n.y-me.y, d=Math.hypot(ax,ay)||1, x=ax/d, y=ay/d, s=[-.35,.35,-.5][k], p=[1,1.15,1.75][k], l=Math.hypot(1,s), hx=(x-y*s)/l, hy=(y+x*s)/l;   // a right goes to the left, and the other way round
     const hold=HT_HOLD[k], q=.4*s, m=Math.hypot(1,q), v=HT_GO[k]*(isProject(n.t) ? .75 : isNote(n.t) ? 1.15 : 1)/m; rm.foe=n; rm.foeT=t;   // a project is heavy, a note is light
-    n.hit={ t, x:hx, y:hy, p, k, hold }; if (!rmStill()) ldShove(n, (x-y*q)*v, (y+x*q)*v, t+hold, k===2 && !fxOff() ? 8 : 0); if (n.rest!=null) n.rest=Math.max(n.rest, t+5000); ldSnd('hit', k); ldSpit(n, k===2 ? 3 : 1, t);
+    n.hit={ t, x:hx, y:hy, p, k, hold }; if (!rmStill()) ldShove(n, (x-y*q)*v, (y+x*q)*v, t+hold, k===2 && !fxOff() ? 8 : 0); if (n.rest!=null) n.rest=Math.max(n.rest, t+5000); ldSnd('hit', k); ldSpit(n, k===2 ? 3 : 1, t); ldWound(n, k, t, x, y);
     if (fxOff()) return; try{ if (rmTouch()) navigator.vibrate?.(k===2 ? [18,14,28] : 14); }catch(_){ }
     rm.shk={ a:.013*p, L:80+45*p, t }; rm.punch=-.3*p; rm.roll=(k===1?-1:1)*.014*p; rm.bang={ t, x:n.x/LT-x*.2, y:n.y/LT-y*.2, z:ldZ(n.x,n.y)+.66, k, p, c:rmHue(n.t), r:Math.random()*9 };
     const c=ldRGB(rmHue(n.t)), L=rm.deb ||= [], z=ldZ(n.x,n.y); for (let i=0;i<Math.round(8*p);i++){ const a=Math.atan2(hy,hx)+(Math.random()-.5)*2.6, v=1.8+Math.random()*3.8*p; L.push({ x:n.x/LT, y:n.y/LT, z:z+.35+Math.random()*.55, vx:Math.cos(a)*v, vy:Math.sin(a)*v, vz:1.4+Math.random()*3.4, s:.02+Math.random()*.04, rgb:Math.random()<.25 ? [1,1,1] : c, k:.75+Math.random()*.5, t, L:380+Math.random()*380 }); } if (L.length>70) L.splice(0, L.length-70);
@@ -13158,9 +13160,92 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         n.x=to[0]*LT; n.y=to[1]*LT;
       }
       if (!b.z && v>1.6 && t-b.d>36){ b.d=t; dust(n,2,1.1); }
-      if (!b.z && !b.vz && Math.hypot(b.vx,b.vy)<.15){ n.kb=null; n.x=n.tx=Math.round(n.x); n.y=n.ty=Math.round(n.y); land.at[String(n.t.id)]=[n.x,n.y]; land.saved=0; }
+      if (!b.z && !b.vz && Math.hypot(b.vx,b.vy)<.15){ n.kb=null; if (n.away) continue; n.x=n.tx=Math.round(n.x); n.y=n.ty=Math.round(n.y); land.at[String(n.t.id)]=[n.x,n.y]; land.saved=0; }
     }
     return busy;
+  }
+  // ── they hit back (3D) ── About one in three has a temper, others each time you come to Explore. Near enough and with a
+  // clear way to you, it runs at you, draws back for a moment (time to step aside, dash or jump) and hits. You and they
+  // have 100 health, full again each time you come to Explore. At 0 one of them falls down, and gets up later with all of
+  // it; at 0 you are out of Explore. Its place on the island stays what it was: it walks home when it is done.
+  const FT_SEE=420, FT_LOSE=720, FT_NEAR=76, FT_REACH=112;   // px: it notices you; it gives up; it stops to hit; its blow reaches
+  const FT_GRACE=5000, FT_WIND=430, FT_BLOW=760, FT_DOWN=20000, FT_HEAL=20000, FT_OUT=1100;   // ms: peace when you arrive; the arm drawn back; the whole blow; how long it lies; a wound closes; your own fall
+  const FT_MAX=3, FT_RUN=275, FT_HOME=95, FT_MINE=[20,20,35];   // how many at a time; px a second, running and going home; what your blows take
+  const ldIsMad = (F,n) => { let h=F.seed; for (const c of String(n.t.id)) h=Math.imul(h^c.charCodeAt(0),16777619); h^=h>>>15; return (h>>>0)%3===0; };
+  function ldFight(){
+    if (rm.fight) return rm.fight;
+    for (const n of rm.nodes.values()){ if (n.away){ n.x=n.tx; n.y=n.ty; } n.mad=n.home=n.away=null; n.calm=0; }
+    return rm.fight={ seed:2166136261^Math.floor(Math.random()*1e9), me:100, of:new Map(), from:performance.now() };
+  }
+  const ldVital = n => { const m=ldFight().of, k=n.t.id; let v=m.get(k); if (!v) m.set(k, v={ hp:100, hurt:0, down:0, up:0, x:1, y:0 }); return v; };
+  const ldDown = n => !!rm.fight?.of.get(n.t.id)?.down;
+  // everything stands still while you read, pick from a menu or look away from the page
+  const ldTruce = () => !!(rm.paused || rm.dead || rm.big || rm.more!=null || kbHints || kbBtn || !document.hasFocus() || kbSheetOpen());
+  // one step to x, y, round what is in the way; false when there is no way
+  function ldTread(n, x, y, step){
+    const X=n.x/LT, Y=n.y/LT, dx=x-n.x, dy=y-n.y, d=Math.hypot(dx,dy)||1, l=Math.min(step,d)/LT, side=n.lean||1;
+    for (const a of [0,.45,-.45,.9,-.9,1.4,-1.4]){ const b=Math.atan2(dy,dx)+a*side, u=X+Math.cos(b)*l, v=Y+Math.sin(b)*l; if (ldBlocked(land,u,v,.22)) continue;
+      let hit=false; for (const m of rm.nodes.values()) if (m!==n && m!==rm.carry && !ldDown(m)){ const q=Math.hypot(m.x/LT-u,m.y/LT-v); if (q<.6 && q<Math.hypot(m.x/LT-X,m.y/LT-Y)){ hit=true; break; } }
+      if (hit) continue; if (a) n.lean=Math.sign(a)*side; n.x=u*LT; n.y=v*LT; return true; }
+    return false;
+  }
+  function ldFoes(dt, t){
+    const F=ldFight(), me=rm.me, truce=ldTruce(); let busy=false, mad=0;
+    if (rm.truce && !truce) for (const n of rm.nodes.values()) if (n.mad) Object.assign(n.mad, { w:0, next:t+500 });   // back from a menu: not hit at once
+    rm.truce=truce; for (const n of rm.nodes.values()) if (n.mad) mad++;
+    for (const n of rm.nodes.values()){
+      const v=F.of.get(n.t.id); if (v){ if (v.down || v.hp<100) busy=true;
+        if (v.down ? t-v.down>FT_DOWN : v.hp<100 && t-v.hurt>FT_HEAL){ if (v.down){ v.up=t; n.home=!!n.away; n.calm=t+6000; } v.hp=100; v.down=0; } }
+      if (n===rm.carry){ if (n.mad) mad--; n.mad=n.home=n.away=null; continue; }
+      if (v?.down){ if (n.mad) mad--; n.mad=null; n.walk=0; continue; }
+      if (n.kb || truce) continue;
+      const dx=me.x-n.x, dy=me.y-n.y, d=Math.hypot(dx,dy), up=Math.abs(rm.az-ldZ(n.x,n.y));
+      if (!n.mad){
+        if (t-F.from<FT_GRACE) busy=true;
+        else if (mad<FT_MAX && d<FT_SEE && up<1.4 && !(t<n.calm) && !rm.hop && ldIsMad(F,n) && ldClear(n.x/LT,n.y/LT,me.x/LT,me.y/LT,.22)){ mad++; n.mad={ t, next:0, w:0, stuck:0 }; n.away=true; n.home=null; n.goal=null; n.back=false; ldSnd('pop',0); }
+        else if (n.home){ busy=true; const e=Math.hypot(n.tx-n.x,n.ty-n.y); if (e<2){ n.x=n.tx; n.y=n.ty; n.home=n.away=null; n.walk=0; } else if (ldTread(n,n.tx,n.ty,FT_HOME*dt)){ n.walk=(n.walk||0)+dt; n.lost=(n.lost||0)+dt; if (n.lost>25){ n.lost=0; n.home=n.away=null; n.back=true; } } else { n.home=n.away=null; n.lost=0; n.back=true; } }
+        else if (t<n.calm) busy=true;
+        if (!n.mad) continue;
+      }
+      busy=true; const M=n.mad;
+      if (d>FT_LOSE || M.stuck>2 || t-M.t>45000){ n.mad=null; mad--; n.home=true; n.lost=0; n.calm=t+7000; n.walk=0; continue; }
+      if (M.w){ const a=t-M.w; n.walk=0;
+        if (!M.did && a>=FT_WIND){ M.did=true; if (d<FT_REACH && up<.8 && !rm.hop) ldOuch(n, t); else ldSnd('swing',0); }
+        if (a>FT_BLOW){ M.w=0; M.next=t+450+Math.random()*700; } }
+      else if (d<=FT_NEAR+4 && up<1.4){ n.walk=0; M.stuck=0; if (!M.here){ M.here=true; M.next=t+Math.random()*700; } if (t>M.next){ M.w=t; M.did=false; } }
+      else if (ldTread(n, me.x-dx/d*FT_NEAR, me.y-dy/d*FT_NEAR, FT_RUN*dt)){ n.walk=(n.walk||0)+dt*1.7; if (Math.hypot(me.x-n.x,me.y-n.y)>d-FT_RUN*dt*.15) M.stuck+=dt; else M.stuck=Math.max(0,M.stuck-dt); }
+      else { n.walk=0; M.stuck+=dt; }
+    }
+    return busy;
+  }
+  // seen from above, or in the rooms: nobody fights there
+  function ldPeace(){ for (const n of rm.nodes.values()) if (n.mad || n.home || n.away){ n.mad=n.home=n.away=null; n.walk=0; if (n!==rm.carry && !n.kb) n.back=true; } }
+  function ldOuch(n, t){   // you are hit
+    const F=ldFight(), a=Math.atan2(n.y-rm.me.y,n.x-rm.me.x); F.me=Math.max(0, F.me-(isProject(n.t) ? 13 : isNote(n.t) ? 6 : 9)); rm.ouch=t; ldSnd('slam',.75);
+    if (!fxOff()){ rm.shk={ a:.03, L:240, t }; rm.punch=-.45; rm.roll=(Math.sin(a-rm.ang)>0?-1:1)*.05; try{ if (rmTouch()) navigator.vibrate?.(45); }catch(_){ } }
+    if (F.me<=0 && !rm.dead){ rm.dead=t; rm.keys.clear(); rm.stick=rm.tap=rm.path=rm.target=rm.hold=rm.dash=rm.snap=rm.sd=rm.atk=null; if (rm.carry) rmPut(true); }
+  }
+  // out of health: to the Board, or to the first of Sorts, Projects and Journal when the Board is off the bar
+  function ldBeaten(){ rm.dead=rm.roll=0; if (view!=='roam') return; setView(['board','sorts','proj','journal'].find(v=>!vsHidden.has(v))||'board'); selToast('You were knocked out in Explore. Your health is full again when you go back'); }
+  function ldWound(n, k, t, x, y){   // one of them is hit
+    const v=ldVital(n); if (v.down) return; v.hp=Math.max(0, v.hp-FT_MINE[k]*(isProject(n.t) ? .7 : isNote(n.t) ? 1.3 : 1)); v.hurt=t;
+    if (n.mad) Object.assign(n.mad, { w:0, next:t+600 }); if (v.hp<.5){ v.hp=0; v.down=t; const a=(k===1?-1:1)*1.15, c=Math.cos(a), q=Math.sin(a); v.x=x*c-y*q; v.y=x*q+y*c; ldSnd('slam',.6,.12); }
+  }
+  // how far over it lies: 0 standing, 1 on the ground
+  function ldLie(n, t){ const v=rm.fight?.of.get(n.t.id); if (!v) return 0; const S=fxOff(); if (v.down) return S ? 1 : (u=>u*u)(lclamp((t-v.down)/380,0,1)); return v.up && !S ? 1-lclamp((t-v.up)/600,0,1) : 0; }
+  // turns a figure over towards x, y: q of a quarter turn
+  function ldTopple(x, y, q){ const a=q*1.5, c=Math.cos(a), s=Math.sin(a), k=1-c, u=y, w=-x; return [c+u*u*k, w*s, u*w*k, -w*s, c, u*s, u*w*k, -u*s, c+w*w*k]; }
+  // drawn back, then thrown at you: how far it leans your way, and how far it comes
+  function ldLunge(n, t){ const M=n.mad; if (!M?.w) return 0; const a=t-M.w; return a<FT_WIND ? -.38*Math.sin(Math.min(1,a/(FT_WIND-70))*1.571)*(a>FT_WIND-70 ? 1-(a-FT_WIND+70)/35 : 1) : .75*(1-lclamp((a-FT_WIND-60)/(FT_BLOW-FT_WIND-60),0,1)); }
+  function ldBar(g, x, y, w, h, v, bg){ g.globalAlpha*=.92; g.fillStyle=bg; g.beginPath(); g.roundRect(x-1.5,y-1.5,w+3,h+3,(h+3)/2); g.fill(); if (v>0){ g.fillStyle=v>.5 ? '#79b874' : v>.25 ? '#d49a2a' : '#e0605f'; g.beginPath(); g.roundRect(x,y,Math.max(h,w*v),h,h/2); g.fill(); } }
+  function ldFightDraw(g, P3, now1, bg, FONT){
+    const { W, H }=rm, F=ldFight();
+    for (const n of rm.nodes.values()){ const v=F.of.get(n.t.id); if (n===rm.carry || !(n.mad || v && (v.down || v.hp<100)) || n.d>700 || !ldSight(n)) continue;
+      const q=P3(n.x/LT, n.y/LT, ldZ(n.x,n.y)+(n.kb?.z||0)+(v?.down ? .55 : 1.2*rmTall(n.t))); if (!q) continue; const w=lclamp(5200/Math.max(60,n.d),26,70), a=lclamp((700-n.d)/120,0,1);
+      g.globalAlpha=a; ldBar(g, q[0]-w/2, q[1], w, 5, v ? v.hp/100 : 1, bg); if (n.mad && now1-n.mad.t<900){ g.globalAlpha=a; g.font='900 26px '+FONT; g.textAlign='center'; g.textBaseline='bottom'; g.lineWidth=5; g.strokeStyle=bg; g.strokeText('!',q[0]+w/2+12,q[1]+14); g.fillStyle='#e0605f'; g.fillText('!',q[0]+w/2+12,q[1]+14); } }
+    const o=rm.dead ? .75*lclamp((now1-rm.dead)/FT_OUT,.35,1) : rm.ouch && !fxOff() ? .5*(1-lclamp((now1-rm.ouch)/420,0,1)) : 0;
+    if (o>0){ const R=Math.hypot(W,H)/2, d=g.createRadialGradient(W/2,H/2,R*(rm.dead ? .1 : .45),W/2,H/2,R); d.addColorStop(0,'rgba(160,20,20,0)'); d.addColorStop(1,'rgba(160,20,20,1)'); g.globalAlpha=o; g.fillStyle=d; g.fillRect(0,0,W,H); }
+    g.globalAlpha=1; g.textAlign='center'; g.textBaseline='top';
   }
   // Your arms, built round the hand: [right, up, forward]. The blade is built round its grip: [flat, along, edge].
   function ldArmParts(){
@@ -13287,9 +13372,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // been to is filled, one you have not is an outline; so are tickets. The name of what is straight ahead,
   // and how far it is, stands under the band.
   function ldHud(g, text, ink, soft, acc, bg, FONT){
-    const { W, me }=rm, small=W<620, m=ldMapAt(), w=Math.min(W-24, 560), y=Math.round(Math.max(rm.bb||0, small && !m.off ? m.y+m.h : 0)+12), h=24, cx=W/2, my=y+h/2, k=w/2.1;
+    const { W, me }=rm, small=W<620, m=ldMapAt(), w=Math.min(W-24, 560), y=Math.round(Math.max(rm.bb||0, small && !m.off ? m.y+m.h : 0)+28), h=24, cx=W/2, my=y+h/2, k=w/2.1;
     if (rm.hudY!==y){ rm.hudY=y; $('#roam-view').style.setProperty('--hud', (y+h+26)+'px'); }
     const px=a=>ldTurn(rm.ang,a)*k, fade=q=>lclamp((w/2-8-Math.abs(q))/46,0,1), wide=n=>Math.max(0,1-n);
+    { const v=Math.ceil(ldFight().me); g.globalAlpha=1; ldBar(g, cx-w/2+16, y-14, w-46, 7, v/100, bg); g.globalAlpha=1; g.font='800 12px '+FONT; g.textBaseline='middle'; g.lineWidth=3; g.strokeStyle=bg; for (const [s,x,c,al] of [['♥',cx-w/2,'#e0605f','left'],[String(v),cx+w/2,ink,'right']]){ g.textAlign=al; g.strokeText(s,x,y-10); g.fillStyle=c; g.fillText(s,x,y-10); } }   // your health
     g.globalAlpha=.6; g.fillStyle=bg; g.beginPath(); g.roundRect(cx-w/2,y,w,h,7); g.fill(); g.textAlign='center'; g.textBaseline='middle';
     for (let i=0;i<24;i++){ const q=px(-Math.PI/2+i*Math.PI/12), f=fade(q); if (f<=0) continue;
       if (i%6===0){ g.globalAlpha=f; g.fillStyle=i ? ink : acc; g.font='800 13px '+FONT; g.fillText('NESW'[i/6], cx+q, my+.5); }
@@ -13343,6 +13429,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         if (rm.wind?.length) ldWindDraw(g,P3,ink);
         if (!fxOff()){ if (rm.atk?.k===2) ldTrailDraw(g,P3,now1-rm.atk.t); if (rm.bang) ldBangDraw(g,P3,now1,ink); } if (rm.chips) ldChipsDraw(g,P3,now1,ink,soft);
         const fall=rm.jz>0 && rm.jv<-15 ? Math.min(1,(-rm.jv-15)/14) : 0, v=Math.max(rm.rush ? 1-(now1-rm.rush)/280 : 0, fall); if (v>0 && !fxOff()){ const R1=Math.hypot(W,H)/2; g.strokeStyle=ink; g.lineCap='round'; for (let i=0;i<26;i++){ const a=i*.2417+((i*7919)%13)*.017, o=.56+((i*31)%17)/17*.24+(1-v)*.16, z=o+.1+((i*13)%7)/7*.16; g.globalAlpha=v*.34; g.lineWidth=1+((i*5)%3)*.6; g.beginPath(); g.moveTo(W/2+Math.cos(a)*R1*o,H/2+Math.sin(a)*R1*o); g.lineTo(W/2+Math.cos(a)*R1*z,H/2+Math.sin(a)*R1*z); g.stroke(); } } g.globalAlpha=1; }
+      ldFightDraw(g, (x,y,z)=>{ const M=LG.vp, q=M[3]*x+M[7]*z+M[11]*y+M[15]; return q<.12 ? null : [((M[0]*x+M[4]*z+M[8]*y+M[12])/q+1)*W/2,(1-(M[1]*x+M[5]*z+M[9]*y+M[13])/q)*H/2]; }, performance.now(), bg, FONT);
       // the names, over everything else: large, the one beside you largest of all and first; one that would lie over another is left out
       g.textAlign='center'; g.textBaseline='top'; g.lineJoin='round'; const shown=[];
       for (const n of [...rm.nodes.values()].filter(n=>n.lab>.02 && n!==rm.carry).sort((a,b)=>(b===rm.near)-(a===rm.near) || a.d-b.d)){
@@ -27767,7 +27854,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     // looking at, and carrying it into another one would be pointing at nothing you asked for
     if (v!==view) clearFoundMarker();
     if (v==='journal' && prev!=='journal'){ journalFocusTodayOnOpen=true; resetJournalWindow(); }
-    if (v==='roam' && prev!=='roam') rm.wxIn=false;   // another time of day in 3D
+    if (v==='roam' && prev!=='roam'){ rm.wxIn=false; rm.fight=null; rm.dead=rm.ouch=0; }   // another time of day in 3D, and everybody's health is full
     if (v==='roam' && prev!=='roam' && rmNotes) skNotesStart();
     if (v==='roam' && prev!=='roam') roamBack = prev==='journal' && journalOnly ? 'jlist' : prev;   // where e goes back to
     if (v==='proj' && prev!=='proj') foldAllProjects();
@@ -42881,7 +42968,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       [['\\'],'Scratch pad'],
       [['Esc'],'Close the top sheet, or leave hints'],
     ]],
-    ['Views',[...KB_VIEWS.map(([k,v])=>[['q',k],kbViewName(v)+(v==='board' ? ' (in Explore: g, then the letter)' : '')]), [['[',']'],'Previous / next view'], [['e'],'Open Explore · again to go back'], [['←','↑','↓','→'],'In Explore: walk (or W A S D, or H J K L), Shift to run, Enter to open the ticket beside you'], [['1','2'],'In Explore, 3D: turn left · right while held (or [ and ])'], [['\\'],'In Explore, 3D: turn right round'], [['5','6','7','8'],'In Explore: Rooms, Land, 3D, Sky'], [['9','N'],'In Explore: tickets or Reference notes'], [['`'],'In Explore: a menu of everything on its bar; type to find'], [['?','/'],'In Explore: show or hide its list of keys'], [['I'],'In Explore, Land and 3D: read all of the ticket or note beside you, or fold it away'], [['Q'],'In Explore, Land and 3D: dash, on and on while held; over water too'], [['Space'],'In Explore, Land and 3D: jump, and again in the air as often as you like'], [['1','2','3','4'],'In Explore: rooms, land from above, 3D, or the sky, where each press flies you to the next card (← → to another constellation; hold to keep flying)'], [['R'],'In Explore, Sky: fly to a random card'], [['F'],'In Explore (C in 3D, where F is the click hints): pick up the ticket beside you, or put it down. In another room it takes that tier, category or project (Esc: put it back)'], [['C'],'In Explore (O in 3D): complete the ticket beside you'], [['X','Delete'],'In Explore: delete it'], [['Z'],'In Explore: undo that'], [['Q'],'In Explore: hide the ticket beside you from Explore only (T in Land and 3D; it is not deleted; Z or “hidden · Show” brings it back)'], [['Space'],'In Explore: pause or resume time, while the tickets wander (P in Land and 3D)'], [['M'],'In Explore: let the tickets wander about, or send them back'],
+    ['Views',[...KB_VIEWS.map(([k,v])=>[['q',k],kbViewName(v)+(v==='board' ? ' (in Explore: g, then the letter)' : '')]), [['[',']'],'Previous / next view'], [['e'],'Open Explore · again to go back'], [['←','↑','↓','→'],'In Explore: walk (or W A S D, or H J K L), Shift to run, Enter to open the ticket beside you'], [['1','2'],'In Explore, 3D: turn left · right while held (or [ and ])'], [['\\'],'In Explore, 3D: turn right round'], [['5','6','7','8'],'In Explore: Rooms, Land, 3D, Sky'], [['9','N'],'In Explore: tickets or Reference notes'], [['`'],'In Explore: a menu of everything on its bar; type to find'], [['?','/'],'In Explore: show or hide its list of keys'], [['I'],'In Explore, Land and 3D: read all of the ticket or note beside you, or fold it away'], [['Q'],'In Explore, Land and 3D: dash, on and on while held; over water too'], [['Space'],'In Explore, Land and 3D: jump, and again in the air as often as you like'], [['1','2','3','4'],'In Explore: rooms, land from above, 3D, or the sky, where each press flies you to the next card (← → to another constellation; hold to keep flying)'], [['R'],'In Explore, 3D: hit the ticket beside you. Some run up and hit you too: with no health left you are back on the Board. Everybody is well again the next time you open Explore'], [['R'],'In Explore, Sky: fly to a random card'], [['F'],'In Explore (C in 3D, where F is the click hints): pick up the ticket beside you, or put it down. In another room it takes that tier, category or project (Esc: put it back)'], [['C'],'In Explore (O in 3D): complete the ticket beside you'], [['X','Delete'],'In Explore: delete it'], [['Z'],'In Explore: undo that'], [['Q'],'In Explore: hide the ticket beside you from Explore only (T in Land and 3D; it is not deleted; Z or “hidden · Show” brings it back)'], [['Space'],'In Explore: pause or resume time, while the tickets wander (P in Land and 3D)'], [['M'],'In Explore: let the tickets wander about, or send them back'],
       [['1','–','4'],'The first four view tabs, in toolbar order'],
       [['Alt','4–9, 0'],'The tabs from the fourth to the tenth, in toolbar order (Alt+0 is the tenth)']]],
     ['Select (Board, Columns, Matrix)',[
