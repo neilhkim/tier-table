@@ -4340,6 +4340,10 @@
     background:var(--surface-2); color:var(--ink); font:600 12px/1.2 ui-sans-serif,system-ui,sans-serif; }
   .ctx-q:focus{ border-color:var(--line-2); } .ctx-q:not(:placeholder-shown){ border-color:var(--accent); }
   .ctx-q::placeholder{ color:var(--muted); font-weight:500; opacity:1; }
+  /* not searching yet (the letters run rows): greyed out, dashed, no caret and no ring; it lights up once a search starts */
+  #ctx .ctx-q[readonly]:not(.few), #ctx-sub .ctx-q[readonly]:not(.few){ background:var(--surface); border:1px dashed var(--line) !important; outline:0 !important; box-shadow:none !important; caret-color:transparent; cursor:pointer; }
+  .ctx-q[readonly]::placeholder{ color:color-mix(in srgb, var(--muted) 55%, var(--surface)); font-style:italic; font-weight:400; }
+  .ctx-q[readonly]::selection{ background:transparent; }
   .ctx-q.few:placeholder-shown{ height:0; margin:0; padding:0; border-width:0; opacity:0; pointer-events:none; }
   @media (pointer:coarse){ .ctx-q{ font-size:16px; padding:7px 8px; } }
   #ctx button[hidden], #ctx-sub button[hidden]{ display:none; }
@@ -28312,7 +28316,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // started, with / or a click in the box (or with a letter that no row has); while searching only the digits run rows.
   const CTX_KEY_SEQ='1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
   const ctxSearching = st => !st.input.readOnly;
-  function ctxSearch(st, on){ if (ctxSearching(st)===on) return; st.input.readOnly=!on; st.input.placeholder=on ? 'Type to search' : 'Search  ( / )'; st.input.classList.toggle('few', !on && st.rows.length<=5); if (st.input.isConnected) ctxFilter(st.panel); }
+  const ctxIdleHint = () => matchMedia('(pointer:coarse)').matches ? 'Tap to search' : 'Press / to search';
+  function ctxSearch(st, on){ if (ctxSearching(st)===on) return; st.input.readOnly=!on; st.input.placeholder=on ? 'Type to search' : ctxIdleHint(); st.input.classList.toggle('few', !on && st.rows.length<=5); if (st.input.isConnected) ctxFilter(st.panel); }
   // the row key a press stands for, whatever the keyboard language ('ㅁ' is a)
   function ctxKeyOf(e){ const c=/^Key([A-Z])$/.exec(e.code||''), k=/^[a-z]$/i.test(e.key) ? e.key : c ? c[1] : ''; return k ? (e.shiftKey ? k.toUpperCase() : k.toLowerCase()) : e.key.length===1 && /\d/.test(e.key) ? e.key : (/^(?:Digit|Numpad)(\d)$/.exec(e.shiftKey ? '' : e.code||'')||[])[1]||''; }
   // Hangul as the keys that type it (2-set): '재난' → 'wosks'. So half a syllable finds the whole one
@@ -28359,7 +28364,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   function openCtxPanel(panel, x, y, items, orig){
     panel.innerHTML=''; panel.style.minWidth='';
     const st=panel._st={ panel, rows:[], shown:[], at:-1 }, q=st.input=document.createElement('input');
-    q.type='text'; q.className='ctx-q'+(items.length>5 ? '' : ' few'); q.readOnly=true; q.placeholder='Search  ( / )'; q.autocomplete='off'; q.spellcheck=false; q.setAttribute('aria-label', 'Search this menu');
+    q.type='text'; q.className='ctx-q'+(items.length>5 ? '' : ' few'); q.readOnly=true; q.placeholder=ctxIdleHint(); q.autocomplete='off'; q.spellcheck=false; q.setAttribute('aria-label', 'Search this menu');
     q.onpointerdown=()=>ctxSearch(st, true);
     q.oninput=()=>ctxFilter(panel); panel.append(q);
     for (const it of items){
