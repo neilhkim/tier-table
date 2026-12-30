@@ -36008,7 +36008,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           const files=imagesFromPaste(ev);
           if (!files.length) return;      // plain text paste keeps its normal behaviour
           ev.preventDefault();
-          attachImagesToNote(task, grid, n, files);
+          attachImagesToNote(task, grid, n, files, imgPasteStep(ta, ()=>[n], ()=>{ renderNotesInto(grid,task); save(); }));
         });
         requestAnimationFrame(()=>autoGrow(ta));   // size to the existing note once it is laid out
         const tools=document.createElement('div'); tools.className='note-tools';
@@ -36441,7 +36441,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   function markImgFresh(id){ imgFresh().add(id); setTimeout(()=>imgFresh().delete(id), 4000); }
   function imgCellExtras(cell, im){
     const sz=document.createElement('span'); sz.className='nimg-size'; sz.textContent=prettyBytes(im.size||0);
-    cell.append(sz);
+    cell.append(sz); cell.dataset.im=im.id;
     if (imgFresh().has(im.id)){
       cell.classList.add('nimg-new');
       requestAnimationFrame(()=>{
@@ -36453,13 +36453,13 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // The 1MB limit applies after shrinking, so a 4MB phone photo that shrinks to 300KB fits.
   // Files over IMG_RAW_MAX are not even read.
   const IMG_RAW_MAX = 30*1024*1024;
-  function attachImagesTo(owner, files, done){
+  function attachImagesTo(owner, files, done, added){   // added(ids): told which pictures went in
     const tooBig=files.filter(f=>f.size>IMG_RAW_MAX).map(f=>f.size);
     const tellTooBig=()=>{ if (tooBig.length) askNotice('Image too large ('+prettyBytes(tooBig[0])+' after shrinking). The limit is 1MB — '
         +'these are stored inside the table itself, so anything bigger would bloat the file.'); };
     const ok=files.filter(f=>f.size<=IMG_RAW_MAX);
     if (!ok.length){ tellTooBig(); return; }
-    let pending=ok.length;
+    let pending=ok.length; const ids=[], end=()=>{ if (--pending) return; tellTooBig(); done(); if (ids.length) added?.(ids); };
     for (const f of ok){
       const fr=new FileReader();
       fr.onload=async ()=>{
@@ -36467,12 +36467,12 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         if (shrunk.size>NOTE_IMG_MAX) tooBig.push(shrunk.size);
         else {
           owner.imgs=owner.imgs||[];
-          const nid=noteSeq++; markImgFresh(nid);
+          const nid=noteSeq++; markImgFresh(nid); ids.push(nid);
           owner.imgs.push({ id:nid, src:shrunk.src, type:shrunk.type, size:shrunk.size });
         }
-        if (!--pending){ tellTooBig(); done(); }
+        end();
       };
-      fr.onerror=()=>{ if (!--pending){ tellTooBig(); done(); } };
+      fr.onerror=end;
       fr.readAsDataURL(f);
     }
   }
@@ -36483,9 +36483,40 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const files=imagesFromPaste(ev);
       if (!files.length) return;
       ev.preventDefault();
-      attachImagesTo(getOwner(), files, done);
+      const owner=getOwner(), step=imgPasteStep(ta, ()=>[getOwner(), owner], done);
+      attachImagesTo(owner, files, done, step);
     });
   }
+  // ── Ctrl+Z after a pasted picture ── takes it off again; Ctrl+Y or Ctrl+Shift+Z right after puts it back.
+  // Text typed since the paste is undone first, by the box itself: the picture's turn comes when the box
+  // reads as it did at the paste. Only a picture that is on screen is taken off.
+  const imgSteps=[]; let imgRedo=null;
+  const imgFieldText = ta => rtCur && rtCur.ta===ta ? rtCur.cm.getValue() : ta.value;
+  function imgPasteStep(ta, owners, done){
+    const text=imgFieldText(ta);
+    return ids=>{ imgSteps.push({ ta, text, owners, done, ids }); if (imgSteps.length>50) imgSteps.shift(); imgRedo=null; };
+  }
+  for (const ev of ['input','pointerdown']) window.addEventListener(ev, ()=>{ imgRedo=null; }, true);
+  window.addEventListener('keydown', e=>{
+    if (!(e.ctrlKey||e.metaKey) || e.altKey || e.isComposing) return;
+    const z=e.code==='KeyZ' || e.key.toLowerCase()==='z', y=e.code==='KeyY' || e.key.toLowerCase()==='y';
+    if (z && !e.shiftKey){
+      const a=document.activeElement, cm=!!(rtCur && a && rtCur.wrap.contains(a)), ta=cm ? rtCur.ta : kbTyping(a) ? a : null;
+      const seen=id=>{ const c=document.querySelector('.nimg[data-im="'+id+'"]'); return !!c && c.getClientRects().length>0; };
+      const i=imgSteps.findLastIndex(s=>s.ids.some(seen) && (!ta || (ta===s.ta || !s.ta.isConnected) && imgFieldText(ta)===s.text));
+      if (i<0) return;
+      const st=imgSteps.splice(i, 1)[0], own=st.owners().find(o=>o?.imgs?.some(im=>st.ids.includes(im.id))); if (!own) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const gone=own.imgs.filter(im=>st.ids.includes(im.id));
+      own.imgs=own.imgs.filter(im=>!gone.includes(im));
+      st.done(); imgRedo={ st, own, gone };
+      selToast((gone.length>1 ? gone.length+' pictures' : 'Picture')+' removed (Ctrl+Y puts '+(gone.length>1 ? 'them' : 'it')+' back)');
+    } else if ((y && !e.shiftKey || z && e.shiftKey) && imgRedo){
+      e.preventDefault(); e.stopImmediatePropagation();
+      const { st, own, gone }=imgRedo; imgRedo=null;
+      own.imgs=[...(own.imgs||[]), ...gone]; imgSteps.push(st); st.done();
+    }
+  }, true);
   // A 🖼 button that opens the file picker: for a phone, or a photo saved on disk, where there
   // is nothing to paste. It fills the same bag that Ctrl+V does.
   function imgPickBtn(getOwner, done, cls){
@@ -36523,7 +36554,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     }
     host.append(w);
   }
-  function attachImagesToNote(task, grid, n, files){
+  function attachImagesToNote(task, grid, n, files, added){
     const tooBig=files.filter(f=>f.size>NOTE_IMG_MAX);
     if (tooBig.length){
       askNotice('Image too large to paste ('+prettyBytes(tooBig[0].size)+'). The limit is 1MB — '
@@ -36531,17 +36562,17 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     }
     const ok=files.filter(f=>f.size<=NOTE_IMG_MAX);
     if (!ok.length) return;
-    let pending=ok.length;
+    let pending=ok.length; const ids=[], end=()=>{ if (--pending) return; renderNotesInto(grid,task); save(); if (ids.length) added?.(ids); };
     for (const f of ok){
       const fr=new FileReader();
       fr.onload=async ()=>{
         const shrunk=await shrinkDataUrl(fr.result, f.type);
         n.imgs=n.imgs||[];
-        const nid=noteSeq++; markImgFresh(nid);
+        const nid=noteSeq++; markImgFresh(nid); ids.push(nid);
         n.imgs.push({ id:nid, src:shrunk.src, type:shrunk.type, size:shrunk.size });
-        if (!--pending){ renderNotesInto(grid,task); save(); }
+        end();
       };
-      fr.onerror=()=>{ if (!--pending){ renderNotesInto(grid,task); save(); } };
+      fr.onerror=end;
       fr.readAsDataURL(f);
     }
   }
@@ -43265,6 +43296,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       [[':f'],'A list of emoji: type : and a letter, then more to narrow (:fire). Enter or Tab puts it in, ↑ ↓ move; a whole name turns into its emoji at a space or a second colon (:fire:); after one letter, Enter needs an arrow key first. Esc or Space keeps plain text'],
       [['@'],'A list of stamps: now, time, today, tomorrow, yesterday, a weekday (@fri), @+3 / @-2 / @2w, @12/25. Type to narrow, ↑ ↓ Tab to move, Enter to put it in; Esc or Space keeps a plain @'],
       [['Ctrl','Enter'],'Done typing: leave the field'],
+      [['Ctrl','Z'],'Right after pasting a picture: take it off again (Ctrl+Y puts it back). Text typed since is undone first'],
       [['Ctrl','K'],'Wrap the selection as a link'],
       [['Ctrl','Alt','Shift','V'],'Vim keys on / off in the text box you are typing in (off by default; on lands in normal mode)'],
       [['Alt','F'],'Focus on this field (full screen) — again to return; :full in Vim does the same'],
