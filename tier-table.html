@@ -3906,6 +3906,7 @@
   /* filled (●, in the section colour) or nothing chosen (○, dim) — beside every field label */
   #detail .dsec-mark{ font-size:8px; line-height:1; letter-spacing:0; color:var(--muted); opacity:.55; margin-left:2px; }
   #detail .dsec-mark.on{ color:var(--sc); opacity:1; }
+  #detail.ro .dsec-find{ pointer-events:auto; }
   #detail.ro .meta-done-pick{ pointer-events:auto; align-self:center; }
   #detail.ro #detail-comp-split,
   #detail.ro #detail-del-top{ display:none !important; }
@@ -21454,6 +21455,20 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     p.category = (p.category===cat) ? null : cat;   // clicking the active one clears it
     save(); renderProjects();
   }
+  // The rows of a project's category menu: its right-click menu and the chip on its header show the same ones
+  function projCategoryItems(p){
+    return [
+      ...catsFor(false).map(c=>({ label:(c.glyph?c.glyph+' ':'')+c.label, swatch:c.color, active:p.category===c.key, fn:()=>{ if (p.category!==c.key) setProjectCategory(p, c.key); } })),
+      { label:'+ New category…', fn:async ()=>{
+        const raw=(await askText('Name the category (e.g. AI, robot vacuum, math):', '',{ raw:true }));
+        const c=raw===null ? null : addCategory(raw, null, 'task'); if (!c) return;
+        if (p.category!==c.key) setProjectCategory(p, c.key);
+        renderCatFilterButtons();
+      } },
+      { label:'Edit categories…', icon:'✎', iconColor:'#9782d6', fn:()=>openCatManager(p.category||undefined, false) },
+      ...(p.category ? [{ label:'Clear category', danger:true, fn:()=>setProjectCategory(p, p.category) }] : []),
+    ];
+  }
   // ── project priority ──
   // High / Medium / Low, or none at all. `rank` is what orders things: lower sorts first, and
   // an unset priority sits below all three rather than in the middle, so "no answer yet" is
@@ -23328,14 +23343,11 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         const c=document.createElement('button'); c.type='button'; c.className='pchip pclick'; c.textContent=hc.glyph||hc.label;
         c.style.color=hc.color; c.style.borderColor='color-mix(in srgb, '+hc.color+' 55%, transparent)';
         c.title='Category: '+hc.label+' — click to change'; head.append(c);
-        chipMenu(c, ()=>[
-          ...catsFor(false).map(x=>({ label:(x.glyph?x.glyph+' ':'')+x.label, active:proj.category===x.key, fn:()=>{ if (proj.category!==x.key){ setProjectCategory(proj, x.key); } } })),
-          { label:'Clear category', fn:()=>setProjectCategory(proj, proj.category) },
-        ]);
+        chipMenu(c, ()=>projCategoryItems(proj));
       } else {
         const c=document.createElement('button'); c.type='button'; c.className='pchip pclick unset'; c.textContent='＋cat';
         c.title='No category — click to set one'; head.append(c);
-        chipMenu(c, ()=>catsFor(false).map(x=>({ label:(x.glyph?x.glyph+' ':'')+x.label, fn:()=>setProjectCategory(proj, x.key) })));
+        chipMenu(c, ()=>projCategoryItems(proj));
       }
       for (const tr of tracksOfProject(name)){
         const c=document.createElement('button'); c.type='button'; c.className='pchip pclick'; c.textContent='⟿ '+(tr.name||'(untitled)');
@@ -23410,6 +23422,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           { label:'Open as ticket…', fn:()=>openProjectDetail(name) },
           { label:'⧉ Copy for LLM (plain text)', fn:()=>{ try{ navigator.clipboard.writeText(projLLMCopy([proj])); }catch(_){ } } },
           { label:'Colour…', fn:()=>openProjectColorMenu(proj, e.clientX, e.clientY) },
+          { label:proj.category ? 'Category: '+catLabel(proj.category)+' ▸' : 'Assign category ▸', icon:DSEC_ICONS.category, iconColor:DSEC_COLORS.label, submenu:true, fn:()=>openCtxMenu(null, null, projCategoryItems(proj)) },
           { label:projTrackLabel(name), icon:'⟿', submenu:true, fn:()=>openCtxMenu(null, null, projTrackItems(name)) },
           { label:'Move to front (most important)', fn:()=>moveProject(name, -projects.length) },
           { label:'Move to back (least important)', fn:()=>moveProject(name, projects.length) },
@@ -28362,7 +28375,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       }
       const lab=document.createElement('span'); lab.className='ctx-lab'; lab.textContent=text;
       const kb=document.createElement('span'); kb.className='ctx-key'; b.append(ic, lab, kb);
-      st.rows.push({ b, lab, kb, text:String(text??''), plain:ctxPlain(text), sub:isSubmenuItem(it) });
+      st.rows.push({ b, lab, kb, text:String(text??''), plain:ctxPlain(text+' '+(it.find||'')), sub:isSubmenuItem(it) });   // find: other words that find the row
       b.onclick=()=>{
         const sub=isSubmenuItem(it);
         if (sub){
@@ -28751,6 +28764,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         active:next, fn:()=>{ if (!next) setProjectNext(p,t); if(onAfter) onAfter(); } });
     }
     items.push({ mid:'family', label:'Family ▸', fn:()=>openParentSubtaskMenu(t,null,null,onAfter) });
+    items.push({ mid:'field', label:'Go to a field…', icon:'⌕', iconColor:'#5b9fd0', fn:()=>{ if (detail.hidden || editing!==t) openDetail(t); openFieldFind(); } });
     items.push({ mid:'copyllm', label:'⧉ Copy for LLM (plain text)', fn:()=>{ try{ navigator.clipboard.writeText(ticketLLMText(t)); }catch(_){ } if (onAfter) onAfter(); } });
     items.push({ mid:'duplicate', label:'Duplicate', fn:after(()=>duplicateTicket(t, false)) });
     items.push({ mid:'delete', label:'Delete', danger:true, fn:async ()=>{
@@ -28785,7 +28799,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     ['tags','Tags'], ['never','Never forget'], ['tonote','Turn into note'],
     ['totask','Convert to task (notes)'], ['totasknx','Convert to task, as next action (notes)'], ['toproject','Turn into a project'], ['toidea','Turn into a project idea'], ['fromproject','Turn into a ticket (projects)'], ['complete','Complete'], ['compyday','Complete yesterday'], ['timeline','Timeline'],
     ['forget','Forget'], ['someday','Send to Someday'], ['shortlist','Short list'], ['doon','Do on (date)'], ['due','Due (date)'], ['tojournal','Copy to Journal (notes)'], ['project','Assign project'], ['track','Track'],
-    ['next','Next action (in a project)'], ['family','Family'], ['copyllm','Copy for LLM'], ['duplicate','Duplicate'], ['delete','Delete'],
+    ['next','Next action (in a project)'], ['family','Family'], ['field','Go to a field'], ['copyllm','Copy for LLM'], ['duplicate','Duplicate'], ['delete','Delete'],
   ];
   const CTX_LAYOUT_KEY='tt.ctxMenuLayout';
   function loadCtxLayout(){
@@ -28980,7 +28994,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (prop==='effort') setEffort(t,next); else t[prop]=next;
     const NAME={ category:'Category', effort:'Effort', willing:'Willingness', action:'Physical action', noteColor:'Colour', timec:'Time' };
     t.history.push({ type:'tag', t:now(), label:NAME[prop]+': '+(prev||'—')+' → '+(next||'—') });
-    if (prop==='category') moveFamilyToCategory(t, next);
+    if (prop==='category'){ moveFamilyToCategory(t, next); const p=projectOf(t); if (p) p.category=next; }   // a project's category is its record's
     const kept=prop==='willing' && keepWilling(t);
     if (editing && editing.id===t.id){
       if (kept){ draftExempt=true; renderForgetRow(); renderForgetNote(); }
@@ -32489,7 +32503,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     return [...DSEC_ORDER].sort((a,b)=>cnt.get(b)-cnt.get(a) || DSEC_ORDER.indexOf(a)-DSEC_ORDER.indexOf(b));
   }
   const dsecBar=document.createElement('div'); dsecBar.className='dsec-bar';
-  dsecBar.innerHTML='Layout <button data-l="default" title="The built-in layout: every section open, in the usual order">Default</button>'
+  dsecBar.innerHTML='<button class="dsec-find" title="Go to a field by its name  ( / )">⌕ Go to field</button><span class="dsec-sep"></span>Layout <button data-l="default" title="The built-in layout: every section open, in the usual order">Default</button>'
     +'<button data-l="mine" title="Your own layout: drag ⠿ to move a section, click a label to fold it. Right-click for more">Mine</button>'
     +'<button data-l="freq" title="Most-used fields first: sections are ordered by how many tickets have them filled in">Frequency</button>'
     +'<span class="dsec-sep"></span>'
@@ -32629,6 +32643,49 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const sec=el && el.closest && el.closest('#detail .dsec');
     if (sec && sec.dataset.k) revealDetailSection(sec.dataset.k);
   }
+  // ── Go to a field ── the sheet's fields as a searchable menu, in the order the sheet shows them; the one
+  // picked is unfolded, scrolled to and gets the caret. Fields this kind of ticket lacks are not listed.
+  // A section that holds several fields lists each by its own name: [name, an element of it, other words that find it].
+  const DSEC_PARTS={
+    'do-on':[['Do on', '#doon-row .doon-date', 'date schedule when'], ['Due', '#doon-row .due-line input', 'deadline date']],
+    importance:[['Importance', '#em-importance-row', 'priority matrix'], ['Urgency', '#em-urgency-row', 'priority matrix'], ['Willingness', '#willing-row', '']] };
+  const DSEC_FIND={ 'estimated-time':'estimate time', brainstorm:'steps ideas', family:'parent mother daughter sister subtask', flags:'doing waiting researching status',
+    notes:'subnote', log:'entry', time:'business weekend', 'auto-forget':'never forget expire', type:'kind task note project', tier:'backlog someday', highlight:'star', colour:'color' };
+  function fieldFindItems(){
+    const shown=el=>{ for (let n=el; n && n!==dsecSheet && !n.matches('.dsec'); n=n.parentElement) if (getComputedStyle(n).display==='none') return false; return !!el; };
+    const go=(k, at)=>()=>fieldGo(k, at), out=[{ label:'Title', icon:'T', find:'name text', fn:go(null, ()=>detailText) }];
+    for (const sec of dsecSheet.querySelectorAll(':scope > .dsec')){
+      const k=sec.dataset.k, head=sec.querySelector(':scope > .dsec-head'), was=sec.className;
+      sec.classList.remove('fo-hide', 'folded');   // hidden by Filled / Empty only, or folded, is still a field to go to
+      const gone=getComputedStyle(sec).display==='none' || !shown(head), parts=(DSEC_PARTS[k]||[]).filter(([,q])=>shown($(q)));
+      sec.className=was; if (gone) continue;
+      const row={ icon:DSEC_ICONS[k]||'·', iconColor:getComputedStyle(sec).getPropertyValue('--sc').trim()||null };
+      if (parts.length) for (const [label, q, find] of parts) out.push({ ...row, label, find, fn:go(k, ()=>$(q)) });
+      else out.push({ ...row, label:[...head.childNodes].find(n=>n.nodeType===3 && n.data.trim())?.data.trim()||k, find:DSEC_FIND[k]||'', fn:go(k, ()=>sec) });
+    }
+    return out;
+  }
+  function fieldGo(k, at){
+    if (detail.hidden) return;
+    if (k) revealDetailSection(k);
+    requestAnimationFrame(()=>{
+      const el=at(); if (!el || detail.hidden) return;
+      const box=el.closest('.em-pair, .due-line') || el.closest('.dsec') || el.closest('.ta-wrap') || el;
+      box.style.scrollMarginTop=(dsecSheet.querySelector('.detail-head').offsetHeight+4)+'px';   // clear of the header, which stays on top
+      box.scrollIntoView({ block:box.offsetHeight>dsecSheet.clientHeight*.6 ? 'start' : 'center', behavior:'smooth' });
+      dsecSheet.querySelectorAll('.tl-flash').forEach(x=>x.classList.remove('tl-flash')); void box.offsetWidth; box.classList.add('tl-flash');
+      if (detailReadonly || lastActPt?.touch || matchMedia('(pointer:coarse)').matches) return;   // no keyboard popping up on a phone
+      const into=el.matches('input, textarea') ? el : [...el.querySelectorAll('textarea, input, .seg button.on, .seg button, button')].find(x=>!x.closest('.dsec-head') && !x.disabled && (x.offsetWidth || x.matches('textarea') && x.closest('.fmt-on')));
+      if (into){ if (into.matches('textarea')) hideFmtPreview(into); into.focus({ preventScroll:true }); }
+    });
+  }
+  function openFieldFind(){
+    if (detail.hidden) return;
+    const b=dsecBar.querySelector('.dsec-find').getBoundingClientRect(), s=dsecSheet.getBoundingClientRect(), on=b.top>=s.top && b.bottom<=s.bottom;   // the button may be scrolled away
+    openCtxMenu(on ? b.left : s.left+s.width/2-90, on ? b.bottom+4 : s.top+70, fieldFindItems());
+    ctxSearch(ctx._st, true);   // typing searches at once
+  }
+  dsecBar.querySelector('.dsec-find').onclick=openFieldFind;
   function dsecMarks(){
     if (!editing || detail.hidden) return;
     for (const [k,sec] of dsecs){
@@ -37398,6 +37455,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     const a=document.activeElement;
     if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+    if (e.key==='/' && topOverlay()===detail){ e.preventDefault(); e.stopPropagation(); openFieldFind(); return; }
     // h / [ / ← and l / ] / → open the previous / next ticket, like the ‹ › buttons
     const step={ h:'#detail-prev', '[':'#detail-prev', ArrowLeft:'#detail-prev', l:'#detail-next', ']':'#detail-next', ArrowRight:'#detail-next' }[e.key];
     if (step){ const b=$(step); if (b && !b.hidden && !b.disabled){ e.preventDefault(); e.stopPropagation(); b.click(); } return; }
@@ -43217,6 +43275,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       [['Ctrl','Enter'],'Save and close'],
       [['Ctrl','Alt','Shift','Enter'],'Complete the ticket'],
       [['Ctrl','Enter'],'In the Log box: add the entry, time-stamped now (click an entry’s time to change it)'],
+      [['/'],'Go to a field by its name: type a part of it, Enter goes there (also the “Go to field” button, and Go to a field… in a ticket’s right-click menu)'],
       [['Click','a label'],'Fold or open that field (in every layout; Filled only / Empty only keep it for this ticket)'],
       [['Right-click','Mine'],'Reset Mine — the layout buttons are Default, Mine and Frequency (most-filled fields first)'],
     ]],
