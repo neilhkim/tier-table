@@ -7103,6 +7103,14 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   // The field is typed in through Vim: its Esc (in normal mode) leaves it keeping the text,
   // never as Cancel.
   const rtVimOver = ta => !!(rtCur && rtCur.vim && rtCur.ta===ta);
+  // The editor reads what was typed about 80 ms late, and not at all while a Korean syllable is being
+  // composed. So before anything saves the field (Ctrl+Enter, leaving it), it is read now.
+  function rtFlush(st){
+    const inp=st && st.cm.display && st.cm.display.input;
+    if (!inp || !inp.updateFromDOM || (!inp.composing && inp.readDOMTimeout==null)) return;
+    try{ clearTimeout(inp.readDOMTimeout); inp.readDOMTimeout=null; inp.composing=null; inp.updateFromDOM(); }catch(_){ }
+  }
+  window.addEventListener('keydown', e=>{ if (e.key==='Enter' && (e.ctrlKey||e.metaKey) && rtCur && rtCur.wrap.contains(e.target)) rtFlush(rtCur); }, true);
   function rtMaybeEnd(st){
     if (rtCur!==st) return;
     const a=document.activeElement;
@@ -7114,6 +7122,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   }
   function rtEnd(st){
     if (rtCur!==st) return;
+    rtFlush(st);
     rtCur=null;
     const { ta, cm, wrap }=st;
     const v=cm.getValue();
@@ -41106,7 +41115,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (lastIdSig!==null && idSig()!==lastIdSig) urgentPush = true;
     const wait = Math.max(0, Math.min(urgentPush ? AUTO_PUSH_URGENT_MS : AUTO_PUSH_DEBOUNCE_MS, AUTO_PUSH_MAX_WAIT_MS - waited));
     autoPushTimer = setTimeout(() => {
-      if (!pushPending || autoPushInFlight){ scheduleAutoPush(); return; }
+      if (!pushPending || autoPushInFlight || cloudLoading){ scheduleAutoPush(); return; }
       const urgent = urgentPush; urgentPush = false;
       cloudSave({ auto:true, urgent });
     }, wait);
@@ -41146,7 +41155,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   const SYNC_STATE_KEY = 'tier-table-v1-sync';
   function setPushReminder(pending){
     pushPending = !!pending;
-    try{ localStorage.setItem(SYNC_STATE_KEY, JSON.stringify({ pending:pushPending, sha:(typeof cloudSha!=='undefined'?cloudSha:null) })); }catch(_){}
+    try{ localStorage.setItem(SYNC_STATE_KEY, JSON.stringify({ pending:pushPending, sha:(typeof cloudSha!=='undefined'?cloudSha:null), hasTo:cloudHasTo })); }catch(_){}
     // With no token this device is not syncing at all, and saying "synced" would be a lie
     // that reads as "your work is safe elsewhere". It is saved locally and nowhere else.
     if (!ghConfigured()){
@@ -41738,6 +41747,62 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   const ghConfigured = () => !!ghToken();
   const ghApiUrl = () => `https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/${gh.path}`;
   let cloudSha = null; // last-known blob sha; required by GitHub to update the file
+  // ── nothing saved here is lost to a pull ──
+  // Start-up takes the cloud's copy whole, and that copy can take many seconds to arrive. syncBase is this
+  // device's copy as it was when the wait began (as text): what differs from it by the time the cloud arrives
+  // was done here meanwhile, and is put on top of the cloud's copy (three-way: base, here, cloud).
+  // It is set until a whole copy has been taken; from then on, pulls merge (mergeRemote).
+  let syncBase = null, cloudLoading = false;
+  // when the state last known to be in the cloud was written here: a log entry newer than that never got there
+  let cloudHasTo = 0;
+  try{ cloudHasTo=+JSON.parse(localStorage.getItem('tier-table-v1-sync')||'null')?.hasTo||0; }catch(_){ }
+  // how this device looks at the table, not what is in it (applyState's keepView keeps these)
+  const SYNC_VIEW_KEYS=new Set(['savedAt','view','journalOpen','journalScope','journalAnchor','journalOnly','booksWindow','trackSel','projCols','projSideW','projPanelSize','projCollapsed','projTl','cardW','rowH','blW','blH','blCols','colW','subW']);
+  function merge3(base, here, cloud){
+    const J=JSON.stringify, same=(a,b)=>a===b || J(a)===J(b);
+    const isObj=x=>!!x && typeof x==='object' && !Array.isArray(x);
+    // what an item of a list is known by; one without an id is known by all of it
+    const keyOf=x=>{ if (!isObj(x)) return 'v:'+J(x); for (const k of ['id','mid','lid','pid','rid','qid','key','name']) if (x[k]!=null) return k+':'+x[k]; return 'j:'+J(x); };
+    // a new neighbour renumbers the tickets around it: that alone is not a change to them
+    const bare=x=>isObj(x) ? { ...x, order:0, projectOrder:0 } : x;
+    const byKey=a=>{ const m=new Map(a.map(x=>[keyOf(x), x])); return m.size===a.length ? m : null; };
+    const go=(b, h, c)=>{
+      if (same(h, b) || same(h, c)) return c;      // not touched here
+      if (same(c, b)) return h;                    // touched only here
+      if (isObj(h) && isObj(c)){
+        const o={}, B=isObj(b) ? b : {};
+        for (const k of new Set([...Object.keys(c), ...Object.keys(h)])){ const v=go(B[k], h[k], c[k]); if (v!==undefined) o[k]=v; }
+        return o;
+      }
+      if (Array.isArray(h) && Array.isArray(c)){
+        const H=byKey(h), C=byKey(c), B=byKey(Array.isArray(b) ? b : []);
+        if (!H || !C || !B) return h;
+        const out=[];
+        for (const [k, x] of C) if (H.has(k)) out.push(go(B.get(k), H.get(k), x)); else if (!B.has(k)) out.push(x);   // taken out here: stays out
+        for (const [k, x] of H) if (!C.has(k) && (!B.has(k) || !same(bare(x), bare(B.get(k))))) out.push(x);                        // new here, or changed here after the cloud dropped it
+        return out;
+      }
+      return h;                                    // both changed it: the one just written here
+    };
+    const out=go(base, here, cloud);
+    if (typeof here.nextId==='number' && typeof cloud.nextId==='number') out.nextId=Math.max(here.nextId, cloud.nextId);
+    // a ticket moved to another list on one side and edited on the other: once, where it was touched last
+    const LISTS=['tasks','someday','forgotten','completed'], at=new Map();
+    for (const l of LISTS) for (const t of out[l]||[]){ const k=String(t.id), o=at.get(k); if (!o || (t.lastTouched||0)>=(o.lastTouched||0)) at.set(k, t); }
+    for (const l of LISTS) if (Array.isArray(out[l])) out[l]=out[l].filter(t=>at.get(String(t.id))===t);
+    return out;
+  }
+  // Take the cloud's copy whole, keeping what was done here since syncBase. True when there was something to keep.
+  function takeCloud(data, opts){
+    const base=syncBase ? JSON.parse(syncBase) : null, here=base && JSON.parse(JSON.stringify(serialize()));
+    const mine=!!base && Object.keys(here).some(k=>!SYNC_VIEW_KEYS.has(k) && JSON.stringify(here[k])!==JSON.stringify(base[k]));
+    applyState(mine ? merge3(base, here, data) : data, 'new', opts);
+    syncBase=null;
+    if (mine) urgentPush=true;   // to the cloud within seconds
+    return mine;
+  }
+  // A whole copy replaces every ticket object, so it also waits for an open ticket to be closed
+  const syncMustWait = () => isTyping() || (!!syncBase && !!editing && !detail.hidden);
   const ghHeaders = () => ({ 'Authorization':`Bearer ${ghToken()}`, 'Accept':'application/vnd.github+json' });
   // GitHub answers these GETs with `Cache-Control: private, max-age=60`, so the browser is free
   // to hand back a body it fetched a minute ago — which means a stale sha, which means every
@@ -41816,7 +41881,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const localById=new Map();
     for (const name of LISTS) for (const it of localArrays[name]) localById.set(String(it.id), { it, name });
 
-    let added=0, updated=0, moved=0, removed=0;
+    let added=0, updated=0, moved=0, removed=0, keptHere=false;
 
     for (const name of LISTS){
       for (const rIt of (Array.isArray(remote[name])?remote[name]:[])){
@@ -41831,7 +41896,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           localById.set(key, { it:rIt, name });
           added++;
         } else if ((rIt.lastTouched||0) > (found.it.lastTouched||0)){
+          // the newer copy may have been made without seeing a log entry written here that has not reached the cloud yet
+          const logs=new Set((rIt.log||[]).map(l=>String(l.id))), own=(found.it.log||[]).filter(l=>l && !logs.has(String(l.id)) && (l.at||0)>cloudHasTo);
           Object.assign(found.it, rIt, { id:found.it.id });
+          if (own.length){ found.it.log=[...(rIt.log||[]), ...own]; keptHere=true; }
           updated++;
           if (found.name!==name){
             // the remote has it in a different list, and the remote is newer — follow it
@@ -42089,14 +42157,16 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (pjFolded) markPushPending();
 
     if (typeof remote.nextId==='number') nextId=Math.max(nextId, remote.nextId);
+    if (keptHere) markPushPending();
     const n = added+updated+moved+removed+journalMerged+periodsMerged+trackMerged+pjFolded+remMerged+altMerged+peekMerged;
     if (added+updated+moved+removed) console.info(`Merged from remote: ${added} new, ${updated} updated, ${moved} moved, ${removed} removed.`);
     return n>0;
   }
   async function cloudSave(opts={}){
     const auto = !!opts.auto;
+    if (cloudLoading){ pushPending=true; scheduleAutoPush(); return; }   // the cloud's copy is on its way: it goes first
     if (auto) autoPushInFlight = true;
-    else clearPushPending();
+    let sentVer=-1, sentAt=0;   // what was sent: a save made while it is in the air is not in it
     setCloudStatus('busy','Pushing…','Pushing your changes to the cloud');
     try{
       // check what's on GitHub right now — if it moved since our last sync (e.g. pushed
@@ -42104,12 +42174,12 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const check=await ghReadFile();
       if (check.missing) cloudSha=null;                 // no file there yet — this push creates it
       else {
-        if (cloudSha && check.sha!==cloudSha){
+        if (check.sha!==cloudSha){
           // an urgent push (create / complete / delete) merges now: render() keeps the caret
-          if (isTyping() && !opts.urgent){ holdPushForTyping(); return; }
+          if (syncBase ? syncMustWait() : isTyping() && !opts.urgent){ holdPushForTyping(); return; }
           try{
             const remoteData=JSON.parse(check.text);
-            if (remoteData && remoteData.kind==='tier-table' && mergeRemote(remoteData)) renderNoPush();
+            if (remoteData && remoteData.kind==='tier-table'){ if (syncBase) takeCloud(remoteData, { keepView:true }); else if (mergeRemote(remoteData)) renderNoPush(); }
           }catch(_){ /* remote wasn't valid JSON we recognize — proceed with our own state */ }
         }
         cloudSha=check.sha;
@@ -42118,6 +42188,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       // or two pushes close together), and the fix is to re-read the sha, not to give up and
       // make the user pull. The merge above means the re-read can't lose the other side's work.
       const put = async () => {
+        sentVer=dataVer; sentAt=now();
         const body={
           message:`tier-table save ${new Date().toISOString()}`,
           content:utf8ToBase64(JSON.stringify(serialize(),null,2)),
@@ -42141,6 +42212,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       if(!res.ok) throw await ghError(res);
       const data=await res.json();
       cloudSha = data?.content?.sha || cloudSha;
+      cloudHasTo = sentAt;
+      if (dataVer!==sentVer){ pushPendingSince=0; markPushPending(); return; }   // saved while this was in the air: that goes next
       clearPushPending();
       setCloudStatus('ok','Synced','Pushed '+shortWhen(now()));
       if (Date.now() < closeAfterPushBy){
@@ -42171,6 +42244,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   }
   async function cloudLoad(opts={}){
     const silent = !!opts.silent;
+    if (silent) syncBase=JSON.stringify(serialize());
+    cloudLoading=true;
     setCloudStatus('busy','Pulling…','Fetching the latest table from the cloud');
     try{
       // one quiet retry: a stalled or dropped connection usually works at the second try
@@ -42184,19 +42259,26 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       if (file.missing) throw new Error('nothing saved in the cloud yet');
       const data=JSON.parse(file.text);
       if(data.kind!=='tier-table') throw new Error('Not a tier-table file');
+      // someone is writing: the copy waits until they are done, and is then read again (see syncPull)
+      if (silent && syncMustWait()){
+        setCloudStatus('pending','Saved here','The cloud copy is taken in when you finish writing');
+        deferredPull = deferredPull || 'load'; armTypingIdle(); return true;
+      }
       cloudSha = file.sha;
       // a copy saved on this device keeps its last view; a device with nothing saved takes the cloud's
       let hadLocal=false; try{ hadLocal=!!JSON.parse(localStorage.getItem(LS_KEY)||'null')?.view; }catch(_){}
-      applyState(data,'new', { keepView:hadLocal });
-      clearPushPending();
-      setCloudStatus('ok','Synced','Pulled '+shortWhen(now()));
+      if (!silent) syncBase=null;   // asked for by hand: the cloud's copy replaces this one, as the question said
+      const mine=takeCloud(data, { keepView:hadLocal });
+      if (!mine) cloudHasTo=now();
+      if (mine){ persistNow(); markPushPending(); }
+      else { clearPushPending(); setCloudStatus('ok','Synced','Pulled '+shortWhen(now())); }
     }catch(err){
       setCloudStatus('failed','Pull failed','Pull failed: '+err.message+(/^HTTP 40[13]/.test(err.message)
         ? '\n\nThe token on this device no longer works. Paste a new one in Settings ▸ Sync and data — your edits here are kept and merged.' : ''));
       if (!silent) askNotice('Cloud pull failed: '+err.message);
       else console.warn('Cloud pull failed:', err.message);
       return false;
-    }
+    }finally{ cloudLoading=false; }
     return true;
   }
   // REMNANT: ☁ Push / ☁ Pull were clickable buttons here. Push is automatic; a manual pull
@@ -42464,7 +42546,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (typingIdleTimer) clearTimeout(typingIdleTimer);
     typingIdleTimer=setTimeout(()=>{
       typingIdleTimer=null;
-      if (isTyping()) { armTypingIdle(); return; }
+      if (syncMustWait()) { armTypingIdle(); return; }
       runDeferredPull();
     }, TYPING_IDLE_MS);
   }
@@ -42739,10 +42821,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // A pull that merges rather than replaces: local unpushed edits must survive it, and the
   // tombstone-aware merge is what lets a remote deletion actually land here.
   async function syncPull(reason){
-    if (!ghConfigured() || syncInFlight || autoPushInFlight) return;
+    if (!ghConfigured() || syncInFlight || autoPushInFlight || cloudLoading) return;
     if (document.hidden && reason!=='visible') return;
     // hold the pull (and the remote read behind it) until the field is done
-    if (isTyping()){ deferredPull = deferredPull || reason; armTypingIdle(); return; }
+    if (syncMustWait()){ deferredPull = deferredPull || reason; armTypingIdle(); return; }
     syncInFlight=true;
     try{
       const file=await ghReadFile();
@@ -42750,11 +42832,12 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       if (file.sha===cloudSha) return;            // nothing moved since we last looked
       // The check above ran before the fetch; typing can start while it is in the air. Leave
       // cloudSha alone so the deferred pull sees the change again.
-      if (isTyping()){ deferredPull = deferredPull || reason; armTypingIdle(); return; }
+      if (syncMustWait()){ deferredPull = deferredPull || reason; armTypingIdle(); return; }
       const data=JSON.parse(file.text);
       if (!data || data.kind!=='tier-table') return;
       cloudSha=file.sha;
-      if (mergeRemote(data)){
+      if (syncBase){ if (takeCloud(data, { keepView:true })) markPushPending(); persistNow(); }
+      else if (mergeRemote(data)){
         persistNow();     // a merge is real incoming data, not a keystroke — write it now
         // render() already dispatches to the current view's renderer and puts the caret back
         // afterwards. Re-rendering a view again here rebuilt its DOM a second time, throwing
