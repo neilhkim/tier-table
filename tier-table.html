@@ -5715,6 +5715,14 @@
   #streak.blaze #streak-ico{ font-size:1.2em; animation-duration:.9s; }
   #streak-left{ font-weight:400; font-size:.85em; color:var(--muted); }
   #streak-left:empty{ display:none; }
+  /* the last two weeks, small: bars = done per day, line = the streak. The negative margin keeps the button as tall as its neighbours */
+  #streak-mini{ flex:none; margin:-4px 0 -4px 5px; overflow:visible; }
+  #streak-mini .b{ fill:var(--tier-C); opacity:.5; }
+  #streak-mini .b.now{ opacity:.95; }
+  #streak-mini .b.none{ fill:var(--muted); opacity:.35; }
+  #streak-mini polyline{ fill:none; stroke:var(--tier-A); stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round; }
+  #streak-mini circle{ fill:var(--tier-A); }
+  #streak.cold #streak-mini{ opacity:.55; }
   /* under 8 hours left: a solid red pill, so the countdown cannot be missed */
   #streak.risk #streak-left{ color:#fff; background:#d9483f; font-weight:800; padding:2px 7px; border-radius:999px; }
   #streak.bump{ animation:fx-pop .6s ease-out; }
@@ -6156,7 +6164,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     <button id="b-import" class="tbtn" title="Import journal entries, projects, tickets, upcoming, track entries and more from JSON on the clipboard">⤓ Import</button>
     <!-- REMNANT: <button id="b-update" class="tbtn">Forget</button> — the sweep runs on its own every minute -->
     <!-- REMNANT: Save / Load / Clear all buttons — Save and Load now live in Settings ▸ Sync and data; Clear all is gone -->
-    <button id="streak" class="tbtn cold"><span id="streak-ico" aria-hidden="true">🔥</span><span id="streak-n">0</span><span id="streak-left"></span></button>
+    <button id="streak" class="tbtn cold"><span id="streak-ico" aria-hidden="true">🔥</span><span id="streak-n">0</span><span id="streak-left"></span><svg id="streak-mini" viewBox="0 0 70 20" width="70" height="20" aria-hidden="true"></svg></button>
     <input id="load-file" type="file" accept="application/json,.json" hidden />
   </div></div>
   <div id="doing" hidden><div id="doing-head" title="Fold / unfold"><span class="dg-dot"></span><span class="dg-n">Doing</span><span class="dg-fold">▾</span></div><div id="doing-list"></div></div>
@@ -38030,6 +38038,23 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     el.classList.toggle('blaze', n>=15);
     el.title = n===0 ? 'No streak — complete a ticket to start one'
       : `${n} streak · complete a ticket within ${timeLeft} to keep it · click for the graph`;
+    drawStreakMini(n);
+  }
+  // The button's own small graph: the last 14 days, today at the right. Redrawn only when a
+  // completion, the day or the streak has changed, since renderStreak runs every second.
+  let streakMiniSig='';
+  function drawStreakMini(n){
+    const sig=[completed.length, completed.reduce((s,c)=>s+(c.completedAt||0),0), dayKeyOf(now()), n].join('|');
+    if (sig===streakMiniSig) return;
+    streakMiniSig=sig;
+    const N=14, H=20, bw=5, top=2, days=streakDays(N);
+    const maxC=Math.max(1,...days.map(d=>d.cnt)), maxS=Math.max(1,...days.map(d=>d.streak));
+    const y=v=>+(H-1-(H-1-top)*v/maxS).toFixed(1), x=i=>i*bw+bw/2;
+    $('#streak-mini').innerHTML=days.map((d,i)=>{
+      const h=d.cnt ? Math.max(3, (H-top)*d.cnt/maxC) : 1;   // a day with nothing done is a thin tick
+      return `<rect class="b${d.cnt?'':' none'}${i===N-1?' now':''}" x="${i*bw+.75}" y="${(H-h).toFixed(1)}" width="${bw-1.5}" height="${h.toFixed(1)}" rx=".8"/>`;
+    }).join('')
+      +`<polyline points="${days.map((d,i)=>x(i)+','+y(d.streak)).join(' ')}"/><circle cx="${x(N-1)}" cy="${y(days[N-1].streak)}" r="2.2"/>`;
   }
   setInterval(renderStreak, 1000);   // the countdown is live; the render is a few text writes
 
@@ -38060,19 +38085,25 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     ts.forEach((at,i)=>{ n = (i && at-ts[i-1]<=STREAK_MS) ? n+1 : 1; out.push({at,n}); });
     return out;
   }
+  // The last DAYS calendar days, oldest first, today last: { a: its midnight, cnt: completions,
+  // streak: the count at the end of the day (for today, the count now) }.
+  function streakDays(DAYS, chain=streakChain()){
+    const start=new Date(); start.setHours(0,0,0,0); start.setDate(start.getDate()-(DAYS-1));
+    const days=[]; let j=0, last=null;
+    for (let d=0; d<DAYS; d++){
+      // calendar days, not d×24h: a daylight-saving change in between would shift every later day by an hour
+      const a=new Date(start.getFullYear(), start.getMonth(), start.getDate()+d).getTime();
+      const z=Math.min(new Date(start.getFullYear(), start.getMonth(), start.getDate()+d+1).getTime(), now());
+      let cnt=0;
+      while (j<chain.length && chain[j].at<z){ if (chain[j].at>=a) cnt++; last=chain[j]; j++; }
+      days.push({ a, cnt, streak: last && z-last.at<=STREAK_MS ? last.n : 0 });
+    }
+    days[DAYS-1].streak=streakInfo().n;   // also counts a rescue that is keeping the streak alive
+    return days;
+  }
   function openStreakGraph(){
     gmOpen('🔥 Streak', body=>{
-      const chain=streakChain(), DAYS=60;
-      const start=new Date(); start.setHours(0,0,0,0); start.setDate(start.getDate()-(DAYS-1));
-      const days=[]; let j=0, last=null;
-      for (let d=0; d<DAYS; d++){
-        // calendar days, not d×24h: a daylight-saving change in the 60 days would shift every later day by an hour
-        const a=new Date(start.getFullYear(), start.getMonth(), start.getDate()+d).getTime();
-        const z=Math.min(new Date(start.getFullYear(), start.getMonth(), start.getDate()+d+1).getTime(), now());
-        let cnt=0;
-        while (j<chain.length && chain[j].at<z){ if (chain[j].at>=a) cnt++; last=chain[j]; j++; }
-        days.push({ a, cnt, streak: last && z-last.at<=STREAK_MS ? last.n : 0 });
-      }
+      const chain=streakChain(), DAYS=60, days=streakDays(DAYS, chain);
       const best=chain.reduce((m,c)=>Math.max(m,c.n),0), cur=streakInfo().n;
       const stats=document.createElement('div'); stats.className='gm-stats';
       stats.innerHTML=`<div><b>${cur}</b><span>now</span></div><div><b>${best}</b><span>best ever</span></div>`
