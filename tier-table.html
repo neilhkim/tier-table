@@ -1081,6 +1081,8 @@
   .proj-head .pdue.soon{ color:var(--accent); border-color:color-mix(in srgb, var(--accent) 55%, transparent); }
   .proj-head .pdue.late{ color:var(--danger); border-color:color-mix(in srgb, var(--danger) 55%, transparent);
     background:color-mix(in srgb, var(--danger) 12%, transparent); }
+  .proj-head .pdue.today{ color:#1b1b1f; background:#ffcc33; border-color:#ffcc33; }
+  .proj-head .pdo + .pdue{ margin-left:0; }
   /* the picker is planted on the body so no column's overflow can clip it */
   .pdue-picker{ position:fixed; z-index:90; background:var(--surface-2); color:var(--ink);
     border:1px solid var(--accent); border-radius:8px; padding:4px 6px; font-weight:600; font-size:12px; line-height:1; outline:none; }
@@ -3785,6 +3787,8 @@
   .doon-due.today{ color:#c98a00; font-weight:800; }
   /* a card's date chip; the card itself is outlined on the day */
   .cdate{ font:800 9.5px/1 ui-sans-serif,system-ui,sans-serif; letter-spacing:.03em; padding:2px 5px; border-radius:4px; color:var(--ink-soft); border:1px solid var(--line); background:var(--surface-2); white-space:nowrap; }
+  .proj-nextbar .cdate, .proj-act .cdate{ flex:0 0 auto; font-size:10.5px; padding:3px 6px; }
+  .proj-panel > .proj-nextbar.has, .pf-col > .proj-nextbar.has{ flex-wrap:wrap; } .proj-panel > .proj-nextbar.has .pnb-tx, .pf-col > .proj-nextbar.has .pnb-tx{ flex:1 1 130px; }
   .cdate.late{ color:#fff; background:var(--tier-S); border-color:var(--tier-S); }
   .cdate.today{ color:#1b1b1f; background:#ffcc33; border-color:#ffcc33; letter-spacing:.1em; }
   .card.day-today{ outline:2px solid #ffcc33; outline-offset:1px; }
@@ -8166,7 +8170,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
     const dateChip=cardDateChip(t, el);
     if (dateChip || hl || showCat || kids || hasParent || t.forgetExempt || showTime || mark || tagMark || noteCount || hasBrain || showProj || showAction){
       const m=document.createElement('div'); m.className='cmeta';
-      if (dateChip) m.append(dateChip);
+      if (dateChip) m.append(...(cardDatesAll ? dateChips(t) : [dateChip]));
       if (hl){ const s=document.createElement('span'); s.className='star-badge'; s.textContent='★'; s.title='starred'; m.append(s); }
       // a built-in wears its emoji; a user category has none, so it wears its initial in
       // its own colour — enough to tell two apart at card size without a legend
@@ -20380,22 +20384,31 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   const ymdAdd = (ymd, n) => { const a=ymdParts(ymd); const d=new Date(a[0], a[1]-1, a[2]+n);
     return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-'); };
   const ymdLong = ymd => { const a=ymdParts(ymd); return a ? new Date(a[0], a[1]-1, a[2]).toLocaleDateString(undefined, { weekday:'short', month:'short', day:'numeric', year: a[0]===new Date().getFullYear() ? undefined : 'numeric' }) : ''; };
+  let cardDatesAll=false;   // set while a project's full view is drawn: its cards wear both dates
+  // both dates of a ticket as chips, the sooner first: "📅 Do 2d 14:30", "📅 Due 5d"
+  const dateChips = t => cardDates(t).map(c=>dateChipOf(t, c));
   // the chip a card wears: its Do-on day, or (a project ticket) its due date — whichever is sooner
-  function cardDateChip(t, el){
+  function cardDates(t){
     const cands=[];
     if (t.doOn && !isNote(t)) cands.push({ day:t.doOn, kind:'Do on', at:t.doAt||'' });
     const due=ticketDue(t); if (due) cands.push({ day:due, kind:'Due' });
-    if (!cands.length) return null;
-    cands.sort((a,b)=>a.day<b.day?-1:a.day>b.day?1:0);
-    const c=cands[0], n=dueDaysAway(c.day);
+    return cands.sort((a,b)=>a.day<b.day?-1:a.day>b.day?1:0);
+  }
+  function cardDateChip(t, el){
+    const cs=cardDates(t); if (!cs.length) return null;
+    const n=dueDaysAway(cs[0].day); if (n<=0) el.classList.add(n===0 ? 'day-today' : 'day-late');
+    return dateChipOf(t, cs[0]);
+  }
+  function dateChipOf(t, c){
+    const n=dueDaysAway(c.day);
     const chip=document.createElement('span'); chip.className='cdate';
     // 📅 marks a planned day, so "📅 3d" never reads like the forget clock's "⌛3d"
     // the word says which date it is: Due (the project's deadline) or Do (the day planned for it)
     chip.textContent = (c.kind==='Due' ? '📅 Due ' : '📅 Do ') + (n===0 ? 'TODAY' : dueLabel(c.day)) + (c.at ? ' '+c.at : '');
     chip.title = (c.kind==='Due' ? (isProject(t) ? 'Project due' : 'Due') : 'Do on — the day you planned to do it')+': '+ymdLong(c.day)+' — '+dueWords(c.day)
       + (n>0 ? ' (not a deadline to forget it)' : '');
-    if (n===0){ chip.classList.add('today'); el.classList.add('day-today'); }
-    else if (n<0){ chip.classList.add('late'); el.classList.add('day-late'); }
+    if (n===0) chip.classList.add('today');
+    else if (n<0) chip.classList.add('late');
     else { const col=dayColorOf(c.day); if (col){ chip.style.background=col; chip.style.borderColor=col; chip.style.color='#1b1b1f'; } }   // the day's colour in Upcoming
     return chip;
   }
@@ -21215,7 +21228,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const b=document.createElement('span'); b.className='proj-next-badge'; b.textContent='NEXT';
       tx.textContent=(n.text||'(untitled)').split('\n')[0];
       d.title='Next action of this project — click to open it';
-      d.append(b, tx, wb);
+      d.append(b, tx, ...dateChips(n), wb);
       d.addEventListener('pointerdown', e=>e.stopPropagation());
       d.onclick=e=>{ e.stopPropagation(); goNext(); };
     } else {
@@ -21240,7 +21253,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       mk.onclick=()=>setProjectNext(p, t);
       row.title=(t.text||'(untitled)')+'\n\nClick to open';
       row.onclick=e=>{ if (!mk.contains(e.target)) openDetail(t); };
-      row.append(tx, mk); box.append(row);
+      row.append(tx, ...dateChips(t), mk); box.append(row);
     }
     if (rest.length>PROJ_ACTS_MAX){
       const b=document.createElement('button'); b.type='button'; b.className='pa-more';
@@ -23346,8 +23359,10 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       // you scan this row for. With no date set it is a faint dot that opens the same picker,
       // so setting one is discoverable without spending header width on an empty field.
       const dueBtn=document.createElement('button');
-      dueBtn.className='pdue'+(proj.due?(' set '+dueState(proj.due)):' empty');
-      dueBtn.textContent = proj.due ? '📅 Due '+dueLabel(proj.due) : '📅 Due?';
+      // unfolded and in the full view the day itself is written out too: "📅 Due Sat, Jan 9 · 9d"
+      const dayTx=d=>{ const n=dueDaysAway(d), l=dueLabel(d); return folded ? l : (Math.abs(n)<300 ? ymdLong(d).replace(/,? \d{4}$/, '') : ymdLong(d))+(n>13 ? '' : ' · '+l); }, dayCls=d=>' set '+dueState(d)+(dueDaysAway(d)===0 ? ' today' : '');
+      dueBtn.className='pdue'+(proj.due ? dayCls(proj.due) : ' empty');
+      dueBtn.textContent = proj.due ? '📅 Due '+dayTx(proj.due) : '📅 Due?';
       dueBtn.title = proj.due
         ? 'Due '+proj.due+' ('+dueWords(proj.due)+') — click to change, right-click to clear'
         : 'No due date — click to set one';
@@ -23357,6 +23372,17 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         e.preventDefault(); e.stopPropagation();
         if (proj.due) setProjectDue(proj, null);
       });
+      // the Do-on day of the project's ticket stands before it
+      const doT=folded ? null : projectTicketOf(proj);
+      if (doT){
+        const v=normYmd(doT.doOn), b=document.createElement('button'), set=d=>{ if (setDoOn(doT, d)){ save(); render(); } };
+        b.type='button'; b.className='pdue pdo'+(v ? dayCls(v) : ' empty'); b.textContent=v ? '📅 Do on '+dayTx(v)+doAtSfx(doT) : '📅 Do on?';
+        b.title=v ? 'Do on '+v+' ('+dueWords(v)+') — click to change, right-click to clear' : 'No Do-on day — click to set one';
+        b.addEventListener('pointerdown', e=>e.stopPropagation());
+        b.onclick=e=>{ e.stopPropagation(); const q=b.getBoundingClientRect(); trackPickDay(q.left, q.bottom+4, v||todayKey(), set); };
+        b.addEventListener('contextmenu', e=>{ e.preventDefault(); e.stopPropagation(); if (v) set(null); });
+        head.append(b);
+      }
       head.append(dueBtn);
       // importance (in front of the name) and category, read off the header without unfolding the card
       const hp=PRIORITY[proj.priority];
@@ -23665,7 +23691,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       }
       // (several actions and none named: the line under the header says so)
       for (const t of actList){
-        const card=cardEl(t); card.dataset.projCard='1'; card._pf=t;
+        cardDatesAll=full; const card=cardEl(t); cardDatesAll=false; card.dataset.projCard='1'; card._pf=t;
         card.classList.toggle('multi', (t.text||'').trim().includes('\n'));
         if (t===nextT){
           card.classList.add('proj-next');
@@ -29487,7 +29513,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   }
   // the day an open ticket stands on in a timeline: its Do-on day, else its due date
   const planDayOf = t => isNote(t) || isProject(t) ? normYmd(t.doOn) : normYmd(t.doOn)||normYmd(t.due);
-  // one badge for each date of a plan, e.g. 📅 3d and Due Jan 12; a click shows that day in Upcoming
+  // one badge for each date of a plan, e.g. 📅 Do 3d and Due Jan 12; a click shows that day in Upcoming
   function planBadges(t){
     const mk=(day, txt, isDue)=>{
       const n=dueDaysAway(day), b=document.createElement('button'); b.type='button'; b.className='tk-badge tk-plan'+(n<0?' late':n===0?' today':'');
@@ -29495,7 +29521,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       b.onclick=ev=>{ ev.stopPropagation(); closeProjCardPop(); xferClose(); if (isDue && datesShow==='doon') datesShow='all'; goToDatesDay(day); };
       return b;
     };
-    return [t.doOn && mk(t.doOn, '📅 '), !isNote(t) && !isProject(t) && normYmd(t.due) && mk(t.due, 'Due ', true)].filter(Boolean);
+    return [t.doOn && mk(t.doOn, '📅 Do '), !isNote(t) && !isProject(t) && normYmd(t.due) && mk(t.due, 'Due ', true)].filter(Boolean);
   }
   // a plan stands on its day at its time; one with no time goes after the timed ones
   function trackPlanAtMs(t){
