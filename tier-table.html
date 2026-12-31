@@ -1333,6 +1333,13 @@
   #ff-read a{ color:var(--accent); text-decoration:underline; text-underline-offset:2px; }
   @media (pointer:coarse){ #ff-hint{ display:none; } #field-focus .hdr-btn{ height:36px; } }   /* no keyboard to hint at */
   #ff-edit[hidden], #ff-read[hidden]{ display:none; }
+  /* on a phone, the popup a field is typed in (ffHolds): its name, the text and Done, above the keyboard (ffFit) */
+  #field-focus.ff-phone{ place-items:start center; }
+  #field-focus.ff-phone .ff-box{ margin-top:calc(var(--ff-top, 0px) + 8px); height:min(420px, calc(var(--ff-vh, 100dvh) - 16px)); }
+  #field-focus.ff-phone.ff-one .ff-box{ height:auto; }
+  #field-focus.ff-phone.ff-one #ff-edit{ height:auto; min-height:56px; padding-bottom:12px; }
+  #field-focus.ff-phone :is(#ff-render, #ff-size, #ff-width, .ff-foot, .ff-grip){ display:none; }
+  #field-focus.ff-phone #ff-edit{ font-size:max(16px, calc(var(--ff-fs, 16px) * var(--ff-scale,1))); }   /* under 16px an iPhone zooms in */
   #jr-fbtn{ position:fixed; z-index:50; width:22px; height:22px; padding:0; line-height:1; font-size:13px;
     border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--muted);
     cursor:pointer; opacity:.85; }
@@ -6681,7 +6688,7 @@ body:has(#pcard-pop:not([hidden])) #nextup{ z-index:30; }
   const rtVimOk = ta => !!ta && ta.tagName==='TEXTAREA' && !ta.readOnly && !ta.disabled && ta.isConnected;
   function rtFocusIn(e){
     const ta=e.target;
-    if (!rtVimOk(ta) || !rtOnFor(ta)) return;
+    if (!rtVimOk(ta) || !rtOnFor(ta) || ffHolds(ta)) return;
     if (rtCur && rtCur.ta===ta) return;
     const host=ta.closest('.ta-wrap'); if (host) syncVimButton(ta, host);
     if (rtLib!=='ok'){ rtPending=ta; rtLoad(); return; }   // the editor takes over once it has loaded
@@ -37788,10 +37795,76 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     set('--ff-ff', cs.fontFamily); set('--ff-fw', cs.fontWeight); set('--ff-fs', fs*(t.currentCSSZoom||1)+'px'); set('--ff-lh', lh ? String(lh/fs) : ''); set('--ff-ls', cs.letterSpacing);
     set('--ff-bg', /^rgba\(.*, 0\)$|^transparent$/.test(cs.backgroundColor) ? '' : cs.backgroundColor);
   }
-  function openFieldFocus(t){
+  // ── typing on a phone ── a field that is tapped opens in a popup with nothing but its text. The
+  // popup writes through to the field, and Done leaves the field, so it saves as it always does.
+  // Not for a search box (its results show as you type), one with a list of suggestions, a short code,
+  // or a box that already is a small popup of its own.
+  const FF_PHONE=matchMedia('(hover:none) and (pointer:coarse)');
+  const FF_NOT='#field-focus, #askt, #scratch, #qnote, #title-focus, #settings, #ctx, #ctx-sub, #fam-pick, #padd, #roam-view, #kb-btn, #mark-input, #quick-mark, #tag-input, #search, [list]';
+  function ffHolds(t){
+    if (!FF_PHONE.matches || !t || !t.isConnected || t.readOnly || t.disabled || !(t.tagName==='TEXTAREA' || (t.tagName==='INPUT' && t.type==='text'))) return false;
+    return !t.closest(FF_NOT) && !(t.tagName==='INPUT' && (/search|filter/i.test(t.placeholder) || (t.maxLength>0 && t.maxLength<=7)));
+  }
+  let ffPhone=false, ffKey=null, ffBack=null, ffOpenAt=0, ffShutAt=0, ffDown=null, ffDownAt=0;   // ffBack: the field being left on Done; ffDown: what the finger last touched
+  // the field keeps thinking it has the caret while its popup is open, and is not told that it gets it back for a moment
+  for (const type of ['blur','focusout']) window.addEventListener(type, e=>{ if (e.isTrusted && ffPhone && ffSrc && e.target===ffSrc) e.stopImmediatePropagation(); }, true);
+  for (const type of ['focus','focusin']) window.addEventListener(type, e=>{ if (ffBack && e.target===ffBack) e.stopImmediatePropagation(); }, true);
+  let ffLast=null;   // the field of the last popup: { el, key, on }; on: it was on the page at the last touch
+  window.addEventListener('pointerdown', e=>{ ffDown=e.target; ffDownAt=Date.now(); if (ffLast) ffLast.on=ffLast.el.isConnected || !!fieldByFocusKey(ffLast.key); }, true);
+  const ffHold = t => { if (ffEl.hidden && ffHolds(t)) openFieldFocus(t, true); };
+  window.addEventListener('click', e=>{ if (e.isTrusted && ffHolds(e.target)) ffHold(e.target); }, true);
+  // a field that a tap elsewhere put the caret in, e.g. ✎. A box that only takes the caret back, after Done or
+  // after its Add button, lets it go: the popup would cover what was just added.
+  window.addEventListener('focusin', e=>{
+    const t=e.target; if (!ffEl.hidden || t===ffDown || !ffHolds(t)) return;
+    const back=ffLast?.on && (t===ffLast.el || (ffLast.key && focusKeyFor(t)===ffLast.key)) && Date.now()-ffDownAt<1000;
+    if (back || ffShutAt>ffDownAt || ffShutAt>Date.now()-60){ if (back || Date.now()-ffShutAt<700) queueMicrotask(()=>{ if (ffEl.hidden && document.activeElement===t) t.blur(); }); return; }
+    if (Date.now()-ffDownAt<1000) queueMicrotask(()=>{ if (document.activeElement===t) ffHold(t); });
+  });
+  function ffFit(){
+    if (!ffPhone) return; const vv=window.visualViewport, z=ffEl.currentCSSZoom||1; if (!vv) return;
+    ffEl.style.setProperty('--ff-top', vv.offsetTop/z+'px'); ffEl.style.setProperty('--ff-vh', vv.height/z+'px');
+  }
+  for (const ev of ['resize','scroll']) window.visualViewport?.addEventListener(ev, ffFit);
+  // the field, or the one that a redraw put in its place
+  function ffField(){ if (ffSrc && !ffSrc.isConnected && ffPhone){ const t=fieldByFocusKey(ffKey); if (t) ffSrc=t; } return ffSrc; }
+  // Enter does what it does in the field: adds the entry, goes on with a list, or starts a new line
+  ffEl.addEventListener('keydown', e=>{
+    if (!ffPhone || e.key!=='Enter' || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.target!==ffEdit) return;
+    const src=ffField(), was=ffEdit.value; if (!src || !src.isConnected) return;
+    try{ src.setSelectionRange(ffEdit.selectionStart, ffEdit.selectionEnd); }catch(_){ }
+    const took=!src.dispatchEvent(new KeyboardEvent('keydown', { key:'Enter', code:'Enter', shiftKey:e.shiftKey, bubbles:true, cancelable:true }));
+    if (!took && src.tagName==='TEXTAREA') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (ffEl.hidden || ffEdit.value!==was) return;
+    if (src.isConnected && src.value && src.value!==was){ ffEdit.value=src.value; try{ ffEdit.setSelectionRange(src.selectionStart, src.selectionEnd); }catch(_){ } return; }
+    ffEdit.value=src.value; closeFieldFocus(!src.isConnected);
+  }, true);
+  // a tap beside the popup closes it; the page under it does not see the touch
+  ffEl.addEventListener('pointerdown', e=>{ if (ffPhone) e.stopPropagation(); });
+  ffEl.addEventListener('click', e=>{ if (ffPhone && e.target===ffEl && Date.now()-ffOpenAt>400) closeFieldFocus(); });
+  // leave the field for real: its own change and blur handlers save it. sent: Enter took the text and the field is gone
+  function ffLeave(src, sent){
+    ffShutAt=Date.now(); ffLast=src ? { el:src, key:ffKey, on:false } : null;
+    if (src && src.isConnected){
+      const v=ffEdit.value, inp=src.tagName==='INPUT' ? v.replace(/[\r\n]+/g, ' ') : v;
+      if (src.value!==inp){ src.value=inp; src.dispatchEvent(new Event('input', { bubbles:true })); }
+      if (src._ffWas!==src.value) src.dispatchEvent(new Event('change', { bubbles:true }));
+      delete src._ffWas;
+      ffBack=src; try{ src.focus({ preventScroll:true }); } finally { ffBack=null; }
+      if (document.activeElement===src) src.blur(); else if (src.isConnected) src.dispatchEvent(new Event('blur'));
+    } else if (!sent && ffEdit.value.trim()){ const v=ffEdit.value; navigator.clipboard?.writeText(v).then(()=>selToast('That field is no longer there. Your text was copied'), ()=>{}); }
+    const a=document.activeElement; if (a===ffEdit || (a!==src && ffHolds(a))) a.blur();
+    urgentPush=true; save();
+  }
+  function openFieldFocus(t, phone){
+    ffPhone=!!phone; ffEl.classList.toggle('ff-phone', ffPhone); ffEl.classList.toggle('ff-one', ffPhone && t.tagName==='INPUT');
+    ffKey=ffPhone ? focusKeyFor(t) : null; ffOpenAt=Date.now(); if (ffPhone) t._ffWas=t.value;
+    if (ffPhone && t.maxLength>0) ffEdit.maxLength=t.maxLength; else ffEdit.removeAttribute('maxlength');
+    ffEdit.placeholder=ffPhone ? t.placeholder||'' : '';
     ffSrc=t;
-    $('#ff-kicker').textContent=ffLabel(t) || 'Field';
-    const editable = t.tagName==='TEXTAREA' && !t.readOnly && !t.disabled;
+    $('#ff-kicker').textContent=ffLabel(t) || (ffPhone && ([...(t.closest('.dsec')?.querySelector(':scope > .dsec-head')?.childNodes||[])].find(n=>n.nodeType===3 && n.data.trim())?.data.trim() || t.labels?.[0]?.textContent.trim() || t.getAttribute('aria-label') || t.placeholder)) || 'Field';
+    const editable = (t.tagName==='TEXTAREA' || ffPhone) && !t.readOnly && !t.disabled;
     ffEditable=editable;
     ffEdit.hidden=!editable; ffRead.hidden=editable; ffRender.hidden=!editable; ffRender.textContent='Render'; ffLook(t);
     if (editable){ ffEdit.value=t.value; }
@@ -37800,18 +37873,20 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     // the cursor carries over from the box when it was being typed in; a box not in use starts at the top
     const inUse = document.activeElement===t || (rtCur && rtCur.ta===t);
     let pos=0; if (editable && inUse){ try{ pos=Math.min(t.selectionStart||0, ffEdit.value.length); }catch(_){ } }
-    ffHide(); ffEl.hidden=false;
+    ffHide(); ffEl.hidden=false; ffFit();
     $('#ff-comp-bar').hidden = !(t._ticket || (t.id==='detail-text' && tfShown('#detail-comp-split') && draftKind==='task'));
     const f=editable ? ffEdit : ffRead;
     if (editable) ffEdit.setSelectionRange(pos, pos);
     f.focus();
     if (editable){ ffEdit.setSelectionRange(pos, pos); focusKeep(ffEdit); }
   }
-  function closeFieldFocus(){
+  function closeFieldFocus(sent){
     if (ffEl.hidden) return;
+    const src=ffField(), phone=ffPhone;
     ffEl.hidden=true;
-    const src=ffSrc; ffSrc=null;
+    ffSrc=null; ffPhone=false;
     $('#ff-comp-bar').hidden=true;
+    if (phone){ ffLeave(src, sent===true); return; }
     if (src && src.isConnected && ffEditable){
       // the text goes into the field (a new entry too), the field saves as it does on blur, and the push goes out now
       if (src.value!==ffEdit.value){ src.value=ffEdit.value; src.dispatchEvent(new Event('input', { bubbles:true })); }
@@ -37822,7 +37897,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   }
   // typing goes through the real box's own input handler, so it saves and resizes as usual
   ffEdit.addEventListener('input', ()=>{
-    if (!ffSrc || !ffSrc.isConnected) return;
+    if (!ffField() || !ffSrc.isConnected) return;
     ffSrc.value=ffEdit.value;
     ffSrc.dispatchEvent(new Event('input', { bubbles:true }));
   });
@@ -37843,7 +37918,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   const ctrlEnter = e => e.key==='Enter' && (e.ctrlKey||e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing;
   ffEl.addEventListener('keydown', e=>{ if (ctrlEnter(e)){ e.preventDefault(); e.stopImmediatePropagation(); ffFinish(); } }, true);
   tfEl.addEventListener('keydown', e=>{ if (ctrlEnter(e)){ e.preventDefault(); e.stopImmediatePropagation(); closeTitleFocus(); } }, true);
-  ffEl.addEventListener('pointerdown', e=>{ if (!e.target.closest('.ff-box')) closeFieldFocus(); });
+  ffEl.addEventListener('pointerdown', e=>{ if (!ffPhone && !e.target.closest('.ff-box')) closeFieldFocus(); });
   $('#ff-done').onclick=closeFieldFocus;
   // _ticket: the ticket of a timeline entry (tlFocusTicket), which is completed without its sheet
   const ffTicket=()=>{ const s=ffSrc, get=s && s._ticket; if (!get) return null; closeFieldFocus(); return { t:get(), after:s._after }; };
