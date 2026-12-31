@@ -4389,6 +4389,7 @@
   #ctx button.active .ctx-lab::after, #ctx-sub button.active .ctx-lab::after{ content:' ✓'; color:var(--highlight); font-weight:800; }
   #ctx button.danger, #ctx-sub button.danger{ color:#e88a89; }
   #ctx button.danger:hover, #ctx-sub button.danger:hover{ background:rgba(224,96,95,.16); color:#ffb0b0; }
+  .ctx-snip{ display:block; margin-top:2px; font-size:.86em; font-weight:400; color:var(--muted); white-space:normal; overflow-wrap:anywhere; }
   #ctx .ctx-swatch, #ctx-sub .ctx-swatch{ flex:0 0 12px; width:12px; height:12px; margin:0 2px; border-radius:3px; border:1px solid var(--line); box-sizing:border-box; }
   /* keyboard shortcut badge on a context-menu row */
   /* the shortcut badge: handed out by position when the menu opens, so it has to read at a glance */
@@ -28406,6 +28407,11 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const b=pick(r=>ctxHit(keys, hanKeys(r.plain)));
     return b.length ? b : pick(r=>fuzzyMatch(r.text, val)?.cost);   // a slip of the finger
   }
+  // the part of a long text around the first word typed, on one line
+  function ctxSnip(body, val){
+    const x=String(body).replace(/\s+/g,' ').trim(), low=x.toLowerCase(), v=val.trim().toLowerCase(); let i=low.indexOf(v); if (i<0) i=Math.max(0, low.indexOf(v.split(/\s+/)[0]));
+    const a=Math.max(0, i-14); return (a ? '…' : '')+x.slice(a, a+60)+(a+60<x.length ? '…' : '');
+  }
   function ctxFilter(panel){
     const st=panel._st; if (!st) return;
     const val=st.input.value, on=!!val.trim();
@@ -28413,12 +28419,13 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     if (!on) panel.style.minWidth='';
     st.shown=on ? ctxFind(st.rows, val) : st.rows;
     for (const r of st.rows) r.b.hidden=true;
-    const words=ctxPlain(val).split(' ').filter(Boolean).sort((a,b)=>b.length-a.length).map(w=>w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const plainWords=ctxPlain(val).split(' ').filter(Boolean), words=plainWords.slice().sort((a,b)=>b.length-a.length).map(w=>w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     st.shown.forEach((r,i)=>{
       const key=i<10 || !ctxSearching(st) ? CTX_KEY_SEQ[i]||'' : '';
       r.b.hidden=false; r.kb.textContent=key; r.kb.hidden=!key;
       if (on && words.length) r.lab.replaceChildren(...r.text.split(new RegExp('('+words.join('|')+')', 'i')).map((x,j)=>{ if (!(j%2)) return x; const b=document.createElement('b'); b.textContent=x; return b; }));
       else r.lab.textContent=r.text;
+      if (on && r.body && ctxHit(plainWords, r.name)<0){ const s=document.createElement('span'); s.className='ctx-snip'; s.textContent=ctxSnip(r.body, val); r.lab.append(s); }
       panel.insertBefore(r.b, st.none);
     });
     st.none.hidden=!on || !!st.shown.length; if (st.sort) st.sort.hidden=on;
@@ -28450,7 +28457,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       }
       const lab=document.createElement('span'); lab.className='ctx-lab'; lab.textContent=text;
       const kb=document.createElement('span'); kb.className='ctx-key'; b.append(ic, lab, kb);
-      st.rows.push({ b, lab, kb, text:String(text??''), plain:ctxPlain(text+' '+(it.find||'')), sub:isSubmenuItem(it) });   // find: other words that find the row
+      st.rows.push({ b, lab, kb, text:String(text??''), plain:ctxPlain(text+' '+(it.find||'')+' '+(it.body||'')), name:ctxPlain(text+' '+(it.find||'')), body:it.body||'', sub:isSubmenuItem(it) });   // find: other words that find the row; body: a long text it is found by too, shown where it matches
       b.onclick=()=>{
         const sub=isSubmenuItem(it);
         if (sub){
@@ -28839,7 +28846,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         active:next, fn:()=>{ if (!next) setProjectNext(p,t); if(onAfter) onAfter(); } });
     }
     items.push({ mid:'family', label:'Family ▸', fn:()=>openParentSubtaskMenu(t,null,null,onAfter) });
-    items.push({ mid:'field', label:'Go to a field…', icon:'⌕', iconColor:'#5b9fd0', fn:()=>{ if (detail.hidden || editing!==t) openDetail(t); openFieldFind(); } });
+    items.push({ mid:'field', label:'Search its fields…', icon:'⌕', iconColor:'#5b9fd0', fn:()=>{ if (detail.hidden || editing!==t) openDetail(t); openFieldFind(); } });
     items.push({ mid:'copyllm', label:'⧉ Copy for LLM (plain text)', fn:()=>{ try{ navigator.clipboard.writeText(ticketLLMText(t)); }catch(_){ } if (onAfter) onAfter(); } });
     items.push({ mid:'duplicate', label:'Duplicate', fn:after(()=>duplicateTicket(t, false)) });
     items.push({ mid:'delete', label:'Delete', danger:true, fn:async ()=>{
@@ -28874,7 +28881,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     ['tags','Tags'], ['never','Never forget'], ['tonote','Turn into note'],
     ['totask','Convert to task (notes)'], ['totasknx','Convert to task, as next action (notes)'], ['toproject','Turn into a project'], ['toidea','Turn into a project idea'], ['fromproject','Turn into a ticket (projects)'], ['complete','Complete'], ['compyday','Complete yesterday'], ['timeline','Timeline'],
     ['forget','Forget'], ['someday','Send to Someday'], ['shortlist','Short list'], ['doon','Do on (date)'], ['due','Due (date)'], ['tojournal','Copy to Journal (notes)'], ['project','Assign project'], ['track','Track'],
-    ['next','Next action (in a project)'], ['family','Family'], ['field','Go to a field'], ['copyllm','Copy for LLM'], ['duplicate','Duplicate'], ['delete','Delete'],
+    ['next','Next action (in a project)'], ['family','Family'], ['field','Search its fields'], ['copyllm','Copy for LLM'], ['duplicate','Duplicate'], ['delete','Delete'],
   ];
   const CTX_LAYOUT_KEY='tt.ctxMenuLayout';
   function loadCtxLayout(){
@@ -32585,7 +32592,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     return [...DSEC_ORDER].sort((a,b)=>cnt.get(b)-cnt.get(a) || DSEC_ORDER.indexOf(a)-DSEC_ORDER.indexOf(b));
   }
   const dsecBar=document.createElement('div'); dsecBar.className='dsec-bar';
-  dsecBar.innerHTML='<button class="dsec-find" title="Go to a field by its name  ( / )">⌕ Go to field</button><span class="dsec-sep"></span>Layout <button data-l="default" title="The built-in layout: every section open, in the usual order">Default</button>'
+  dsecBar.innerHTML='<button class="dsec-find" title="Search the fields of this ticket, by their names and by what is written in them  ( / )">⌕ Search fields</button><span class="dsec-sep"></span>Layout <button data-l="default" title="The built-in layout: every section open, in the usual order">Default</button>'
     +'<button data-l="mine" title="Your own layout: drag ⠿ to move a section, click a label to fold it. Right-click for more">Mine</button>'
     +'<button data-l="freq" title="Most-used fields first: sections are ordered by how many tickets have them filled in">Frequency</button>'
     +'<span class="dsec-sep"></span>'
@@ -32725,7 +32732,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const sec=el && el.closest && el.closest('#detail .dsec');
     if (sec && sec.dataset.k) revealDetailSection(sec.dataset.k);
   }
-  // ── Go to a field ── the sheet's fields as a searchable menu, in the order the sheet shows them; the one
+  // ── Search fields ── the sheet's fields as a menu searchable by name and by what is written in them, in the order the sheet shows them; the one
   // picked is unfolded, scrolled to and gets the caret. Fields this kind of ticket lacks are not listed.
   // A section that holds several fields lists each by its own name: [name, an element of it, other words that find it].
   const DSEC_PARTS={
@@ -32733,9 +32740,23 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     importance:[['Importance', '#em-importance-row', 'priority matrix'], ['Urgency', '#em-urgency-row', 'priority matrix'], ['Willingness', '#willing-row', '']] };
   const DSEC_FIND={ 'estimated-time':'estimate time', brainstorm:'steps ideas', family:'parent mother daughter sister subtask', flags:'doing waiting researching status',
     notes:'subnote', log:'entry', time:'business weekend', 'auto-forget':'never forget expire', type:'kind task note project', tier:'backlog someday', highlight:'star', colour:'color' };
+  // What is written in a field, for the search: its notes or log entries, else its text boxes and the choices that are on.
+  function fieldText(k, sec){
+    const t=editing, nl='\n'; if (!t) return '';
+    if (k==='notes') return (t.notes||[]).flatMap(n=>[n, ...noteSubs(n)]).map(n=>n.text||'').filter(Boolean).join(nl);
+    if (k==='log') return (t.log||[]).map(l=>l.text||'').filter(Boolean).join(nl);
+    return [...sec.querySelectorAll('textarea, input:not([type]), input[type="text"]')].map(x=>x.value.trim()).concat([...sec.querySelectorAll('button.on')].map(x=>x.textContent.trim())).filter(Boolean).join(nl);
+  }
   function fieldFindItems(){
     const shown=el=>{ for (let n=el; n && n!==dsecSheet && !n.matches('.dsec'); n=n.parentElement) if (getComputedStyle(n).display==='none') return false; return !!el; };
-    const go=(k, at)=>()=>fieldGo(k, at), out=[{ label:'Title', icon:'T', find:'name text', fn:go(null, ()=>detailText) }];
+    // found by its text: the words are lit there, and a note or a log entry that has them is the place to go
+    const go=(k, at, body, name)=>()=>{
+      const q=fieldFindQ.trim().toLowerCase(), words=ctxPlain(q).split(' ').filter(Boolean), inText=q && body && ctxHit(words, ctxPlain(name))<0;
+      if (inText) findLitSet({ t:editing, q:body.toLowerCase().includes(q) ? q : q.split(/\s+/)[0], body });
+      fieldGo(k, ()=>{ const el=at(); return inText && el && [...el.querySelectorAll('.note, .n-sub, .log-body')].filter(x=>ctxHit(words, ctxPlain(x.textContent))>=0).pop() || el; }, inText);
+      if (inText) findPaintSoon();
+    };
+    const out=[{ label:'Title', icon:'T', find:'name text', body:detailText.value, fn:go(null, ()=>detailText, detailText.value, 'title name text') }];
     for (const sec of dsecSheet.querySelectorAll(':scope > .dsec')){
       const k=sec.dataset.k, head=sec.querySelector(':scope > .dsec-head'), was=sec.className;
       sec.classList.remove('fo-hide', 'folded');   // hidden by Filled / Empty only, or folded, is still a field to go to
@@ -32743,29 +32764,31 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       sec.className=was; if (gone) continue;
       const row={ icon:DSEC_ICONS[k]||'·', iconColor:getComputedStyle(sec).getPropertyValue('--sc').trim()||null };
       if (parts.length) for (const [label, q, find] of parts) out.push({ ...row, label, find, fn:go(k, ()=>$(q)) });
-      else out.push({ ...row, label:[...head.childNodes].find(n=>n.nodeType===3 && n.data.trim())?.data.trim()||k, find:DSEC_FIND[k]||'', fn:go(k, ()=>sec) });
+      else { const label=[...head.childNodes].find(n=>n.nodeType===3 && n.data.trim())?.data.trim()||k, find=DSEC_FIND[k]||'', body=fieldText(k, sec); out.push({ ...row, label, find, body, fn:go(k, ()=>sec, body, label+' '+find) }); }
     }
     return out;
   }
-  function fieldGo(k, at){
+  function fieldGo(k, at, look){   // look: only show it, with no caret in it
     if (detail.hidden) return;
     if (k) revealDetailSection(k);
     requestAnimationFrame(()=>{
       const el=at(); if (!el || detail.hidden) return;
-      const box=el.closest('.em-pair, .due-line') || el.closest('.dsec') || el.closest('.ta-wrap') || el;
+      const box=(el.matches('.note, .n-sub, .log-body') ? el : el.closest('.em-pair, .due-line')) || el.closest('.dsec') || el.closest('.ta-wrap') || el;
       box.style.scrollMarginTop=(dsecSheet.querySelector('.detail-head').offsetHeight+4)+'px';   // clear of the header, which stays on top
       box.scrollIntoView({ block:box.offsetHeight>dsecSheet.clientHeight*.6 ? 'start' : 'center', behavior:'smooth' });
       dsecSheet.querySelectorAll('.tl-flash').forEach(x=>x.classList.remove('tl-flash')); void box.offsetWidth; box.classList.add('tl-flash');
-      if (detailReadonly || lastActPt?.touch || matchMedia('(pointer:coarse)').matches) return;   // no keyboard popping up on a phone
+      if (look || detailReadonly || lastActPt?.touch || matchMedia('(pointer:coarse)').matches) return;   // no keyboard popping up on a phone
       const into=el.matches('input, textarea') ? el : [...el.querySelectorAll('textarea, input, .seg button.on, .seg button, button')].find(x=>!x.closest('.dsec-head') && !x.disabled && (x.offsetWidth || x.matches('textarea') && x.closest('.fmt-on')));
       if (into){ if (into.matches('textarea')) hideFmtPreview(into); into.focus({ preventScroll:true }); }
     });
   }
+  let fieldFindQ='';   // what was typed in the search when a row was picked
   function openFieldFind(){
     if (detail.hidden) return;
     const b=dsecBar.querySelector('.dsec-find').getBoundingClientRect(), s=dsecSheet.getBoundingClientRect(), on=b.top>=s.top && b.bottom<=s.bottom;   // the button may be scrolled away
     openCtxMenu(on ? b.left : s.left+s.width/2-90, on ? b.bottom+4 : s.top+70, fieldFindItems());
     ctxSearch(ctx._st, true);   // typing searches at once
+    const q=ctx._st.input; fieldFindQ=''; q.addEventListener('input', ()=>{ fieldFindQ=q.value; }); q.placeholder='A field, or words in it'; q.focus({ preventScroll:true });   // on a phone too: the tap asked for it
   }
   dsecBar.querySelector('.dsec-find').onclick=openFieldFind;
   function dsecMarks(){
@@ -43554,7 +43577,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       [['Ctrl','Enter'],'Save and close'],
       [['Ctrl','Alt','Shift','Enter'],'Complete the ticket'],
       [['Ctrl','Enter'],'In the Log box: add the entry, time-stamped now (click an entry’s time to change it)'],
-      [['/'],'Go to a field by its name: type a part of it, Enter goes there (also the “Go to field” button, and Go to a field… in a ticket’s right-click menu)'],
+      [['/'],'Search the fields of a ticket, by name or by what is written in them; Enter goes there (also the “Search fields” button, and Search its fields… in a ticket’s right-click menu)'],
       [['Click','a label'],'Fold or open that field (in every layout; Filled only / Empty only keep it for this ticket)'],
       [['Right-click','Mine'],'Reset Mine — the layout buttons are Default, Mine and Frequency (most-filled fields first)'],
     ]],
