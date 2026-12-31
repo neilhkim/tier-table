@@ -2056,6 +2056,8 @@
     background:color-mix(in srgb, #dcbf51 9%, var(--surface-2)); }
   .ptl-item.starred, .tl-card.starred{ box-shadow:inset 3px 0 0 #dcbf51, 0 0 0 1px color-mix(in srgb, #dcbf51 45%, transparent);
     background:color-mix(in srgb, #dcbf51 9%, var(--surface-2)); }
+  /* an entry with a color of its own: its stripe and a tint, over the track's, the tier's or the star's */
+  .ptl-item.has-hue.has-hue{ border-left-color:var(--hue) !important; background:color-mix(in srgb, var(--hue) 20%, var(--surface-2)); }
   .ptl-line .jr-star{ font-size:12px; padding:0 1px; align-self:center; }
   .tl-card .jr-star{ font-size:12px; float:right; }
   .jr-item.star-pop .jr-star{ animation:fx-pop .6s ease-out; }
@@ -18540,7 +18542,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   function splitLog(t, l, was){
     const p=splitAdded(was, l.text); if (p.length<2) return;
     l.text=p[0]; const log=t.log||[], at=log.indexOf(l);
-    t.log=[...log.slice(0, at+1), ...p.slice(1).map((text,k)=>({ id:newId(), at:l.at+k+1, text, ...(l.jday ? { jday:l.jday } : {}) })), ...log.slice(at+1)];
+    t.log=[...log.slice(0, at+1), ...p.slice(1).map((text,k)=>({ id:newId(), at:l.at+k+1, text, ...(l.jday ? { jday:l.jday } : {}), ...(l.color ? { color:l.color } : {}) })), ...log.slice(at+1)];
     splitSay(p.length, 'entries');
   }
   // line l of reminder m's log, on the same day
@@ -18554,7 +18556,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const p=splitAdded(was, n.text); if (p.length<2) return;
     if (n.proj){
       const g=trackProjOf(n.proj); if (!g || !g.live) return; const at=n.at;
-      n.text=p[0]; p.slice(1).forEach((text,k)=>projLogAdd(g.p.name, { id:newId(), text, at:at+k+1 }));
+      n.text=p[0]; p.slice(1).forEach((text,k)=>projLogAdd(g.p.name, { id:newId(), text, at:at+k+1, ...(n.color ? { color:n.color } : {}) }));
     } else {
       const tr=tracks.find(t=>(t.notes||[]).includes(n)); if (!tr) return;
       const sub=n.sub!=null ? trackSubs(tr).find(s=>String(s.id)===String(n.sub))||null : null;
@@ -18562,7 +18564,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       const own=tagsInText(trackTagged(tr, sub, '')).map(x=>x.toLowerCase()), has=n.parent==null && own.length>0 && tagsInText(n.text).some(x=>own.includes(x.toLowerCase())), tag=x=>has ? trackTagged(tr, sub, x) : x;
       const only=x=>!x.replace(/#[\w-]+/g, '').trim(), q=p.filter((x,i)=>!(has && i && only(x)));   // nothing but the tags after the last line
       n.text=tag(q[0]); n.ed=now();
-      q.slice(1).forEach((text,k)=>tr.notes.push({ id:newId(), day:n.day, text:tag(text), at:n.at+k+1, ed:now(), off:null, jday:n.jday||null, imgs:[], ...(n.parent!=null ? { parent:n.parent } : {}), sub:n.sub??null }));
+      q.slice(1).forEach((text,k)=>tr.notes.push({ id:newId(), day:n.day, text:tag(text), at:n.at+k+1, ed:now(), off:null, jday:n.jday||null, imgs:[], ...(n.parent!=null ? { parent:n.parent } : {}), sub:n.sub??null, color:n.color||null }));
       p.length=q.length;
     }
     splitSay(p.length, 'entries');
@@ -24472,8 +24474,16 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const b=document.createElement('button'); b.type='button'; b.className='tl-ff-btn'; b.textContent='◎'; b.title='Read and edit this entry in full screen'; b.setAttribute('aria-label', 'Full screen');
     b.addEventListener('pointerdown', e=>e.stopPropagation()); b.onclick=e=>{ e.stopPropagation(); it._ff(); }; line.append(b);
   }
+  // the color of one timeline entry (a NOTE_COLORS key), if it has one
+  function entryHue(it, o){ const c=o && noteColorCss(o.color); if (c){ it.classList.add('has-hue'); it.style.setProperty('--hue', c); } }
+  // the menu row that sets it. own(): the record that keeps it; done(o): saves and redraws
+  const entryColorItem = (cur, own, done) => ({ label:'Color ▸', icon:'●', iconColor:noteColorCss(cur && cur.color) || undefined, fn:()=>{
+    const now0=normNoteColor(cur && cur.color), set=k=>{ if (k===now0) return; const o=own(); if (!o) return; o.color=k; done(o); };
+    openCtxMenu(null, null, [{ label:'No color of its own', active:!now0, fn:()=>set(null) },
+      ...NOTE_COLORS.map(c=>({ label:c.label, swatch:c.hex, active:now0===c.key, fn:()=>set(c.key) }))]); } });
   // Finish the timeline row `it` of log line l, which belongs to ticket t.
   function tlLogRow(it, t, l, rerender, where){
+    if (l.done==null) entryHue(it, l);
     it._text=String(l.text||''); it._key=where+':'+t.id+':'+l.id;   // stays opened up when its text changes
     const mark=editedMark(l, l.at); if (mark) it.append(mark);
     if (l.done!=null || !tasks.includes(t)) return;   // a completion's text is the ticket's own; a completed ticket is read-only
@@ -25506,8 +25516,9 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
           it.title='Added for '+shortWhenDay(e.at)+' — right-click to edit, move, delete or turn into a plan'; if (it.querySelector('.tl-box')) it.title='';
           it.addEventListener('contextmenu', ev2=>{ ev2.preventDefault(); ev2.stopPropagation();
             openCtxMenu(ev2.clientX, ev2.clientY, [
-              ...(e.x.done==null ? [{ label:'Edit', key:'e', fn:()=>tlEditStart(e.x, rerender) }, logToPlanItem(name, e.x, ev2.clientX, ev2.clientY, rerender)] : []),
-              ...entryTransferItems({ text:e.x.text||'', at:e.x.at, subs:[], ticket:projectTicketOf(findProject(name)),
+              ...(e.x.done==null ? [{ label:'Edit', key:'e', fn:()=>tlEditStart(e.x, rerender) },
+                entryColorItem(e.x, ()=>e.x, ()=>{ touch(projectTicketOf(findProject(name))); save(); rerender(); }), logToPlanItem(name, e.x, ev2.clientX, ev2.clientY, rerender)] : []),
+              ...entryTransferItems({ text:e.x.text||'', color:e.x.color, at:e.x.at, subs:[], ticket:projectTicketOf(findProject(name)),
                 imgs:e.x.imgs, imgLink:e.x.imgLink, link:{ pid:projectTicketOf(findProject(name))?.id, lid:e.x.id },
                 remove:()=>deleteProjTlLine(name, e.x) }, ev2.clientX, ev2.clientY),
               { label:'Delete this line', danger:true, key:'d', fn:()=>{ deleteProjTlLine(name, e.x); rerender(); } }]); });
@@ -29342,7 +29353,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // itself under a date of their own, and every entry can jump to that day in the Journal.
   //
   // tracks[] = { id, name, color, brain, brainAt, order, createdAt, editedAt, deletedAt,
-  //              links:[{ tid, at, ed, off, jday }], notes:[{ id, day, text, at, ed, off, jday }] }
+  //              links:[{ tid, at, ed, off, jday, color }], notes:[{ id, day, text, at, ed, off, jday, color }] }
   //   brain     the track's own brainstorm: the overall picture, kept beside its timeline
   //   hidden    kept off the rail and out of All tracks (listed under the rail's Hidden fold)
   //   editedAt  when name / colour / order / hidden last changed — the newer copy wins on a merge
@@ -29353,6 +29364,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   //   ed / off  every link and note carries when it last changed and, once removed, when —
   //             the newer record wins on a merge, so an unlink or delete travels too
   //   jday      a journal day the entry points at, when it is not its own day
+  //   color     of a link or note: the entry's own color, a NOTE_COLORS key; null = the usual look
   //   subs      subtracks { id, name, color, off, ed, pid }. With a pid, the subtrack is a project
   //             (pid = its project ticket): its entries are not copied, they are read from and
   //             written to the project's own log, so the two timelines are always the same
@@ -29596,6 +29608,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       get text(){ return l.text||''; }, set text(v){ put(x=>{ x.text=v; }); },
       get imgs(){ return l.imgs; }, set imgs(v){ put(x=>{ x.imgs=v; }); }, get imgLink(){ return l.imgLink; },
       get jday(){ return l.jday||null; }, set jday(v){ put(x=>{ if (v) x.jday=v; else delete x.jday; }); },
+      get color(){ return l.color||null; }, set color(v){ put(x=>{ if (v) x.color=v; else delete x.color; }); },
       get te(){ return l.te; }, set te(v){ put(x=>{ x.te=v; }); }, get ed(){ return l.at; }, set ed(v){ put(()=>{}); },
       get off(){ return null; }, set off(v){ if (v) put((x, pt)=>{ if (pt) pt.log=pt.log.filter(y=>y!==x); }); } };
   }
@@ -29683,7 +29696,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       for (const l of pt.log||[]){
         if (l.done!=null && trackDoneIdx().has(String(l.done))){ keep(trackDoneIdx().get(String(l.done)).id); continue; }
         const id='p'+l.id; if (tr.notes.some(x=>String(x.id)===id)) continue;
-        tr.notes.push({ id, day:dayKeyOf(l.at), text:l.text||'', at:l.at, ed:n, off:null, jday:l.jday||null, parent:null, sub:s.id, imgs:l.imgs||[], ...(l.imgLink ? { imgLink:l.imgLink } : {}) });
+        tr.notes.push({ id, day:dayKeyOf(l.at), text:l.text||'', at:l.at, ed:n, off:null, jday:l.jday||null, parent:null, sub:s.id, color:l.color||null, imgs:l.imgs||[], ...(l.imgLink ? { imgLink:l.imgLink } : {}) });
       }
       if (name) for (const t of projPlans(name)) keep(t.id);
       delete s.pid; s.ed=n;
@@ -30537,7 +30550,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const tx=document.createElement('span'); tx.className='ptl-tx';
     const marks=document.createElement('span'); marks.className='tk-badges';
     const mark=(txt, title)=>{ const b=document.createElement('span'); b.className='tk-badge'; b.textContent=txt; b.title=title; marks.append(b); };
-    const target = e.kind==='note' ? e.n : e.l;   // where this entry keeps its journal link
+    const target = e.kind==='note' ? e.n : e.l;   // where this entry keeps its journal link and its color
+    entryHue(it, target);
     const body=document.createElement('div'); body.className='tk-body';
     const sec=(label, el)=>{ const w=document.createElement('div'); w.className='tk-sec';
       if (label){ const l=document.createElement('div'); l.className='tk-sec-lbl'; l.textContent=label; w.append(l); }
@@ -30813,8 +30827,8 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // own title and journal day, and off here.
   function moveTrackEntry(e, dest){
     const t=now(), l=e.l, d=trackLinkOf(dest, l.tid);
-    if (d){ d.off=null; d.ed=t; if (l.title) d.title=l.title; if (l.jday) d.jday=l.jday; }
-    else dest.links.push({ tid:l.tid, at:l.at, ed:t, off:null, jday:l.jday||null, ...(l.title ? { title:l.title } : {}) });
+    if (d){ d.off=null; d.ed=t; if (l.title) d.title=l.title; if (l.jday) d.jday=l.jday; if (l.color) d.color=l.color; }
+    else dest.links.push({ tid:l.tid, at:l.at, ed:t, off:null, jday:l.jday||null, ...(l.title ? { title:l.title } : {}), ...(l.color ? { color:l.color } : {}) });
     l.off=t; l.ed=t;
     trackSave(); render();
   }
@@ -30826,6 +30840,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   // The pictures an entry gets: a copy links to the original's pictures (no second copy of the
   // bytes); a move takes them along, since the original goes away. p.moving is set by the menu.
   function entryPics(dst, p){
+    if (normNoteColor(p.color)) dst.color=p.color;   // its color goes along too
     const own=(p.imgs||[]).length ? p.imgs : linkedImgs(p);   // a copy of a copy still shows them
     if (!own.length) return dst;
     if (!p.moving && (p.link || p.imgLink)) dst.imgLink=p.imgLink || p.link;
@@ -30954,13 +30969,14 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
   function trackNoteSrc(e){
     const n=e.n, tr=e.tr;
     if (n.proj){ const pt=trackProjOf(n.proj)?.pt;
-      return { text:n.text, at:n.at, day:n.day, imgs:n.imgs, imgLink:n.imgLink, link:{ pid:pt?.id, lid:n.id }, ticket:pt, track:tr, subs:[], remove:()=>{ n.off=now(); } }; }
-    return { text:n.text||'', at:trackNoteAt(n), rawAt:n.at, day:n.day, imgs:n.imgs, imgLink:n.imgLink, link:{ trk:tr.id, nid:n.id }, track:tr,
+      return { text:n.text, color:n.color, at:n.at, day:n.day, imgs:n.imgs, imgLink:n.imgLink, link:{ pid:pt?.id, lid:n.id }, ticket:pt, track:tr, subs:[], remove:()=>{ n.off=now(); } }; }
+    return { text:n.text||'', color:n.color, at:trackNoteAt(n), rawAt:n.at, day:n.day, imgs:n.imgs, imgLink:n.imgLink, link:{ trk:tr.id, nid:n.id }, track:tr,
       subs:trackSubsOf(tr, n).map(s=>({ text:s.text||'', at:s.at, imgs:s.imgs, imgLink:s.imgLink, link:{ trk:tr.id, nid:s.id } })),
       remove:()=>{ const t=now(); for (const x of tr.notes) if (!x.off && (x===n || String(x.parent)===String(n.id))){ x.off=t; x.ed=t; } } };
   }
   const moveTrackItem = e => ({ label:'Move to another track ▸', icon:'⇄', fn:()=>openCtxMenu(null, null,
     liveTracks().filter(tr=>tr!==e.tr).map(tr=>({ label:tr.name||'(untitled track)', swatch:tr.color, fn:()=>moveTrackEntry(e, tr) }))) });
+  const trackColorItem = e => entryColorItem(e.kind==='note' ? e.n : e.l, ()=>e.kind==='note' ? e.n : trackOwnLink(e), o=>{ o.ed=now(); trackSave(); render(); });
   function openTrackNoteMenu(e, x, y){
     const n=e.n;
     openCtxMenu(x, y, [
@@ -30968,6 +30984,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       ...(n.proj ? projEntryItem(e) : [{ label:'Add a note', fn:()=>{ trackOpen.add(trackEntryKey(e)); trackAddSub(e.tr, n); } }]),
       { label:'Change the date… ('+shortDay(n.day)+')', icon:'◷', iconColor:'#5b9fd0',
         fn:()=>trackPickDay(x, y, n.day, v=>{ n.day=v; n.ed=now(); trackSave(); render(); }) },
+      trackColorItem(e),
       trackSubMenuItem(e),
       ...trackJournalItems(e, x, y),
       ...entryTransferItems(trackNoteSrc(e), x, y),
@@ -30989,6 +31006,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       ...(e.state==='done' && completed.includes(r) ? completedRecItems(r, x, y) : []),
       { label:(e.l.title||'').trim() ? 'Title on this track: “'+e.l.title.trim().slice(0,40)+'” — change…' : 'Give it a title on this track…', fn:()=>askTrackTitle(e.tr, e.l) },
       { label:'Track ▸', fn:()=>openTrackLinkMenu(r) },
+      trackColorItem(e),
       trackSubMenuItem(e),
       // one that comes with its project cannot leave the track by itself
       ...(e.psub ? projEntryItem(e) : [moveTrackItem(e),
@@ -31004,7 +31022,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
     const links=new Map();
     for (const l of (Array.isArray(t.links) ? t.links : [])){
       if (!l || typeof l!=='object' || l.tid==null) continue;
-      const c={ tid:l.tid, at:num(l.at), ed:num(l.ed), off:num(l.off)||null, jday:dk(l.jday), title:str(l.title), sub:l.sub!=null ? l.sub : null };
+      const c={ tid:l.tid, at:num(l.at), ed:num(l.ed), off:num(l.off)||null, jday:dk(l.jday), title:str(l.title), sub:l.sub!=null ? l.sub : null, color:normNoteColor(l.color) };
       const k=String(l.tid), had=links.get(k);
       if (!had || c.ed>=had.ed) links.set(k, c);
     }
@@ -31020,7 +31038,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
         .map(s=>({ id:s.id, name:str(s.name), color:str(s.color)||TRACK_COLORS[0], off:num(s.off)||null, ed:num(s.ed), ...(s.pid!=null ? { pid:s.pid } : {}) })),
       notes:(Array.isArray(t.notes) ? t.notes : []).filter(n=>n && typeof n==='object' && n.id!=null && DK.test(n.day||''))
         .map(n=>({ id:n.id, day:n.day, text:str(n.text), at:num(n.at), ed:num(n.ed), ...(num(n.te) ? { te:num(n.te) } : {}), off:num(n.off)||null, jday:dk(n.jday),
-                   parent: n.parent!=null ? n.parent : null, sub: n.sub!=null ? n.sub : null,
+                   parent: n.parent!=null ? n.parent : null, sub: n.sub!=null ? n.sub : null, color:normNoteColor(n.color),
                    imgs: Array.isArray(n.imgs) && n.imgs.length ? n.imgs.filter(isCleanImg).map(cleanImg) : [],
                    ...(cleanImgLink(n.imgLink) ? { imgLink:cleanImgLink(n.imgLink) } : {}) })),
     };
@@ -36714,7 +36732,7 @@ precision mediump float; in vec2 q; in float al; uniform vec4 uC; uniform vec2 u
       row.addEventListener('contextmenu', ev=>{ ev.preventDefault(); ev.stopPropagation();
         openCtxMenu(ev.clientX, ev.clientY, [
           { label:'Edit', fn:()=>tx.onclick() }, copyTextItem(()=>e.text||''),
-          ...entryTransferItems({ text:e.text, at:e.at, subs:[], ticket:t, imgs:e.imgs, imgLink:e.imgLink, link:e.id!=null ? { tid:t.id, lid:e.id } : null,
+          ...entryTransferItems({ text:e.text, color:e.color, at:e.at, subs:[], ticket:t, imgs:e.imgs, imgLink:e.imgLink, link:e.id!=null ? { tid:t.id, lid:e.id } : null,
             remove:()=>{ t.log=t.log.filter(x=>x!==e); touch(t); } }, ev.clientX, ev.clientY),
           { label:'Delete this entry', danger:true, fn:()=>{ t.log=t.log.filter(x=>x!==e); touch(t); save(); renderLog(); } }]); });
       row.append(tm,body,del); list.append(row);
